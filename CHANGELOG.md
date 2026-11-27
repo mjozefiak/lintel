@@ -16,6 +16,8 @@ section (pre-releases use `x.y.z-beta.N`).
 
 - Dictation: a check that a name or a vocabulary word survives the cleanup is built and tested but off; in the measurement it added more fallback than its limit, so nothing changes yet.
 
+- Notes: when Lintel suggests a name for a speaker, the meeting's transcript asks once, under that speaker's first words ("Marek?" with Yes and No), and the answer goes to the meeting.
+
 ### Changed
 
 - Notes: the Notes section now has a sidebar with All notes, Meetings and Dictations (with counts), a list grouped by day with a ring and one line of facts per note, and a preview of the selected note with the tabs Notes, My notes and Transcript. A search stays in the list you are in, and "Search All Notes" widens it. Empty lists say what to do next. The window has a Settings row at the bottom of the sidebar.
@@ -30,6 +32,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - Settings → Features no longer says "All set" while a feature that is on still needs something: the banner names those features, the same ones that have a dot in the sidebar.
 - Settings → Features → Result order lists only the features that are on, so a new install does not show a list for a launcher that is off.
 - The feature switches in Settings → Features respond to VoiceOver's activate action and to Switch Control, like the other switches.
+- Notes: the transcript's speaker column is as wide as the longest name (up to a limit, then the name wraps), so a full name such as "Anna Kowalska" is no longer cut, also at the largest text size.
 - A meeting that was waiting for the notes model is no longer forgotten when Lintel restarts: it still says that its notes need the model, and it gets its notes when the model is downloaded.
 - A meeting that waits for the notes model no longer loses its notes when the model is downloaded while Lintel is saving that wait: they are written as soon as the download finishes.
 
