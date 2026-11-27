@@ -296,7 +296,8 @@ struct SpeakerSuggestionLine: View {
             Spacer(minLength: 0)
         }
         .disabled(isAnswering)
-        // Under the words, past the speaker's name and the time (in the compact layout the words start at the row).
+        // Under the words, lined up with the time chip: the speaker's column plus the line's spacing (in the
+        // compact layout the words start at the row).
         .padding(.leading, compact ? 0 : document.speakerColumnWidth(textSize: textSize) + 12 * textSize.scale)
         .padding(.vertical, 2)
         .focusable()
