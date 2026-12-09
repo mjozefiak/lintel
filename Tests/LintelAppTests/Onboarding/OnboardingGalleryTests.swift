@@ -28,8 +28,13 @@ struct OnboardingGalleryTests {
         "onboarding.step-rail": ["step-3-of-5", "download-running", "four-steps"],
     ]
 
+    /// The shell group also holds the floating permission helper's scene, so this suite reads only its own scenes.
+    private static var scenes: [GalleryScene] {
+        ShellGallery.galleryScenes.filter { Self.expectedStates[$0.id] != nil }
+    }
+
     @Test func theScenesAreValidAndHaveTheStatesOfTheSpec() {
-        let scenes = ShellGallery.galleryScenes
+        let scenes = Self.scenes
         #expect(GalleryScene.validationProblems(scenes).isEmpty, "\(GalleryScene.validationProblems(scenes))")
         #expect(
             scenes.map(\.id) == ["onboarding.goal", "onboarding.privacy", "onboarding.access", "onboarding.step-rail"])
@@ -41,7 +46,7 @@ struct OnboardingGalleryTests {
     @Test func theCatalogHasTheShellGroupLastAndFindsEveryScene() throws {
         let last = try #require(GalleryCatalog.groups.last)
         #expect(last.id == GalleryCatalog.shellGroupID)
-        #expect(last.scenes.map(\.id).filter { $0.hasPrefix("onboarding.") }.count == 4)
+        #expect(Set(last.scenes.map(\.id)).isSuperset(of: Self.expectedStates.keys))
         for id in Self.expectedStates.keys {
             #expect(GalleryCatalog.scenes(matching: id).count == 1, "\(id)")
         }
@@ -49,7 +54,7 @@ struct OnboardingGalleryTests {
     }
 
     @Test func thePageScenesAreTheWindowAndTheRailIsOnlyTheRail() throws {
-        for scene in ShellGallery.galleryScenes {
+        for scene in Self.scenes {
             for state in scene.states {
                 let expected: GalleryPresentation =
                     scene.id == "onboarding.step-rail"
@@ -61,7 +66,7 @@ struct OnboardingGalleryTests {
     }
 
     @Test func everyStateDrawsRealContentInTheCIAppearancesAndAtTheLargestSize() async throws {
-        for scene in ShellGallery.galleryScenes {
+        for scene in Self.scenes {
             for state in scene.states {
                 for variant in state.variants.filter({ $0.language == "en" }) + [Self.lightXL] {
                     let bitmap = try await GalleryRenderer.render(state, variant)
@@ -75,7 +80,7 @@ struct OnboardingGalleryTests {
     }
 
     @Test func aStateIsMadeFreshAndNoTwoStatesOfAScenePictureTheSame() async throws {
-        for scene in ShellGallery.galleryScenes {
+        for scene in Self.scenes {
             var first: [String: NSBitmapImageRep] = [:]
             for state in scene.states { first[state.id] = try await GalleryRenderer.render(state, Self.lightM) }
             for state in scene.states.reversed() {
@@ -95,7 +100,7 @@ struct OnboardingGalleryTests {
     }
 
     @Test func lightAndDarkDrawDifferently() async throws {
-        for scene in ShellGallery.galleryScenes {
+        for scene in Self.scenes {
             let state = try #require(scene.states.first)
             let light = GalleryGoldens.sha256(
                 try GalleryRenderer.pngData(try await GalleryRenderer.render(state, Self.lightM)))
