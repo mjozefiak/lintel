@@ -9,7 +9,6 @@ import Testing
     /// Key constant name to a token that must appear in the pane sources.
     static let paneTokens: [String: String] = [
         "speechModel": "setSpeechModelID",
-        "speechLanguage": "setSpeechLanguage",
         "speechModelFolder": "setSpeechModelFolder",
         "inputDevice": "setInputDevice",
         "inputDeviceName": "setInputDevice",
@@ -20,6 +19,8 @@ import Testing
         "llmModel": "setLLMModel",
         "llmSource": "setLLMSource",
         "builtInLLMModel": "setBuiltInLLMModel",
+        "provider": "setProvider",
+        "providerModel": "setProvider",
         "historyEnabled": "setHistoryEnabled",
         "retentionDays": "setRetentionDays",
         "maximumEntries": "setMaximumEntries",
@@ -49,13 +50,13 @@ import Testing
             "main window",
             [
                 "Sources/DictationPlugin/DictationSettingsPane.swift",
+                "Sources/DictationPlugin/TidySourceRows.swift",
                 "Sources/DictationPlugin/Vocabulary/VocabularySection.swift",
                 // The speech model's folder is chosen in the Models pane through the usage's `chooseFolder`.
                 "Sources/DictationPlugin/DictationPlugin.swift",
             ],
             [
                 "speechModel": "model.selectSpeechModel(",
-                "speechLanguage": "$model.speechLanguage",
                 "speechModelFolder": "chooseFolder: { settings.setSpeechModelFolder($0) }",
                 "inputDevice": "$model.inputDevice",
                 "inputDeviceName": "$model.inputDevice",
@@ -64,8 +65,10 @@ import Testing
                 "cleanupLevel": "$formatting.choice",
                 "llmEndpoint": "formatting.chooseEndpoint(",
                 "llmModel": "formatting.chooseModel(",
-                "llmSource": "$formatting.source",
+                "llmSource": "formatting.source = .server",
                 "builtInLLMModel": "formatting.chooseBuiltInModel(",
+                "provider": "formatting.source = .provider",
+                "providerModel": "formatting.chooseProviderModel(",
                 "historyEnabled": "$history.isEnabled",
                 "retentionDays": "$history.retentionDays",
                 "maximumEntries": "$history.maximumEntries",

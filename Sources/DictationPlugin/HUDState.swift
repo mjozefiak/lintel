@@ -15,6 +15,9 @@ enum HUDState: Equatable, Sendable {
     case pasted
     /// Pasted, but some or all of the text is the raw transcript because formatting failed.
     case pastedUnformatted(all: Bool)
+    /// Pasted as spoken because the external provider did not tidy the text (too slow, signed out, limit, no network).
+    /// One line, shown only when this happens: the normal state of a dictation on the provider looks like any other.
+    case pastedAsSpoken(ProviderNotice)
     case copied(TextPaster.CopyReason)
     case problem(Problem)
 
@@ -29,6 +32,35 @@ enum HUDState: Equatable, Sendable {
         var escapeCancels = true
         /// The chosen microphone is unplugged and the system's input is used; the HUD says so.
         var fallback: InputFallback?
+    }
+
+    /// What went wrong at the provider and what to call it ("Claude", from the descriptor).
+    struct ProviderNotice: Equatable, Sendable {
+        enum Kind: Equatable, Sendable {
+            case tooSlow, notSignedIn, rateLimited, network, unavailable
+        }
+        var kind: Kind
+        var name: String
+
+        init(_ kind: Kind, name: String) {
+            self.kind = kind
+            self.name = name
+        }
+
+        /// The notice for a chunk's fallback reason; `nil` for a reason that is not the provider's.
+        init?(reason: FallbackReason, name: String) {
+            switch reason {
+            case .tooSlow: self.init(.tooSlow, name: name)
+            case .provider(let problem):
+                switch problem {
+                case .notSignedIn: self.init(.notSignedIn, name: name)
+                case .rateLimited: self.init(.rateLimited, name: name)
+                case .network: self.init(.network, name: name)
+                case .unavailable: self.init(.unavailable, name: name)
+                }
+            default: return nil
+            }
+        }
     }
 
     enum Problem: Equatable, Sendable {
@@ -125,10 +157,39 @@ extension HUDState {
                         title: String(localized: "Allow", comment: "HUD pill: button that opens a privacy pane"))
                     : nil
             )
+        case .pastedAsSpoken(let notice):
+            return (.attention, Self.pastedAsSpokenLine(notice), nil)
         case .problem(let problem):
             return Self.messageLine(for: problem)
         case .recording, .finishing, .pasted, .pastedUnformatted(all: false):
             return nil
+        }
+    }
+
+    /// The provider's one line ("Claude too slow, pasted as spoken"): the words are the HUD's, the name is the
+    /// descriptor's (spec `2026-11-25-dictation-cleanup-levels`, Phase 5).
+    private static func pastedAsSpokenLine(_ notice: ProviderNotice) -> String {
+        switch notice.kind {
+        case .tooSlow:
+            String(
+                localized: "\(notice.name) too slow, pasted as spoken",
+                comment: "Dictation HUD when the provider was not back in time and the raw text was pasted")
+        case .notSignedIn:
+            String(
+                localized: "\(notice.name) is signed out, pasted as spoken",
+                comment: "Dictation HUD when the provider is signed out and the raw text was pasted")
+        case .rateLimited:
+            String(
+                localized: "\(notice.name) limit reached, pasted as spoken",
+                comment: "Dictation HUD when the provider's usage limit is reached and the raw text was pasted")
+        case .network:
+            String(
+                localized: "No network for \(notice.name), pasted as spoken",
+                comment: "Dictation HUD when the provider cannot be reached and the raw text was pasted")
+        case .unavailable:
+            String(
+                localized: "\(notice.name) unavailable, pasted as spoken",
+                comment: "Dictation HUD when the provider cannot be used and the raw text was pasted")
         }
     }
 
@@ -236,7 +297,7 @@ extension HUDState {
     var hidesAfter: Duration? {
         switch self {
         case .pasted: .milliseconds(600)
-        case .pastedUnformatted, .copied, .problem: .seconds(3)
+        case .pastedUnformatted, .pastedAsSpoken, .copied, .problem: .seconds(3)
         default: nil
         }
     }
@@ -255,7 +316,7 @@ extension HUDState {
             accessibilityLabel()
         case .pastedUnformatted(all: false):
             nil
-        case .pastedUnformatted, .copied, .problem:
+        case .pastedUnformatted, .pastedAsSpoken, .copied, .problem:
             messageLine?.text
         default:
             nil

@@ -27,9 +27,16 @@ struct DictationGalleryTests {
     func scenesAreValid() {
         let scenes = DictationPlugin.galleryScenes
         #expect(GalleryScene.validationProblems(scenes).isEmpty, "\(GalleryScene.validationProblems(scenes))")
-        #expect(scenes.map(\.id) == ["dictation.tidy-up", "dictation.hud-pills"])
+        #expect(scenes.map(\.id) == ["dictation.tidy-up", "dictation.tidy-source", "dictation.hud-pills"])
         let tidyUp = Set(scenes.first { $0.id == "dictation.tidy-up" }?.states.map(\.id) ?? [])
         #expect(tidyUp == ["off", "light", "standard", "full", "full-small-model", "standard-dimmed"])
+        let source = Set(scenes.first { $0.id == "dictation.tidy-source" }?.states.map(\.id) ?? [])
+        #expect(
+            source == [
+                "this-mac-standard", "my-server-no-provider", "claude-standard", "claude-full",
+                "claude-heavier-model", "claude-signed-out", "claude-not-installed", "claude-checking",
+                "claude-full-falls-back-to-this-mac", "claude-full-falls-back-to-nothing",
+            ])
         // The HUD pills (minimal HUD, Phase 2): every state of the dictation HUD that has a pill, the three looks.
         let pills = Set(scenes.first { $0.id == "dictation.hud-pills" }?.states.map(\.id) ?? [])
         #expect(
@@ -51,9 +58,16 @@ struct DictationGalleryTests {
         }
     }
 
+    /// States whose pictures are the same on purpose: a recording while the speech model loads draws the same pill as
+    /// a recording (OD-7, Q3 (a); `HUDPillGallery` says so) — the gallery's own bug report would be that pair.
+    private static let aliasGroups: [Set<String>] = [["recording", "recording-loading-model"]]
+
     @Test("a state is made fresh each time, and the states differ from one another")
     func statesAreIndependent() async throws {
-        let states = try #require(DictationPlugin.galleryScenes.first { $0.id == "dictation.tidy-up" }).states
+        for scene in DictationPlugin.galleryScenes { try await assertIndependent(scene.states) }
+    }
+
+    private func assertIndependent(_ states: [GalleryState]) async throws {
         var first: [String: String] = [:]
         for state in states {
             let bitmap = try await GalleryRenderer.render(state, Self.lightM)
@@ -64,7 +78,12 @@ struct DictationGalleryTests {
                 try GalleryRenderer.pngData(try await GalleryRenderer.render(state, Self.lightM)))
             #expect(first[state.id] == again, "\(state.id) draws differently the second time")
         }
-        #expect(Set(first.values).count == first.count, "two states draw the same picture")
+        let grouped = Set(
+            Dictionary(grouping: first, by: { $0.value }).filter { $0.value.count > 1 }
+                .map { Set($0.value.map(\.key)) })
+        let ids = Set(states.map(\.id))
+        let declared = Self.aliasGroups.filter { $0.isSubset(of: ids) }
+        #expect(grouped == Set(declared), "the states that draw the same picture are \(grouped)")
     }
 
     @Test("no golden image of this plugin belongs to a state that no longer exists, and every state has its goldens")

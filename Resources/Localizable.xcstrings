@@ -181,6 +181,24 @@
         }
       }
     },
+    "%@ is already in this meeting. Merge?" : {
+      "comment" : "Meeting window: a typed name belongs to another speaker; the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is already in this meeting. Merge?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ już jest w tym spotkaniu. Połączyć?"
+          }
+        }
+      }
+    },
     "%@ isn’t available on your %@ plan" : {
       "comment" : "Settings → Meetings banner title: the plan does not include the model",
       "extractionState" : "manual",
@@ -483,6 +501,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@: brak zgody"
+          }
+        }
+      }
+    },
+    "%@?" : {
+      "comment" : "Meeting window: a suggested speaker name; the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@?"
           }
         }
       }
@@ -2539,6 +2575,24 @@
         }
       }
     },
+    "A name someone says in the meeting goes into the transcript and notes." : {
+      "comment" : "Settings → Meetings: help under From the conversation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A name someone says in the meeting goes into the transcript and notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imię, które ktoś poda w rozmowie, trafi do transkrypcji i notatek."
+          }
+        }
+      }
+    },
     "A new history was started" : {
       "comment" : "Settings → Clipboard banner after the history was reset",
       "extractionState" : "manual",
@@ -3745,6 +3799,24 @@
         }
       }
     },
+    "Announced at %@" : {
+      "comment" : "Meeting window: tooltip of a name someone announced; the time in the recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Announced at %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapowiedź w %@"
+          }
+        }
+      }
+    },
     "Another copy of Lintel is running. Quit it and try again." : {
       "comment" : "Move to Applications error: another copy of Lintel runs, from any location",
       "extractionState" : "manual",
@@ -4285,6 +4357,24 @@
         }
       }
     },
+    "Both speakers become one person" : {
+      "comment" : "Meeting window: hint of Merge",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Both speakers become one person"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łączy obie pozycje w jedną osobę"
+          }
+        }
+      }
+    },
     "Bring to This Workspace" : {
       "comment" : "Action: moves a window to the current workspace",
       "extractionState" : "manual",
@@ -4429,6 +4519,24 @@
         }
       }
     },
+    "Called by name at %@" : {
+      "comment" : "Meeting window: tooltip of a name someone called the person by; the time in the recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Called by name at %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwrot po imieniu w %@"
+          }
+        }
+      }
+    },
     "Can lower other apps’ volume." : {
       "comment" : "Settings → Meetings: help under Reduce echo",
       "extractionState" : "manual",
@@ -4556,7 +4664,7 @@
       }
     },
     "Check Again" : {
-      "comment" : "Button that re-reads the Full Disk Access state",
+      "comment" : "Button that reads a permission's or an AI provider’s state again (Full Disk Access, Permissions, Meetings, Dictation)",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5523,6 +5631,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Porównaj"
+          }
+        }
+      }
+    },
+    "Confirm" : {
+      "comment" : "Meeting window: accessibility label of Yes on a suggestion",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potwierdź"
           }
         }
       }
@@ -9019,6 +9145,24 @@
         }
       }
     },
+    "From the conversation" : {
+      "comment" : "Settings → Meetings switch: names said in the meeting",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the conversation"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z rozmowy"
+          }
+        }
+      }
+    },
     "Full" : {
       "comment" : "Settings → Dictation, Tidy up my text: layout, paragraphs and a smoother style",
       "extractionState" : "manual",
@@ -10441,6 +10585,24 @@
         }
       }
     },
+    "Introduced themselves at %@" : {
+      "comment" : "Meeting window: tooltip of a name the person said themselves; the time in the recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Introduced themselves at %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przedstawienie się w %@"
+          }
+        }
+      }
+    },
     "It didn’t work." : {
       "comment" : "Settings → Meetings: the test failed",
       "extractionState" : "manual",
@@ -10761,6 +10923,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przechodź do obszaru okna"
+          }
+        }
+      }
+    },
+    "Keep Separate" : {
+      "comment" : "Meeting window: keeps two speakers with the same name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Separate"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zostaw osobno"
           }
         }
       }
@@ -11643,24 +11823,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel nie może odczytać klucza do notatek"
-          }
-        }
-      }
-    },
-    "Lintel can’t read the key to your notes. Nothing was deleted." : {
-      "comment" : "Notes: strip when the key to notes.sqlite cannot be read",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lintel can’t read the key to your notes. Nothing was deleted."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lintel nie może odczytać klucza do notatek. Nic nie zostało usunięte."
           }
         }
       }
@@ -12565,6 +12727,24 @@
         }
       }
     },
+    "Merge (speakers)" : {
+      "comment" : "Meeting window: merges two speakers into one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merge"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz"
+          }
+        }
+      }
+    },
     "Merge neighbours" : {
       "comment" : "Layout editor: removes a divider",
       "extractionState" : "manual",
@@ -13159,6 +13339,24 @@
         }
       }
     },
+    "Name suggestion: %@. Confirm or Reject" : {
+      "comment" : "Meeting window: VoiceOver label of a suggested speaker name; the name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name suggestion: %@. Confirm or Reject"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podpowiedź imienia: %@. Potwierdź lub odrzuć"
+          }
+        }
+      }
+    },
     "Name, *.pattern or ~/path" : {
       "comment" : "Placeholder of the new exclusion field",
       "extractionState" : "manual",
@@ -13443,6 +13641,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Następny układ stref"
+          }
+        }
+      }
+    },
+    "No" : {
+      "comment" : "Meeting window: rejects a suggested speaker name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie"
           }
         }
       }
@@ -17461,6 +17677,24 @@
         }
       }
     },
+    "Reject" : {
+      "comment" : "Meeting window: accessibility label of No on a suggestion",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reject"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odrzuć"
+          }
+        }
+      }
+    },
     "Remind me to say I am recording" : {
       "comment" : "Settings → Meetings switch of the consent reminder",
       "extractionState" : "manual",
@@ -17767,20 +18001,20 @@
         }
       }
     },
-    "Rename this speaker, then press Return" : {
-      "comment" : "Hint of a speaker name field",
+    "Rename this speaker" : {
+      "comment" : "Meeting window: hint of a speaker's name",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rename this speaker, then press Return"
+            "value" : "Rename this speaker"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zmień nazwę tego mówcy i naciśnij Return"
+            "value" : "Zmień nazwę tego mówcy"
           }
         }
       }
@@ -17799,24 +18033,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zmień nazwę…"
-          }
-        }
-      }
-    },
-    "Renaming a speaker changes the name in the transcript at once. Notes already written change after you regenerate them." : {
-      "comment" : "Meeting window: hint under the speaker list",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Renaming a speaker changes the name in the transcript at once. Notes already written change after you regenerate them."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zmiana nazwy mówcy od razu zmienia ją w transkrypcie. Napisane już notatki zmienią się po ich ponownym wygenerowaniu."
           }
         }
       }
@@ -19567,6 +19783,24 @@
         }
       }
     },
+    "Shows where the name was heard" : {
+      "comment" : "Meeting window: hint of the heard-at link",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows where the name was heard"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje, gdzie padło imię"
+          }
+        }
+      }
+    },
     "Shrink Window" : {
       "comment" : "Command: makes the focused tile smaller",
       "extractionState" : "manual",
@@ -20085,6 +20319,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nazwa mówcy"
+          }
+        }
+      }
+    },
+    "Speaker names" : {
+      "comment" : "Settings → Meetings section title: the owner's name and where names come from",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speaker names"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imiona rozmówców"
           }
         }
       }
@@ -24571,6 +24823,24 @@
         }
       }
     },
+    "Two people with the same name" : {
+      "comment" : "Meeting window: hint of Keep Separate",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Two people with the same name"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dwie osoby o tym samym imieniu"
+          }
+        }
+      }
+    },
     "Type" : {
       "comment" : "Clipboard preview label",
       "extractionState" : "manual",
@@ -24603,6 +24873,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wpisz, jak termin ma być zapisany."
+          }
+        }
+      }
+    },
+    "Type the name, then press Return. Escape cancels." : {
+      "comment" : "Meeting window: hint of the speaker name field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type the name, then press Return. Escape cancels."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz imię i naciśnij Return. Esc anuluje."
           }
         }
       }
@@ -26047,6 +26335,24 @@
         }
       }
     },
+    "Works when notes are on." : {
+      "comment" : "Settings → Meetings: why From the conversation is inactive",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works when notes are on."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Działa, gdy notatki są włączone."
+          }
+        }
+      }
+    },
     "Workspace %lld" : {
       "comment" : "Window switcher: a workspace",
       "extractionState" : "manual",
@@ -26443,6 +26749,24 @@
         }
       }
     },
+    "Yes" : {
+      "comment" : "Meeting window: confirms a suggested speaker name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tak"
+          }
+        }
+      }
+    },
     "Yesterday" : {
       "comment" : "Explorer: group of yesterday's notes",
       "extractionState" : "manual",
@@ -26474,7 +26798,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To ja"
+            "value" : "Ja"
           }
         }
       }
@@ -27145,6 +27469,24 @@
         }
       }
     },
+    "heard at %@" : {
+      "comment" : "Meeting window: link to where a name was heard; the time",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "heard at %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "usłyszane w %@"
+          }
+        }
+      }
+    },
     "height" : {
       "comment" : "Layout editor: the height of a zone, in percent",
       "extractionState" : "manual",
@@ -27488,7 +27830,7 @@
       }
     },
     "today %@" : {
-      "comment" : "Inspector, History: the time of a version made today",
+      "comment" : "A time today: a version in the inspector's History, and a list row's accessibility label",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -27847,6 +28189,870 @@
         }
       }
     },
+    "Write Notes" : {
+      "comment" : "Preview: writes the notes of a meeting that has none",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write Notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napisz notatki"
+          }
+        }
+      }
+    },
+    "Your own notes and edits can’t be opened right now. Nothing was deleted." : {
+      "comment" : "Notes: strip when the key to notes.sqlite cannot be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own notes and edits can’t be opened right now. Nothing was deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoich notatek i zmian nie da się teraz otworzyć. Nic nie zostało usunięte."
+          }
+        }
+      }
+    },
+    "yesterday %@" : {
+      "comment" : "Row accessibility label: a time yesterday",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yesterday %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wczoraj %@"
+          }
+        }
+      }
+    },
+    "All notes" : {
+      "comment" : "Sidebar and list heading: every note",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wszystkie notatki"
+          }
+        }
+      }
+    },
+    "Dictation is off." : {
+      "comment" : "Explorer empty state of Dictations, off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation is off."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowanie jest wyłączone."
+          }
+        }
+      }
+    },
+    "Hold %@ in any app and speak. Your dictations appear here." : {
+      "comment" : "Explorer empty state of Dictations; the shortcut",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold %@ in any app and speak. Your dictations appear here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przytrzymaj %@ w dowolnej aplikacji i mów. Tu pojawią się Twoje dyktowania."
+          }
+        }
+      }
+    },
+    "Hold your dictation shortcut in any app and speak. Your dictations appear here." : {
+      "comment" : "Explorer empty state of Dictations, the shortcut is not known",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hold your dictation shortcut in any app and speak. Your dictations appear here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przytrzymaj skrót do dyktowania w dowolnej aplikacji i mów. Tu pojawią się Twoje dyktowania."
+          }
+        }
+      }
+    },
+    "Lintel can’t open your notes right now. Nothing was deleted." : {
+      "comment" : "Explorer: the notes cannot be opened",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel can’t open your notes right now. Nothing was deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie może teraz otworzyć Twoich notatek. Nic nie zostało usunięte."
+          }
+        }
+      }
+    },
+    "Lintel couldn’t read this note. Nothing was deleted." : {
+      "comment" : "Preview: the source did not answer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel couldn’t read this note. Nothing was deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie mógł odczytać tej notatki. Nic nie zostało usunięte."
+          }
+        }
+      }
+    },
+    "Lintel is writing the notes." : {
+      "comment" : "Preview: the notes are being written",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel is writing the notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel pisze notatki."
+          }
+        }
+      }
+    },
+    "Meetings are off." : {
+      "comment" : "Explorer empty state of Meetings, off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meetings are off."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotkania są wyłączone."
+          }
+        }
+      }
+    },
+    "Meetings you record appear here." : {
+      "comment" : "Explorer empty state of Meetings",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meetings you record appear here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się nagrane spotkania."
+          }
+        }
+      }
+    },
+    "My notes" : {
+      "comment" : "Preview: the tab with your own notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moje notatki"
+          }
+        }
+      }
+    },
+    "No notes match “%@” in Dictations." : {
+      "comment" : "Explorer: a search in the Dictations list found nothing; the query",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes match “%@” in Dictations."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak notatek dla „%@” w dyktowaniach."
+          }
+        }
+      }
+    },
+    "No notes match “%@” in Meetings." : {
+      "comment" : "Explorer: a search in the Meetings list found nothing; the query",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes match “%@” in Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak notatek dla „%@” w spotkaniach."
+          }
+        }
+      }
+    },
+    "Notes are off for this meeting." : {
+      "comment" : "Preview: no notes were written",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes are off for this meeting."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki są wyłączone dla tego spotkania."
+          }
+        }
+      }
+    },
+    "Notes are off for this meeting. For new meetings, turn on “Write notes after each meeting” in Settings → Meetings." : {
+      "comment" : "Preview: no notes were written and they cannot be written from here",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes are off for this meeting. For new meetings, turn on “Write notes after each meeting” in Settings → Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki są wyłączone dla tego spotkania. Dla nowych spotkań włącz „Pisz notatki po każdym spotkaniu” w Ustawieniach → Spotkania."
+          }
+        }
+      }
+    },
+    "Notes not written" : {
+      "comment" : "Explorer row: the notes could not be written",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes not written"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki nie powstały"
+          }
+        }
+      }
+    },
+    "Now" : {
+      "comment" : "Explorer row: the meeting being recorded",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teraz"
+          }
+        }
+      }
+    },
+    "Open the note to write them." : {
+      "comment" : "Preview: where My notes can be written",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the note to write them."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz notatkę, aby je napisać."
+          }
+        }
+      }
+    },
+    "Search All Notes" : {
+      "comment" : "Explorer: a search in one collection found nothing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search All Notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukaj we wszystkich notatkach"
+          }
+        }
+      }
+    },
+    "Search meetings" : {
+      "comment" : "Explorer: placeholder of the search field in the Meetings list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search meetings"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukaj spotkań"
+          }
+        }
+      }
+    },
+    "Select a note to read it here." : {
+      "comment" : "Preview: nothing is selected",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select a note to read it here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz notatkę, aby przeczytać ją tutaj."
+          }
+        }
+      }
+    },
+    "Shows the note. Return opens it." : {
+      "comment" : "Explorer row: accessibility hint",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the note. Return opens it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokazuje notatkę. Return otwiera ją."
+          }
+        }
+      }
+    },
+    "This note is no longer there." : {
+      "comment" : "Preview: the note was removed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This note is no longer there."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tej notatki już nie ma."
+          }
+        }
+      }
+    },
+    "Turn on dictation in Settings." : {
+      "comment" : "Explorer empty state: dictation is switched off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on dictation in Settings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz dyktowanie w Ustawieniach."
+          }
+        }
+      }
+    },
+    "Turn on meetings in Settings." : {
+      "comment" : "Explorer empty state: meetings are off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on meetings in Settings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz spotkania w Ustawieniach."
+          }
+        }
+      }
+    },
+    "Turn on meetings or dictation in Settings." : {
+      "comment" : "Explorer empty state: both recording features are off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on meetings or dictation in Settings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz spotkania lub dyktowanie w Ustawieniach."
+          }
+        }
+      }
+    },
+    "Waiting for a download" : {
+      "comment" : "Explorer row: the notes need something to download first",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for a download"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na pobranie"
+          }
+        }
+      }
+    },
+    "Your notes will appear here." : {
+      "comment" : "Explorer empty state, everything is off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your notes will appear here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje notatki."
+          }
+        }
+      }
+    },
+    "Your notes will appear here. Hold %@ to dictate in any app." : {
+      "comment" : "Explorer empty state of All notes while meetings are off; the shortcut",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your notes will appear here. Hold %@ to dictate in any app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje notatki. Przytrzymaj %@, by dyktować w dowolnej aplikacji."
+          }
+        }
+      }
+    },
+    "Your notes will appear here. Hold your dictation shortcut to dictate in any app." : {
+      "comment" : "Explorer empty state of All notes while meetings are off, no shortcut known",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your notes will appear here. Hold your dictation shortcut to dictate in any app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje notatki. Przytrzymaj skrót do dyktowania, by dyktować w dowolnej aplikacji."
+          }
+        }
+      }
+    },
+    "Your notes will appear here. Record a meeting and Lintel writes the notes." : {
+      "comment" : "Explorer empty state of All notes while dictation is off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your notes will appear here. Record a meeting and Lintel writes the notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje notatki. Nagraj spotkanie, a Lintel napisze notatki."
+          }
+        }
+      }
+    },
+    "Your notes will appear here. Record a meeting and Lintel writes the notes. Or hold %@ to dictate in any app." : {
+      "comment" : "Explorer empty state of All notes; the dictation shortcut",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your notes will appear here. Record a meeting and Lintel writes the notes. Or hold %@ to dictate in any app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje notatki. Nagraj spotkanie, a Lintel napisze notatki. Albo przytrzymaj %@, by dyktować w dowolnej aplikacji."
+          }
+        }
+      }
+    },
+    "Your notes will appear here. Record a meeting and Lintel writes the notes. Or hold your dictation shortcut to dictate in any app." : {
+      "comment" : "Explorer empty state of All notes, the shortcut is not known",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your notes will appear here. Record a meeting and Lintel writes the notes. Or hold your dictation shortcut to dictate in any app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje notatki. Nagraj spotkanie, a Lintel napisze notatki. Albo przytrzymaj skrót do dyktowania, by dyktować w dowolnej aplikacji."
+          }
+        }
+      }
+    },
+    "Your own notes about this meeting will appear here." : {
+      "comment" : "Preview: the My notes tab, nothing written yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own notes about this meeting will appear here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się Twoje własne notatki z tego spotkania."
+          }
+        }
+      }
+    },
+    "%lld tasks" : {
+      "comment" : "Explorer row: how many tasks the notes carry",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tasks"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zadanie"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zadania"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zadań"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zadania"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld words" : {
+      "comment" : "Explorer row: the length of a dictation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld word"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld words"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld słowo"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld słowa"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld słów"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld słowa"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld meetings" : {
+      "comment" : "Notes status bar: how many meetings the list holds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld meeting"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld meetings"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld spotkanie"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld spotkania"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld spotkań"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld spotkania"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Lintel couldn’t write the notes for this meeting. The recording and transcript are safe. Try again, or read the transcript." : {
+      "comment" : "Preview: the notes failed and can be written again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel couldn’t write the notes for this meeting. The recording and transcript are safe. Try again, or read the transcript."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie zdołał napisać notatek z tego spotkania. Nagranie i transkrypcja są bezpieczne. Spróbuj ponownie albo przeczytaj transkrypcję."
+          }
+        }
+      }
+    },
+    "Lintel couldn’t write the notes for this meeting. The recording and transcript are safe. You can read the transcript." : {
+      "comment" : "Preview: the notes failed and cannot be written from here",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel couldn’t write the notes for this meeting. The recording and transcript are safe. You can read the transcript."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie zdołał napisać notatek z tego spotkania. Nagranie i transkrypcja są bezpieczne. Możesz przeczytać transkrypcję."
+          }
+        }
+      }
+    },
+    "Notes are written once Lintel has downloaded what it needs." : {
+      "comment" : "Preview: the notes wait for a download",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes are written once Lintel has downloaded what it needs."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki powstaną, gdy Lintel pobierze to, czego potrzebuje."
+          }
+        }
+      }
+    },
     "Drag Lintel into the list, then turn on its switch." : {
       "comment" : "Floating helper next to the System Settings list: drag the app's icon into the list",
       "extractionState" : "manual",
@@ -27897,6 +29103,834 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pokaż w Finderze"
+          }
+        }
+      }
+    },
+    "Tidy up with" : {
+      "comment" : "Settings → Dictation: the row that says where the tidying runs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidy up with"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porządkuj za pomocą"
+          }
+        }
+      }
+    },
+    "This Mac" : {
+      "comment" : "Settings → Dictation, Tidy up with: the built-in model on this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym Macu"
+          }
+        }
+      }
+    },
+    "Add a provider…" : {
+      "comment" : "Settings → Dictation, Tidy up with: the row for a provider that is not set up",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a provider…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj dostawcę…"
+          }
+        }
+      }
+    },
+    "Text you dictate is sent to **%@** through your %@. Audio stays on this Mac." : {
+      "comment" : "Settings → Dictation, next to the choice of an AI provider: what leaves the Mac for the tidying. Audio never does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text you dictate is sent to **%@** through your %@. Audio stays on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowany tekst jest wysyłany do **%@** przez Twoje %@. Dźwięk zostaje na tym Macu."
+          }
+        }
+      }
+    },
+    "Text you dictate is sent to %@ through your %@. Audio stays on this Mac." : {
+      "comment" : "Settings → Dictation: VoiceOver text of the sentence about what is sent to the AI provider",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text you dictate is sent to %@ through your %@. Audio stays on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowany tekst jest wysyłany do %@ przez Twoje %@. Dźwięk zostaje na tym Macu."
+          }
+        }
+      }
+    },
+    "Checking %@…" : {
+      "comment" : "Settings → Dictation: the AI provider is being checked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking %@…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdzam %@…"
+          }
+        }
+      }
+    },
+    "%@ isn’t installed. Install it, then check again." : {
+      "comment" : "Settings → Dictation: the AI provider's command-line tool is not found",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t installed. Install it, then check again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nie jest zainstalowany. Zainstaluj go i sprawdź ponownie."
+          }
+        }
+      }
+    },
+    "%@ isn’t signed in. In Terminal, run: claude auth login" : {
+      "comment" : "Settings → Dictation: the AI provider is installed but signed out",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ isn’t signed in. In Terminal, run: claude auth login"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nie jest zalogowany. W Terminalu uruchom: claude auth login"
+          }
+        }
+      }
+    },
+    "This %@ is too old. Update it, then check again." : {
+      "comment" : "Settings → Dictation: the AI provider's tool is older than Lintel supports",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This %@ is too old. Update it, then check again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %@ jest zbyt stare. Zaktualizuj je i sprawdź ponownie."
+          }
+        }
+      }
+    },
+    "This %@ is newer than this Lintel supports. Update Lintel." : {
+      "comment" : "Settings → Dictation: the AI provider's tool is newer than Lintel was checked with",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This %@ is newer than this Lintel supports. Update Lintel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To %@ jest nowsze, niż obsługuje ten Lintel. Zaktualizuj Lintel."
+          }
+        }
+      }
+    },
+    "Slower and uses more of your %@ limit. A late answer is pasted as spoken." : {
+      "comment" : "Settings → Dictation: note under a heavier AI model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slower and uses more of your %@ limit. A late answer is pasted as spoken."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wolniejszy i zużywa więcej limitu %@. Spóźniona odpowiedź zostaje wklejona bez porządkowania."
+          }
+        }
+      }
+    },
+    "%@ is used for Full. Standard runs on this Mac." : {
+      "comment" : "Settings → Dictation: the provider serves Full only; Standard runs on the built-in model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is used for Full. Standard runs on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ porządkuje na poziomie Pełnym. Standardowe działa na tym Macu."
+          }
+        }
+      }
+    },
+    "%@ is used for Full. Standard runs on your server." : {
+      "comment" : "Settings → Dictation: the provider serves Full only; Standard runs on the user's server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is used for Full. Standard runs on your server."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ porządkuje na poziomie Pełnym. Standardowe działa na Twoim serwerze."
+          }
+        }
+      }
+    },
+    "%@ is used for Full. Standard pastes your text untidied." : {
+      "comment" : "Settings → Dictation: the provider serves Full only; Standard has nothing to run on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is used for Full. Standard pastes your text untidied."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ porządkuje na poziomie Pełnym. Standardowe wkleja tekst bez porządkowania."
+          }
+        }
+      }
+    },
+    "%@ is used for Standard. Full runs on this Mac." : {
+      "comment" : "Settings → Dictation: the provider serves Standard only; Full runs on the built-in model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is used for Standard. Full runs on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ porządkuje na poziomie Standardowym. Pełne działa na tym Macu."
+          }
+        }
+      }
+    },
+    "%@ is used for Standard. Full runs on your server." : {
+      "comment" : "Settings → Dictation: the provider serves Standard only; Full runs on the user's server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is used for Standard. Full runs on your server."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ porządkuje na poziomie Standardowym. Pełne działa na Twoim serwerze."
+          }
+        }
+      }
+    },
+    "%@ is used for Standard. Full pastes your text untidied." : {
+      "comment" : "Settings → Dictation: the provider serves Standard only; Full has nothing to run on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is used for Standard. Full pastes your text untidied."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ porządkuje na poziomie Standardowym. Pełne wkleja tekst bez porządkowania."
+          }
+        }
+      }
+    },
+    "%@ too slow, pasted as spoken" : {
+      "comment" : "Dictation HUD when the provider was not back in time and the raw text was pasted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ too slow, pasted as spoken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ za wolny, wklejono bez porządkowania"
+          }
+        }
+      }
+    },
+    "%@ is signed out, pasted as spoken" : {
+      "comment" : "Dictation HUD when the provider is signed out and the raw text was pasted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is signed out, pasted as spoken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wylogowany, wklejono bez porządkowania"
+          }
+        }
+      }
+    },
+    "%@ limit reached, pasted as spoken" : {
+      "comment" : "Dictation HUD when the provider's usage limit is reached and the raw text was pasted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ limit reached, pasted as spoken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit %@, wklejono bez porządkowania"
+          }
+        }
+      }
+    },
+    "No network for %@, pasted as spoken" : {
+      "comment" : "Dictation HUD when the provider cannot be reached and the raw text was pasted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No network for %@, pasted as spoken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak sieci dla %@, wklejono bez porządkowania"
+          }
+        }
+      }
+    },
+    "%@ unavailable, pasted as spoken" : {
+      "comment" : "Dictation HUD when the provider cannot be used and the raw text was pasted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unavailable, pasted as spoken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ niedostępny, wklejono bez porządkowania"
+          }
+        }
+      }
+    },
+    "Built-in model fixes punctuation and filler words." : {
+      "comment" : "Settings → Dictation: help under Clean up text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in model fixes punctuation and filler words."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wbudowany model poprawia interpunkcję i wtręty."
+          }
+        }
+      }
+    },
+    "Clean up text" : {
+      "comment" : "Settings → Dictation: switch that formats the text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clean up text"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poprawiaj tekst"
+          }
+        }
+      }
+    },
+    "Get Whisper to transcribe %@" : {
+      "comment" : "Settings → Meetings and Dictation banner detail: a listed language needs the Whisper model, which is not installed; the argument is the language's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Get Whisper to transcribe %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobierz Whisper, aby transkrybować %@"
+          }
+        }
+      }
+    },
+    "Your server on this Mac fixes punctuation and filler words." : {
+      "comment" : "Settings → Dictation: help under Clean up text when the user's server formats",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your server on this Mac fixes punctuation and filler words."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twój serwer na tym Macu poprawia interpunkcję i wtręty."
+          }
+        }
+      }
+    },
+    "Languages" : {
+      "comment" : "Settings row and sheet title: the languages the user speaks, shared by voice features",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Languages"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Języki"
+          }
+        }
+      }
+    },
+    "speechLanguages.edit" : {
+      "comment" : "Settings Languages row: opens the languages sheet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień…"
+          }
+        }
+      }
+    },
+    "Edit Languages" : {
+      "comment" : "Settings Languages row: spoken name of the button that opens the languages sheet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Languages"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień języki"
+          }
+        }
+      }
+    },
+    "Shared by Dictation and Meetings." : {
+      "comment" : "Settings Languages row: the same list is used by both voice features",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared by Dictation and Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wspólne dla dyktowania i spotkań."
+          }
+        }
+      }
+    },
+    "Automatic · %@" : {
+      "comment" : "Settings Languages row: automatic detection and the listed languages, e.g. Polish, English",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic · %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatycznie · %@"
+          }
+        }
+      }
+    },
+    "Always %@" : {
+      "comment" : "Settings Languages row: every recording is in this one language, e.g. Always Polish",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze %@"
+          }
+        }
+      }
+    },
+    "Automatic (recommended)" : {
+      "comment" : "Languages sheet: mode in which Lintel recognises the language itself",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic (recommended)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatycznie (zalecane)"
+          }
+        }
+      }
+    },
+    "Lintel recognises the language by itself. The list helps with short phrases." : {
+      "comment" : "Languages sheet: explanation under Automatic (recommended)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel recognises the language by itself. The list helps with short phrases."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel sam rozpoznaje język. Lista pomaga przy krótkich wypowiedziach."
+          }
+        }
+      }
+    },
+    "Always one language" : {
+      "comment" : "Languages sheet: mode in which every recording uses the one chosen language",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Always one language"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zawsze jeden język"
+          }
+        }
+      }
+    },
+    "How Lintel picks the language" : {
+      "comment" : "Languages sheet: spoken name of the Automatic / Always one choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How Lintel picks the language"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jak Lintel wybiera język"
+          }
+        }
+      }
+    },
+    "Languages I speak" : {
+      "comment" : "Languages sheet: heading of the ordered list of the user's languages",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Languages I speak"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Języki, którymi mówię"
+          }
+        }
+      }
+    },
+    "Add Language…" : {
+      "comment" : "Languages sheet: button that opens the searchable list of languages",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Language…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj język…"
+          }
+        }
+      }
+    },
+    "Search Languages" : {
+      "comment" : "Languages sheet: placeholder of the search field in Add Language",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Languages"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukaj języków"
+          }
+        }
+      }
+    },
+    "No languages found." : {
+      "comment" : "Languages sheet: the search in Add Language matches nothing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No languages found."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie znaleziono języków."
+          }
+        }
+      }
+    },
+    "Needs the Whisper model." : {
+      "comment" : "Languages sheet: under a language the standard speech model cannot write",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs the Whisper model."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wymaga modelu Whisper."
+          }
+        }
+      }
+    },
+    "Drag to change the order." : {
+      "comment" : "Languages sheet: spoken hint on a listed language",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag to change the order."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przeciągnij, aby zmienić kolejność."
+          }
+        }
+      }
+    },
+    "With this list, meetings use the Whisper model. It is slower than the standard one." : {
+      "comment" : "Languages sheet: note above Done when a listed language needs the Whisper model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With this list, meetings use the Whisper model. It is slower than the standard one."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przy tej liście spotkania używają modelu Whisper. Jest wolniejszy niż standardowy."
+          }
+        }
+      }
+    },
+    "With this language, meetings use the Whisper model. It is slower than the standard one." : {
+      "comment" : "Languages sheet: note above Done when the one pinned language needs the Whisper model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With this language, meetings use the Whisper model. It is slower than the standard one."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przy tym języku spotkania używają modelu Whisper. Jest wolniejszy niż standardowy."
+          }
+        }
+      }
+    },
+    "From your Mac’s languages." : {
+      "comment" : "Languages sheet: the list comes from the languages set in macOS, nothing was chosen yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From your Mac’s languages."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Z języków Twojego Maca."
+          }
+        }
+      }
+    },
+    "You can list up to 10 languages." : {
+      "comment" : "Languages sheet: Add Language is disabled because the list is full",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can list up to 10 languages."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Możesz dodać najwyżej 10 języków."
           }
         }
       }
