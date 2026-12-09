@@ -30,6 +30,7 @@ public final class MeetingsPlugin: LintelPlugin {
     let settings: MeetingsSettings
     #if DEBUG
     private var qaHUD: MeetingHUDQA?
+    private var qaSpeakers: MeetingSpeakersQA?
     #endif
     let library: MeetingsLibrary
     /// True while a session records or processes; the session owner (step 1.10) calls `begin()` / `end()`.
@@ -69,6 +70,9 @@ public final class MeetingsPlugin: LintelPlugin {
     /// Where app activations are posted (tests use their own centre).
     var appActivationCenter: NotificationCenter = .default
     private var activationObserver: AppActivationObserver?
+    /// Listens to the shared "Languages I speak" while active: a change may switch the engine of the next
+    /// recording, so the banner and `modelUsage` are read again.
+    private var languageChanges: Task<Void, Never>?
 
     /// The shell builds the plugin from its type; `MeetingsSystem.standard` is `live` in the app.
     public convenience init(context: PluginContext) {
@@ -192,6 +196,17 @@ public final class MeetingsPlugin: LintelPlugin {
         }
         #endif
         await library.openInBackground()
+        #if DEBUG
+        // `--qa-setting plugins.meetings.qaSpeakerNames=<state>`: a fixture meeting's window (docs/qa.md).
+        if let name = context.settings.string(MeetingSpeakersQA.settingName) {
+            let speakers = MeetingSpeakersQA()
+            if await speakers.show(named: name, library: library, pasteboard: context.pasteboard) {
+                qaSpeakers = speakers
+            } else {
+                context.logger.error("Unknown qaSpeakerNames state or no library")
+            }
+        }
+        #endif
         await notes.start()
         let detector = makeDetector()
         let workspace = context.workspace
@@ -227,6 +242,12 @@ public final class MeetingsPlugin: LintelPlugin {
         activationObserver = AppActivationObserver(center: appActivationCenter) {
             Task { await model.refreshStatus() }
         }
+        let languages = context.speechLanguages.changes
+        let resultsChanged = context.resultsChanged
+        languageChanges?.cancel()
+        languageChanges = Task {
+            for await _ in languages { resultsChanged() }
+        }
     }
 
     /// Switches the plugin off. A recording in progress is finished first, for at most the controller's
@@ -238,12 +259,18 @@ public final class MeetingsPlugin: LintelPlugin {
         // The streams end when this method returns (the `defer` runs last), after the library is closed or
         // handed to a lingering session; a read that starts before that may still answer, a later one throws.
         defer { noteChanges.finishAll() }
+        #if DEBUG
+        qaSpeakers?.close()
+        qaSpeakers = nil
+        #endif
         // The window's recording ends with the plugin: `.idle` and finished streams, and a `start()` still
         // waiting for the HUD is answered. The `defer` runs last, so `shutDown()` below (which hides the HUD and
         // so answers a `start()` of an attempt that never registered) always comes first.
         defer { liveRecorderAdapter.detach() }
         activationObserver?.stop()
         activationObserver = nil
+        languageChanges?.cancel()
+        languageChanges = nil
         stopDetector()
         // A running notes job is cancelled and puts its status back before the library can close.
         await notes.shutDown()

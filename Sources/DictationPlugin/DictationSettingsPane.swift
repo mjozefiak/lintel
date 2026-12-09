@@ -1,4 +1,5 @@
 import LintelKit
+import LintelSpeech
 import LintelUI
 import SwiftUI
 
@@ -107,18 +108,12 @@ struct DictationPaneContent: View {
                 UseDownloadedModelButton { model.useDownloadedModel() }
             }
         }
-        if model.usesPinnedLanguage {
-            // Whisper listens for one language; Parakeet needs no choice (the prototype's automatic row is dropped).
-            MenuPicker(selection: $model.speechLanguage) {
-                Text("Polish", comment: "Dictation language choice").font(textSize.font(.body)).tag("pl")
-                Text("English", comment: "Dictation language choice").font(textSize.font(.body)).tag("en")
-            } label: {
-                label(
-                    Text("Language", comment: "Dictation settings label of the pinned language"),
-                    help: Text(
-                        "Whisper listens for the language you choose.",
-                        comment: "Settings → Dictation: help under the language of the Whisper model"))
-            }
+        // Shared with Meetings (spec 2026-11-23-automatic-language-detection): for every model, not only Whisper.
+        SpeechLanguagesSetting(
+            settings: model.speechLanguages, options: DictationSettingsModel.speechLanguageOptions,
+            whisperInstalled: model.whisperInstalled
+        ) {
+            openModels(ModelCatalog.whisperLargeV3Turbo.id)
         }
         TidyUpRow(
             choice: $formatting.choice, choices: formatting.choices, showsSmallModelHint: formatting.showsSmallModelHint
@@ -130,20 +125,10 @@ struct DictationPaneContent: View {
     }
 
     @ViewBuilder private var cleanupRows: some View {
-        if formatting.offersBuiltIn {
-            MenuPicker(selection: $formatting.source) {
-                Text("Built-in (Lintel)", comment: "Dictation settings choice of the built-in formatting model")
-                    .font(textSize.font(.body))
-                    .tag(DictationSettings.LLMSource.builtIn)
-                Text("My server", comment: "Dictation settings choice of the user's formatting server")
-                    .font(textSize.font(.body))
-                    .tag(DictationSettings.LLMSource.server)
-            } label: {
-                Text("Run on", comment: "Dictation settings label of the formatting source")
-                    .font(textSize.font(.body))
-            }
-        }
-        if formatting.isBuiltIn {
+        TidySourceRows(formatting: formatting)
+        if formatting.isProvider {
+            // Claude has its own rows (the model, what is sent, the status), drawn by `TidySourceRows`.
+        } else if formatting.isBuiltIn {
             MenuPicker(
                 selection: Binding(
                     get: { formatting.builtInModel.id }, set: { formatting.chooseBuiltInModel($0) }),
