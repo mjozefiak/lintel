@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Runs MeetingEvalTests in a release build and prints the path of the JSON it wrote.
 # Usage: run.sh --audio <wav> --out <dir> --name <n> --engine <parakeet-ultra|whisper-large-v3-turbo>
-#               --language <pl|en> --speech-folder <dir> [--notes-model <gguf>] [--diarization-folder <dir>] [--speaker-names <json>] [--allow-dirty]
+#               --language <pl|en|auto> --speech-folder <dir> [--notes-model <gguf>] [--diarization-folder <dir>] [--speaker-names <json>] [--allow-dirty]
+#               with --language auto: [--languages pl,en] [--whisper-folder <dir>] [--no-repair]
+#               (automatic language as the app records it, then the language repair with Whisper when
+#               --whisper-folder is given, else with Parakeet; compare runs with diff_segments.py)
 #        run.sh --transcript <result.json> --out <dir> --name <n> [notes options]   (replay: no audio, no ASR, no diarization)
 # Notes options: --notes-model <gguf> (quote track), or --notes-pipeline whole [--provider-model <alias>]
 #   [--llama-url http://127.0.0.1:<port> [--llama-budget <tokens>]] [--generations <n>] (provider track, see README);
@@ -20,10 +23,12 @@ die() { printf 'run.sh: %s\n' "$1" >&2; exit "${2:-2}"; }
 
 audio="" out="" name="" engine="" language="" speech="" notes="" diar="" names="" allow_dirty=0
 transcript="" pipeline="" provider="" llama="" budget="" generations="" dump=""
+languages="" whisper="" norepair=""
 names_on="" known="" skip_notes=""
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == "--allow-dirty" ]]; then allow_dirty=1; shift; continue; fi
   if [[ "$1" == "--dump-rejections" ]]; then dump=1; shift; continue; fi
+  if [[ "$1" == "--no-repair" ]]; then norepair=1; shift; continue; fi
   if [[ "$1" == "--names" ]]; then names_on=1; shift; continue; fi
   if [[ "$1" == "--skip-notes" ]]; then skip_notes=1; shift; continue; fi
   [[ $# -ge 2 ]] || die "missing value for $1"
@@ -44,6 +49,8 @@ while [[ $# -gt 0 ]]; do
     --llama-budget) budget="$2" ;;
     --generations) generations="$2" ;;
     --known-names) known="$2" ;;
+    --languages) languages="$2" ;;
+    --whisper-folder) whisper="$2" ;;
     *) die "unknown argument: $1" ;;
   esac
   shift 2
@@ -61,8 +68,11 @@ else
   [[ -f "$audio" ]] || die "audio file not found: $audio"
   [[ -d "$speech" ]] || die "speech folder not found: $speech"
   case "$engine" in parakeet-ultra | whisper-large-v3-turbo) ;; *) die "bad engine: $engine" ;; esac
-  case "$language" in pl | en) ;; *) die "bad language: $language" ;; esac
+  case "$language" in pl | en | auto) ;; *) die "bad language: $language" ;; esac
 fi
+[[ -z "$languages$whisper$norepair" || "$language" == "auto" ]] || die "--languages, --whisper-folder and --no-repair need --language auto"
+[[ -z "$languages" || "$languages" =~ ^[a-z]{2,3}(,[a-z]{2,3})*$ ]] || die "bad --languages: $languages"
+[[ -z "$whisper" || -d "$whisper" ]] || die "whisper folder not found: $whisper"
 case "$pipeline" in "" | map | whole) ;; *) die "bad --notes-pipeline: $pipeline" ;; esac
 [[ "$pipeline" != "whole" || -z "$notes" || -n "$llama" ]] || die "--notes-model is for the quote track; the provider track takes --provider-model or --llama-url"
 [[ -z "$llama$provider$budget$generations" || "$pipeline" == "whole" ]] || die "--provider-model, --llama-url, --llama-budget and --generations need --notes-pipeline whole"
@@ -85,6 +95,7 @@ out="$(abs "$out")"
 [[ -z "$speech" ]] || speech="$(abs "$speech")"
 [[ -z "$notes" ]] || notes="$(cd "$(dirname "$notes")" && pwd)/$(basename "$notes")"
 [[ -z "$diar" ]] || diar="$(abs "$diar")"
+[[ -z "$whisper" ]] || whisper="$(abs "$whisper")"
 [[ -z "$names" ]] || names="$(cd "$(dirname "$names")" && pwd)/$(basename "$names")"
 [[ -z "$known" ]] || known="$(cd "$(dirname "$known")" && pwd)/$(basename "$known")"
 
@@ -132,6 +143,9 @@ env ${audio:+LINTEL_MEETING_EVAL_AUDIO="$audio"} \
   LINTEL_MEETING_EVAL_NAME="$name" \
   ${engine:+LINTEL_MEETING_EVAL_ENGINE="$engine"} \
   ${language:+LINTEL_MEETING_EVAL_LANGUAGE="$language"} \
+  ${languages:+LINTEL_MEETING_EVAL_LANGUAGES="$languages"} \
+  ${whisper:+LINTEL_MEETING_EVAL_WHISPER_FOLDER="$whisper"} \
+  ${norepair:+LINTEL_MEETING_EVAL_REPAIR=0} \
   ${speech:+LINTEL_MEETING_EVAL_SPEECH_FOLDER="$speech"} \
   LINTEL_MEETING_EVAL_CODE_VERSION="$version" \
   ${pipeline:+LINTEL_MEETING_EVAL_NOTES_PIPELINE="$pipeline"} \
