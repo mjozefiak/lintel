@@ -675,6 +675,36 @@
       "sha256" : "68141f8e5e5ceb5d55c5d68f8e3428185e7f1ab7a09a8179890557cb608c2f55",
       "width" : 1360
     },
+    "meetings.notes-provider\/local-model-downloading@dark-m-en.png" : {
+      "height" : 360,
+      "sha256" : "6966f54700a2e54e8ad490e11c6bea4545aaee22d695409ba2b7553cf4cd5dac",
+      "width" : 1360
+    },
+    "meetings.notes-provider\/local-model-downloading@light-m-en.png" : {
+      "height" : 360,
+      "sha256" : "9659d4f44dbd97a35467ef7998bf53dd173fa7096647b6822e9c45a6d6e4335d",
+      "width" : 1360
+    },
+    "meetings.notes-provider\/local-model-downloading@light-xl-pl.png" : {
+      "height" : 440,
+      "sha256" : "5b5522fe9b30e9f445d50d02963e87927b6809d3faf6f5150f7b03cb41802fc7",
+      "width" : 1360
+    },
+    "meetings.notes-provider\/local-model-missing@dark-m-en.png" : {
+      "height" : 360,
+      "sha256" : "8cba5ce331ae0f8690fcb52c9a600d71fc35c3cf9392509d0352bbed7696b3bd",
+      "width" : 1360
+    },
+    "meetings.notes-provider\/local-model-missing@light-m-en.png" : {
+      "height" : 360,
+      "sha256" : "1573a2023ee5d3fdf8860e8767be0f915cd228bfcfa0be4789d1fecde5f4dc2e",
+      "width" : 1360
+    },
+    "meetings.notes-provider\/local-model-missing@light-xl-pl.png" : {
+      "height" : 440,
+      "sha256" : "c2586892d24a8eb244e09f3d601133621c91266e00aab3b5a880891a19a25cec",
+      "width" : 1360
+    },
     "meetings.notes-provider\/local-notes-off@dark-m-en.png" : {
       "height" : 80,
       "sha256" : "5b9816677b3a74f969ffe44fd897da30ec0f0f187a8270fd81420502a55919f8",
@@ -869,6 +899,66 @@
       "height" : 792,
       "sha256" : "ad9cfb99473f7c198c9a9087dff6eda0ef9370dd3d9c9e158fbd0affed13e634",
       "width" : 1360
+    },
+    "onboarding.permission-helper\/allowed@dark-m-en.png" : {
+      "height" : 168,
+      "sha256" : "610e8baed81c4a9d6193b1f8d337517f96b4dde0e571106ebb320cf0095707b4",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/allowed@light-m-en.png" : {
+      "height" : 168,
+      "sha256" : "21eb07f1c1ffec75fbbeb3fbf623546bdfb80c1682e6b4d8d9ff92b993761633",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/allowed@light-xl-pl.png" : {
+      "height" : 176,
+      "sha256" : "7ced22dd0345d7d3a61997f7249acbe17af3e578e93e138bc39a110bfa3b6764",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/beside-lintel@dark-m-en.png" : {
+      "height" : 380,
+      "sha256" : "358c68ea6d066bcff359090b95dc57e42606f0905d0bc0bbc3e83143747b9d28",
+      "width" : 1160
+    },
+    "onboarding.permission-helper\/beside-lintel@light-m-en.png" : {
+      "height" : 380,
+      "sha256" : "75ca8574b6f9aa1819325edd462bd1b8b8af099b3b20b5ff965122238ffd94b9",
+      "width" : 1160
+    },
+    "onboarding.permission-helper\/beside-lintel@light-xl-pl.png" : {
+      "height" : 380,
+      "sha256" : "8f965887fc83624fbd37178040a8e37dca57048ad2d65f5dae2b6404b1006bf8",
+      "width" : 1160
+    },
+    "onboarding.permission-helper\/drag-tile@dark-m-en.png" : {
+      "height" : 308,
+      "sha256" : "a6cb79c8d17eff8116ea77eeb0235f9c5ecb3ddd1af727429eed8ec9172069dd",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/drag-tile@light-m-en.png" : {
+      "height" : 308,
+      "sha256" : "b09992d33e1ddaa3f25ddc878fe715efe6bdac8c8f504241a3135b312cf50582",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/drag-tile@light-xl-pl.png" : {
+      "height" : 316,
+      "sha256" : "e61b1a41900ea4a68de5244d9409f5a1ef1861070c23c1e768867724a94ea75c",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/turn-on-switch@dark-m-en.png" : {
+      "height" : 236,
+      "sha256" : "413ecf64f8dbe270c7d41d0c0276ff5895227444611cf82cb318686cffc1b9ba",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/turn-on-switch@light-m-en.png" : {
+      "height" : 236,
+      "sha256" : "d5a46f8c59dff13448ef4bf5177c68f944f7224dfb1eb7e8db1386060b7e2417",
+      "width" : 680
+    },
+    "onboarding.permission-helper\/turn-on-switch@light-xl-pl.png" : {
+      "height" : 294,
+      "sha256" : "a07efd56a0a40ffffaa6a63e1a211e9051140dfc3791ec847c584efba90ca106",
+      "width" : 680
     },
     "ui.pill\/increased-contrast-message@dark-m-en.png" : {
       "height" : 64,
@@ -1402,7 +1492,7 @@
     "scale" : 2,
     "xcode" : "Xcode 27.2 Build version 27B52 "
   },
-  "recordRun" : "45981011703",
+  "recordRun" : "45895471961",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001
