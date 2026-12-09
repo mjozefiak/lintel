@@ -157,6 +157,12 @@ public struct PluginContext: Sendable {
     /// "Also delete kept copies"; `ownerErased` is true after Erase Data. Returns `false` when something could not
     /// be deleted. Added with the Notes workspace; the default deletes nothing and returns `true`.
     public let deleteKeptNoteCopies: @MainActor @Sendable (_ owner: PluginID, _ ownerErased: Bool) async -> Bool
+    /// The Recently deleted of the ACTIVE plugins' stores that are not note sources (`TrashSource`), for the
+    /// Recently deleted view and the shell's counts. Added with the notes explorer; the default has none.
+    public let trashSources: @MainActor @Sendable () -> [any TrashSource]
+    /// The first active plugin's live recording (`LiveRecorder`), for the Notes section's Record button. The shell
+    /// logs a second one once. Added with the notes explorer; the default has none.
+    public let liveRecorder: @MainActor @Sendable () -> (any LiveRecorder)?
     /// The languages the user speaks, one setting shared by Dictation and Meetings (spec
     /// `2026-11-23-automatic-language-detection`). Added with automatic language detection; the default is
     /// `FixedSpeechLanguageSettings(.automatic, ["en"])`.
@@ -199,6 +205,8 @@ public struct PluginContext: Sendable {
         deleteKeptNoteCopies: @escaping @MainActor @Sendable (_ owner: PluginID, _ ownerErased: Bool) async -> Bool = {
             _, _ in true
         },
+        trashSources: @escaping @MainActor @Sendable () -> [any TrashSource] = { [] },
+        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil },
         speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings(.automatic, ["en"])
     ) {
         self.storageDirectory = storageDirectory
@@ -231,6 +239,8 @@ public struct PluginContext: Sendable {
         self.openNote = openNote
         self.keptNoteCopies = keptNoteCopies
         self.deleteKeptNoteCopies = deleteKeptNoteCopies
+        self.trashSources = trashSources
+        self.liveRecorder = liveRecorder
         self.speechLanguages = speechLanguages
     }
 }

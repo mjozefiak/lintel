@@ -22,7 +22,8 @@ struct MeetingsRuntime: Sendable {
         MicrophoneCapture(deviceUID: $0, deviceName: $1)
     }
     var makeSystemAudio: @Sendable () -> any AudioInput = { SystemAudioSource(backend: CoreAudioProcessTapBackend()) }
-    /// The default input as a log line, read when the microphone does not start.
+    /// The default input as a log line, read when the microphone does not start; its name and UID are hashed
+    /// (issue #269, `InputDeviceInfo.logDescription`).
     var inputDiagnostics: @Sendable () -> String = { DefaultInputObserver.diagnostics() }
     /// Yields when the system's default input changes while recording.
     var defaultInputChanges: (@Sendable () -> AsyncStream<Void>)? = { DefaultInputObserver.changes() }
@@ -31,11 +32,29 @@ struct MeetingsRuntime: Sendable {
     var locateSpeech: @Sendable (ModelPackage, URL?) async -> ModelLocation
     /// Whether the session starts the microphone again when it stops (off in a `--qa` run, whose track never ends).
     var retriesMicrophone = true
+    /// One engine per recording, fixed to the model the recording started with: a change in Settings during the
+    /// meeting applies to the next one. A test replaces it: the real engines load the model's weights.
+    var makeEngine: @Sendable (_ modelID: String) -> any SpeechEngine
+    /// The detector a resumed meeting scans its spool with, given the lookup of the folder it should load the
+    /// Silero model from (the speech model stored with the meeting). A test replaces it for the same reason.
+    var makeVAD: @Sendable (_ folder: @escaping @Sendable () async -> URL?) -> any VoiceActivityDetector = {
+        FolderResolvingVAD(folder: $0)
+    }
+    /// The lease every model goes through; the app shares one (`SpeechEngineLease.shared`).
+    var lease: SpeechEngineLease = .shared
 
     @MainActor
     init(context: PluginContext, settings: MeetingsSettings) {
         self.settings = settings
         speechLanguages = context.speechLanguages
+        makeEngine = { modelID in
+            SwitchingEngine(
+                engines: [
+                    ModelCatalog.parakeetUltra.id: ParakeetEngine(),
+                    ModelCatalog.whisperLargeV3Turbo.id: WhisperKitEngine(),
+                ],
+                selected: { modelID })
+        }
         logger = context.logger
         speechManager = ModelManagers.shared.manager(
             for: context.modelsDirectory.appending(path: MeetingsUI.speechDirectoryName, directoryHint: .isDirectory),
@@ -98,17 +117,25 @@ struct MeetingsRuntime: Sendable {
         return .missing
     }
 
-    /// One engine per recording, fixed to the model the recording started with: a change in Settings during
-    /// the meeting applies to the next one.
-    /// The engines hold no language: every request carries its own `SpeechRequestOptions` (`MeetingLanguage`),
-    /// because the lease shares one engine with Dictation.
-    func makeEngine(modelID: String) -> any SpeechEngine {
-        SwitchingEngine(
-            engines: [
-                ModelCatalog.parakeetUltra.id: ParakeetEngine(),
-                ModelCatalog.whisperLargeV3Turbo.id: WhisperKitEngine(),
-            ],
-            selected: { modelID })
+    /// Where the speech model stored with a meeting is. A resumed meeting is transcribed with the model it was
+    /// recorded with, never with the one chosen in Settings now (#314), so one meeting never mixes two engines.
+    func speechLookup(for modelID: String) async -> SpeechModelLookup {
+        guard let package = Self.resumePackage(storedModelID: modelID, selected: speechPackage) else {
+            return .missing
+        }
+        // A folder the user chose belongs to the model chosen in Settings: it is tried for that model only, and
+        // any other stored model is looked up where Lintel installed it.
+        let customFolder = package.id == speechPackage.id ? settings.speechModelFolder : nil
+        let location = await speechManager.location(of: package, customFolder: customFolder)
+        if let folder = location.folder { return .ready(modelID: package.id, folder: folder) }
+        return .missing
+    }
+
+    /// The speech package a resumed meeting is transcribed with: the one stored with it. A row that recorded no
+    /// model at all follows the choice in Settings (what the resumer did before #314); an id that is not in the
+    /// catalog is a model that is gone, so the meeting waits instead of switching engines.
+    static func resumePackage(storedModelID: String, selected: ModelPackage) -> ModelPackage? {
+        storedModelID.isEmpty ? selected : ModelCatalog.package(id: storedModelID)
     }
 
     /// A new profile for one recording or one recovery run, over the shared language setting.
@@ -142,7 +169,7 @@ struct MeetingsRuntime: Sendable {
         for (package, kind) in candidates {
             if let folder = await location(of: package).folder {
                 return RepairSpeech(
-                    kind: kind, modelID: package.id, folder: folder, engine: makeEngine(modelID: package.id))
+                    kind: kind, modelID: package.id, folder: folder, engine: makeEngine(package.id))
             }
         }
         return nil
@@ -165,7 +192,7 @@ struct MeetingsRuntime: Sendable {
             store: request.store, keys: request.keys, spool: request.spool, mic: sources.microphone,
             system: sources.system,
             makeVAD: { LazyVAD(modelFolder: vadFolder, tuning: MeetingVAD.tuning, recordsProbabilities: true) },
-            engine: makeEngine(modelID: request.modelID),
+            engine: makeEngine(request.modelID),
             modelID: request.modelID, modelFolder: request.modelFolder, sleepAssertion: IOKitSleepAssertion(),
             gate: gate, beforeReady: finalizer.hook, sourceBundleID: request.sourceBundleID,
             keepAudio: { [settings] in settings.keepAudio },
@@ -185,17 +212,21 @@ struct MeetingsRuntime: Sendable {
 
     // MARK: Recovery and "Dokończ"
 
-    /// The resumer the library uses after a crash and for "Dokończ": the same speech setup and finalizer.
+    /// The resumer the library uses after a crash and for "Dokończ": the same speech setup and finalizer. The
+    /// setup is looked up by the model stored with each meeting (`speechLookup(for:)`), never by the current
+    /// choice in Settings (#314).
     func makeResumer(store: MeetingsStore, keys: MeetingKeys, spool: SpoolStorage) -> any MeetingResuming {
         let finalizer = makeFinalizer(store: store, keys: keys, spool: spool)
         let runtime = self
         return MeetingResumer(
             store: store, keys: keys, spool: spool,
-            makeVAD: { FolderResolvingVAD(folder: { await runtime.speechLookup().folder }) },
-            speech: {
-                guard case .ready(let id, let folder) = await runtime.speechLookup() else { return nil }
-                return ResumeSpeech(engine: runtime.makeEngine(modelID: id), modelID: id, folder: folder)
-            }, finalize: finalizer.hook, keepAudio: { [settings] in settings.keepAudio },
+            makeVAD: { modelID in
+                runtime.makeVAD { await runtime.speechLookup(for: modelID).folder }
+            },
+            speech: { modelID in
+                guard case .ready(let id, let folder) = await runtime.speechLookup(for: modelID) else { return nil }
+                return ResumeSpeech(engine: runtime.makeEngine(id), modelID: id, folder: folder)
+            }, lease: runtime.lease, finalize: finalizer.hook, keepAudio: { [settings] in settings.keepAudio },
             makeLanguage: { runtime.makeLanguage() }, logger: logger)
     }
 }

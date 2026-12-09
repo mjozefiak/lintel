@@ -2125,6 +2125,42 @@
         }
       }
     },
+    "Dictating" : {
+      "comment" : "Spoken name of the turning ring while the user dictates",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictating"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowanie trwa"
+          }
+        }
+      }
+    },
+    "Dictating, needs attention" : {
+      "comment" : "Spoken name of the turning ring of a dictation with the amber dot",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictating, needs attention"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowanie, wymaga uwagi"
+          }
+        }
+      }
+    },
     "Dictation" : {
       "comment" : "Plugin name of voice dictation",
       "extractionState" : "manual",
@@ -4645,6 +4681,24 @@
         }
       }
     },
+    "Off" : {
+      "comment" : "Settings → Dictation, Tidy up my text: the text is pasted as spoken",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyłączone"
+          }
+        }
+      }
+    },
     "The Dock icon opens this window." : {
       "comment" : "Settings → General: help under the Dock switch",
       "extractionState" : "manual",
@@ -4969,6 +5023,24 @@
         }
       }
     },
+    "Open %@ in the sidebar to finish setting up." : {
+      "comment" : "Settings → Features banner detail: the features whose panes have something to do",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open %@ in the sidebar to finish setting up."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz w panelu bocznym: %@, aby dokończyć konfigurację."
+          }
+        }
+      }
+    },
     "Open Accessibility Settings" : {
       "comment" : "Button that opens Accessibility privacy settings",
       "extractionState" : "manual",
@@ -5253,6 +5325,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wklejono – częściowo uporządkowane"
+          }
+        }
+      }
+    },
+    "Pastes exactly what you said." : {
+      "comment" : "Settings → Dictation: help under Tidy up my text when it is off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pastes exactly what you said."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wkleja dokładnie to, co powiesz."
           }
         }
       }
@@ -6243,6 +6333,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mały"
+          }
+        }
+      }
+    },
+    "So the meeting is on Tuesday." : {
+      "comment" : "Settings → Dictation: the Light example after tidying",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So the meeting is on Tuesday."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotkanie jest we wtorek."
           }
         }
       }
@@ -7723,6 +7831,60 @@
         }
       }
     },
+    "Drag Lintel into the list, then turn on its switch." : {
+      "comment" : "Floating helper next to the System Settings list: drag the app's icon into the list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag Lintel into the list, then turn on its switch."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przeciągnij Lintel na listę, a potem włącz przełącznik."
+          }
+        }
+      }
+    },
+    "Turn on the switch next to Lintel." : {
+      "comment" : "Floating helper next to the System Settings list: Lintel is listed, its switch is off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on the switch next to Lintel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz przełącznik obok aplikacji Lintel."
+          }
+        }
+      }
+    },
+    "Show Lintel in Finder" : {
+      "comment" : "Floating helper button that reveals the app in Finder, for the list's + button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Lintel in Finder"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż w Finderze"
+          }
+        }
+      }
+    },
     "Built-in (Lintel)" : {
       "comment" : "Dictation settings choice of the built-in formatting model",
       "extractionState" : "manual",
@@ -8421,6 +8583,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywanie zostało przerwane. W transkrypcie może brakować końca."
+          }
+        }
+      }
+    },
+    "Recording, needs attention" : {
+      "comment" : "Spoken name of the turning ring with the amber dot",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording, needs attention"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagrywanie, wymaga uwagi"
           }
         }
       }
@@ -9379,6 +9559,24 @@
         }
       }
     },
+    "Polish" : {
+      "comment" : "Dictation language choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polish"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Polski"
+          }
+        }
+      }
+    },
     "Testing…" : {
       "comment" : "Meetings: the system audio test is running",
       "extractionState" : "manual",
@@ -10207,6 +10405,24 @@
         }
       }
     },
+    "Something went wrong" : {
+      "comment" : "Spoken name of the open ring in the error colour",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coś poszło nie tak"
+          }
+        }
+      }
+    },
     "Microphone disconnected" : {
       "comment" : "Meeting HUD notice when the microphone track ended",
       "extractionState" : "manual",
@@ -10855,6 +11071,42 @@
         }
       }
     },
+    "The meeting is on Tuesday, sorry, Wednesday." : {
+      "comment" : "Settings → Dictation: invented sentence as dictated, Standard example",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The meeting is on Tuesday, sorry, Wednesday."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotkanie jest we wtorek, a właściwie w środę."
+          }
+        }
+      }
+    },
+    "The meeting is on Wednesday." : {
+      "comment" : "Settings → Dictation: the Standard example after tidying",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The meeting is on Wednesday."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotkanie jest w środę."
+          }
+        }
+      }
+    },
     "The transcript is being prepared." : {
       "comment" : "Meeting library preview of a meeting being transcribed",
       "extractionState" : "manual",
@@ -11247,6 +11499,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zakończyć nagranie?"
+          }
+        }
+      }
+    },
+    "English" : {
+      "comment" : "Dictation language choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "English"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angielski"
           }
         }
       }
@@ -12997,6 +13267,42 @@
         }
       }
     },
+    "Also keeps only your corrections and turns spoken lists into lists." : {
+      "comment" : "Settings → Dictation: help under Tidy up my text at the Standard level",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also keeps only your corrections and turns spoken lists into lists."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zostawia tylko twoje poprawki i zamienia wyliczenia na listy."
+          }
+        }
+      }
+    },
+    "Also lays out emails and long texts and smooths the style. Numbers and names stay." : {
+      "comment" : "Settings → Dictation: help under Tidy up my text at the Full level",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also lays out emails and long texts and smooths the style. Numbers and names stay."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Układa też maile i długie teksty oraz wygładza styl. Liczby i nazwy zostają."
+          }
+        }
+      }
+    },
     "Needed for: %@" : {
       "comment" : "Settings → Permissions: the features that need a permission",
       "extractionState" : "manual",
@@ -13137,6 +13443,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Licencje"
+          }
+        }
+      }
+    },
+    "Light" : {
+      "comment" : "Settings → Dictation, Tidy up my text: only filler words are removed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lekkie"
           }
         }
       }
@@ -14163,6 +14487,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "W toku"
+          }
+        }
+      }
+    },
+    "Working, %lld percent" : {
+      "comment" : "Spoken name of the closing ring with a progress, e.g. 60 percent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working, %lld percent"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W toku, %lld procent"
+          }
+        }
+      }
+    },
+    "Works best with the Recommended assistant." : {
+      "comment" : "Settings → Dictation: under Tidy up my text at Full, shown with the smallest built-in model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works best with the Recommended assistant."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Działa najlepiej z zalecanym asystentem."
           }
         }
       }
@@ -15675,6 +16035,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usunięto: %@"
+          }
+        }
+      }
+    },
+    "Removes “um” and “uh”. Never changes your words." : {
+      "comment" : "Settings → Dictation: help under Tidy up my text at the Light level",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removes “um” and “uh”. Never changes your words."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuwa „yyy” i „eee”. Nigdy nie zmienia twoich słów."
           }
         }
       }
@@ -19531,6 +19909,24 @@
         }
       }
     },
+    "Standard" : {
+      "comment" : "Settings → Dictation, Tidy up my text: corrections and lists",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standardowe"
+          }
+        }
+      }
+    },
     "It moves windows itself. Turn it off for Window Management." : {
       "comment" : "Settings banner detail: Stage Manager is on",
       "extractionState" : "manual",
@@ -20665,6 +21061,24 @@
         }
       }
     },
+    "Full" : {
+      "comment" : "Settings → Dictation, Tidy up my text: layout, paragraphs and a smoother style",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pełne"
+          }
+        }
+      }
+    },
     "Side by side" : {
       "comment" : "Window Management: the first split of a workspace is horizontal",
       "extractionState" : "manual",
@@ -21403,6 +21817,24 @@
         }
       }
     },
+    "Whisper listens for the language you choose." : {
+      "comment" : "Settings → Dictation: help under the language of the Whisper model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whisper listens for the language you choose."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whisper słucha w wybranym przez ciebie języku."
+          }
+        }
+      }
+    },
     "Every workspace on every display" : {
       "comment" : "Layouts window: Apply to… everything",
       "extractionState" : "manual",
@@ -21417,6 +21849,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Każdy obszar roboczy na każdym wyświetlaczu"
+          }
+        }
+      }
+    },
+    "Example: %@ becomes %@" : {
+      "comment" : "Settings → Dictation: VoiceOver text of the example under Tidy up my text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Example: %@ becomes %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przykład: %@ zmienia się w %@"
           }
         }
       }
@@ -22065,6 +22515,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Te strefy nie tworzą jednego prostokąta, więc nie można ich scalić."
+          }
+        }
+      }
+    },
+    "Tidy up my text" : {
+      "comment" : "Settings → Dictation: the popup that says how much Lintel tidies the text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidy up my text"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Porządkuj mój tekst"
           }
         }
       }
@@ -24193,6 +24661,24 @@
         }
       }
     },
+    "Um, so the meeting is on Tuesday." : {
+      "comment" : "Settings → Dictation: invented sentence as dictated, Light example",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um, so the meeting is on Tuesday."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yyy, spotkanie jest we wtorek."
+          }
+        }
+      }
+    },
     "“%@” is already in the vocabulary." : {
       "comment" : "Vocabulary form: error when another entry has the same term; the argument is that term",
       "extractionState" : "manual",
@@ -25143,6 +25629,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usłyszane"
+          }
+        }
+      }
+    },
+    "Hi Anna, the report is ready. We still need to talk about the budget. Thanks, Tom" : {
+      "comment" : "Settings → Dictation: invented sentence as dictated, Full example",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi Anna, the report is ready. We still need to talk about the budget. Thanks, Tom"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cześć Anno, raport jest gotowy. Musimy jeszcze omówić budżet. Dzięki, Tomek"
+          }
+        }
+      }
+    },
+    "Hi Anna,⏎⏎The report is ready.⏎⏎We still need to talk about the budget.⏎⏎Thanks,⏎Tom" : {
+      "comment" : "Settings → Dictation: the Full example after tidying; ⏎ marks a line break",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi Anna,⏎⏎The report is ready.⏎⏎We still need to talk about the budget.⏎⏎Thanks,⏎Tom"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cześć Anno,⏎⏎Raport jest gotowy.⏎⏎Musimy jeszcze omówić budżet.⏎⏎Dzięki,⏎Tomek"
           }
         }
       }

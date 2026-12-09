@@ -568,8 +568,8 @@ private func samples(_ milliseconds: Int) -> Int { milliseconds * AudioFormat.sa
             openTrack: LanguageRepair.spoolOpener(spool: rig.spool, keys: rig.keys))
         let finalizer = rig.finalizer(enabled: false, folder: nil, diarizer: ScriptedDiarizer([]), repair: repair)
         let resumer = MeetingResumer(
-            store: rig.store, keys: rig.keys, spool: rig.spool, makeVAD: { ScriptedVAD([]) }, speech: { nil },
-            lease: rig.lease, finalize: finalizer.hook)
+            store: rig.store, keys: rig.keys, spool: rig.spool, makeVAD: { _ in ScriptedVAD([]) },
+            speech: { _ in nil }, lease: rig.lease, finalize: finalizer.hook)
         let meeting = try #require(try rig.store.recoverableMeeting(id: rig.meetingID))
 
         let outcome = await resumer.resume(meeting, events: { _ in })

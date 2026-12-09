@@ -48,7 +48,10 @@ Any `--qa…` argument turns QA mode on:
 
 AppKit itself may still write window and status-item state to the app's own defaults domain; since round 16 that is `com.lintelapp.Lintel.QA` for a bundle built with `CONFIGURATION=debug`, never the real `com.lintelapp.Lintel`.
 If that domain did not exist before a QA session, remove it afterwards with
-`defaults delete com.lintelapp.Lintel`.
+`defaults delete com.lintelapp.Lintel.QA`.
+
+**Warning:** never run `defaults delete com.lintelapp.Lintel` (without `.QA`) as QA cleanup. That is the real app's
+domain and the command erases the owner's settings. `DocsQADefaultsTests` fails when `docs/`, `scripts/`, `.ai/`, `AGENTS.md` or `SDLC.md` contain it.
 
 ### Which plugins are on
 
@@ -118,7 +121,7 @@ old switches. A stored switch is never changed, and a second run changes nothing
 | `--qa-setting plugins.meetings.qaProviderScenario=running\|confirm\|details\|earlier\|menu\|modelMenu\|timedOut\|network\|rateLimited\|other\|tooLong\|modelNotAvailable` | Notes provider picker (A6), DEBUG only | Shows a job state without a real CLI: a job in progress, the "Use Local" question, the notice's Details open, the mark of earlier notes after Use Local (`earlier`, with Local chosen), or the last job failed with that reason. Any value puts the provider banner before the other banners. `menu` / `modelMenu` open the popover after 1.5 s (popovers are not part of `--qa-snapshot`). Not a contract. `plugins.meetings.qaAccountName=<name>` (DEBUG only) replaces the macOS account name that "Your name" suggests, because `--qa` does not isolate it (issue #222): always use an invented name and a path outside the home folder (for example `/opt/example/bin/claude`) in screenshots, and look at every screenshot before it is published. `plugins.meetings.notesProviderBinary=<path>` shows the hand-picked file row with "Restore Default". |
 | `--qa-gallery` | Design gallery, phase 1 (DEBUG only) | Opens the design gallery window (every scene and state of the plugins, drawn by the real views over fictional data, live or as pictures, with light/dark and text-size switches) instead of the app's windows; no plugin starts. `--qa-snapshot <png>` with `--qa-quit-after` writes the window as a PNG. `docs/design-gallery.md`. |
 | `--qa-gallery-export <dir>` / `--qa-gallery-scene <id>` / `--qa-gallery-language en\|pl` | Design gallery, phase 1 | Draws the full matrix (S, M, XL, light, dark) of every state, or of one scene, in the language of the process to `<dir>/<scene>/<state>/<variant>.png`, and quits. The language must be the process's: use `scripts/gallery-export.sh <dir>`, which runs the app bundle with `-AppleLanguages "(en)"` and `"(pl)"` and writes `index.html`. |
-| `--qa-gallery-compare <dir>` / `--qa-gallery-record <dir>` | Design gallery, phase 1 | Compares (exit code 1 on a difference or an unknown fingerprint; `actual.png`/`diff.png` to `$LINTEL_SNAPSHOT_ARTIFACTS`) or writes the golden PNGs of the CI subset in that language with the gallery's renderer and diff, and quits. CI compares `en` and `pl` this way; do not record to make a test pass. |
+| `--qa-gallery-compare <dir>` / `--qa-gallery-record <dir>` | Design gallery, phase 1 | Compares (exit code 1 on a difference or an unknown fingerprint; `actual.png`/`diff.png` to `$LINTEL_SNAPSHOT_ARTIFACTS`) or writes the golden PNGs of the CI subset in that language with the gallery's renderer and diff, and quits. CI compares `en` and `pl` this way; do not record to make a test pass. The goldens are Git LFS objects: in a checkout without `git lfs install` the folder holds pointers, so run `git lfs pull` before comparing or recording (`docs/design-gallery.md`). |
 | `--qa-setting plugins.meetings.qaNotesDownload=missing\|partial\|downloading\|offline\|noSpace\|installed` | Notes on by default (#252), DEBUG only | Forces the state of the "Notes on this Mac" part of the `meetings.setup` step with nothing read from the disk or the network: `missing` (Download with the size of the model for this Mac), `partial` (Continue Download with what is left), `downloading` (progress at 40 % with Cancel), `offline` ("The download did not finish…" with Try Again), `noSpace` (the space needed and an invented free space, Check Again, no Download button), `installed` (Downloaded). Clicking Download or Try Again downloads nothing. Recipes in "Meeting notes on by default (#252)". Not a contract. |
 | `--qa-meeting-mic-wav <path>` | Meeting notes 1.5 | A 16 kHz mono WAV (16-bit PCM or 32-bit float; `say -o mic.wav --file-format=WAVE --data-format=LEI16@16000 "..."` makes one) played as the meeting's microphone track. The file plays in real time (both tracks start together), then the track is silence until the recording stops (the stream never ends, or the session would take it for a lost microphone and play the file again). Without the flag the track is silence. An unreadable file makes the recording fail to start. |
 | `--qa-meeting-system-wav <path>` | Meeting notes 1.5 | The same for the system-audio track; without it that track is silence. |
@@ -342,8 +345,24 @@ pasting into another app cannot be faked. Check the HUD, the Settings pane and t
 
 ### Dictation formatting (Phase 2)
 
+Cleanup levels (spec `2026-11-25-dictation-cleanup-levels`, Phases 1 and 2; **Full is not offered in the shipped build**, so every Full step below also needs `--qa-setting plugins.dictation.qaOfferFull=true`, a DEBUG-only key that is not a contract): Settings → Dictation → Basics → "Tidy up my
+text" is Off, Light, Standard or Full. Screenshots of the pane at each value, light and dark, English and
+Polish, need no model and no server: `--qa --qa-window settings --qa-settings dictation` with
+`--qa-setting plugins.dictation.mode=raw` (Off), `--qa-setting plugins.dictation.mode=cleanup
+--qa-setting plugins.dictation.cleanupLevel=light` (Light) or `--qa-setting plugins.dictation.mode=cleanup` (Standard) or
+`--qa-setting plugins.dictation.mode=cleanup --qa-setting plugins.dictation.cleanupLevel=full` (Full),
+`--qa-appearance light|dark`, `--qa-snapshot <png> --qa-quit-after 6` and `-AppleLanguages "(pl)"` from the app bundle.
+The model, server and "Try it" rows show at Standard and Full. At Full on the smallest built-in model
+(`--qa-setting plugins.dictation.llmSource=builtIn`, `plugins.dictation.builtInLLMModel=llm-qwen3-4b-instruct-2507-q4km`)
+the help line adds "Works best with the Recommended assistant.". The popup's states are also gallery scene
+`dictation.tidy-up`. A Full dictation through the real model, without a microphone or speakers, is `qa dictation play`
+("Dictation from a WAV file" below) with `plugins.dictation.cleanupLevel=full` and a WAV made by `say -o`; the paste goes
+to the QA pasteboard, so the result card (`<prefix>-light.png`) shows the pasted paragraphs. A paste into TextEdit cannot
+be done in QA mode: the keystroke is only logged and no Accessibility grant is used.
+Light needs no model: with no model downloaded and no server set, dictation at Light still removes "yyy"/"um" (by hand).
+
 The formatting server is the user's own, so it cannot be faked in CI. With Ollama (or LM Studio,
-llama-server) running and a model pulled, turn on Settings → Dictation → Basics → Clean up text and check:
+llama-server) running and a model pulled, set Settings → Dictation → Basics → Tidy up my text to Standard and check:
 
 - the server and model are found and chosen by themselves, "Try it" shows a cleaned sample;
 - an address such as `http://example.com` or `192.168.1.5` is refused in the Address field;
@@ -777,9 +796,12 @@ keeping every other isolation (temporary data root, in-memory Keychain, no globa
 pass with `--qa-setting plugins.windows.floatingApps=<comma-separated bundle ids>` (a list setting). Hotkeys stay off
 because the shortcut library keeps its recorded shortcuts in the real defaults domain. `--qa-persistent-settings` keeps
 the QA settings in `<data root>/qa-settings.json` (inside the isolated root; command-line `--qa-setting` values win at
-every launch), so a second launch sees what the first stored. `--qa-setting plugins.windows.qaCapturable=true` (DEBUG
-only) makes the zone overlay, the HUD and the display identifier capturable for screenshots (the menu bar strip is a
-status item and was never excluded); release builds always keep them out of screen sharing (`ScreenCapture`).
+every launch), so a second launch sees what the first stored. The commands' default shortcuts are re-applied at every
+launch (the QA registrar is in-memory, so no shortcut survives a relaunch): `app.hotkey.commandDefaultsApplied` is never
+kept in `qa-settings.json`, and a second launch shows the default shortcuts again, never empty ones (#300).
+`--qa-setting plugins.windows.qaCapturable=true` (DEBUG only) makes the zone overlay, the HUD and the display
+identifier capturable for screenshots (the menu bar strip is a status item and was never excluded); release builds
+always keep them out of screen sharing (`ScreenCapture`).
 `--qa-setting plugins.windows.qaDragTrace=<file>` (DEBUG only) appends one line per snap drag with the time of each
 stage from the engine receiving the first moved event to the overlay being ordered in
 (`ingest`, `flushStart`, `read`, `reportedOnMain`, `targets`, `overlayShown`, in ms): the part before `ingest` is the
