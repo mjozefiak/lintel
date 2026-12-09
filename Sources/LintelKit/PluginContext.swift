@@ -163,6 +163,10 @@ public struct PluginContext: Sendable {
     /// The first active plugin's live recording (`LiveRecorder`), for the Notes section's Record button. The shell
     /// logs a second one once. Added with the notes explorer; the default has none.
     public let liveRecorder: @MainActor @Sendable () -> (any LiveRecorder)?
+    /// The languages the user speaks, one setting shared by Dictation and Meetings (spec
+    /// `2026-11-23-automatic-language-detection`). Added with automatic language detection; the default is
+    /// `FixedSpeechLanguageSettings(.automatic, ["en"])`.
+    public let speechLanguages: any SpeechLanguageSettings
 
     public init(
         storageDirectory: URL,
@@ -202,7 +206,8 @@ public struct PluginContext: Sendable {
             _, _ in true
         },
         trashSources: @escaping @MainActor @Sendable () -> [any TrashSource] = { [] },
-        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil }
+        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil },
+        speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings(.automatic, ["en"])
     ) {
         self.storageDirectory = storageDirectory
         self.settings = settings
@@ -236,5 +241,6 @@ public struct PluginContext: Sendable {
         self.deleteKeptNoteCopies = deleteKeptNoteCopies
         self.trashSources = trashSources
         self.liveRecorder = liveRecorder
+        self.speechLanguages = speechLanguages
     }
 }
