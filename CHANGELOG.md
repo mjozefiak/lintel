@@ -12,7 +12,9 @@ section (pre-releases use `x.y.z-beta.N`).
 
 - Dictation: you can now choose **Claude** in Settings → Dictation → **Tidy up with**, next to This Mac and My server, for the Standard and Full levels. It uses your own Claude Code and is always in the Tidy up with menu; once you choose it, the row says whether it is installed and signed in, with Check Again. The text you dictate is sent to Anthropic through it; the sound stays on your Mac, and nothing else (no app name, window title, clipboard, selection or your vocabulary) is sent. If Claude takes longer than 6 seconds after you release the key, the text it has not tidied is pasted as you said it and a short line says so. Nothing is sent unless you choose Claude; your choice is separate from the one for meeting notes.
 
-- Dictation: a **Full** level of Tidy up my text (email layout, paragraphs for a long dictation, smoother style) is built and tested but not offered yet; it appears in the popup when it passes its quality checks.
+- Dictation: a **Full** level of Tidy up my text (email layout, paragraphs for a long dictation, smoother style) is built and tested but not offered yet (its instructions keep corrections at least at Standard's level, lay out a greeting and sign-off whenever you say them, keep a number the way you said it and never guess a word they do not know; on the measured set it meets every quality target); it appears in the popup when it passes its quality checks.
+
+- Dictation: a check that a name or a vocabulary word survives the cleanup is built and tested but off; in the measurement it added more fallback than its limit, so nothing changes yet.
 
 ### Changed
 
@@ -23,6 +25,9 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ### Fixed
 
+- Settings → Features no longer says "All set" while a feature that is on still needs something: the banner names those features, the same ones that have a dot in the sidebar.
+- Settings → Features → Result order lists only the features that are on, so a new install does not show a list for a launcher that is off.
+- The feature switches in Settings → Features respond to VoiceOver's activate action and to Switch Control, like the other switches.
 - A meeting that was waiting for the notes model is no longer forgotten when Lintel restarts: it still says that its notes need the model, and it gets its notes when the model is downloaded.
 - A meeting that waits for the notes model no longer loses its notes when the model is downloaded while Lintel is saving that wait: they are written as soon as the download finishes.
 

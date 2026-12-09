@@ -204,19 +204,26 @@ public final class DictationPlugin: LintelPlugin {
     /// off, `LightCleaner` for Light (no model, no server, no lease, no provider), else the formatter of the EFFECTIVE
     /// source (`DictationSettings.effectiveSource`): the user's server, the built-in model, or the external provider
     /// (only for a level it serves; any other runs locally, and with nothing local the text is pasted as spoken).
-    /// `protectedWords` are the vocabulary's terms and variants, which Light never removes or changes.
+    /// `protectedWords` are the vocabulary's terms and variants, which Light never removes or changes and the guard's
+    /// term check keeps at Standard and Full. `checksTerms` is the shipped switch; a test passes `true` to exercise the
+    /// term check through a formatter.
     nonisolated static func formatter(
         settings: DictationSettings, transport: any HTTPTransport, builtIn: KeepWarmRuntime, logger: Logger,
-        protectedWords: @escaping @Sendable () -> [String] = { [] }, builtInInstalled: Bool = true,
+        protectedWords: @escaping @Sendable () -> [String] = { [] },
+        builtInInstalled: Bool = true, checksTerms: Bool = FormatterGuard.checksTerms,
         providerRunner: ProviderRunnerHolder? = nil
     ) -> (any TextFormatter)? {
         guard let level = settings.effectiveLevel else { return nil }
         if level == .light { return LightCleaner(protectedWords: protectedWords) }
         switch settings.effectiveSource(for: level, builtInInstalled: builtInInstalled) {
         case .server:
-            return LocalLLMFormatter(transport: transport, target: { settings.llmTarget }, level: level, logger: logger)
+            return LocalLLMFormatter(
+                transport: transport, target: { settings.llmTarget }, level: level, vocabulary: protectedWords,
+                checksTerms: checksTerms, logger: logger)
         case .builtIn:
-            return BuiltInFormatter(runtime: builtIn, level: level, logger: logger)
+            return BuiltInFormatter(
+                runtime: builtIn, level: level, vocabulary: protectedWords, checksTerms: checksTerms,
+                logger: logger)
         case .provider(let selection):
             guard let providerRunner else { return nil }
             // The authorization re-reads the settings before every process: the source must still be the provider, and
