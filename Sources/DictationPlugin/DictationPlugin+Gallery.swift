@@ -84,7 +84,7 @@ private struct TidySourceGalleryPane: View {
     var body: some View {
         SettingsPane {
             Section {
-                TidyUpRow(choice: $formatting.choice, showsSmallModelHint: false)
+                TidyUpRow(choice: $formatting.choice, choices: formatting.choices, showsSmallModelHint: false)
                 TidySourceRows(formatting: formatting, offered: offered)
             }
         }

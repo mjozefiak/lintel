@@ -222,8 +222,8 @@ let package = Package(
             dependencies: [
                 "DictationPlugin", "LintelSpeech", "LintelKit", "LintelCore", "LintelPersistence", "LintelTestSupport",
                 // The provider measurement of the cleanup levels (spec 2026-11-25, Phase 4) runs chunks through
-                // `ProviderRunner`; tests only, `DictationPlugin` itself does not depend on it. A fake
-                // `ProviderSystem` serves `ProviderFormatter` (a test of the plugin builds its runner over it).
+                // `ProviderRunner`; the plugin's own target depends on `LintelProviders` too (the provider source,
+                // Phase 5). A fake `ProviderSystem` serves `ProviderFormatter` (a test builds its runner over it).
                 "LintelProviders",
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "GRDB", package: "GRDBCipher"),
