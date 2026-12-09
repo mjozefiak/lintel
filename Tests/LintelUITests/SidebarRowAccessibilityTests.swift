@@ -12,7 +12,7 @@ import Testing
         URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    @Test("a component that hides a button's own element gives the new element the press action")
+    @Test("a component that hides a button's own element gives the new element the press action or named actions")
     func ignoredButtonsKeepThePress() throws {
         let folder = root.appending(path: "Sources/LintelUI/Components", directoryHint: .isDirectory)
         let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".swift") }
@@ -23,8 +23,15 @@ import Testing
                 continue
             }
             checked.append(name)
-            #expect(source.contains(".accessibilityAction { action() }"), "\(name) has no press action")
+            let hasPressAction = source.contains(".accessibilityAction { action() }")
+            // A named-actions block (`LintelPill`) replaces the one press action with a button per action.
+            let hasNamedActions: Bool = {
+                guard let block = source.range(of: ".accessibilityActions {") else { return false }
+                return source[block.upperBound...].contains("Button(")
+            }()
+            #expect(hasPressAction || hasNamedActions, "\(name) has no press action")
         }
         #expect(checked.contains("SidebarRow.swift"))
+        #expect(checked.contains("LintelPill.swift"))
     }
 }
