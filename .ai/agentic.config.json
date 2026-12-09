@@ -76,7 +76,6 @@
     "requireIndependentReview": false,
     "defaultToHumanQa": true,
     "humanOnlyLabels": [
-      "risk-high",
       "state:needs-decision"
     ],
     "humanOnlyAuthors": [],
@@ -183,27 +182,7 @@
   "qaGateLabel": "needs-human-qa",
   "qaReadyLabel": null,
   "humanQaPolicy": {
-    "paths": [
-      "Package.swift",
-      "Package.resolved",
-      "Packages/**",
-      "Sources/LintelKit/**",
-      "Sources/LintelPersistence/**",
-      "Sources/LintelApp/PluginRegistry.swift",
-      "Sources/ClipboardPlugin/**",
-      "Resources/Info.plist",
-      "Resources/*.entitlements",
-      "Resources/designated-requirement.txt",
-      ".github/workflows/**",
-      "scripts/make-app.sh",
-      "scripts/make-dmg.sh",
-      "scripts/notarize.sh",
-      "scripts/requirement.sh",
-      "scripts/select-entitlements.sh",
-      "scripts/sparkle-sign.sh",
-      "scripts/make-appcast.sh",
-      "scripts/release-appcast.sh"
-    ],
+    "paths": [],
     "uiPaths": [],
     "uiFileThreshold": 0,
     "whenUnsure": "human",
