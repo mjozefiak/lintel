@@ -26083,24 +26083,6 @@
         }
       }
     },
-    "Write Notes" : {
-      "comment" : "Preview: writes the notes of a meeting that has none",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Write Notes"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Napisz notatki"
-          }
-        }
-      }
-    },
     "Write notes after each meeting" : {
       "comment" : "Meetings settings toggle of automatic notes",
       "extractionState" : "manual",
@@ -26349,42 +26331,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wczoraj"
-          }
-        }
-      }
-    },
-    "Your own notes and edits can’t be opened right now. Nothing was deleted." : {
-      "comment" : "Notes: strip when the key to notes.sqlite cannot be read",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your own notes and edits can’t be opened right now. Nothing was deleted."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twoich notatek i zmian nie da się teraz otworzyć. Nic nie zostało usunięte."
-          }
-        }
-      }
-    },
-    "yesterday %@" : {
-      "comment" : "Row accessibility label: a time yesterday",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "yesterday %@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "wczoraj %@"
           }
         }
       }
@@ -27775,6 +27721,60 @@
         }
       }
     },
+    "Write Notes" : {
+      "comment" : "Preview: writes the notes of a meeting that has none",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write Notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napisz notatki"
+          }
+        }
+      }
+    },
+    "Your own notes and edits can’t be opened right now. Nothing was deleted." : {
+      "comment" : "Notes: strip when the key to notes.sqlite cannot be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own notes and edits can’t be opened right now. Nothing was deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoich notatek i zmian nie da się teraz otworzyć. Nic nie zostało usunięte."
+          }
+        }
+      }
+    },
+    "yesterday %@" : {
+      "comment" : "Row accessibility label: a time yesterday",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yesterday %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wczoraj %@"
+          }
+        }
+      }
+    },
     "All notes" : {
       "comment" : "Sidebar and list heading: every note",
       "extractionState" : "manual",
@@ -28581,6 +28581,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notatki powstaną, gdy Lintel pobierze to, czego potrzebuje."
+          }
+        }
+      }
+    },
+    "Drag Lintel into the list, then turn on its switch." : {
+      "comment" : "Floating helper next to the System Settings list: drag the app's icon into the list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag Lintel into the list, then turn on its switch."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przeciągnij Lintel na listę, a potem włącz przełącznik."
+          }
+        }
+      }
+    },
+    "Turn on the switch next to Lintel." : {
+      "comment" : "Floating helper next to the System Settings list: Lintel is listed, its switch is off",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on the switch next to Lintel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Włącz przełącznik obok aplikacji Lintel."
+          }
+        }
+      }
+    },
+    "Show Lintel in Finder" : {
+      "comment" : "Floating helper button that reveals the app in Finder, for the list's + button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Lintel in Finder"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż w Finderze"
           }
         }
       }
