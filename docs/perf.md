@@ -195,6 +195,74 @@ and filled in then; nothing here is estimated.
 | Resident memory with the built-in 4B model loaded / after keep-warm unload | ≈ 3.3 GB / back to the baseline | – | Manual (Activity Monitor) |
 | Time of one chunk request | printed by `LINTEL_LLM_URL=… swift test --filter CleanupFixtureTests/realServer` | – | Manual |
 
+### Cleanup levels on the external provider (spec `2026-11-25-dictation-cleanup-levels`, Phase 4)
+
+Measured on 2026-11-26 with `scripts/dictation-eval/run.sh --source provider` (one run of each row, never in CI):
+Claude Code 2.1.332, `--model sonnet` (the CLI reported `claude-sonnet-5-5`), the isolation flags of ADR 0011, a
+subscription login, Apple M4 Max (128 GB), macOS 27.0.1. Prompts: Standard v2, Full v1 (`CleanupPrompt.version(for:)`,
+the head of PR #337). Input, from the stored raw transcripts, with each item's recording length for the replay
+(`--audio`, no estimate): FLEURS PL and EN, 60 items each, and the owner's corpus, 40 items, sent with the owner's consent
+for this measurement (spec A14, 2026-11-26; the text went to Anthropic, nothing of it is in this repository or a log).
+Latency is from the key release to the last chunk back, with the CLI's process start in every request; the speech
+engine's time for the last segment is not included. Every FLEURS item and 38 corpus items are one chunk, so their number
+is one request that starts at the release; two corpus items (`long`) are two chunks, the first sent while the speaker
+still talks. Percentiles are nearest-rank (`provider_summary.py`). 320 requests, 0 provider failures.
+
+| Level | Set | p50 | p90 | max | Over 2 s | Over 4 s | Over 6 s | Guard fallbacks |
+|---|---|---|---|---|---|---|---|---|
+| Standard | FLEURS PL | 2.31 s | 3.25 s | 3.93 s | 56 of 60 | 0 | 0 | 1 (`tooLong`) |
+| Standard | FLEURS EN | 2.19 s | 3.23 s | 3.35 s | 45 of 60 | 0 | 0 | 1 (`newNumber`) |
+| Standard | corpus | 2.77 s | 3.85 s | 5.76 s | 31 of 40 | 4 | 0 | 0 |
+| Standard | all 160 | 2.31 s | 3.30 s | 5.76 s | 132 | 4 | 0 | 2 |
+| Full | FLEURS PL | 2.37 s | 3.19 s | 4.68 s | 60 of 60 | 1 | 0 | 0 |
+| Full | FLEURS EN | 2.52 s | 3.12 s | 4.31 s | 51 of 60 | 2 | 0 | 1 (`newNumber`) |
+| Full | corpus | 2.64 s | 4.27 s | 6.29 s | 31 of 40 | 5 | 1 | 1 (`tooShort`) |
+| Full | all 160 | 2.57 s | 3.27 s | 6.29 s | 142 | 8 | 1 | 2 |
+
+Quality. FLEURS WER (raw / built-in / provider): Standard PL 6.5 / 6.9 / 6.7 %, EN 6.3 / 6.1 / 6.1 %; Full PL
+6.5 / 7.2 / 6.4 %, EN 6.3 / 6.7 / 6.2 %. On FLEURS, Full had 0 invented greetings or sign-offs, 0 lost numbers, 0 short
+items with a line break, and lost content words in PL 4 items (7 stems) against Standard's 5 (10), EN 0 against 1.
+
+The owner's corpus (`score_dictation.py`, `check_full.py`; built-in = Qwen3 4B, Phase 2):
+
+| Metric | Raw | Built-in Standard | Built-in Full | Provider Standard | Provider Full |
+|---|---|---|---|---|---|
+| WER | 30.3 % | 22.8 % | 22.0 % | 22.8 % | 24.2 % |
+| Terms hit | 68.5 % | 71.7 % | 71.7 % | 73.2 % | 69.3 % |
+| Self-corrections OK | 0 % | 71.4 % | 57.1 % | 85.7 % | 85.7 % |
+| Forbidden words left | 62.5 % | 16.7 % | 16.7 % | 4.2 % | 4.2 % |
+| WER `chat` / `code` / `keep-not-correction` | 19.6 / 72.7 / 18.8 % | 16.3 / 72.7 / 18.8 % | 16.3 / 72.7 / 18.8 % | 17.8 / 42.0 / 18.8 % | 19.3 / 72.7 / 18.8 % |
+| WER `list` / `mail` / `long` | 38.9 / 17.1 / 27.3 % | 28.7 / 14.2 / 17.4 % | 26.9 / 13.5 / 15.9 % | 19.4 / 13.8 / 25.3 % | 19.4 / 15.5 / 25.3 % |
+| Invented greeting or sign-off (items) | | 0 | 0 | 0 | 0 |
+| Lost number, not self-correction (items) | | 0 | 0 | 0 | 0 |
+| Lost content word, not self-correction (items, stems) | | 12, 23 | 13, 26 | 8, 15 | 6, 11 |
+| Item under 25 words with a line break | | 0 | 1 | 0 | 1 (`pl-mail-01`) |
+| Mail greeting alone on the first line | | 0 of 4 | 4 of 4 | 0 of 4 | 4 of 4 |
+| `mail` + `long` with ≥ 2 paragraphs (proxy) | | 0 of 8 | 8 of 8 | 0 of 8 | 7 of 8 |
+
+Reading:
+
+- **Standard on the provider meets D2's quality targets** (FLEURS WER ≤ raw + 0.3 pt; self-corrections 85.7 % ≥ 60 %;
+  forbidden words left 4.2 % ≤ 15 %) and is better than the built-in model on self-corrections, forbidden words, terms and
+  lost content words. It **fails the spec's 2 s limit** (132 of 160 dictations over it; a CLI request costs about 2 s
+  before the model writes anything, so no prompt change brings it under 2 s on this path). With the owner's provider
+  limit of **6 s** it passes on every set: p90 3.25, 3.23 and 3.85 s, 3.30 s over all 160, max 5.76 s, so no dictation
+  would have been pasted raw at 6 s (4 of the 160 were over 4 s, all on the corpus).
+- **Full on the provider passes its 6 s latency gate** (p90 3.27 s over all 160, corpus 4.27 s; one two-chunk corpus
+  dictation took 6.29 s, because its last chunk is sent at the release) and fixes the built-in Full's main miss:
+  self-corrections 85.7 % (built-in Full 57.1 %), with fewer lost content words than any other source. Against its
+  targets measured with the provider's own Standard as the baseline it **misses three**: terms hit 69.3 % against
+  73.2 % (≥ Standard), `chat` WER +1.5 pt and `code` WER +30.7 pt (≤ Standard + 1 pt; `code` is two items, and Full
+  equals raw and the built-in models there, while the provider's Standard wrote them better), and one short item with a
+  line break (`pl-mail-01`, the same item as the built-in Full). The other Full targets hold.
+- **Owner decision (2026-11-27, confirming the Phase 4 proposal): the provider serves both levels,
+  `ProviderLevels.offered = [.standard, .full]`, with a provider latency limit of 6 s at Standard (instead of the spec's
+  2 s, A10; the proposal was 4 s) and 6 s at Full (A11).** Phase 5 writes the constant. Full's three misses above are
+  recorded for that confirmation; the Full prompt is v1 (if a later round changes it, Full is measured again).
+- Limits: one run, one model (sonnet), one network, the account's load at the time unknown; two multi-chunk dictations
+  only, so the queue in the gate behind an earlier chunk is mostly covered by the offline tests; `code` and `chat` are
+  two and four items.
+
 ### Context (ADR 0010, epic DICT)
 
 Budgets of ADR 0010. Nothing is measured yet: the code does not exist. DICT-2.7 measures the first two rows,
@@ -488,3 +556,52 @@ The renderer draws every bitmap itself at exactly 2 pixels per point (`GalleryRe
 fingerprint, so the picture does not depend on the display of the machine (a CI VM can report a backing scale of 1).
 Renderer fingerprint changes (macOS build, Xcode build) are expected a few times a year; if more often than once a month,
 pin the runner image.
+
+## Automatic language and the language repair (spec `2026-11-23-automatic-language-detection`, step 2.5)
+
+**Measured on one unlabeled meeting and on the dictation corpus; the measurement gate is not complete.** The two
+labelled #132 meetings and a Cyrillic recording are not on the measuring Mac, and FLEURS `uk` is not downloaded, so gate
+items 1 (wrong-language share), 2 (Cyrillic), 4 (audit of replaced segments) and the quality half of 5 were not measured.
+Measured: item 3 (the differ), item 6 (timings) and the time half of item 5. Counts only, no text. Apple M4 Max, release build of
+`9f365759`, `scripts/meeting-eval/run.sh`, one owner meeting of 55 min (3 322 s, Polish, microphone track, unlabeled),
+list `pl,en`, Parakeet live.
+
+| Run | Segments | Live requests: no hint / Latin | Profile settled at (audio) | Repair: suspect / re-decoded / replaced / kept / skipped | Repair time = `ready` delay | Peak during repair |
+|---|---|---|---|---|---|---|
+| Baseline `pl` (as `main`) | 280 | 0 / 311 | (151.7 s if it ran) | — | — | — |
+| Automatic, no repair | 280 | 9 / 302 | 151.7 s | — | — | — |
+| Automatic, Whisper repair (model warm in the Core ML cache) | 280 | 9 / 302 | 151.7 s | 19 / 19 / 3 / 16 / 0 | 10.5 s | 765 MB |
+| Automatic, Parakeet repair | 281 | 9 / 302 | 151.7 s | 20 / 20 / 4 / 16 / 0 | 2.1 s | 657 MB |
+| Automatic, Whisper repair, **first Whisper load after a build** (5 min excerpt) | 19 | 9 / 12 | 151.7 s | 3 / 0 / 0 / 0 / 3 (`timeLimit`) | **142.9 s** | 266 MB |
+
+- The profile is Polish only (confident share `pl` 1.000 over 2 582 s). It settles at 151.7 s of audio: the 7 stored
+  segments that start before it (9 requests with the empty results) went out without a hint, what the app sends in real
+  time too (the eval feeds the WAV faster than real time, but no segment from before the settle point was replayed later
+  with the settled hint).
+- Item 3: the rows the repair changed (`diff_segments.py --repaired-only`) are 3 (Whisper) and 3 (Parakeet, plus one
+  row only that run has), all ≤ 4.1 s and ≤ 3 words: **0 segments longer than 2 s and 3 words changed by the repair.**
+  Compared across runs the differ cannot judge item 3: two baseline runs with the same settings already differ on 11
+  segments, 9 of them long (probably the 15 s hard cuts and the spool replays, whose number changes per run because the
+  WAV is fed faster than real time; the suspect count varies too, 19 vs 20).
+- **The repair's time bound did not hold once.** The limit includes loading the model but does not interrupt the load:
+  the first Whisper load of the evaluation (cold; probably the Core ML cache, the next load took 4 s) held `beforeReady`
+  for 143 s, past `LanguageRepair.timeLimit` (60 s) and past the spec's 2 min worst case, and decoded nothing
+  (`stop=timeLimit`). Whether an app update triggers the same cold load was not measured.
+- Item 5 (time only): Whisper live on the same meeting took 214.6 s pinned to `pl` and 230.9 s in Automatic (29 detected
+  segments), about **+0.56 s per detection** (one run each). Whether Automatic writes fewer wrong-language segments
+  needs labels.
+- Not measured: the reload of Parakeet for the next dictation after a Whisper repair (not added to the harness).
+
+Engine check on files (`LanguageEvalTests.OwnerCorpusEval`, whole files, no VAD; this branch changes no dictation path, so
+it checks the engines only). WER %:
+
+| Setup | Owner corpus, 40 files: Phase 1 → now (second run) | FLEURS `pl`, 60 | FLEURS `en`, 60 |
+|---|---|---|---|
+| Parakeet, no hint | 30.1 → 30.0 (30.0) | 6.7 | 5.7 |
+| Parakeet, Latin hint | 30.1 → 30.0 (30.0) | 6.7 | 5.7 |
+| Whisper pinned `pl` | 34.1 → 38.4 (34.0) | 5.6 | 27.9 (4 empty) |
+| Whisper detecting among `pl,en` | 29.7 → 29.7 (29.0) | 5.6 | 4.9 |
+
+No regression: the one jump (Whisper pinned `pl`, 38.4) is run-to-run variance of Whisper (English pinned to Polish and
+one empty output); the second run gives 34.0. Detection picked the spoken language on every FLEURS file (61/61 `pl`, 61/61 `en`; 60 of each are scored)
+clips. There is no Phase 1 FLEURS baseline.

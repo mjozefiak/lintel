@@ -1,4 +1,5 @@
 import LintelKit
+import LintelSpeech
 import LintelUI
 import SwiftUI
 
@@ -60,7 +61,7 @@ struct MeetingsPaneContent: View {
                 Text("Basics", comment: "Settings pane section title: the main settings of a pane")
                     .settingsSectionHeader()
             }
-            NotesWrittenBySections(provider: model.provider, notes: model.notes)
+            NotesWrittenBySections(provider: model.provider, notes: model.notes, openModels: openModels)
             Section {
                 recordingRows
             }
@@ -167,18 +168,12 @@ struct MeetingsPaneContent: View {
         if model.diarization.usesCustomFolder {
             speakerModelRow
         }
-        if model.usesPinnedLanguage {
-            // Whisper listens for one language; Parakeet needs no choice.
-            MenuPicker(selection: $model.speechLanguage) {
-                Text("Polish", comment: "Dictation language choice").font(textSize.font(.body)).tag("pl")
-                Text("English", comment: "Dictation language choice").font(textSize.font(.body)).tag("en")
-            } label: {
-                label(
-                    Text("Language", comment: "Dictation settings label of the pinned language"),
-                    help: Text(
-                        "Whisper listens for the language you choose.",
-                        comment: "Settings → Dictation: help under the language of the Whisper model"))
-            }
+        // Shared with Dictation (spec 2026-11-23-automatic-language-detection): for every model, not only Whisper.
+        SpeechLanguagesSetting(
+            settings: model.speechLanguages, options: MeetingsSettingsModel.speechLanguageOptions,
+            whisperInstalled: model.whisperInstalled
+        ) {
+            openModels(ModelCatalog.whisperLargeV3Turbo.id)
         }
         selfNameRow
         MenuPicker(selection: Binding(get: { model.retentionDays }, set: { model.selectRetention($0) })) {
@@ -245,25 +240,6 @@ struct MeetingsPaneContent: View {
             "Use a real name, not a word like “I” or “Speaker 1”."
         case .tooLong:
             "The name is too long (60 characters at most)."
-        }
-    }
-
-    /// The notes model: the choice here, download and removal in Models.
-    @ViewBuilder private var notesModelRow: some View {
-        let notes = model.notes
-        MenuPicker(
-            selection: Binding(get: { notes.model.id }, set: { id in Task { await notes.choose(id) } }),
-            title: Text("Notes model", comment: "Settings → Meetings label of the model that writes the notes")
-        ) {
-            ForEach(notes.models) { entry in
-                Text(entry.package.title).font(textSize.font(.body)).tag(entry.id)
-            }
-        } label: {
-            Text("Notes model", comment: "Settings → Meetings label of the model that writes the notes")
-                .font(textSize.font(.body))
-            ModelChoiceRow(title: notes.model.package.title, state: notes.choiceState, style: .help) {
-                openModels(notes.model.id)
-            }
         }
     }
 
