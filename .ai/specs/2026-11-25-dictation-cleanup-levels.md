@@ -1,6 +1,6 @@
 # Dictation cleanup levels (Light, Standard, Full)
 
-> Status: **Phase 1 (setting and Light) is on `main` (#326); Phase 2 (Full) is on `main` as a hidden level (#337); Phase 2b (Full prompt v2, then v3, owner decision 2026-11-26) measured it again and Full v3 meets every Full target on the owner's corpus, but it is still not offered (`DictationSettings.fullIsOffered` is off: the owner decides to flip it, see Phase 2b below and row A19); Phase 4 (the provider measurement) is done in its own PR (#364), with the owner's decision of 2026-11-27 (`ProviderLevels.offered = [.standard, .full]`, Standard and Full 6 s); the other phases are design only.** Open questions were resolved with autonomous defaults (section "Resolved assumptions"); the owner can override any of them on the PR.
+> Status: **Phase 1 (setting and Light) is on `main` (#326); Phase 2 (Full) is on `main` as a hidden level (#337); Phase 2b (Full prompt v2, then v3, owner decision 2026-11-26) measured it again and Full v3 meets every Full target on the owner's corpus, but it is still not offered (`DictationSettings.fullIsOffered` is off: the owner decides to flip it, see Phase 2b below and row A19); Phase 4 (the provider measurement) is done in its own PR (#364), with the owner's decision of 2026-11-27 (`ProviderLevels.offered = [.standard, .full]`, Standard and Full 6 s); Phase 5 (the provider source, 2026-11-26) is implemented in its own PR: Claude Code serves Standard and Full, each waiting 6 s from the key release (owner decision 2026-11-27), see A10 to A12; the other phases are design only.** Open questions were resolved with autonomous defaults (section "Resolved assumptions"); the owner can override any of them on the PR.
 >
 > Related: `.ai/specs/2026-11-01-voice-dictation.md` (Phase 2 formatting), `docs/decisions/0004-dictation-formatting.md`, `docs/decisions/0005-builtin-llm.md`, `.ai/specs/2026-11-20-dictation-self-correction-cut.md` (marker cuts with HUD undo), the settings IA v2 spec (PR #253, `.ai/specs/2026-11-24-settings-ia-v2.md`, not merged), the UX direction (PR #247), the benchmark `.ai/specs/research/2026-11-25-dictation-benchmark-wispr-vs-lintel.md` (added in this PR), `BACKWARD_COMPATIBILITY.md` §3 and §5.
 >
@@ -159,7 +159,7 @@ Rows that follow the popup:
 Shown only for Standard and Full. Until #253 lands it is today's "Run on" popup, renamed; after #253 it is the More options row. Values:
 - **This Mac** / **Na tym Macu**
 - **My server** / **Mój serwer**
-- **Claude** / **Claude**: the provider's display name. It is listed only when the provider is ready, per the providers spec D14. Otherwise the list shows "Add a provider…" / „Dodaj dostawcę…”.
+- **Claude** / **Claude**: the provider's display name. It is always listed (owner decision 2026-11-27, which replaces the providers spec's D14 for dictation: the descriptor names it and listing it starts nothing). Once it is chosen, its row says whether the CLI works, with "Check Again"; the two probes run only after the choice. "Add a provider…" / „Dodaj dostawcę…” stays, for a provider this build does not know.
 
 With Claude chosen:
 - The fixed sentence from point 3 above sits under the row.
@@ -323,6 +323,14 @@ Outside the phases: the owner's decision on A3 (model assist for Light), taken f
    - the providers spec: a line at Q2 pointing to this spec;
    - the release note.
 
+Status (2026-11-26): implemented in one PR. What it settled beyond the list:
+
+- **One run at a time per provider and lane.** `ProviderGate` keeps one slot per (provider, lane), so the chunks of one dictation reach Claude one after another; the limit from the key release (A10, A11) therefore covers every chunk still out, not each one.
+- **The choice is read at every start.** `ProviderFormatter`'s authorization re-reads `plugins.dictation.provider` and `providerModel` before each process, so switching back to This Mac stops the next chunk of a running dictation.
+- **The pane probes the CLI only while the provider is the chosen source** (owner decision 2026-11-27): Claude is always in the "Tidy up with" menu, and the probes run, in a task of their own so the servers and their models show without waiting for them, when the pane opens with Claude chosen and again on "Check Again"; choosing another source stops them. The probe runs `--version` and `auth status` and sends no text. Meetings probes only while a provider is chosen.
+- **The limit from the key release is 6 s at Standard and Full** (owner decision 2026-11-27; Standard was 4 s, which cut the measured worst case of 5.76 s).
+- **Dictation has no manual binary path** (Meetings' "Choose File…"): the CLI is found in the fixed directories only.
+
 ## Resolved assumptions (autonomous defaults)
 
 | # | Question | Default | Why | Marker |
@@ -337,8 +345,8 @@ Outside the phases: the owner's decision on A3 (model assist for Light), taken f
 | A8 | Polish labels | "Wyłączone / Lekkie / Standardowe / Pełne", row "Porządkuj mój tekst" (#253's label) | neuter agrees with "porządkowanie"; same row label as #253 | — |
 | A9 | One spec or split per level? | One spec, five PRs. The levels and the source share one setting and one control | each phase ships a working subset | — |
 | A10 | Provider latency limit from key release at Standard | **6 s** (owner decision 2026-11-27 after the Phase 4 measurement; it was 2 s in the spec and 4 s in the proposal); past it the late chunks are pasted raw | a CLI request costs about 2 s before the model writes, so 2 s fails almost every dictation; the provider's p90 is 3.30 s (corpus 3.85 s), its max 5.76 s, and 4 of 160 dictations are over 4 s with none over 6 s | Confirmed by the owner 2026-11-27 |
-| A11 | The same limit at Full | **6 s** (unchanged) | Full is for emails, where a wait is acceptable. It stays under the providers spec's 8 s p95 gate for chunks | Confirmed by the owner 2026-11-27 |
-| A12 | Which levels the provider serves | `ProviderLevels.offered = [.standard, .full]` (owner decision 2026-11-27 after Phase 4; the spec expected Full only). Light never uses a model | the Phase 4 measurement: Standard on the provider meets its quality targets and its p90 is 3.30 s; Full passes 6 s and misses three of its corpus targets against the provider's Standard, listed for the owner on the PR | Confirmed by the owner 2026-11-27 |
+| A11 | The same limit at Full | **6 s** (unchanged) | Full is for emails, where a wait is acceptable; the Phase 4 worst case on the corpus is 6.29 s, so a rare chunk is cut. It stays under the providers spec's 8 s p95 gate for chunks | Confirmed by the owner 2026-11-27 |
+| A12 | Which levels the provider serves | `ProviderLevels.offered = [.standard, .full]` (owner decision 2026-11-27 after Phase 4; the spec expected Full only). Light never uses a model. The mechanism that runs a level the provider does not serve on the local fallback stays in code and tests; with this constant the pane shows no fallback line. Haiku is not measured and not offered | the Phase 4 measurement: Standard on the provider meets its quality targets and its p90 is 3.30 s; Full passes 6 s and misses three of its corpus targets against the provider's Standard, listed for the owner on the PR | Confirmed by the owner 2026-11-27 |
 | A13 | Does dictation inherit the meetings provider choice? | No: its own `plugins.dictation.provider` and its own consent-by-choice | the providers spec, point 9, leaves this to the feature; separate consent is the safer reading of "the choice is the consent" | — |
 | A14 | May the owner's voice corpus go to Anthropic during the Phase 4 measurement? | **Yes, for the Phase 4 measurement** (owner, 2026-11-26): the text of the 40 utterances, through the provider only, never logged, numbers only in the repo | the corpus is the owner's private speech, and the benchmark data never enters the repo | — |
 | A15 | Dictation's place in `ProviderGate` | A separate `interactive` lane (two processes at most); notes are never cancelled | simplest; avoids minutes of waiting behind a whole-transcript notes run | — |
