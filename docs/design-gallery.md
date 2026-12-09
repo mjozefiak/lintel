@@ -107,4 +107,6 @@ the same within `GalleryRenderer.maxAttempts`) is an error, never a golden.
 
 On a failure CI uploads `gallery-diffs` (`actual.png`, `diff.png` with the changed pixels in red, `fingerprint.json`).
 An agent never records goldens again to make a test pass: a PR that changes golden PNGs has `needs-qa`, a "Golden changes"
-section and the owner's `qa-approved` with `Gallery head:` and `Gallery run:`.
+section and a `qa-approved` with `Gallery head:` and `Gallery run:`, applied by an agent on the auto lane
+(owner decision of 2026-12-09); the owner applies it only when the golden change is itself a design decision (a new
+screen without an approved design).
