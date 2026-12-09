@@ -30,6 +30,9 @@ import Testing
             let key = Int((samples.first ?? 0) * 100 + 0.5)
             return TranscriptSegment(text: ProviderDeadlineTests.text(key == 1 ? 0 : 3))
         }
+        func transcribe(_ samples: [Float], options _: SpeechRequestOptions) async throws -> TranscriptSegment {
+            try await transcribe(samples)
+        }
         func unload() async {}
     }
 

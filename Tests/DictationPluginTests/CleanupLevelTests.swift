@@ -390,5 +390,9 @@ private final class FillerEngine: SpeechEngine, @unchecked Sendable {
     func transcribe(_ samples: [Float]) async throws -> TranscriptSegment {
         TranscriptSegment(text: "Eee, segment \(Int((samples.first ?? 0) * 100 + 0.5)).")
     }
+
+    func transcribe(_ samples: [Float], options _: SpeechRequestOptions) async throws -> TranscriptSegment {
+        try await transcribe(samples)
+    }
     func unload() async {}
 }

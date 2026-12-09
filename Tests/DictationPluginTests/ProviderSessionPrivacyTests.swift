@@ -18,6 +18,9 @@ import Testing
         func transcribe(_ samples: [Float]) async throws -> TranscriptSegment {
             TranscriptSegment(text: "umów spotkanie z kanarek jutro rano")
         }
+        func transcribe(_ samples: [Float], options _: SpeechRequestOptions) async throws -> TranscriptSegment {
+            try await transcribe(samples)
+        }
         func unload() async {}
     }
 
