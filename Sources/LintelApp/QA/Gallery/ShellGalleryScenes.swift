@@ -7,7 +7,7 @@ import SwiftUI
 /// DEBUG only: the design gallery scenes of the shell itself (the screens `LintelApp` owns, which no plugin brings).
 /// `GalleryCatalog` adds them as the group "shell". One scene per screen a PR touches (`docs/design-gallery.md`).
 enum ShellGallery: GalleryProviding {
-    static var galleryScenes: [GalleryScene] { [PermissionHelperGallery.scene] }
+    static var galleryScenes: [GalleryScene] { OnboardingGallery.scenes + [PermissionHelperGallery.scene] }
 }
 
 /// The floating permission helper (spec `2026-11-24-first-run-onboarding`, section 3). Every state draws the REAL

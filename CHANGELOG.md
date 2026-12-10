@@ -8,6 +8,7 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ### Added
 
+- Notes: **My notes**. Each meeting has a My notes tab where you write your own notes, next to the notes Lintel writes and the transcript. Only you write there: Lintel never changes them. They are saved as you type, and if saving fails Lintel says so, keeps your text and keeps trying.
 - Dictation: **Tidy up my text** replaces the "Clean up text" switch in Settings → Dictation with a choice of Off, Light and Standard. Light only removes filler words such as "yyy", "eee", "um" and "uh" and never changes your words; it runs on this Mac without a model, as fast as pasting the raw text. Standard is the cleanup you had before (Cleanup prompt v2). If you had "Clean up text" on, you stay on Standard; if you had it off, you stay on Off.
 
 - Dictation: you can now choose **Claude** in Settings → Dictation → **Tidy up with**, next to This Mac and My server, for the Standard and Full levels. It uses your own Claude Code and is always in the Tidy up with menu; once you choose it, the row says whether it is installed and signed in, with Check Again. The text you dictate is sent to Anthropic through it; the sound stays on your Mac, and nothing else (no app name, window title, clipboard, selection or your vocabulary) is sent. If Claude takes longer than 6 seconds after you release the key, the text it has not tidied is pasted as you said it and a short line says so. Nothing is sent unless you choose Claude; your choice is separate from the one for meeting notes.
@@ -16,10 +17,14 @@ section (pre-releases use `x.y.z-beta.N`).
 
 - Dictation: a check that a name or a vocabulary word survives the cleanup is built and tested but off; in the measurement it added more fallback than its limit, so nothing changes yet.
 
+- Notes: when Lintel suggests a name for a speaker, the meeting's transcript asks once, under that speaker's first words ("Marek?" with Yes and No), and the answer goes to the meeting.
+
 ### Changed
 
+- Notes: a note now opens across the whole window (Return, a double click or Open), with "‹ All notes" to go back (⌘[ or Esc; ⌘W also goes back first). The note tabs and the path bar are gone: one note is open at a time, and the list remembers which one you were reading. An "Ask agent" run keeps going when you go back to the list.
 - Notes: the Notes section now has a sidebar with All notes, Meetings and Dictations (with counts), a list grouped by day with a ring and one line of facts per note, and a preview of the selected note with the tabs Notes, My notes and Transcript. A search stays in the list you are in, and "Search All Notes" widens it. Empty lists say what to do next. The window has a Settings row at the bottom of the sidebar.
 - Lintel now recognises the language of meetings automatically, with a "Languages" row in the Dictation and Meetings settings (a list of the languages you speak, shared by both). Short phrases that were written in the wrong language are corrected when the meeting ends. If you had picked a language for the Whisper model, it is now the first language on your list; choose "Always one language" to keep it fixed. Dictation does not detect the language yet: Whisper dictation keeps using Polish unless you edit the list or choose "Always one language"; automatic detection for dictation comes later.
+- On a new install the dictation shortcut is **⌥ Space** (⌃⌥D when a macOS shortcut, another Lintel shortcut or an app that reserves it exclusively already holds it). If you used Lintel before this version, your dictation shortcut stays as it was. **⌥ Space is then a global shortcut, so it no longer types a non-breaking space ("twarda spacja") in other apps** while dictation is on; you can change it in Settings → Dictation → Dictate.
 - Meeting notes now follow a topic layout: topics, decisions made and next steps. Notes written by a provider (Claude) start with a short intro; notes written by the model on this Mac, since notes prompt 7, have no intro, so the model never adds a sentence of its own about the meeting. They also show more of the points it checked (up to six per topic instead of ten in all). Notes written earlier stay as they are.
 - On a new install, Dictation and Meetings are on, and app search, file search and clipboard history are add-ons that you turn on in Settings → Features. If you used Lintel before this version, every switch stays as it was.
 - The welcome screen starts with dictation and meeting notes. It asks for the launcher shortcut only when app search, file search or window management is on; the shortcut stays in Settings → General and works only while one of them is on.
@@ -30,6 +35,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - Settings → Features no longer says "All set" while a feature that is on still needs something: the banner names those features, the same ones that have a dot in the sidebar.
 - Settings → Features → Result order lists only the features that are on, so a new install does not show a list for a launcher that is off.
 - The feature switches in Settings → Features respond to VoiceOver's activate action and to Switch Control, like the other switches.
+- Notes: the transcript's speaker column is as wide as the longest name (up to a limit, then the name wraps), so a full name such as "Anna Kowalska" is no longer cut, also at the largest text size.
 - A meeting that was waiting for the notes model is no longer forgotten when Lintel restarts: it still says that its notes need the model, and it gets its notes when the model is downloaded.
 - A meeting that waits for the notes model no longer loses its notes when the model is downloaded while Lintel is saving that wait: they are written as soon as the download finishes.
 

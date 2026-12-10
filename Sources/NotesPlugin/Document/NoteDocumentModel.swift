@@ -33,7 +33,11 @@ final class NoteDocumentModel {
     /// The layer the explorer's preview asks for (its Notes or Transcript tab): `apply` shows it whenever the note
     /// has it, so a reload never leaves the transcript under the Notes tab. `nil` for a tab's document.
     var preferredLayerID: String?
-    private(set) var blocks: [NoteBlock] = []
+    private(set) var blocks: [NoteBlock] = [] {
+        didSet { firstBlockOfSpeaker = Self.firstBlocks(of: blocks) }
+    }
+    /// The index of each speaker's first block in `blocks`: a name suggestion is shown there, once per speaker.
+    private(set) var firstBlockOfSpeaker: [String: Int] = [:]
     /// The transcript block a quote chip jumped to; cleared by `clearHighlight()` or by switching layers.
     private(set) var highlightedBlock: Int?
     private(set) var scrollRequest: ScrollRequest?
@@ -41,6 +45,15 @@ final class NoteDocumentModel {
     private(set) var actions: [NoteSourceAction] = []
     /// The source can rename the note's title (`NoteSourceEditing`): the header's title is a field (step 4.6).
     var canRenameTitle = false
+    /// The source can answer a speaker name suggestion (`NoteSourceEditing`), read with the content.
+    var canEditSpeakers = false
+    /// Yes (`true`) or No on a speaker's name suggestion: the speaker's id and the name the screen showed. Set by
+    /// the workspace model; without it the transcript shows no suggestion.
+    @ObservationIgnored var answerSpeakerSuggestion:
+        (@MainActor (_ speakerID: String, _ name: String, _ confirm: Bool) -> Void)?
+    /// The speaker whose suggestion is being answered: its Yes and No wait, so a double click sends one answer.
+    var answeringSpeaker: String?
+    @ObservationIgnored var speakerColumnCache: SpeakerColumnCache?
     /// An action of the source threw: the strip says so until it is dismissed or tried again.
     var actionFailed = false
     private var serial = 0
@@ -88,6 +101,14 @@ final class NoteDocumentModel {
     private(set) var session: NoteEditingSession?
     /// A new note opens straight in the editor: set before its content is read, taken once it is loaded.
     var wantsEditing = false
+    /// The full window shows My notes (the `mine` layer of a meeting) instead of a layer of the source. My notes is
+    /// not one of `layers`: no source offers it and nothing but the user writes it (phase 3b).
+    var showsMine = false
+    /// The head of My notes as read with the note (`nil`: nothing written yet). Only the pad's first text: once
+    /// the pad exists it holds what the user types.
+    var mineMarkdown: String?
+    /// My notes of this note, made when its tab is first shown (`MyNotesPad`).
+    var myNotes: MyNotesPad?
     /// Editing ended (the pen, another layer): the session still has text to write. Set by the workspace model.
     var onEditingEnded: ((NoteEditingSession) -> Void)?
 
@@ -103,6 +124,9 @@ final class NoteDocumentModel {
     func startEditing(_ session: NoteEditingSession) {
         self.session = session
         wantsEditing = false
+        // The editor starts from the writer's text, which can differ from the layer as it was read: the comment
+        // highlights are found in the text the editor shows.
+        if let start = session.startText, start != selectedLayer?.markdown { setEditorText(start) }
     }
 
     /// Leaves the editor. The session is handed to `onEditingEnded`, which writes what is typed and reloads.

@@ -1,5 +1,410 @@
 {
   "files" : {
+    "dictation.hud-pills\/allow-microphone@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "4f4d5b2bedede0f694708dcca291b441df1625984862222090511d2c7a9d0191",
+      "width" : 520
+    },
+    "dictation.hud-pills\/allow-microphone@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "5a95f933ec250bf84d7a710c7f9cfdeb857a4cee9d3d2aa22bbb5cddeb7f1cf7",
+      "width" : 520
+    },
+    "dictation.hud-pills\/allow-microphone@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "027bc5793d09d350d22f86f126a2900fc5091c7479a8c0f7fc7d1303d326e74f",
+      "width" : 614
+    },
+    "dictation.hud-pills\/copied-no-accessibility@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "fb9975eb30391371c99b93c211d7d5f133441ed403b5a10ce81a7c9e83247225",
+      "width" : 498
+    },
+    "dictation.hud-pills\/copied-no-accessibility@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "17880d4f0ff8d25c290dc8dbdd017ac056b65eb7578bc3fb8ace4d12a1a3633a",
+      "width" : 498
+    },
+    "dictation.hud-pills\/copied-no-accessibility@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "dc96edc8b0bd340b147164174ac437b4aa41207efa3950017353da31021daa21",
+      "width" : 578
+    },
+    "dictation.hud-pills\/copied@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "f3a97c3db288777dbcb501aac5cd9790657b4c3364c2c8c844250e418882a393",
+      "width" : 374
+    },
+    "dictation.hud-pills\/copied@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "72f51fad46a02a3eda06f5ec304617b867b9f05cf9a0e8f534c19b555945d88d",
+      "width" : 374
+    },
+    "dictation.hud-pills\/copied@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "8c83b254a335c94daac9c54eba19326d508679cd35ef59ca64195faa7d33b0eb",
+      "width" : 412
+    },
+    "dictation.hud-pills\/finishing@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "ffd0ee564be32ae5a35166f2cdd9d75d3656399eb209c52dcacd3244d3aecece",
+      "width" : 64
+    },
+    "dictation.hud-pills\/finishing@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "67f6a16a807a9af9829b8c25a2b652b2cd4ff32dbd08fd27c6caf56d7b1d21c6",
+      "width" : 64
+    },
+    "dictation.hud-pills\/finishing@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "b1cfb99a80248b470a7c7c2aced9c7cb3e69b435f76467068ae388025f4c1464",
+      "width" : 76
+    },
+    "dictation.hud-pills\/increased-contrast-message@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "d38c1e46ce1fe58c13d8aeef6511651d6238e10beb43bca34fdac7ec80af1b05",
+      "width" : 498
+    },
+    "dictation.hud-pills\/increased-contrast-message@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "fdc091cf86f662c9f713e6ed3e19c9c7a41c3c6f1ca571b8bce301f041ff68d2",
+      "width" : 498
+    },
+    "dictation.hud-pills\/increased-contrast-message@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "99cff0a76ee3ad88df372d605516e47f64a56049ca6622a3196cee94d6ca9a5e",
+      "width" : 578
+    },
+    "dictation.hud-pills\/increased-contrast-recording@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "aced4e6a243aa6e80366406be2b042b5a598321e396833c9ce5203c1f5d44cea",
+      "width" : 176
+    },
+    "dictation.hud-pills\/increased-contrast-recording@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "188b133daec42143514b77b47d31d1fbea735f1d1fb9233e91703b60fb40efbb",
+      "width" : 176
+    },
+    "dictation.hud-pills\/increased-contrast-recording@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "5b4a97bfc41c45ffcba0c4bc40b34f0155c45686e38b548c6b99e7ded34ee84a",
+      "width" : 198
+    },
+    "dictation.hud-pills\/microphone-denied@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "b82d3052cea3166753564692533fcb1b6cf03a467570e47ce40eddd1fb042cd4",
+      "width" : 500
+    },
+    "dictation.hud-pills\/microphone-denied@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "3d989159fa4819a51a2715810d1ef80aaa046f09b3e795d7a219be82193296d0",
+      "width" : 500
+    },
+    "dictation.hud-pills\/microphone-denied@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "df36b2d3482935157edffb1d962699711cab09e8460b7413c7276d0721e4874d",
+      "width" : 644
+    },
+    "dictation.hud-pills\/model-missing@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "e953444e77d1d5c82003c7642f0359b043a71cdc9f024881918a307407555d91",
+      "width" : 488
+    },
+    "dictation.hud-pills\/model-missing@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "47684f55363ec457c4e9201705f6d6ad7ec74c622243b06fafd1860115319d53",
+      "width" : 488
+    },
+    "dictation.hud-pills\/model-missing@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "aa4bb8af1fc52127ac72c130eed7e861068283ac41c257cff403a3770ea50201",
+      "width" : 538
+    },
+    "dictation.hud-pills\/model-unavailable@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "7b9e3867e8a2a8f81592d1b64659978b904046e91ccaef1af145f487ba4ec69f",
+      "width" : 528
+    },
+    "dictation.hud-pills\/model-unavailable@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "b40e9ccef155d9ab1bbc7099ee8843b4811599cc7e5269f76170f99caf222605",
+      "width" : 528
+    },
+    "dictation.hud-pills\/model-unavailable@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "93583be1f48d18e30fb7d16b57d142b71237f32e6b308dd1dacd6859ffdfd0be",
+      "width" : 590
+    },
+    "dictation.hud-pills\/no-microphone@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "35c2a3081f1bbf4b3a07bc34e5f2461435b9331f7f3de36420bb0d6ae0328525",
+      "width" : 360
+    },
+    "dictation.hud-pills\/no-microphone@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "91fa0d5e008027e58548d6eff99b776e2a10e97a153a67efe215909e78af6047",
+      "width" : 360
+    },
+    "dictation.hud-pills\/no-microphone@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "eee2d67b601a8d88bacf9dbd3683c1c885e0f57d7bebe8d359b2d020f343a719",
+      "width" : 454
+    },
+    "dictation.hud-pills\/nothing-heard@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "5541ce2e7afaeb509868f5053b0267d584df34128bbdb8036c4fb0fbdd99b54b",
+      "width" : 270
+    },
+    "dictation.hud-pills\/nothing-heard@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "440b6f1265d0afdecbf8b502d204e4755bc66b58e3241fbb83272e1348b1580b",
+      "width" : 270
+    },
+    "dictation.hud-pills\/nothing-heard@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "0fbce18f53055a7ea0b008806acfabf890e4e944fce62c5c5ba7e29535683023",
+      "width" : 344
+    },
+    "dictation.hud-pills\/nothing-to-paste@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "12061b0e1cbfe186f7bf17fe03dc4254ee2453c9c72d65e2180a059f91460a12",
+      "width" : 344
+    },
+    "dictation.hud-pills\/nothing-to-paste@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "495e8282eafb827195cc8f5df8e22fc6eed284c11229c0649799c4f173ce56b5",
+      "width" : 344
+    },
+    "dictation.hud-pills\/nothing-to-paste@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "7b465a40261ab80db17bdcff986a073dcca28872803fedc1b0df3fe23391be2d",
+      "width" : 540
+    },
+    "dictation.hud-pills\/pasted-unformatted@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "4a9fc5616b75013d24db5d926a25f0091443c6fb1893b2ea122205a2e62f56a7",
+      "width" : 384
+    },
+    "dictation.hud-pills\/pasted-unformatted@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "728d44be599bfb47c0e95ba57af7e3d895eec12ba08893137ceaf6e5568545b7",
+      "width" : 384
+    },
+    "dictation.hud-pills\/pasted-unformatted@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "60ef083bdf319699d8c147c9b399914de73ca4cfa96edf7b7045ba83cbc1a17d",
+      "width" : 434
+    },
+    "dictation.hud-pills\/pasted@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "1f7c284db55994f72198a62337eb19fda6d74f1065da15b82d5effdd51ad5138",
+      "width" : 76
+    },
+    "dictation.hud-pills\/pasted@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "fc94e2ad91a97db6444c02c3bfa5f16f322a7c0f460dec7fe18d58f651b25b57",
+      "width" : 76
+    },
+    "dictation.hud-pills\/pasted@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "d05d607ce33b5d6ba8093c052b87b02e0828867f3b8e31c031bf8fd2feb6089e",
+      "width" : 82
+    },
+    "dictation.hud-pills\/recording-countdown@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "24c16a7ad35655713aad37c85402c83880bacd451613b7a5f69d2914a90a8edf",
+      "width" : 210
+    },
+    "dictation.hud-pills\/recording-countdown@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "2ece6213c58960b1c4b2831ad5986914e9d2b6d4f56429ca89fcfb2f6d8f5048",
+      "width" : 210
+    },
+    "dictation.hud-pills\/recording-countdown@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "792e8b62d956aad03b11f903181573482e4953a7342245e9141ee127f6e490de",
+      "width" : 234
+    },
+    "dictation.hud-pills\/recording-escape-unclaimed@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "11ddcef8b896d323659ec92aa526f4521f7cb587e6e89a08b8ba0ae72e48b7ed",
+      "width" : 240
+    },
+    "dictation.hud-pills\/recording-escape-unclaimed@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "e760094fe06b5855c681cd3ada3179a1f9a5af1506cc3071fc7e1e3e7f624e2e",
+      "width" : 240
+    },
+    "dictation.hud-pills\/recording-escape-unclaimed@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "22f5fab4937e3d18a37383dda9987298d72b1c6602f7162c349e89860ca7df9c",
+      "width" : 270
+    },
+    "dictation.hud-pills\/recording-hover@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "0da8dab079bd7790c076e3e3974ab1cab325fc9059b1bf632b1fac5ba8138de3",
+      "width" : 314
+    },
+    "dictation.hud-pills\/recording-hover@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "a0f4361897505fcbb5f5f72da5121fe769e75e8c28bede6252f3b16f0faa7825",
+      "width" : 314
+    },
+    "dictation.hud-pills\/recording-hover@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "55c0119f55f8e6438b6abd5814f59125da3cc0d7ae7ed487deb521047db16f0d",
+      "width" : 352
+    },
+    "dictation.hud-pills\/recording-loading-model@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "83f6d99a173f9364fc5018970c2898e64e876834454d867f2ed68b658178d02c",
+      "width" : 176
+    },
+    "dictation.hud-pills\/recording-loading-model@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "a019f1f5073742dccde2f7f54b47bdb934824f975d44351297b68cb69fc1fd37",
+      "width" : 176
+    },
+    "dictation.hud-pills\/recording-loading-model@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "1a4cec8ea5ae0d1f4ae9f770c4e0e8c58a8621d3a30147ad2776c38bd6f287fd",
+      "width" : 198
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-collapsed@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "db3c21cbb8b6bf5263ed507be465f938746e9922286d7ba026f8229f69e0e254",
+      "width" : 176
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-collapsed@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "09246fd2d7c8c87b117e8bcc419e0593aa9062a7f6e3bfd9cdb5af78285b6972",
+      "width" : 176
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-collapsed@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "234722396ac8807b0cea9948334e24bdb36081b459bee5d88211e261e598070b",
+      "width" : 198
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-hover@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "5e98011fb4d867cd0eda48ee5cde32fecb2d2bbf88e6ba2c5fd30e16ef61b335",
+      "width" : 732
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-hover@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "7dec727e57e68dfcd36dae23904035ecbbcbc17ec24f9ca79a07ac62e517a808",
+      "width" : 732
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-hover@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "fe5ea4d68c6e3f4466252c68e7301c4965496493d515492cd3ddc28d48285abd",
+      "width" : 878
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-long-name@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "870d4db1066d3d65046256aa2449964dde19218d876c65ef4b095304cbcc72fe",
+      "width" : 750
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-long-name@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "dfda4e8fec0051595ad35712f46a9692e9265fc4fff56676f6d68c934dc6b008",
+      "width" : 750
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-long-name@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "52b6c6e3b95dc0656749a6875cca22ccb3531e7b1be3e11dd6f43e23535203e1",
+      "width" : 894
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-unnamed@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "678381a4afd265f68e20c4be7c960e67952feac71dfb724cb4b3fde77d436ee9",
+      "width" : 456
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-unnamed@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "e7ee15c59cb159c8b0773dd736f26bca83b2a9de0e5d47766014c30eb3ef07c2",
+      "width" : 456
+    },
+    "dictation.hud-pills\/recording-microphone-fallback-unnamed@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "019623c9030d75972ab6eb6d36ac8f41e981547ede5cb4fec721079cde075a74",
+      "width" : 484
+    },
+    "dictation.hud-pills\/recording-microphone-fallback@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "e82b756cfcde46745cdf14c116994e8a213c5fdb3fb11796969ffd598cc24ebf",
+      "width" : 590
+    },
+    "dictation.hud-pills\/recording-microphone-fallback@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "365dbe60c37922b0320fde3762fefc8c42b69adce613dc6df88a6c549d2b66fc",
+      "width" : 590
+    },
+    "dictation.hud-pills\/recording-microphone-fallback@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "0c06e7b34219f0b0e3e048a60283919c90a41df5e637feebc7c5a6c0e771a0e3",
+      "width" : 716
+    },
+    "dictation.hud-pills\/recording@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "83f6d99a173f9364fc5018970c2898e64e876834454d867f2ed68b658178d02c",
+      "width" : 176
+    },
+    "dictation.hud-pills\/recording@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "a019f1f5073742dccde2f7f54b47bdb934824f975d44351297b68cb69fc1fd37",
+      "width" : 176
+    },
+    "dictation.hud-pills\/recording@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "1a4cec8ea5ae0d1f4ae9f770c4e0e8c58a8621d3a30147ad2776c38bd6f287fd",
+      "width" : 198
+    },
+    "dictation.hud-pills\/reduced-motion-finishing@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "a5f98e3249a25b3b26d229d7b4b6b0faad1cd55d4b5c06048de7a23858735066",
+      "width" : 64
+    },
+    "dictation.hud-pills\/reduced-motion-finishing@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "d98c5417ccd5dc2ddd2d12e4ced345991a49df487f5c3cd1bcc4acab9c350b2f",
+      "width" : 64
+    },
+    "dictation.hud-pills\/reduced-motion-finishing@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "4b2afb5f8af40ac86ae7468312ac1bbb324963093634042f9a22bac848df7784",
+      "width" : 76
+    },
+    "dictation.hud-pills\/reduced-motion-recording@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "b0dc93c592cffe8e31c7f1011b43bc753497c6b7bf1f12d66b590cf7e991a163",
+      "width" : 176
+    },
+    "dictation.hud-pills\/reduced-motion-recording@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "d4bb5883223ba431161d1919948055536d22e716c51ca2559a327ea2c7329e4c",
+      "width" : 176
+    },
+    "dictation.hud-pills\/reduced-motion-recording@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "78ebae338dc6f476ba6180b90c986b8d04f8478780a9a9e2137d0b502c7f6b75",
+      "width" : 198
+    },
+    "dictation.hud-pills\/speech-model-busy@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "3acbc78fabe3dc86112319fec7d76ee42e40e892f4c8e0c33f66abe50787f55f",
+      "width" : 520
+    },
+    "dictation.hud-pills\/speech-model-busy@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "be6a843a288a04c7333e70d0e11f045e8d188adec38b144013e51cf141255282",
+      "width" : 520
+    },
+    "dictation.hud-pills\/speech-model-busy@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "4d0e3dfb9cd7d74b6ed15bb03bab78d397952ea34d0efbf7f1b79de7516aac10",
+      "width" : 536
+    },
     "dictation.tidy-source\/claude-checking@dark-m-en.png" : {
       "height" : 570,
       "sha256" : "fdb5c6a9f1c2704aec5e407223b68c7cca59d4e09e351d720dc1ef93e02eb4c9",
@@ -1030,19 +1435,24 @@
       "sha256" : "35dbf5d1f4e1b51583f04abd8350c6ca103218ff717337e4a17a0de56c5dec8e",
       "width" : 1120
     },
-    "notes.preview\/my-notes@dark-m-en.png" : {
+    "notes.preview\/my-notes-failed@light-xl-pl.png" : {
       "height" : 1000,
-      "sha256" : "07af8f811c93f8148b87618d6eec6383f7cade8cb1e64cc382f8950a5a609e65",
+      "sha256" : "af664c72d927042ed4cc08a34c688e5a9bab289e775a54c46f5d1cd438b8f893",
+      "width" : 1120
+    },
+    "notes.preview\/my-notes-saving@dark-m-en.png" : {
+      "height" : 1000,
+      "sha256" : "bdf9656b44f3329aefe68884ea5cf5523016976ef8f01618d9cc938417be2379",
       "width" : 1120
     },
     "notes.preview\/my-notes@light-m-en.png" : {
       "height" : 1000,
-      "sha256" : "852750915207a4cd4f715f54b94ddf41d7ee902c7a1d1a6be94efaf353b8cf96",
+      "sha256" : "3cfca47e3755dbad3756058527f17ef7a99cc42b56d3c57e7cd31ba02a3a8e29",
       "width" : 1120
     },
     "notes.preview\/my-notes@light-xl-pl.png" : {
       "height" : 1000,
-      "sha256" : "d1376a69e638003ea4d43d89b9d161a2490c40bec51dfdca7ae71d29c5f18aef",
+      "sha256" : "010b1db02cd1787b1d4533ef910aee11b1a4311d1739482c31d93030bdadc9c9",
       "width" : 1120
     },
     "notes.preview\/narrow-failed@light-m-en.png" : {
@@ -1175,6 +1585,156 @@
       "sha256" : "2de3f92c01e256a3532572f3086bb5791087c486332c0eea297482100d02f9e2",
       "width" : 480
     },
+    "onboarding.access\/all-allowed@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "a2b622a1f78cdacc5f218aad0a8e8dfb1d4127a7779e2868a8cc5350801283ad",
+      "width" : 1640
+    },
+    "onboarding.access\/all-allowed@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "67d9dd828e8ba38d2216e30827068a540c1f287ec0b587959d3f33e709db39a0",
+      "width" : 1640
+    },
+    "onboarding.access\/all-allowed@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "822287681a3b6b0cd39ef347ec7416e1823192855c14501da0ed1931590dcc91",
+      "width" : 1640
+    },
+    "onboarding.access\/check-failed@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "59663d050dcb16e6581dea7c6afdfa28c5319d758b6e432dda32ef6d9b32ca31",
+      "width" : 1640
+    },
+    "onboarding.access\/check-failed@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "d97f059a96b084e5845e0453720cd4e31a202d18a178b2cc224dcc1f3151b4b1",
+      "width" : 1640
+    },
+    "onboarding.access\/check-failed@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "f97cba17ebe770d2bb5ed354b7fdf268bbab31791a8bc34c479ed7858d9d098c",
+      "width" : 1640
+    },
+    "onboarding.access\/checking-call-audio@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "7f697e72d94fd060f61ad7ca877fe0710979ab7e49da80248fbc00f6d3c5a206",
+      "width" : 1640
+    },
+    "onboarding.access\/checking-call-audio@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "4f0195e667d2f158123216b6c30017faf1c932853268268001b70e925adaa113",
+      "width" : 1640
+    },
+    "onboarding.access\/checking-call-audio@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "fbcdff19b64b9b032f8c9c3bbbaf5925f035ea9b1b395be7aceee4bf7e338789",
+      "width" : 1640
+    },
+    "onboarding.access\/download-running@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "3c39716828eece17813dd07b7b92dbbe0fcace7a62fdff4a90e1776cc1f20efb",
+      "width" : 1640
+    },
+    "onboarding.access\/download-running@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "3d5b70306fb5626e1b1f66c6ca60602a76e8dab541a915b926c1202a4517884c",
+      "width" : 1640
+    },
+    "onboarding.access\/download-running@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "c190c681650f4c9e974b891688f663013960a97481cc419b7b6a5b44a7a6b0c5",
+      "width" : 1640
+    },
+    "onboarding.access\/every-state@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "7cef2abb574c58c45409907b1426ee9370c4e0475415281a1e3fb8867417cd6c",
+      "width" : 1640
+    },
+    "onboarding.access\/every-state@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "148a39d3f32d39d26957cd0e085adf38400ea3d4186de5e23cf89eb044a931dc",
+      "width" : 1640
+    },
+    "onboarding.access\/every-state@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "c12e11999edbcaad22b4363d0095bb30b15ba5e14a65549ab27999876fa20527",
+      "width" : 1640
+    },
+    "onboarding.access\/move-first@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "53897810b1ee501880411cfd628d8b5c930a6ab55aace8f63201467fd896e612",
+      "width" : 1640
+    },
+    "onboarding.access\/move-first@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "651575b17f121ef6fb77d7c2ebc0f23417215cb68f812dbf673d2449cff2a45b",
+      "width" : 1640
+    },
+    "onboarding.access\/move-first@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "39cf3fa451d41926960a6c06eaaf20111be19163caf5c2c0fe1fdd032e7dce4e",
+      "width" : 1640
+    },
+    "onboarding.access\/needs-your-ok@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "134e09000dcbfec22c22425ba494d9d4f5ecaf4aa52eb8497ffcc0241dace0bd",
+      "width" : 1640
+    },
+    "onboarding.access\/needs-your-ok@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "ff1af66819ed11ddf748e952bab76175f05d4e4c8aa04089a8dcad60fc334ddf",
+      "width" : 1640
+    },
+    "onboarding.access\/needs-your-ok@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "8e455b07581c9fdd78864d7ad2ca0f67bb19822069b237049320a0a91e482815",
+      "width" : 1640
+    },
+    "onboarding.goal\/both@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "47bcbc78c4a298b75e59e4a090de0bb222e7e875d027eb077786d7f9da4f0090",
+      "width" : 1640
+    },
+    "onboarding.goal\/both@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "311af7e67e229c33df9e2aaca66ab8e83efb45f6b8c38cb232d250e0bb036e7e",
+      "width" : 1640
+    },
+    "onboarding.goal\/both@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "b9c85d987320c01d1e68690d0058a61c38a2daf89efd690ad5c43abf2c937e8a",
+      "width" : 1640
+    },
+    "onboarding.goal\/dictation@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "079a964b24401c01a1441560fb2ed65fe9314b47ad04910396be5a9e16c25b66",
+      "width" : 1640
+    },
+    "onboarding.goal\/dictation@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "aba305765f450e6540361d319880e4b2fc35bb8f8b79d68e852d1638b64373dd",
+      "width" : 1640
+    },
+    "onboarding.goal\/dictation@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "1a84021354b1d2d6c0e8b6cb32da568357d3658e11a9c6241c70b93d745a355d",
+      "width" : 1640
+    },
+    "onboarding.goal\/meeting-notes@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "c02e3efdfa47af5b87da6588eaf880c970e6589abcfa7d99e636a0001ea1445d",
+      "width" : 1640
+    },
+    "onboarding.goal\/meeting-notes@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "f94159a4bcb226161c38cdbf458af4aee8e93a1aff945a9e6b6d7504b515d0e5",
+      "width" : 1640
+    },
+    "onboarding.goal\/meeting-notes@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "1805a30c4716389372dd5f85082ebe97546c3b4d9d04c6ddb9e7299d0d47763e",
+      "width" : 1640
+    },
     "onboarding.permission-helper\/allowed@dark-m-en.png" : {
       "height" : 168,
       "sha256" : "610e8baed81c4a9d6193b1f8d337517f96b4dde0e571106ebb320cf0095707b4",
@@ -1234,6 +1794,81 @@
       "height" : 294,
       "sha256" : "a07efd56a0a40ffffaa6a63e1a211e9051140dfc3791ec847c584efba90ca106",
       "width" : 680
+    },
+    "onboarding.privacy\/with-consent@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "4dfe62add5e08305eacfc12a3e849f2fde5ff36ec1258995e951a961b3845136",
+      "width" : 1640
+    },
+    "onboarding.privacy\/with-consent@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "152fdf68c983ba5ec759872568355d6262906bae8ab081b3d3e08c35e18b3a5f",
+      "width" : 1640
+    },
+    "onboarding.privacy\/with-consent@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "d562cb789fa4a9edc3a1fc5d05867db5966d8897354adb0e710b8d2f8b1ce3f3",
+      "width" : 1640
+    },
+    "onboarding.privacy\/without-consent@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "ad51f8816df97cbeda70f43d554e4f1e8b0286a0357f1b080d71b48d86b11a69",
+      "width" : 1640
+    },
+    "onboarding.privacy\/without-consent@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "083884ea49fb1b34dc0bfc25c782f64a8ded31ee5e273a8e30760e9c98ea4a2c",
+      "width" : 1640
+    },
+    "onboarding.privacy\/without-consent@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "9ef900b8f934ba768152a209da3c439be221bde01be67140e58b88004655434f",
+      "width" : 1640
+    },
+    "onboarding.step-rail\/download-running@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "26bef247cde2d177bc5a2d8894e2304e02ee29ae64e8c7702b526856d9c613d7",
+      "width" : 480
+    },
+    "onboarding.step-rail\/download-running@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "e71b15f17f050548cf7d25372ffc7caf295c8b9d6b1244b11d626f48630e71de",
+      "width" : 480
+    },
+    "onboarding.step-rail\/download-running@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "f52b6212bdc99839e9489fc7269039e5b022f00facfefb9e57a5c9025b940752",
+      "width" : 480
+    },
+    "onboarding.step-rail\/four-steps@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "8404f4cbe368bd3b17e77c4ffc99a582d93d68eca15336bfba72d3625625b6b7",
+      "width" : 480
+    },
+    "onboarding.step-rail\/four-steps@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "bbe7fb08749788244a1c14094e754c19c07340f22b3d7f5cc0b1584f9c303528",
+      "width" : 480
+    },
+    "onboarding.step-rail\/four-steps@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "6c52f66d513a727ba62b23491a6e68dd67871d039e5217b5d9dad9a7fe05955b",
+      "width" : 480
+    },
+    "onboarding.step-rail\/step-3-of-5@dark-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "cdd6ccdfc2382ecb8a7d8a06fe682d2d321ec0023a6417bb933766b585977538",
+      "width" : 480
+    },
+    "onboarding.step-rail\/step-3-of-5@light-m-en.png" : {
+      "height" : 1160,
+      "sha256" : "55a6ae2f25bbbf16b20939eef5fb3b3baf059cebc5f151e7206b0b79a96e837a",
+      "width" : 480
+    },
+    "onboarding.step-rail\/step-3-of-5@light-xl-pl.png" : {
+      "height" : 1160,
+      "sha256" : "38cd1f4d2724e641e4142ddcd4c586c29ccfcc266f27adc2e7d5b347e3566388",
+      "width" : 480
     },
     "ui.pill\/increased-contrast-message@dark-m-en.png" : {
       "height" : 64,
