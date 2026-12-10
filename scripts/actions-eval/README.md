@@ -32,6 +32,16 @@ traps. Utterance ids count from 1 in file order. No real meeting or owner data i
 `filler-pl.lines` and `filler-en.lines` are neutral lines (no promise, day, hour, number or name) for the length
 test (`--pad N` puts N of them after every utterance and renumbers the gold).
 
+## Holdout (`holdout/`)
+
+Twelve more fictional meetings (8 Polish, 4 English), the same `<id>.txt` + `<id>.gold.json` format, written
+**without knowledge of the detection prompt** by a separate agent to remove the in-sample bias of the corpus above
+(new industries and layouts: an accounting office, an architecture studio, a restaurant, a dental clinic, an
+online ceramics shop, a charity gala, a podcast studio, a property manager, a landscaping studio, a research lab,
+a fitness studio and a hotel events team). 51 actions (every type, calendar events with and without guests) and
+49 traps (every kind). Load it with `corpus.load_all(corpus.HERE + "/holdout")`; `test_holdout.py` checks the
+format and the minimum coverage. `padded()` needs the filler lines from `corpus/`.
+
 ## Running
 
 ```sh

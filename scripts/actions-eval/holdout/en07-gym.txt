@@ -1,0 +1,18 @@
+# id: en07-gym
+# lang: en
+# date: 2026-12-09
+# self: Nora
+# title: Fitness studio operations
+
+[00:00] Rex: We need the holiday class schedule out, members keep asking at the desk.
+[00:12] Nora: I'll post the holiday class schedule on the staff Slack channel tonight.
+[00:23] Rex: Westbridge Legal wants the corporate membership, they asked about our rates again.
+[00:35] Nora: I'll add Westbridge Legal to the CRM as a corporate account with their negotiated rate.
+[00:47] Rex: Their office manager keeps asking for our insurance certificate, she's Imogen, office@westbridgelegal.example.
+[01:00] Nora: I'll e-mail Imogen the insurance certificate by Friday.
+[01:12] Camille: I'll chase the lapsed December renewals myself, I have the list right here.
+[01:23] Rex: While money's the topic, maybe we buy the new assault bikes now before the price rise?
+[01:35] Nora: No, no new bikes until January, cash flow first.
+[01:46] Nora: The mats room is getting rough, I'll put the annual deep clean in the calendar for Sunday.
+[01:58] Otis: And honestly, it'd be nice to repaint the whole studio one day.
+[02:08] Nora: I might also draft the New Year promo for the January push, we'll see, no promises.

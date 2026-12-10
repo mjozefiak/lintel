@@ -1,0 +1,26 @@
+# id: en06-lab
+# lang: en
+# date: 2026-12-08
+# self: Priya
+# title: Lab group meeting
+
+[00:00] Glen: Priya, the incubator in room twelve drifts two degrees overnight, the cell lines are at risk.
+[00:16] Priya: I'll file a ticket for the incubator temperature drift and assign it to Todd.
+[00:29] Farah: I'll reorder the antibody stock myself this week, we're down to the last vial.
+[00:40] Glen: While we're at it, should we buy the second PCR machine now while the price holds?
+[00:52] Priya: Let's not, the grant decision comes in January, we can wait until then.
+[01:04] Glen: Priya, I need the draft figures for the manuscript before I send it to the co-authors.
+[01:16] Priya: I'll e-mail you the draft figures by Thursday, Glen.
+[01:28] Todd: It'd be nice to finally catalogue the freezer samples one day, nobody knows what's in the bottom drawer.
+[01:41] Priya: The sequencing run, I'll block the core facility slot on Friday morning at nine for our samples.
+[01:54] Farah: If the sequencing core takes our samples this week, I'd drop them off myself.
+[02:05] Todd: The core is closed until the new year, didn't you see the notice on the door?
+[02:17] Priya: I'll also post the new centrifuge schedule on the lab Slack channel today.
+[02:29] Glen: One more thing, the ethics amendment for the new mouse protocol, anything to move there?
+[02:42] Priya: If the vet signs off on the revised protocol, I'll e-mail the ethics office about the amendment.
+[02:55] Glen: The vet should reply by Friday, I asked on Monday.
+[03:07] Priya: And the ethics renewal itself, I'll compile the paperwork by next Monday.
+[03:19] Priya: For the journal club I'll book the conference room for Thursday evening.
+[03:31] Todd: Already booked it yesterday, you're in the calendar.
+[03:42] Priya: Then I won't, scratch the booking, it's done.
+[03:52] Glen: Good meeting everyone.

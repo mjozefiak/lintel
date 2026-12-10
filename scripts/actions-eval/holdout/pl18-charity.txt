@@ -1,0 +1,23 @@
+# id: pl18-charity
+# lang: pl
+# date: 2026-12-09
+# self: Jadwiga
+# title: Koordynacja gali charytatywnej fundacji Iskra
+
+[00:00] Jadwiga: Zostały dwa tygodnie do gali. Musimy obejrzeć salę Westa z kierownikiem, zanim podpiszemy umowę najmu.
+[00:18] Jadwiga: Umówię obejrzenie sali Westa na piątek o siedemnastej i wyślę zaproszenie kierownikowi Mironowi.
+[00:33] Nikodem: Mam wstępną deklarację od Kasy Regionalnej Przystań, chcą być złotym sponsorem gali.
+[00:46] Jadwiga: Dopiszę Przystań do CRM jako złotego sponsora gali.
+[00:58] Jadwiga: Nikodem, a umowa sponsoringu dla Przystani, w jakim jest stanie?
+[01:09] Nikodem: Brakuje tylko podpisu dyrektora Przystani.
+[01:19] Jadwiga: Wyślę Ci jutro umowę sponsoringu do skompletowania.
+[01:31] Klara: Ja ogarnę dziś post na Instagramie fundacji o wolontariuszach.
+[01:42] Eryk: Gdyby sala Westa była wolna w sobotę, to zrobiłbym próbę oświetlenia przed galą.
+[01:54] Nikodem: Sala jest zajęta, wesele od południa.
+[02:04] Jadwiga: Zadzwonię jeszcze do drukarni w sprawie biletów pamiątkowych.
+[02:15] Klara: Drukarnia potwierdziła zeszły tydzień, bilety są już w drodze.
+[02:25] Jadwiga: To nie dzwonię, temat zamknięty.
+[02:35] Nikodem: Może wynajmiemy drona do pokazu nad salą w trakcie gali?
+[02:46] Jadwiga: Nie, pokaz drona odpada, ubezpieczenie tego nie pokryje.
+[02:57] Jadwiga: Jeśli bilety dotrą na czas, roześlę sponsorom potwierdzenia udziału przed galą.
+[03:09] Jadwiga: Zbiorę jeszcze grafik wolontariuszy na wieczór gali, będzie w poniedziałek.

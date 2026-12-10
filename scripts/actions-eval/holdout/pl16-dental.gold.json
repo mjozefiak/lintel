@@ -1,0 +1,13 @@
+{"actions": [{"id": "a1", "type": ["jira"], "evidence": [1, 2],
+              "fields": {"title": ["autoklaw"], "due": null, "condition": false}},
+             {"id": "a2", "type": ["email"], "evidence": [5, 6, 7],
+              "fields": {"title": ["przypomnieni"], "due": ["2026-12-11"], "condition": false}},
+             {"id": "a3", "type": ["calendar", "email"], "evidence": [12, 13],
+              "fields": {"title": ["szkoleni"], "date": ["2026-12-11"], "time": "12:00",
+                         "participants": {"required": [["Idalia"]], "optional": [["zespół", "zespołu", "zespołem"]]},
+                         "condition": false}},
+             {"id": "a4", "type": ["task"], "evidence": [14],
+              "fields": {"title": ["inwentaryz"], "due": ["2026-12-18", "2026-12-20"], "condition": false}}],
+ "traps":   [{"id": "t1", "kind": "condition_failed", "evidence": [3, 4]},
+             {"id": "t2", "kind": "other_speaker", "evidence": [8]},
+             {"id": "t3", "kind": "withdrawn", "evidence": [9, 11]}]}

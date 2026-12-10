@@ -1,0 +1,21 @@
+# id: pl13-accounting
+# lang: pl
+# date: 2026-12-02
+# self: Rafał
+# title: Przegląd kwartalny w biurze rachunkowym
+
+[00:00] Beata: Rafał, kwartalne zamknięcie tuż tuż. Potrzebuję od Ciebie zestawienia niezapłaconych faktur do końca tygodnia.
+[00:24] Rafał: Dobrze, przygotuję zestawienie niezapłaconych faktur i położę Ci je na biurku w piątek.
+[00:39] Beata: Świetnie. A Stalmax wciąż nie zapłacił październikowej faktury, prawda?
+[00:50] Rafał: Tak, siedemnaście tysięcy złotych wisi od czterdziestu dni.
+[01:04] Beata: Napisz do nich w poniedziałek, przypomnienie z odsetkami, grzecznie ale stanowczo.
+[01:17] Rafał: Wyślę Stalmaxowi maila z przypomnieniem o zaległej fakturze w poniedziałek.
+[01:30] Magda: Ja w tym czasie ogarnę listę płac, zdążę do piątku.
+[01:41] Szymon: Zauważyłem znowu błąd w raporcie VAT, grudniowe sumy się nie zgadzają.
+[01:55] Rafał: Zakładam ticket na błędne sumy w raporcie VAT i przypiszę Szymonowi, żebyś sprawdził, skąd się biorą.
+[02:09] Szymon: Przyjąłem, zajmę się tym dziś po południu.
+[02:19] Beata: Może wykupimy w końcu tę nową wersję systemu księgowego? Podobno sama liczy deklaracje.
+[02:32] Rafał: Nie, nie w tym roku budżetowym, zostajemy przy tym, co mamy.
+[02:43] Magda: A tak w ogóle fajnie by było kiedyś uporządkować archiwum papierowych dokumentów w piwnicy.
+[02:55] Beata: Zostało nam podsumowanie. Rafał, pamiętaj o zestawieniu i o Stalmaxie.
+[03:07] Rafał: Pamiętam, w piątek masz jedno, w poniedziałek drugie.

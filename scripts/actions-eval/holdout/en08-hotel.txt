@@ -1,0 +1,24 @@
+# id: en08-hotel
+# lang: en
+# date: 2026-12-10
+# self: Ben
+# title: Hotel events planning call
+
+[00:00] Tessa: The Meridian Group confirmed the conference for the twenty-first, their planner is Yolanda.
+[00:18] Ben: I'll book the walkthrough for the Meridian conference on Monday at two with Yolanda and send her an invite.
+[00:33] Tessa: She also asked for the updated banquet menu with the vegan options spelled out.
+[00:45] Ben: I'll send Yolanda the updated banquet menu with the vegan options by tomorrow.
+[00:58] Lorcan: The projector in the Grand Ballroom drops the HDMI signal every few minutes.
+[01:11] Ben: I'll file a ticket for the projector HDMI switch in the Grand Ballroom and assign it to you, Lorcan.
+[01:23] Sadie: I'll walk the extra seasonal staff through the buffet setup myself before the event.
+[01:34] Tessa: Should we hire the string quartet for the welcome reception? They'd fit the theme.
+[01:46] Ben: No, no quartet, the client's budget is capped as it is.
+[01:58] Ben: If the Meridian headcount drops below eighty, I'll rebook them into the Seaview room instead.
+[02:10] Tessa: The headcount is ninety-two as of this morning, it's going up, not down.
+[02:21] Ben: For the day itself, I'll draft the day-of timeline for the Meridian event by Wednesday.
+[02:33] Ben: I'll also add the Meridian Group's final headcount to the CRM so sales sees the same number.
+[02:44] Ben: And I'll print the seating chart posters for the ballroom doors.
+[02:55] Sadie: The client sends their own printed ones, they told us last week.
+[03:05] Ben: Then I won't print anything, scratch that.
+[03:15] Lorcan: Honestly, it'd be nice to label all the cable runs in the ballroom one day.
+[03:26] Ben: I might also record a short intro video for the ballroom screen, we'll see, no promises though.
