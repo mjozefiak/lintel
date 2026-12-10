@@ -110,9 +110,15 @@ import Testing
     }
 
     @Test func thePlainTestsStillRunEverything() throws {
-        #expect(
-            try step(named: "Test").contains(
-                "        run: scripts/test-with-watchdog.sh --limit 800 --name test -- swift test\n"))
+        let test = try step(named: "Test")
+        #expect(test.contains("        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test\n"))
+        let limitMatch = try #require(test.firstMatch(of: #/--limit (\d+) --name test/#))
+        let limit = try #require(Int(limitMatch.1))
+        let minutesMatch = try #require(test.firstMatch(of: /timeout-minutes: (\d+)/))
+        let minutes = try #require(Int(minutesMatch.1))
+        // The step limit leaves the watchdog time to sample the hung processes and kill them (about 1 min), like the
+        // sanitizer run above.
+        #expect(minutes * 60 >= limit + 120)
         #expect(try step(named: "Build").contains("        run: swift build\n"))
         #expect(try step(named: "Script tests").contains("        run: zsh scripts/tests/run.zsh\n"))
         #expect(try step(named: "Format lint").contains("        run: swift format lint --strict -r Sources Tests\n"))

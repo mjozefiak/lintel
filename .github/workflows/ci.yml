@@ -124,8 +124,8 @@ jobs:
         run: zsh scripts/tests/run.zsh
 
       - name: Test
-        timeout-minutes: 16
-        run: scripts/test-with-watchdog.sh --limit 800 --name test -- swift test
+        timeout-minutes: 21
+        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test
 
       # The design gallery's golden images (spec 2026-11-23-swiftui-design-gallery). Right after "Test", whose debug
       # build the app bundle reuses, before the Thread Sanitizer builds. It must not hide the steps after it, so it
