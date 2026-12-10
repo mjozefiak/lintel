@@ -1,12 +1,7 @@
 /* Lintel actions prototype, iteration 5: additions on top of the iteration-4 styles in index-v5.html. */
 #sk-bar .sk-br{flex-basis:100%;height:0}
-#sk-bar .qt{flex-basis:100%;opacity:.85;font-size:12.5px}
-#sk-bar .qt b{color:#6BBDAB}
 #sk-bar{max-height:none}
 /* open-question tag: marks every element whose look is not decided */
-.vtag{display:inline-block;margin-left:8px;padding:0 7px;border-radius:999px;font:600 11px/17px -apple-system,system-ui,sans-serif;letter-spacing:.02em;background:var(--warnbg);color:var(--warn);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warn) 45%,transparent);white-space:nowrap;vertical-align:1px}
-.win>.vtag{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:7}
-html.nochrome .vtag{display:none}
 /* menus (mail account, choice fields, webhooks, days) */
 .mwrap{position:relative;display:inline-block}
 .menu{position:absolute;z-index:8;left:0;top:calc(100% + 4px);min-width:260px;max-width:380px;padding:5px;border-radius:10px;background:var(--group);box-shadow:0 14px 36px rgba(0,0,0,.22),0 0 0 .5px var(--hair)}
@@ -94,6 +89,6 @@ html.nochrome .vtag{display:none}
 .zhead .arrow{color:var(--ter)}
 .zhead .appi{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:.846rem}
 .appi.n{background:#555}
-.chipnew{display:inline-block;padding:0 7px;border-radius:999px;background:var(--warnbg);color:var(--warn);font-size:.769rem;font-weight:600}
 .tall .mainw{height:1130px}
 .tall .setw.wide{height:1240px}
+.tall2 .mainw{height:1560px}

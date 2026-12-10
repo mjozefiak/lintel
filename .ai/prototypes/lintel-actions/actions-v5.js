@@ -1,7 +1,7 @@
 /* Lintel post-meeting actions: clickable prototype, ITERATION 5 (2026-12-10). Iteration 4 is index.html + actions.js, unchanged.
    Iteration 5 = spec #381 step 0.1: dynamic MCP cards, Zapier/Make, webhooks, two mail accounts, HubSpot/Salesforce/Slack/Asana,
-   connect flows, error states, detection states and Settings. Every look the owner has not decided is a variant tagged I1..In
-   (README, DECYZJA-actions-proto.txt). This file is the iteration-4 core with hooks (window.LA); v5-*.js add the new screens.
+   connect flows, error states, detection states and Settings. Every choice is an owner decision of 2026-12-10
+   (README, “Decisions of iteration 5”; DECYZJA-actions-proto.txt). This file is the iteration-4 core with hooks (window.LA); v5-*.js add the new screens.
    Iteration-4 header, still true for the shared parts:
    Lintel post-meeting actions: clickable prototype, iteration 4 (2026-11-26).
    Built on the accepted direction sketch (.ai/prototypes/lintel-direction, owner decisions 2026-11-24): notes explorer,
@@ -389,16 +389,17 @@
   function form(c, id, a) {
     const k = c.a.k;
     if (LA.kinds[a.type]) return LA.kinds[a.type].form(c, id, a);
+    if (LA.hooks.nativeForm) { const h = LA.hooks.nativeForm(c, id, a); if (h) return h; }
     if (a.type === 'mail') {
       const need = !a.to.length && !(S.edits[id] && S.edits[id].toTyped);
-      return `<div class="fg"><span class="k">${k.to}</span><div>${people(a.to, c.a.addTo, need && S.err[id] === 'to')}${need && (a.guard || S.err[id] === 'to' || S.cal === 'off') ? `<div class="hint ${S.err[id] === 'to' ? 'warn' : ''}" style="margin-top:4px">${S.err[id] === 'to' ? c.a.needTo : a.guard ? c.a.guardHint : c.v5.emptyTo[S.i10 === 'B' ? 1 : 0]}${LA.tag('i10', S.i10)}</div>` : ''}</div>
+      return `<div class="fg"><span class="k">${k.to}</span><div>${people(a.to, c.a.addTo, need && S.err[id] === 'to')}${need && (a.guard || S.err[id] === 'to' || S.cal === 'off') ? `<div class="hint ${S.err[id] === 'to' ? 'warn' : ''}" style="margin-top:4px">${S.err[id] === 'to' ? c.a.needTo : a.guard ? c.a.guardHint : c.v5.emptyTo}</div>` : ''}</div>
         <span class="k">${k.subject}</span>${field(id, 'subject', a.subject)}
         <span class="k top">${k.body}</span>${area(id, 'body', a.body, 9)}</div>`;
     }
     if (a.type === 'event') {
       return `<div class="fg"><span class="k">${k.title}</span>${field(id, 'title', a.title)}
         <span class="k">${k.when}</span><div class="two">${pop(a.when)}${pop(a.time)}</div>
-        ${a.mine ? '' : `<span class="k">${k.guests}</span><div>${people(a.guests, c.a.addGuest)}${!a.guests.length && S.cal === 'off' ? `<div class="hint" style="margin-top:4px">${c.v5.emptyGuests[S.i10 === 'B' ? 1 : 0]}</div>` : ''}</div>${S.mail === 'nomail' ? '' : `<span class="k">${k.where}</span><div class="two">${pop(a.where)}</div>`}`}
+        ${a.mine ? '' : `<span class="k">${k.guests}</span><div>${people(a.guests, c.a.addGuest)}${!a.guests.length && S.cal === 'off' ? `<div class="hint" style="margin-top:4px">${c.v5.emptyGuests}</div>` : ''}</div>${S.mail === 'nomail' ? '' : `<span class="k">${k.where}</span><div class="two">${pop(a.where)}</div>`}`}
         ${a.desc ? `<span class="k top">${k.desc}</span>${area(id, 'desc', a.desc, 3)}` : ''}
         <span class="k">${k.cal}</span><div class="two">${pop(S.mail === 'nomail' && !a.mine ? t().set.macCal[0] : a.cal)}</div></div>`;
     }
@@ -527,7 +528,7 @@
     if (!S.toast) return '';
     const T = S.toast;
     const txt = T.kind === 'hold' ? holdText(c, T) : c.a.toast[T.kind] || c.v5.toast[T.kind];
-    return `<div class="toast" role="status">${T.kind === 'hold' ? '' : ic('check')}<span>${txt}</span><button class="btn" data-act="undo">${ic('undo')}${c.a.undo}</button></div>${LA.tag('i9', S.i9, 'toast')}`;
+    return `<div class="toast" role="status">${T.kind === 'hold' ? '' : ic('check')}<span>${txt}</span><button class="btn" data-act="undo">${ic('undo')}${c.a.undo}</button></div>`;
   }
   function noteScr(c) {
     return `<div class="win mainw">${sidebar(c)}<div class="content">${toolbar(c)}<div class="body2">${listCol(c)}<article class="prev">${noteView(c)}</article></div></div>${toastEl(c)}${LA.hooks.overlay ? LA.hooks.overlay(c) : ''}</div>`;
@@ -615,7 +616,7 @@
     const root = document.getElementById('app');
     const f = document.activeElement, fk = f && f.dataset && f.dataset.edit ? [f.dataset.edit, f.dataset.key, f.selectionStart] : null;
     document.documentElement.lang = S.lang;
-    document.documentElement.className = `${S.theme} warm ts-${S.ts}${S.chrome ? '' : ' nochrome'}${qs.get('tall') === '1' ? ' tall' : ''}`;
+    document.documentElement.className = `${S.theme} warm ts-${S.ts}${S.chrome ? '' : ' nochrome'}${qs.get('tall') === '1' ? ' tall' : qs.get('tall') === '2' ? ' tall tall2' : ''}`;
     root.innerHTML = (S.chrome ? bar() : '') + `<div class="stage">${screenFn()(t())}</div>`;
     if (fk) { const el = root.querySelector(`[data-edit="${fk[0]}"][data-key="${fk[1]}"]`); if (el) { el.focus(); try { el.setSelectionRange(fk[2], fk[2]); } catch (e) { /* ignore */ } } }
   }
@@ -640,10 +641,9 @@
     if (a.type === 'event') return guestsOf(a) && S.mail !== 'nomail' ? 6 : 0; // D6 = B: guests wait 6 s; no guests: created at once, Undo deletes it from Calendar on this Mac (Q7 = A)
     return 6;                                                          // D6 = B: tickets and records wait 6 s
   };
-  function holdText(c, T) { // I9: wording of the toast while a hold runs
+  function holdText(c, T) { // while a hold runs the toast counts down (I9)
     if (T.hook) return LA.hooks.holdHook(c, T);
     const a = A(T.id);
-    if (S.i9 === 'B' && a.type !== 'mail') return LA.kinds[a.type] && LA.kinds[a.type].doneToast ? LA.kinds[a.type].doneToast(c, a) : c.a.toast[a.type] || c.a.toast.event;
     return (LA.kinds[a.type] ? LA.kinds[a.type].holdText(c, T.id, a, T.left) : c.v5.hold[a.type](T.left, guestsOf(a)));
   }
   function approve(id) {
@@ -749,7 +749,6 @@
   }
   LA.actionCard = actionCard; LA.render = render; LA.syncURL = syncURL; LA.approve = approve; LA.waiting = waiting; LA.guestsOf = guestsOf; LA.pop = pop; LA.field = field; LA.area = area; LA.people = people;
   LA.lights = lights; LA.statusLabel = statusLabel; LA.evidence = evidence; LA.sidebar = sidebar; LA.toolbar = toolbar; LA.listCol = listCol; LA.toastEl = toastEl; LA.nextOpen = nextOpen;
-  LA.tag = (q, v, extra) => (S.chrome && v ? `<span class="vtag" title="${esc(t().v5.tagTitle)}">${q.toUpperCase()} · ${v}${extra === 'toast' ? '' : ''}</span>` : '');
   LA.start = () => {
     if (!LA.screens[S.screen]) S.screen = 'note';
     applyState();

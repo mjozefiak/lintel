@@ -129,10 +129,9 @@
     },
     v5: {
       bar: { bothAcct: 'Google + Microsoft', calL: 'My calendar (D23)', on: 'On', off: 'Off', settings: 'Settings → Meetings' },
-      tagTitle: 'Not decided: an open question for the owner (see DECYZJA-actions-proto.txt). The prototype shows the variant picked in the bar.',
       manualFrom: 'You started this from the Actions tab. It has no sentence from the meeting.',
-      emptyTo: ['Lintel doesn’t take addresses from the conversation. Type it, or turn on “Use my calendar for meetings” to take guests from the invite.', 'Add an address, or use your calendar in Settings.'],
-      emptyGuests: ['Lintel doesn’t take addresses from the conversation. Type them to invite people.', 'Add addresses to invite people.'],
+      emptyTo: 'Lintel doesn’t take addresses from the conversation. Type it, or turn on “Use my calendar for meetings” to take guests from the invite.',
+      emptyGuests: 'Lintel doesn’t take addresses from the conversation. Type them to invite people.',
       toast: { hook: 'Sent', dismissed: 'Action dismissed' },
       hold: {
         mail: (s) => `Sending in ${s} s`,
@@ -268,10 +267,9 @@
     },
     v5: {
       bar: { bothAcct: 'Google + Microsoft', calL: 'Mój kalendarz (D23)', on: 'Wł.', off: 'Wył.', settings: 'Ustawienia → Spotkania' },
-      tagTitle: 'Nie zdecydowane: otwarte pytanie do właściciela (zob. DECYZJA-actions-proto.txt). Prototyp pokazuje wariant wybrany na pasku.',
       manualFrom: 'Zaczęto to z zakładki Akcje. Nie ma zdania ze spotkania.',
-      emptyTo: ['Lintel nie bierze adresów z rozmowy. Wpisz go albo włącz „Używaj mojego kalendarza dla spotkań”, żeby wziąć gości z zaproszenia.', 'Dodaj adres albo użyj kalendarza w Ustawieniach.'],
-      emptyGuests: ['Lintel nie bierze adresów z rozmowy. Wpisz je, żeby kogoś zaprosić.', 'Dodaj adresy, żeby kogoś zaprosić.'],
+      emptyTo: 'Lintel nie bierze adresów z rozmowy. Wpisz go albo włącz „Używaj mojego kalendarza dla spotkań”, żeby wziąć gości z zaproszenia.',
+      emptyGuests: 'Lintel nie bierze adresów z rozmowy. Wpisz je, żeby kogoś zaprosić.',
       toast: { hook: 'Wysłano', dismissed: 'Akcja odrzucona' },
       hold: {
         mail: (s) => `Wysyłka za ${s} s`,
