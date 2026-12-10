@@ -5,7 +5,7 @@
 #sk-bar{max-height:none}
 /* open-question tag: marks every element whose look is not decided */
 .vtag{display:inline-block;margin-left:8px;padding:0 7px;border-radius:999px;font:600 11px/17px -apple-system,system-ui,sans-serif;letter-spacing:.02em;background:var(--warnbg);color:var(--warn);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warn) 45%,transparent);white-space:nowrap;vertical-align:1px}
-.win>.vtag{position:absolute;left:50%;bottom:62px;transform:translateX(-50%);z-index:7}
+.win>.vtag{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:7}
 html.nochrome .vtag{display:none}
 /* menus (mail account, choice fields, webhooks, days) */
 .mwrap{position:relative;display:inline-block}
@@ -24,7 +24,7 @@ html.nochrome .vtag{display:none}
 .fg>div{min-width:0}
 .hint.right{text-align:right;margin-top:2px}
 .hint .ic{width:12px;height:12px;vertical-align:-2px;margin-right:3px}
-.in2.num{width:150px}
+.in2.num{width:210px}
 .in2.num+.hint{white-space:nowrap}
 .fixed{display:flex;gap:7px;align-items:center;min-height:28px;padding:2px 9px;border-radius:7px;background:var(--fill);color:var(--sec)}
 .fixed .ic{width:13px;height:13px}
@@ -81,7 +81,7 @@ html.nochrome .vtag{display:none}
 .capnote{margin-top:8px}
 .capnote .ic{width:12px;height:12px;vertical-align:-2px;margin-right:4px}
 .row .lbl .help{overflow-wrap:anywhere}
-.setw.wide{width:960px;height:700px}
+.setw.wide{width:960px;height:900px}
 .spage{position:relative}
 .win .scrim{z-index:9}
 .win .scrim .sheet{max-height:calc(100% - 80px);overflow:auto}
@@ -89,3 +89,9 @@ html.nochrome .vtag{display:none}
 .ar .m{max-width:100%}
 .mainw .prev .tpop{max-width:350px}
 @media (max-width:1240px){.mainw{width:1060px}}
+/* Zapier suggestions card (Z1) */
+.zhead{display:flex;gap:8px;align-items:center;margin:0 0 10px;padding:8px 10px;border-radius:9px;background:var(--fill)}
+.zhead .arrow{color:var(--ter)}
+.zhead .appi{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:.846rem}
+.appi.n{background:#555}
+.chipnew{display:inline-block;padding:0 7px;border-radius:999px;background:var(--warnbg);color:var(--warn);font-size:.769rem;font-weight:600}

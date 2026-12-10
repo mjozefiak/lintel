@@ -650,6 +650,7 @@
     const a = A(id);
     if (LA.hooks.blocked && LA.hooks.blocked(id, a)) { render(); return; }
     if (LA.hooks.missing && LA.hooks.missing(id, a)) { S.err[id] = 'req'; render(); return; }
+    if (LA.hooks.preApprove && LA.hooks.preApprove(id, a)) { render(); return; }
     delete S.err[id]; delete S.code[id];
     if (a.unsure && !S.who[id]) { S.err[id] = 'who'; render(); return; }
     if (a.type === 'mail' && !a.to.length && !(S.edits[id] && S.edits[id].toTyped)) { S.err[id] = 'to'; render(); return; }

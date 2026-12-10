@@ -18,8 +18,8 @@
       meta: 'Today, 14:00 · 31 min · You, Marek Lis, Ola Berg',
       sum: 'The Q1 pipeline is on track. Nordlys goes into the pipeline sheet today, the pricing page update needs a card, and the Q1 forecast moves to 20 January.',
       dec: ['The Q1 forecast moves to 20 January.', 'Fjord Logistics gets a renewal reminder.'],
-      tasks: [['You', 'Add the Nordlys lead to the pipeline sheet', 'today', 'p1'], ['Ola Berg', 'Make a card for the pricing page update', 'by Friday', 'p2'], ['You', 'Follow up with Ingrid next week', '', 'p3'], ['Marek Lis', 'Tell #sales that the forecast moved', '', 'p4'], ['Ola Berg', 'Set up the Fjord Logistics onboarding project', '', 'p5'], ['You', 'Draft a renewal reminder for Fjord Logistics', '', 'p6']],
-      tr: [['You', 'Let’s go through the pipeline. Nordlys is in, I’ll add them to the pipeline sheet today.', 'p1'], ['Ola Berg', 'The pricing page update needs a card on our board. I’ll do it by Friday.', 'p2'], ['You', 'I’ll follow up with Ingrid next week.', 'p3'], ['Marek Lis', 'I’ll tell the sales channel that the forecast moved to the twentieth.', 'p4'], ['Ola Berg', 'I’ll set up the onboarding project for Fjord Logistics.', 'p5'], ['You', 'And I’ll ask the assistant to draft a renewal reminder for Fjord.', 'p6']],
+      tasks: [['You', 'Add the Nordlys lead to the pipeline sheet', 'today', 'p1'], ['Ola Berg', 'Make a card for the pricing page update', 'by Friday', 'p2'], ['You', 'Follow up with Ingrid next week', '', 'p3'], ['Marek Lis', 'Tell #sales that the forecast moved', '', 'p4'], ['Ola Berg', 'Set up the Fjord Logistics onboarding project', '', 'p5'], ['You', 'Draft a renewal reminder for Fjord Logistics', '', 'p6'], ['Marek Lis', 'Put the meeting notes in Notion', '', 'p7']],
+      tr: [['You', 'Let’s go through the pipeline. Nordlys is in, I’ll add them to the pipeline sheet today.', 'p1'], ['Ola Berg', 'The pricing page update needs a card on our board. I’ll do it by Friday.', 'p2'], ['You', 'I’ll follow up with Ingrid next week.', 'p3'], ['Marek Lis', 'I’ll tell the sales channel that the forecast moved to the twentieth.', 'p4'], ['Ola Berg', 'I’ll set up the onboarding project for Fjord Logistics.', 'p5'], ['You', 'And I’ll ask the assistant to draft a renewal reminder for Fjord.', 'p6'], ['Marek Lis', 'Please put the notes from today in our Notion workspace, in the meeting notes database.', 'p7']],
       mine: ['Nordlys: ask about the deal size next time', 'Ola: pricing page copy by Friday']
     },
     old: {
@@ -105,6 +105,13 @@
           F('to', 'Recipient', 'text', 'Sigrid Dahl', { req: true }),
           F('instr', 'Instruction', 'long', 'Write a short, friendly renewal reminder for Fjord Logistics. Renewal is in March.', { req: true, ai: true, max: 500 })
         ] },
+      p7: { type: 'zapagent', server: 'Zapier', app: 'Notion', action: 'Create page', fresh: true, by: 'Marek Lis', t: 'Notion: put the meeting notes in the database', q: 'Please put the notes from today in our Notion workspace, in the meeting notes database.',
+        fields: [
+          F('db', 'Database', 'choice', 'Meeting notes', { req: true, opts: ['Meeting notes', 'Projects', 'Customers'] }),
+          F('title', 'Page title', 'text', 'Pipeline review: Q1 deals', { req: true, max: 120 }),
+          F('body', 'Content', 'long', 'Nordlys is in. Pricing page update by Friday. Forecast moved to the 20th.', { max: 2000 }),
+          F('tags', 'Tags', 'list', ['pipeline', 'Q1'], { maxItems: 10 })
+        ] },
       m1: { type: 'crmrec', crm: 'HubSpot', manual: true, t: 'Save this meeting to HubSpot',
         fields: [
           F('rec', 'Log it on', 'choice', 'Ingrid Halvorsen · Nordlys Energy (contact)', { req: true, opts: ['Ingrid Halvorsen · Nordlys Energy (contact)', 'Nordlys Energy (company)', 'Nordlys · Renewal 2027 (deal)'] }),
@@ -150,8 +157,8 @@
       meta: 'Dzisiaj, 14:00 · 31 min · Ty, Marek Lis, Ola Berg',
       sum: 'Lejek na Q1 idzie zgodnie z planem. Nordlys trafia dziś do arkusza lejka, aktualizacja strony z cennikiem potrzebuje karty, a prognoza na Q1 przesuwa się na 20 stycznia.',
       dec: ['Prognoza na Q1 przesuwa się na 20 stycznia.', 'Fjord Logistics dostaje przypomnienie o odnowieniu.'],
-      tasks: [['Ty', 'Dodać lead Nordlys do arkusza lejka', 'dziś', 'p1'], ['Ola Berg', 'Zrobić kartę na aktualizację strony z cennikiem', 'do piątku', 'p2'], ['Ty', 'Odezwać się do Ingrid w przyszłym tygodniu', '', 'p3'], ['Marek Lis', 'Dać znać na #sales, że prognoza się przesunęła', '', 'p4'], ['Ola Berg', 'Założyć projekt wdrożenia Fjord Logistics', '', 'p5'], ['Ty', 'Przygotować przypomnienie o odnowieniu dla Fjord Logistics', '', 'p6']],
-      tr: [['Ty', 'Przejdźmy przez lejek. Nordlys jest, dodam ich dziś do arkusza lejka.', 'p1'], ['Ola Berg', 'Aktualizacja cennika potrzebuje karty na naszej tablicy. Zrobię ją do piątku.', 'p2'], ['Ty', 'Odezwę się do Ingrid w przyszłym tygodniu.', 'p3'], ['Marek Lis', 'Dam znać na kanale sprzedaży, że prognoza przesunęła się na dwudziestego.', 'p4'], ['Ola Berg', 'Założę projekt wdrożenia dla Fjord Logistics.', 'p5'], ['Ty', 'A asystenta poproszę o przygotowanie przypomnienia o odnowieniu dla Fjord.', 'p6']],
+      tasks: [['Ty', 'Dodać lead Nordlys do arkusza lejka', 'dziś', 'p1'], ['Ola Berg', 'Zrobić kartę na aktualizację strony z cennikiem', 'do piątku', 'p2'], ['Ty', 'Odezwać się do Ingrid w przyszłym tygodniu', '', 'p3'], ['Marek Lis', 'Dać znać na #sales, że prognoza się przesunęła', '', 'p4'], ['Ola Berg', 'Założyć projekt wdrożenia Fjord Logistics', '', 'p5'], ['Ty', 'Przygotować przypomnienie o odnowieniu dla Fjord Logistics', '', 'p6'], ['Marek Lis', 'Wrzucić notatki ze spotkania do Notion', '', 'p7']],
+      tr: [['Ty', 'Przejdźmy przez lejek. Nordlys jest, dodam ich dziś do arkusza lejka.', 'p1'], ['Ola Berg', 'Aktualizacja cennika potrzebuje karty na naszej tablicy. Zrobię ją do piątku.', 'p2'], ['Ty', 'Odezwę się do Ingrid w przyszłym tygodniu.', 'p3'], ['Marek Lis', 'Dam znać na kanale sprzedaży, że prognoza przesunęła się na dwudziestego.', 'p4'], ['Ola Berg', 'Założę projekt wdrożenia dla Fjord Logistics.', 'p5'], ['Ty', 'A asystenta poproszę o przygotowanie przypomnienia o odnowieniu dla Fjord.', 'p6'], ['Marek Lis', 'Wrzućmy dzisiejsze notatki do naszego Notiona, do bazy notatek ze spotkań.', 'p7']],
       mine: ['Nordlys: następnym razem zapytać o wartość oferty', 'Ola: tekst na stronę z cennikiem do piątku']
     },
     old: {
@@ -236,6 +243,13 @@
         fields: [
           F('to', 'Adresat', 'text', 'Sigrid Dahl', { req: true }),
           F('instr', 'Polecenie', 'long', 'Napisz krótkie, życzliwe przypomnienie o odnowieniu umowy z Fjord Logistics. Odnowienie w marcu.', { req: true, ai: true, max: 500 })
+        ] },
+      p7: { type: 'zapagent', server: 'Zapier', app: 'Notion', action: 'Utwórz stronę', fresh: true, by: 'Marek Lis', t: 'Notion: notatki ze spotkania do bazy', q: 'Wrzućmy dzisiejsze notatki do naszego Notiona, do bazy notatek ze spotkań.',
+        fields: [
+          F('db', 'Baza', 'choice', 'Notatki ze spotkań', { req: true, opts: ['Notatki ze spotkań', 'Projekty', 'Klienci'] }),
+          F('title', 'Tytuł strony', 'text', 'Przegląd lejka: oferty na Q1', { req: true, max: 120 }),
+          F('body', 'Treść', 'long', 'Nordlys jest na tak. Aktualizacja strony z cennikiem do piątku. Prognoza przesunięta na 20.', { max: 2000 }),
+          F('tags', 'Tagi', 'list', ['lejek', 'Q1'], { maxItems: 10 })
         ] },
       m1: { type: 'crmrec', crm: 'HubSpot', manual: true, t: 'Zapisz to spotkanie w HubSpot',
         fields: [

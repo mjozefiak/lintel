@@ -18,7 +18,7 @@
     server: '<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.01M5 11h.01"/>',
     trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>'
   });
-  Object.assign(LA.TYPE_IC, { tool: 'bolt', crmtask: 'brief', slack: 'hash', asana: 'circlecheck', crmrec: 'brief' });
+  Object.assign(LA.TYPE_IC, { tool: 'bolt', crmtask: 'brief', slack: 'hash', asana: 'circlecheck', crmrec: 'brief', zapagent: 'bolt' });
 
   // ---------- open questions (variants) ----------
   const Q = [
@@ -43,6 +43,9 @@
     { id: 'i19', t: ['A long schema on a dynamic card', 'Długi schemat na karcie dynamicznej'], opts: [['A', 'Required and filled first, the rest folded', 'Wymagane i wypełnione na górze, reszta zwinięta'], ['B', 'All fields in a scroll', 'Wszystkie pola w przewijanej liście']], go: { screen: 'note', item: 'pipe', tab: 'actions', open: 'p2' } },
     { id: 'i20', t: ['An unsupported optional field', 'Nieobsługiwane pole opcjonalne'], opts: [['A', 'Left out, with one line', 'Pominięte, z jedną linią'], ['B', 'Shown disabled in place', 'Pokazane nieaktywne na swoim miejscu']], go: { screen: 'note', item: 'pipe', tab: 'actions', open: 'p2' } },
     { id: 'i21', t: ['Hold before a dynamic card runs (V3)', 'Wstrzymanie przed uruchomieniem karty dynamicznej (V3)'], opts: [['A', '10 s, like mail', '10 s, jak mail'], ['B', '6 s, like tickets', '6 s, jak tickety']], go: { screen: 'note', item: 'pipe', tab: 'actions', open: 'p1' } },
+    { id: 'i23', t: ['How a Zapier suggestion says the action was not turned on before (Z1)', 'Jak propozycja Zapiera mówi, że akcja nie była wcześniej włączona (Z1)'], opts: [['A', 'A notice on the card', 'Komunikat na karcie'], ['B', 'A “Not enabled yet” chip in the row and a sentence in the via line', 'Znacznik „Jeszcze niewłączona” w wierszu i zdanie w linii „przez”']], go: { screen: 'note', item: 'pipe', tab: 'actions', open: 'p7' } },
+    { id: 'i24', t: ['Enabling and running a Zapier suggestion (Z1)', 'Włączanie i uruchamianie propozycji Zapiera (Z1)'], opts: [['A', 'One click: Enable and Run in Zapier', 'Jedno kliknięcie: Włącz i uruchom w Zapierze'], ['B', 'Two clicks: Enable in Zapier, then Run in Zapier', 'Dwa kliknięcia: Włącz w Zapierze, potem Uruchom w Zapierze']], go: { screen: 'note', item: 'pipe', tab: 'actions', open: 'p7' } },
+    { id: 'i25', t: ['Where the agentic Zapier connector is in Connected apps (Z1)', 'Gdzie jest łącznik agentic Zapiera w Połączonych aplikacjach (Z1)'], opts: [['A', 'Its own row: Zapier suggestions', 'Własny wiersz: Propozycje Zapiera'], ['B', 'A switch inside the Zapier row', 'Przełącznik w wierszu Zapiera']], go: { screen: 'apps' } },
     { id: 'i22', t: ['Choices for how long done actions stay in the inbox (D9)', 'Wybór, jak długo zrobione akcje zostają w skrzynce (D9)'], opts: [['A', '1, 3, 7, 30 days', '1, 3, 7, 30 dni'], ['B', '1, 7, 30 days, forever', '1, 7, 30 dni, na zawsze']], go: { screen: 'settings' } }
   ];
   LA.Q = Q;
@@ -54,6 +57,8 @@
   LA.param('sum', ['yes', 'no'], 'yes');
   LA.param('det', ['none', 'failed', 'needsWriter'], 'none');
   LA.param('mac', ['strong', 'strongdl', 'weak'], 'strongdl');
+  LA.param('zag', ['on', 'off'], 'on');
+  S.zen = {};
   LA.param('manual', ['', 'm1', 'm2'], '');
 
   const CARD_FOR = { timeout: 'a1', serverError: 'a3', forbidden: 'p3', rejected: 'p5', notFound: 'p1', rateLimited: 'p4', schemaChanged: 'p1', schemaNative: 's1', unsupportedField: 'p2', unknownOutcome: 'a1' };
@@ -90,20 +95,30 @@
     const codes = ['none', 'timeout', 'serverError', 'forbidden', 'rejected', 'notFound', 'rateLimited', 'schemaChanged', 'schemaNative', 'unsupportedField', 'unknownOutcome'];
     return `${L('Error on the open card', 'Błąd na otwartej karcie')}${seg('errSel', codes.map((k) => [k, k === 'none' ? '–' : k]))}
       ${L('CRM', 'CRM')}${seg('crm', [['hubspot', 'HubSpot'], ['salesforce', 'Salesforce'], ['both', tr('Both', 'Oba')], ['none', tr('None', 'Brak')]])}
+      ${L('Zapier suggestions (Z1)', 'Propozycje Zapiera (Z1)')}${seg('zag', [['on', tr('On', 'Wł.')], ['off', tr('Off', 'Wył.')]])}
       ${L('Webhooks', 'Webhooki')}${seg('hooks', [['none', '0'], ['one', '1'], ['several', '3']])}
       ${L('Notes have a summary', 'Notatki mają podsumowanie')}${seg('sum', [['yes', tr('Yes', 'Tak')], ['no', tr('No', 'Nie')]])}
       ${L('Quarterly check-in (D15)', 'Kwartalne podsumowanie (D15)')}${seg('det', [['none', tr('No detection ran', 'Wykrywanie nie ruszyło')], ['failed', tr('Failed', 'Nieudane')], ['needsWriter', tr('Needs a writer', 'Brak asystenta')]])}`;
   });
 
   // ---------- items, notes, tabs ----------
-  Object.defineProperty(LA.itemIds, 'pipe', { enumerable: true, get: () => (S.i3 === 'C' ? ['p1', 'p2', 'p3', 'p4', 'p5'] : ['p1', 'p2', 'p3', 'p4', 'p5', 'p6']) });
+  Object.defineProperty(LA.itemIds, 'pipe', { enumerable: true, get: () => ['p1', 'p2', 'p3', 'p4', 'p5'].concat(S.i3 === 'C' ? [] : ['p6'], S.zag === 'off' ? [] : ['p7']) });
   LA.itemIds.old = [];
-  Object.assign(LA.initSt, { p1: 'ready', p2: 'ready', p3: 'ready', p4: 'ready', p5: 'ready', p6: 'ready', m1: 'ready', m2: 'ready' });
-  LA.hooks.applyState = () => { LA.hooks.__reset && LA.hooks.__reset(); };
+  Object.assign(LA.initSt, { p1: 'ready', p2: 'ready', p3: 'ready', p4: 'ready', p5: 'ready', p6: 'ready', p7: 'ready', m1: 'ready', m2: 'ready' });
+  let started = false;
+  LA.hooks.applyState = () => {
+    if (started) return; started = true;
+    // a link with ?q=i19 or ?errSel=timeout opens the screen where that question or error shows
+    if (S.item !== 'nordlys' && !new URLSearchParams(location.search).get('sel')) S.open = LA.firstId(S.item) || S.open;
+    const q0 = S.q, e0 = S.errSel, d0 = S.det;
+    if (q0) LA.onSet.q(q0);
+    if (e0 && e0 !== 'none') LA.onSet.errSel(e0);
+    if (d0 && d0 !== 'none' && !q0) LA.onSet.det(d0);
+  };
   LA.hooks.dataKey = (id) => (id === 'p3' && S.crm === 'salesforce' ? 'p3s' : id);
   LA.hooks.noteSrc = (c, item) => {
     if (item === 'sync') return c.sync;
-    if (item === 'pipe') { const p = Object.assign({}, c.pipe); if (S.i3 === 'C') p.tasks = p.tasks.map((t) => (t[3] === 'p6' ? t.slice(0, 3) : t)); return p; }
+    if (item === 'pipe') { const p = Object.assign({}, c.pipe); p.tasks = p.tasks.map((t) => ((t[3] === 'p6' && S.i3 === 'C') || (t[3] === 'p7' && S.zag === 'off') ? t.slice(0, 3) : t)); return p; }
     if (item === 'old') return c.old;
     return c.note;
   };
@@ -128,7 +143,7 @@
   LA.act.menu = (k) => { S.menu = S.menu === k ? '' : k; LA.render(); };
   const val = (id, f) => { const e = S.edits[id]; return e && Object.prototype.hasOwnProperty.call(e, 'f.' + f.id) ? e['f.' + f.id] : f.v; };
   const empty = (v) => v === '' || v === undefined || v === null || (Array.isArray(v) && !v.length);
-  const appName = (a) => (a.type === 'tool' ? a.server : a.type === 'slack' ? 'Slack' : a.type === 'asana' ? 'Asana' : a.type === 'crmtask' || a.type === 'crmrec' ? a.crm : a.type === 'jira' ? 'Jira' : a.type === 'linear' ? 'Linear' : a.type === 'mail' ? 'Gmail' : 'Calendar');
+  const appName = (a) => (a.type === 'tool' || a.type === 'zapagent' ? a.server : a.type === 'slack' ? 'Slack' : a.type === 'asana' ? 'Asana' : a.type === 'crmtask' || a.type === 'crmrec' ? a.crm : a.type === 'jira' ? 'Jira' : a.type === 'linear' ? 'Linear' : a.type === 'mail' ? 'Gmail' : 'Calendar');
   LA.appName = appName;
   const fieldOk = (id, a, f) => f.type === 'unsup' || f.type === 'fixed' || f.type === 'switch' || !empty(val(id, f));
   const missingOf = (id, a) => (a.fields || []).filter((f) => f.req && f.type !== 'unsup' && !fieldOk(id, a, f) && !(f.type === 'people' && f.fromInvite && S.cal === 'off' && false));
@@ -197,6 +212,22 @@
     doneToast: (c, a) => tr(`Done in ${a.server}`, `Zrobione w ${a.server}`),
     res: (c, id, a) => tr(`Done in ${a.server} · Open in ${a.server}`, `Zrobione w ${a.server} · Otwórz w ${a.server}`),
     pop: (c, id, a) => `<div><span class="pk">${a.server}</span> ${esc(a.fields[0].k)}: ${esc(val(id, a.fields[0]))}</div>`
+  };
+  const zfresh = (id, a) => a.fresh && !S.zen[id];
+  LA.kinds.zapagent = {
+    ic: 'bolt', hold: () => 10,
+    sub: (c, id, a) => `Zapier · ${a.app} · ${a.action}${zfresh(id, a) && S.i23 === 'B' ? ` · <span class="chipnew">${tr('Not enabled yet', 'Jeszcze niewłączona')}</span>` : ''}`,
+    label: (c, id, a) => (S.i24 === 'B' ? (zfresh(id, a) ? tr('Enable in Zapier', 'Włącz w Zapierze') : tr('Run in Zapier', 'Uruchom w Zapierze')) : zfresh(id, a) ? tr('Enable and Run in Zapier', 'Włącz i uruchom w Zapierze') : tr('Run in Zapier', 'Uruchom w Zapierze')),
+    form: (c, id, a) => `<div class="zhead"><span class="appi z">Z</span><span class="arrow">→</span><span class="appi n">N</span><div><b>${tr(`${a.action} in ${a.app}`, `${a.action} w ${a.app}`)}</b><div class="hint">${tr('Zapier’s suggestions · fields checked in Zapier just now', 'Propozycje Zapiera · pola sprawdzone w Zapierze przed chwilą')}</div></div></div>${S.zen[id] ? `<div class="okline">${ic('check')}${tr(`Enabled in Zapier. ${a.action} hasn’t run yet.`, `Włączono w Zapierze. Akcja „${a.action}” jeszcze się nie wykonała.`)}</div>` : ''}${fieldsForm(c, id, a)}`,
+    via: (c, id, a) => `${tr(`Through Zapier’s suggestions connector. It runs “${a.action}” in ${a.app} with exactly these fields.`, `Przez łącznik propozycji Zapiera. Uruchamia „${a.action}” w ${a.app} dokładnie z tymi polami.`)}${zfresh(id, a) && S.i23 === 'B' ? ' ' + tr(`You haven’t turned this action on in Zapier yet. ${S.i24 === 'B' ? 'Enable it first, then run it.' : 'Approving turns it on and runs it.'}`, `Ta akcja nie jest jeszcze włączona w Zapierze. ${S.i24 === 'B' ? 'Najpierw ją włącz, potem uruchom.' : 'Zatwierdzenie włącza ją i uruchamia.'}`) + LA.tag('i23', S.i23) : ''}${LA.tag('i24', S.i24)}`,
+    holdText: (c, id, a, s) => (zfresh(id, a) ? tr(`Enabling and running in Zapier in ${s} s`, `Włączanie i uruchamianie w Zapierze za ${s} s`) : tr(`Running in Zapier in ${s} s`, `Uruchamianie w Zapierze za ${s} s`)),
+    doneToast: (c, a) => tr('Done in Zapier', 'Zrobione w Zapierze'),
+    res: (c, id, a) => tr(`Done in ${a.app} through Zapier · Open in Zapier`, `Zrobione w ${a.app} przez Zapiera · Otwórz w Zapierze`),
+    pop: (c, id, a) => `<div><span class="pk">Zapier</span> ${esc(a.app)}: ${esc(a.action)}</div><div class="pv">${esc(val(id, a.fields[1]))}</div>`
+  };
+  LA.hooks.preApprove = (id, a) => {
+    if (a.type === 'zapagent' && S.i24 === 'B' && zfresh(id, a)) { if (LA.hooks.missing(id, a)) { S.err[id] = 'req'; return true; } delete S.err[id]; S.zen[id] = true; return true; }
+    return false;
   };
   LA.kinds.crmtask = {
     ic: 'brief', hold: () => 6,
@@ -284,6 +315,7 @@
     const code = S.code[id];
     if (code === 'unsupportedField') { const [b, x] = errCopy(code, a); return `<div class="guard" role="status">${ic('lock')}<div><b>${b}</b>${S.i11 === 'B' ? '' : x}</div></div>`; }
     if (code === 'schemaChanged' && a.type === 'linear' && S.i2 === 'B') return `<div class="guard" role="status">${ic('info')}<div><b>${tr('Linear changed its form', 'Linear zmienił swój formularz')}</b>${tr('Lintel shows a standard form instead of its own layout. Check each field.', 'Lintel pokazuje standardowy formularz zamiast własnego układu. Sprawdź każde pole.')}</div></div>${LA.tag('i2', S.i2)}`;
+    if (a.type === 'zapagent' && zfresh(id, a) && S.i23 === 'A') return `<div class="guard" role="status">${ic('info')}<div><b>${tr('Not turned on in Zapier yet', 'Jeszcze niewłączona w Zapierze')}</b>${tr(`Lintel suggested this because of what was said. You haven’t turned “${a.action}” in ${a.app} on in Zapier. ${S.i24 === 'B' ? 'Enable it first, then run it.' : 'Approving turns it on and runs it.'} Nothing happens until you click.`, `Lintel zaproponował to na podstawie rozmowy. Akcja „${a.action}” w ${a.app} nie jest włączona w Zapierze. ${S.i24 === 'B' ? 'Najpierw ją włącz, potem uruchom.' : 'Zatwierdzenie włącza ją i uruchamia.'} Nic się nie stanie, dopóki nie klikniesz.`)}</div></div>${LA.tag('i23', S.i23)}`;
     if (a.type === 'tool' && a.ai && S.i3 === 'B') return `<div class="guard" role="status">${ic('lock')}<div><b>${tr('Lintel can’t show what this will do', 'Lintel nie pokaże, co to zrobi')}</b>${tr(`${a.server}’s AI turns the instruction into actions. Copy the text and run it in ${a.server}.`, `AI ${a.server} zamienia polecenie w działania. Skopiuj tekst i uruchom w ${a.server}.`)}</div></div>`;
     return '';
   };
@@ -333,14 +365,14 @@
   LA.hooks.acctMenu = (c, id) => {
     const cur = acctOf(id), a = ACCTS.find((x) => x[0] === cur), key = 'ac:' + id;
     const items = ACCTS.map((x) => ({ label: `${x[1]} (${x[2]})`, on: x[0] === cur, act: `acct:${id}|${x[0]}`, sub: i15sub(x[0]) }));
-    return `${tr('Sends from', 'Wysyłka z')} <span class="mwrap"><button class="pop ${cur ? '' : 'bad'}" data-v5="menu:${key}" aria-haspopup="menu">${a ? `${esc(a[1])} (${a[2]})` : tr('Choose an account', 'Wybierz konto')}${ic('chevd')}</button>${menu(key, items)}</span>${LA.tag('i15', S.i15)}`;
+    return `${tr('Sends from', 'Wysyłka z')} <span class="mwrap"><button class="pop ${cur ? '' : 'bad'}" data-v5="menu:${key}" aria-haspopup="menu">${a ? `${esc(a[1])} (${a[2]})` : tr('Choose an account', 'Wybierz konto')}${ic('chevd')}</button>${menu(key, items)}</span>${LA.tag('i15', S.i15)}${S.err[id] === 'req' && !cur ? `<div class="hint warn" role="alert" style="margin-top:4px">${tr('Choose the account to send from.', 'Wybierz konto, z którego wysłać.')}</div>` : ''}`;
   };
   const i15sub = (k) => (S.i15 === 'A' && k === 'microsoft' ? tr('Used for your last email', 'Użyte przy ostatnim mailu') : S.i15 === 'B' && k === 'google' ? tr('Owns this meeting’s invite', 'Ma zaproszenie na to spotkanie') : '');
   LA.act.acct = (arg) => { const [id, k] = arg.split('|'); S.acct[id] = k; S.menu = ''; LA.render(); };
   LA.hooks.eventAcct = (c, id) => {
     if (S.i16 === 'B') return `${tr('Sent by the account of the calendar you pick.', 'Zaproszenia wyśle konto wybranego kalendarza.')} <span class="hint">${tr('Work (Google) sends from Google. Work (Microsoft) sends from Microsoft.', 'Praca (Google) wysyła z Google. Praca (Microsoft) wysyła z Microsoft.')}</span>${LA.tag('i16', S.i16)}`;
     const cur = acctOf(id), a = ACCTS.find((x) => x[0] === cur), key = 'ev:' + id;
-    return `${tr('Sends the invitations from', 'Zaproszenia wyśle')} <span class="mwrap"><button class="pop ${cur ? '' : 'bad'}" data-v5="menu:${key}" aria-haspopup="menu">${a ? `${esc(a[1])} (${a[2]})` : tr('Choose an account', 'Wybierz konto')}${ic('chevd')}</button>${menu(key, ACCTS.map((x) => ({ label: `${x[1]} (${x[2]})`, on: x[0] === cur, act: `acct:${id}|${x[0]}`, sub: i15sub(x[0]) })))}</span>${LA.tag('i16', S.i16)}`;
+    return `${tr('Sends the invitations from', 'Zaproszenia wyśle')} <span class="mwrap"><button class="pop ${cur ? '' : 'bad'}" data-v5="menu:${key}" aria-haspopup="menu">${a ? `${esc(a[1])} (${a[2]})` : tr('Choose an account', 'Wybierz konto')}${ic('chevd')}</button>${menu(key, ACCTS.map((x) => ({ label: `${x[1]} (${x[2]})`, on: x[0] === cur, act: `acct:${id}|${x[0]}`, sub: i15sub(x[0]) })))}</span>${LA.tag('i16', S.i16)}${S.err[id] === 'req' && !cur ? `<div class="hint warn" role="alert" style="margin-top:4px">${tr('Choose the account to send the invitations from.', 'Wybierz konto, z którego wysłać zaproszenia.')}</div>` : ''}`;
   };
   const prevMissing2 = LA.hooks.missing;
   LA.hooks.missing = (id, a) => (S.mail === 'both' && S.i15 === 'C' && acctOf(id) === '' && (a.type === 'mail' || (a.type === 'event' && LA.guestsOf(a) && S.i16 !== 'B')) ? true : prevMissing2(id, a));
@@ -360,7 +392,7 @@
     if (n === 1) return `<button class="btn lg" data-v5="hook:${id}|0" title="${esc(note)}">${ic('send')}${tr(`Send to ${names[0]}…`, `Wyślij do ${names[0]}…`)}</button>`;
     return `<span class="mwrap"><button class="btn lg" data-v5="menu:${key}" aria-haspopup="menu">${ic('send')}${tr('Send to…', 'Wyślij do…')}${ic('chevd')}</button>${S.menu === key ? `<div class="menu" role="menu">${names.map((x, i) => `<button role="menuitem" class="mi2" data-v5="hook:${id}|${i}"><span class="ck"></span><span>${tr(`Send to ${x}…`, `Wyślij do ${x}…`)}</span></button>`).join('')}<div class="menunote">${esc(note)}</div></div>` : ''}</span>${LA.tag('i17', S.i17)}`;
   };
-  LA.act.hook = (arg) => { const [id, i] = arg.split('|'); S.menu = ''; LA.startHold(id, 10, { hook: HOOKS[+i] }); LA.nextOpen(id); LA.render(); };
+  LA.act.hook = (arg) => { const [id, i] = arg.split('|'); S.menu = ''; const a0 = LA.A(id); if ((LA.hooks.blocked && LA.hooks.blocked(id, a0)) || (LA.hooks.missing && LA.hooks.missing(id, a0))) { S.err[id] = 'req'; LA.render(); return; } LA.startHold(id, 10, { hook: HOOKS[+i] }); LA.nextOpen(id); LA.render(); };
   LA.hooks.holdHook = (c, T) => tr(`Sending to ${T.hook} in ${T.left} s`, `Wysyłanie do ${T.hook} za ${T.left} s`);
 
   // ---------- the Actions tab: Pipeline review (manual CRM card) and the meeting without detection ----------

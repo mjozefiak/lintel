@@ -8,6 +8,8 @@ Clickable HTML prototype for the owner's vision of 2026-11-26: after a meeting y
 - Query: `?screen=note|inbox|apps|after&tab=notes|actions|mine|transcript&pop=a1..a5&phase=proc|ready&state=ready|finding|none|done|errors|offline&mail=acct|mcp|nomail&theme=light|dark&lang=en|pl&ts=m|l|xl&sel=a1..a5|s1|s2&chrome=0`.
 - All names, addresses, companies and data are fictional (`*.example`).
 
+> **Iteration 5 (spec #381, step 0.1) is in `index-v5.html`.** Iteration 4 (`index.html`, `actions.js`) is unchanged and stays openable. See "Iteration 5" at the end of this file.
+
 ## What you can click
 
 - **Meeting note → Notes tab** (Q4): the meeting always opens on Notes. A task that has an action shows a small icon (mail, calendar, ticket, or a check when done, amber while it needs you). Pointing at the task for about half a second, or focusing it with Tab, opens a card with the action's details and **Show in Actions**. Esc closes it.
@@ -76,3 +78,50 @@ The prototype is HTML that represents native controls, so fonts and controls are
 ## Process note (om-mockup-prototype)
 
 The brief asks for a prototype in the style of the accepted app design, in `.ai/prototypes/lintel-actions/`, so this prototype departs from the skill's defaults on purpose: it uses the brand tokens instead of a neutral wireframe, and a single folder instead of `revision-NNN` with `prototype.json`. Each iteration is a commit on `docs/actions-prototype`. The toolbar's **Reset** button returns to the start of the selected state and clears your edits. Synthetic panels were not used: the owner is the reviewer. Every simulated value is fictional and is not research evidence.
+
+## Iteration 5 (spec #381, step 0.1, not accepted yet)
+
+Open: `cd .ai/prototypes/lintel-actions && python3 -m http.server 8771 --bind 127.0.0.1`, then `http://127.0.0.1:8771/index-v5.html`. It is the iteration-4 prototype plus everything step 0.1 of the spec lists. The code is `actions-v5.js` (the iteration-4 core, with hooks), `v5-copy.js` (EN and PL strings and fictional data), `v5-cards.js`, `v5-apps.js`, `v5-settings.js`, `v5.css`. No build step. All names and addresses are fictional (`*.example`). Google and Microsoft consent pages are not drawn: Lintel's own waiting and failed sheets describe the browser step.
+
+**Owner rule: the agent decided nothing here.** Every place that needs a choice is a variant you can switch and a question in `DECYZJA-actions-proto.txt` (I1 to I22, options and a recommendation each). Variants are in the toolbar row "Open question": pick `I1`…`I22` and `A`/`B`/`C`, and the screen jumps to where it applies. An undecided element carries a small tag such as `I19 · A`. The toolbar is not part of the design.
+
+Query (adds to the iteration-4 one): `q=i1..i22` (jumps to the question's screen), `i1=A..i22=C` (the variant), `errSel=timeout|serverError|forbidden|rejected|notFound|rateLimited|schemaChanged|schemaNative|unsupportedField|unknownOutcome`, `item=nordlys|sync|pipe|old`, `screen=note|inbox|apps|settings|after`, `svc=google|microsoft|jira|linear|asana|zapier|zapierAgent|make|hubspot|salesforce|slack|webhook|webhookEdit|disconnect|remove|missing` with `ph=start|waiting|failed|limit|admin|testing|insecure|ok`, `ed=cloud|dc`, `auth=oauth|url` (Zapier only), `zp=open`, `zag=on|off` (Zapier suggestions), `crm=hubspot|salesforce|both|none`, `hooks=none|one|several`, `sum=yes|no`, `det=none|failed|needsWriter`, `mac=strong|strongdl|weak`, `mail=acct|both|nomail` (R3: there is no `mcp` any more), `cal=on|off`.
+
+### What was added
+
+- **Dynamic card from an MCP schema (D19).** One field renderer draws every field type: text, long text, choice, date, date and time, people, number with limits, switch, list, fixed value and an unsupported field. Required fields carry `*`. Examples: Zapier "Add lead to Google Sheet" (all types, required "Deal size" left empty because it was not said), Make "Create Trello card" (17 fields, two unsupported; folded or scrolled, I19, I20), a Zapier AI free-text card (I3). The "via" line, the 10 s hold (I21) and the errors below are drawn on it.
+- **More cards:** HubSpot task and Salesforce task ("Create in <CRM>"), Slack message, Asana task, and the manual "Save to <CRM>…" button with the notes' summary as a visible, editable field (R2; I4, I5, I6). Two new meetings in the list: "Pipeline review: Q1 deals" (all the above) and "Quarterly check-in with Fjord Logistics" (no detection, D15).
+- **Errors (every code of the spec, plus D14).** Toolbar row "Error on the open card": `timeout`, `serverError`, `forbidden`, `rejected`, `notFound`, `rateLimited`, `schemaChanged`, `schemaNative`, `unsupportedField`, `unknownOutcome` (D14 copy verbatim with Open <app> and Try Again). Copy and buttons are proposals (I11).
+- **Detection states (D15, D8, R1).** Quarterly check-in with no detection (no Actions tab, I4), failed detection (I12), needs a writer (I8).
+- **Two mail accounts (D17 = B).** "Sends from" is a menu when Google and Microsoft are both connected (I15, I16).
+- **Zapier in two modes (owner decision Z1, 2026-12-10).** *Managed*: the dynamic card from the schema (p1, p6). *Suggestions* (agentic): a separate connector with its own card look (p7, "Create page in Notion"): a header with the two app tiles and "fields checked in Zapier just now", because Lintel asks Zapier for the action's fields before showing the card. The model may suggest an action you have not turned on in Zapier. The card says so (I23), and approving turns it on and runs it in one click or in two (I24). Nothing is turned on before the click. Toolbar switch "Zapier suggestions" and `zag=off` show the meeting without it.
+- **"Send to <automation>…" (D19, D20).** The button or menu on a card, the sentence of what leaves (fields, title, date, quote and speaker; not the transcript or notes) and a 10 s hold that ends with "Sent to <name>" (I17).
+- **Connected apps.** Groups Email and calendar, Work tools, Automations (I14); Zapier (managed: the actions you turned on become cards) with its tool list, "N tools not offered" (the cap of 40) and optional per-tool switches (I13); **Zapier suggestions** as a separate connector (Z1, I25); Make (toolbox only, Z2); HubSpot, Salesforce, Slack; webhooks (add, edit, test, remove).
+- **Connect sheets.** Google (waiting, failed, the unverified-app limit), Microsoft and Salesforce and Slack (admin consent with "Copy Request for Admin"), Jira Cloud and Data Center (insecure address, wrong token), Linear, Asana, HubSpot, Zapier and Zapier suggestions (OAuth and secret link, both labelled "pending step 0.3": not your question), Make (paste a toolbox token, like Jira, Z3), add and edit a webhook (https only, test), Disconnect and Remove (Cancel is the default), "Missing an app?" (I18).
+- **Settings → Meetings.** "Find actions after each meeting" (D4, on), the writer (D8/R1: download offer with its size first on a Mac that can run the model, Claude with the D11 sentence, My server on this Mac only with the address and probe, "Not now" I7, timing I8), keep done actions in the inbox (D9, I22) and "Use my calendar for meetings" (D23).
+- **Hold wording (D6 = B)** for tickets, records and events with guests (I9), and the empty address hint (D1 = D, D23 off, I10).
+
+The prototype starts with "My calendar" On so the iteration-4 cards keep their addresses. The product default is Off (D23). The toolbar shows both.
+
+### Rows for the "Every screen and state" table of spec #381 (added on acceptance, not in this PR)
+
+| Prototype (`screen` / other) | What it shows | Built as | Gallery scene |
+|---|---|---|---|
+| `note`, `item=pipe`, tab Actions | Dynamic cards from a schema: every field type, required `*`, folded long schema, unsupported fields, via line, hold | `ActionCardView` field renderer | `actions.card.dynamic` (all types, long, unsupported) |
+| `errSel=<code>` | Each connector error on its card, D14 copy for `unknownOutcome` | `ActionCardView` error notice | `actions.card.error` (one per code) |
+| `item=pipe`, `crm=…` | "Save to <CRM>…" and its manual card with the summary field | manual record card | `actions.card.crm-manual` |
+| cards p3, p4, p5 | HubSpot or Salesforce task, Slack message, Asana task | typed cards | `actions.card.crm-task`, `.slack`, `.asana` |
+| `item=old&det=…` | No detection, failed detection, needs a writer | `ActionsTabView` states | `actions.tab.detection` |
+| `mail=both` | "Sends from" menu | mail and event forms | `actions.card.mail-accounts` |
+| `hooks=…` | "Send to <automation>…" and its hold | card button | `actions.card.webhook` |
+| `screen=apps` | Connected apps groups, Zapier and Make tools, webhooks | Settings pane | `settings.apps` |
+| `screen=apps&svc=…&ph=…` | Every connect sheet, webhook sheet, Disconnect, Remove, Missing an app | sheets | `settings.apps.sheet.*` |
+| `screen=settings` | Meetings pane: find actions, writer, download offer, inbox days, calendar | Settings pane | `settings.meetings.actions` |
+
+### Questions awaiting a decision
+
+I1 to I25 in `~/.lintel-agents/2026-12-09/DECYZJA-actions-proto.txt` (also in the PR body): tool title placement (I1), a native tool whose schema changed (I2), a free-text AI argument (I3), CRM for a meeting without detection (I4), whether a manual CRM card counts (I5), the summary field without a summary (I6), "Not now" (I7), when the writer alert appears (I8), hold wording (I9), empty address hint (I10), error copy (I11), failed detection (I12), per-tool switches (I13), where webhooks live (I14), the preselected account (I15), the event card's account line (I16), the webhook button (I17), "Missing an app?" (I18), long schemas (I19), unsupported fields (I20), the dynamic-card hold (I21), inbox days (I22), how a Zapier suggestion says it was not turned on (I23), enable and run in one click or two (I24), where the Zapier suggestions connector is (I25). Not asked: how Zapier and Make sign in (step 0.3) and the MCP mail connector (Later, R3).
+
+### Evidence limits (iteration 5)
+
+Checked in headless Chrome and a browser session in light and dark, EN and PL: every question variant, every error code, every connect sheet and its phases, the detection and Settings states. Evidence screenshots are in `evidence-v5/` on the author's machine and not committed. Not checked: text size L and XL on the new screens, VoiceOver, Increase Contrast, Reduce Motion. The prototype does not model real Google, Microsoft or MCP behaviour.
