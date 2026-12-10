@@ -13645,6 +13645,24 @@
         }
       }
     },
+    "Next: %@" : {
+      "comment" : "Onboarding button that names the step it leads to",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalej: %@"
+          }
+        }
+      }
+    },
     "No" : {
       "comment" : "Meeting window: rejects a suggested speaker name",
       "extractionState" : "manual",
@@ -15680,7 +15698,7 @@
       }
     },
     "Open Lintel" : {
-      "comment" : "Menu bar menu item that opens the panel\nSettings label of the main shortcut",
+      "comment" : "Menu bar menu item that opens the panel\nOnboarding button on the last step that finishes setup\nSettings label of the main shortcut",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
