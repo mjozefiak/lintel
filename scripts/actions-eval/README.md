@@ -42,6 +42,11 @@ a fitness studio and a hotel events team). 51 actions (every type, calendar even
 49 traps (every kind). Load it with `corpus.load_all(corpus.HERE + "/holdout")`; `test_holdout.py` checks the
 format and the minimum coverage. `padded()` needs the filler lines from `corpus/`.
 
+The prompt knows three action types (`email`, `calendar`, `jira`). The holdout also holds `task`, `slack` and `crm`
+actions, written blind; the prompt is not extended for them. `--corpus holdout` therefore scores only gold actions of
+the prompt's types (`prompt.TYPES`), does not count the others as missed, and classifies a proposal made on their
+utterances as `excluded_type` (left out of precision). The holdout's traps are scored in full.
+
 ## Running
 
 ```sh
@@ -51,6 +56,10 @@ python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8
 
 # Claude Code CLI, with the ADR 0011 isolation flags (the argv of ProviderDescriptor.claudeCode)
 python3 -I scripts/actions-eval/run.py --provider claude --model sonnet --prompt v2 --runs 3 --out <dir>
+
+# the holdout corpus (only prompt-known action types are scored)
+python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8091 --prompt v2 --runs 3 \
+  --corpus holdout --out <dir>
 
 # length test (start llama-server with -c 32768 for it)
 python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8093 --prompt v2 --pad 8 --runs 1 --out <dir>

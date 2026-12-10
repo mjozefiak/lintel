@@ -232,5 +232,49 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(run.parse_answer('{"actions": []}'), ([], True))
 
 
+class HoldoutScoringTests(unittest.TestCase):
+    """The holdout holds `task`, `slack` and `crm` actions the prompt does not know; only prompt types are scored."""
+
+    def setUp(self):
+        self.m = corpus.load("pl13-accounting", corpus.HERE + "/holdout")
+
+    def test_prompt_types_are_the_scored_types(self):
+        self.assertEqual(prompt.TYPES, ("email", "calendar", "jira"))
+        system = prompt.system_text("v2")
+        for name in prompt.TYPES:
+            self.assertIn('"%s"' % name, system)
+        holdout_types = set()
+        for m in corpus.load_all(corpus.HERE + "/holdout"):
+            for a in m.gold["actions"]:
+                holdout_types.update(a["type"])
+        self.assertTrue(holdout_types - set(prompt.TYPES), "the holdout must hold types outside the prompt")
+
+    def test_only_known_types_are_scored_and_others_are_excluded(self):
+        actions = [
+            {"type": "email", "quote": "Wyślę Stalmaxowi maila z przypomnieniem o zaległej fakturze",
+             "speaker": "Rafał", "title": "Przypomnienie", "to": ["Stalmax"], "due": "2026-12-07"},
+            {"type": "jira", "quote": "przygotuję zestawienie niezapłaconych faktur", "speaker": "Rafał",
+             "title": "Zestawienie"},
+        ]
+        s = score.score_meeting(self.m, actions, prompt.TYPES)
+        self.assertEqual((s["gold"], s["excluded_gold"]), (2, 1))
+        self.assertEqual(s["classes"], ["match", "excluded_type"])
+        self.assertEqual((s["tp"], s["fp"], s["fn"]), (1, 0, 1))
+        t = score.total([s])
+        self.assertAlmostEqual(t["precision"], 1.0)  # the excluded proposal is not a false positive
+        self.assertAlmostEqual(t["recall"], 0.5)  # a1 (`task`) is not counted as missed
+        self.assertEqual(t["classes"]["excluded_type"], 1)
+
+    def test_without_scope_every_gold_action_counts(self):
+        s = score.score_meeting(self.m, [], None)
+        self.assertEqual((s["gold"], s["excluded_gold"], s["fn"]), (3, 0, 3))
+
+    def test_load_corpus_and_allowed_types(self):
+        self.assertEqual(len(run.load_corpus("holdout")), 12)
+        self.assertEqual(len(run.load_corpus("spike")), 16)
+        self.assertEqual(run.allowed_types("holdout"), prompt.TYPES)
+        self.assertIsNone(run.allowed_types("spike"))
+
+
 if __name__ == "__main__":
     unittest.main()

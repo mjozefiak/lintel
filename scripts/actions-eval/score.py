@@ -4,6 +4,11 @@ A proposed action matches a gold action when its type is one the gold allows and
 evidence utterances (one-to-one, in order). An unmatched proposal is classified: `bad_quote` (the quote is not in
 the transcript), `trap:<kind>` (it came from a trap's utterances), `wrong_type`, `duplicate` or `unexpected`.
 Fields are compared only for matched pairs, only for the fields the gold names.
+
+`allowed_types` restricts scoring to gold actions of the given types (the holdout also holds `task`, `slack` and `crm`
+actions, which the prompt does not know). Gold actions outside it are not counted as missed, and a proposal on such
+an action's utterances is classified `excluded_type` and left out of precision: the model could not have known what
+the holdout expected there. The holdout's traps are still scored in full.
 """
 
 import re
@@ -67,8 +72,14 @@ def field_ok(name, gold_value, pred, meeting):
     raise ValueError(name)
 
 
-def score_meeting(meeting, actions):
+def _in_scope(gold_action, allowed_types):
+    return allowed_types is None or bool(set(gold_action["type"]) & set(allowed_types))
+
+
+def score_meeting(meeting, actions, allowed_types=None):
     gold = meeting.gold
+    scoped = [g for g in gold["actions"] if _in_scope(g, allowed_types)]
+    excluded = [g for g in gold["actions"] if not _in_scope(g, allowed_types)]
     located = [locate_quote(meeting, a.get("quote")) for a in actions]
     matched = {}
     used_gold = set()
@@ -79,7 +90,7 @@ def score_meeting(meeting, actions):
             classes.append("bad_quote")
             continue
         hit = None
-        for g in gold["actions"]:
+        for g in scoped:
             if g["id"] in used_gold:
                 continue
             if action.get("type") in g["type"] and u.id in g["evidence"]:
@@ -91,9 +102,12 @@ def score_meeting(meeting, actions):
             classes.append("match")
             continue
         trap = next((t for t in gold.get("traps", []) if u.id in t["evidence"]), None)
-        same_place = [g for g in gold["actions"] if u.id in g["evidence"]]
-        if trap is not None and not same_place:
+        same_place = [g for g in scoped if u.id in g["evidence"]]
+        any_place = [g for g in gold["actions"] if u.id in g["evidence"]]
+        if trap is not None and not any_place:
             classes.append("trap:" + trap["kind"])
+        elif any_place and not same_place:
+            classes.append("excluded_type")
         elif same_place and all(g["id"] in used_gold for g in same_place) and any(
                 action.get("type") in g["type"] for g in same_place):
             classes.append("duplicate")
@@ -122,16 +136,17 @@ def score_meeting(meeting, actions):
     for c in classes:
         if c.startswith("trap:"):
             traps_hit[c[5:]] = traps_hit.get(c[5:], 0) + 1
-    missed = [g["id"] for g in gold["actions"] if g["id"] not in used_gold]
+    missed = [g["id"] for g in scoped if g["id"] not in used_gold]
     return {
         "meeting": meeting.id,
-        "gold": len(gold["actions"]),
+        "gold": len(scoped),
+        "excluded_gold": len(excluded),
         "traps": len(gold.get("traps", [])),
         "trap_kinds": [t["kind"] for t in gold.get("traps", [])],
         "proposed": len(actions),
         "from_other_speaker": sum(1 for u in located if u is not None and u.speaker != meeting.self_label),
         "tp": len(matched),
-        "fp": len(actions) - len(matched),
+        "fp": len(actions) - len(matched) - sum(1 for c in classes if c == "excluded_type"),
         "fn": len(missed),
         "missed": missed,
         "classes": classes,
@@ -148,10 +163,11 @@ def score_meeting(meeting, actions):
 
 
 def total(scores):
-    out = {"gold": 0, "traps": 0, "proposed": 0, "from_other_speaker": 0, "tp": 0, "fp": 0, "fn": 0, "all_fields_ok": 0,
-           "traps_hit": {}, "trap_kinds": {}, "fields": {}, "classes": {}}
+    out = {"gold": 0, "excluded_gold": 0, "traps": 0, "proposed": 0, "from_other_speaker": 0, "tp": 0, "fp": 0,
+           "fn": 0, "all_fields_ok": 0, "traps_hit": {}, "trap_kinds": {}, "fields": {}, "classes": {}}
     for s in scores:
-        for key in ("gold", "traps", "proposed", "from_other_speaker", "tp", "fp", "fn", "all_fields_ok"):
+        for key in ("gold", "excluded_gold", "traps", "proposed", "from_other_speaker", "tp", "fp", "fn",
+                    "all_fields_ok"):
             out[key] += s[key]
         for kind, n in s["traps_hit"].items():
             out["traps_hit"][kind] = out["traps_hit"].get(kind, 0) + n
@@ -163,7 +179,9 @@ def total(scores):
         for name, (t, g) in s["fields"].items():
             tt, gg = out["fields"].get(name, (0, 0))
             out["fields"][name] = (tt + t, gg + g)
-    p = out["tp"] / float(out["proposed"]) if out["proposed"] else 1.0
+    considered = out["proposed"] - out["classes"].get("excluded_type", 0)
+    out["fp"] = considered - out["tp"]
+    p = out["tp"] / float(considered) if considered else 1.0
     r = out["tp"] / float(out["gold"]) if out["gold"] else 1.0
     out["precision"] = p
     out["recall"] = r

@@ -12,6 +12,10 @@ import datetime
 
 VERSIONS = ("v1", "v2")
 
+# The action types the prompt names. The holdout also holds `task`, `slack` and `crm` actions (written blind), which
+# these prompts do not know; on the holdout only gold actions of these types are scored (see score.score_meeting).
+TYPES = ("email", "calendar", "jira")
+
 SYSTEM = """You read the transcript of a meeting recorded by the user of Lintel, a Mac app. List the follow-up \
 actions that Lintel could prepare FOR THE USER in one of three tools:
 - "email": an e-mail the user should send (Lintel would open a draft in the user's mail app);

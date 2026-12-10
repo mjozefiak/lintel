@@ -11,6 +11,10 @@
 
 Only the synthetic corpus is sent. Answers are stored under `<out>/<tag>/run<N>/<meeting>.json`; the summary goes to
 `<out>/<tag>/summary.json` and stdout.
+
+`--corpus spike` (the default) is the spike's own 16 meetings; `--corpus holdout` is the independently written 12.
+On the holdout only prompt-known action types are scored (the prompt does not know `task`, `slack` and `crm`); see
+`score.score_meeting`.
 """
 
 import argparse
@@ -37,6 +41,21 @@ CLAUDE_FLAGS = [
     "--strict-mcp-config", "--setting-sources", "", "--safe-mode",
 ]
 ENV_ALLOW = ("HOME", "USER", "LANG", "CLAUDE_CONFIG_DIR")
+
+CORPORA = {
+    "spike": corpus.CORPUS_DIR,
+    "holdout": os.path.join(corpus.HERE, "holdout"),
+}
+
+
+def load_corpus(name, pad=0, only=None):
+    """The meetings of `name` (`spike` or `holdout`), padded with the spike corpus's neutral filler lines."""
+    return [corpus.padded(m, pad, corpus.CORPUS_DIR) for m in corpus.load_all(CORPORA[name], only=only)]
+
+
+def allowed_types(name):
+    """The action types scored on a corpus: every type on the spike, only the prompt's types on the holdout."""
+    return None if name == "spike" else prompt.TYPES
 
 
 def call_llama(url, system, user, max_tokens=3000):
@@ -114,17 +133,17 @@ def parse_answer(text):
     return [a for a in actions if isinstance(a, dict)], True
 
 
-def score_run(meetings, answers):
+def score_run(meetings, answers, known_types=None):
     """Raw and guarded scores of one run. `answers` maps meeting id -> stored answer dict."""
     raw_scores, guarded_scores, reports = [], [], guard.Report()
     parse_failures = 0
     for m in meetings:
         actions, ok = parse_answer(answers[m.id].get("text"))
         parse_failures += 0 if ok else 1
-        raw_scores.append(score.score_meeting(m, actions))
+        raw_scores.append(score.score_meeting(m, actions, known_types))
         kept, report, _ = guard.check(m, actions)
         reports.add(report)
-        guarded_scores.append(score.score_meeting(m, kept))
+        guarded_scores.append(score.score_meeting(m, kept, known_types))
     seconds = [answers[m.id].get("seconds", 0.0) for m in meetings]
     return {
         "raw": score.total(raw_scores), "guarded": score.total(guarded_scores), "guard": reports.as_dict(),
@@ -165,12 +184,16 @@ def summarize(runs):
     return {"runs": heads, "median": median, "prompts": sorted(set(p for r in runs for p in r["prompts"]))}
 
 
-def print_summary(tag, runs, summary):
+def print_summary(tag, runs, summary, name="spike"):
     m = summary["median"]
-    print("ACTIONS-EVAL %s runs=%d prompt=%s" % (tag, len(runs), ",".join(summary.get("prompts", []))))
+    print("ACTIONS-EVAL %s runs=%d corpus=%s prompt=%s" % (
+        tag, len(runs), name, ",".join(summary.get("prompts", []))))
     print("  models: %s" % ", ".join(sorted(set(x for r in runs for x in r["models"]))))
-    for name in ("precision", "recall", "f1", "field_accuracy", "all_fields_rate"):
-        print("  %-16s raw %.3f  guarded %.3f" % (name, m[name + "_raw"], m[name]))
+    raw, guarded = runs[0]["raw"], runs[0]["guarded"]
+    print("  gold scored %d, excluded (type not in the prompt) %d, traps %d" % (
+        guarded["gold"], guarded["excluded_gold"], guarded["traps"]))
+    for name_ in ("precision", "recall", "f1", "field_accuracy", "all_fields_rate"):
+        print("  %-16s raw %.3f  guarded %.3f" % (name_, m[name_ + "_raw"], m[name_]))
     print("  trap hits        raw %d  guarded %d (of %d traps)" % (
         m["trap_hits_raw"], m["trap_hits"], runs[0]["raw"]["traps"]))
     print("  bad quotes raw %d, quotes from another speaker raw %d, invented values raw %d, wrong dates fixed %d" % (
@@ -206,19 +229,31 @@ def main():
     parser.add_argument("--rescore")
     parser.add_argument("--prompt", choices=list(prompt.VERSIONS), default="v1")
     parser.add_argument("--pad", type=int, default=0, help="neutral lines after every utterance (length test)")
+    parser.add_argument("--corpus", choices=sorted(CORPORA), help="spike (default) or holdout; on --rescore the corpus "
+                        "stored in the run's summary wins unless this is given")
     args = parser.parse_args()
 
-    meetings = [corpus.padded(m, args.pad) for m in corpus.load_all(only=args.only)]
+    if args.rescore:
+        with open(os.path.join(args.rescore, "summary.json"), encoding="utf-8") as f:
+            stored = json.load(f)
+        diff = args.rescore.rstrip("/").endswith("-holdout")
+        corpus_name = args.corpus or stored.get("corpus") or ("holdout" if diff else "spike")
+    else:
+        corpus_name = args.corpus or "spike"
+    meetings = load_corpus(corpus_name, args.pad, args.only)
+    known = allowed_types(corpus_name)
     if args.rescore:
         base = args.rescore
         run_dirs = sorted(d for d in os.listdir(base) if d.startswith("run"))
-        runs = [score_run(meetings, load_answers(os.path.join(base, d), meetings)) for d in run_dirs]
+        runs = [score_run(meetings, load_answers(os.path.join(base, d), meetings), known) for d in run_dirs]
         summary = summarize(runs)
         tag = os.path.basename(base.rstrip("/"))
     else:
         if not args.provider or not args.out:
             parser.error("--provider and --out are required")
-        tag = args.tag or ((args.provider if args.provider == "llama" else "claude-" + args.model) + "-" + args.prompt + ("-pad%d" % args.pad if args.pad else ""))
+        tag = args.tag or ((args.provider if args.provider == "llama" else "claude-" + args.model) + "-" + args.prompt
+                           + ("-pad%d" % args.pad if args.pad else "")
+                           + ("-holdout" if corpus_name == "holdout" else ""))
         base = os.path.join(args.out, tag)
         runs = []
         for n in range(1, args.runs + 1):
@@ -241,12 +276,12 @@ def main():
                 with open(path, "w", encoding="utf-8") as f:
                     json.dump(answer, f, ensure_ascii=False, indent=1)
                 print("run%d %s %.1fs" % (n, m.id, answer["seconds"]), flush=True)
-            runs.append(score_run(meetings, answers))
+            runs.append(score_run(meetings, answers, known))
         summary = summarize(runs)
     with open(os.path.join(base, "summary.json"), "w", encoding="utf-8") as f:
-        json.dump({"tag": tag, "summary": summary, "runs": runs}, f, ensure_ascii=False,
+        json.dump({"tag": tag, "corpus": corpus_name, "summary": summary, "runs": runs}, f, ensure_ascii=False,
                   indent=1, default=list)
-    print_summary(tag, runs, summary)
+    print_summary(tag, runs, summary, corpus_name)
 
 
 if __name__ == "__main__":
