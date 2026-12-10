@@ -15,8 +15,13 @@ struct PermissionHelperGalleryTests {
     private static let lightM = GalleryVariant(appearance: .light, textSize: .medium, language: "en")
     private static let darkM = GalleryVariant(appearance: .dark, textSize: .medium, language: "en")
 
+    /// The shell group also holds the onboarding pages' scenes, so this suite reads only its own scene.
+    private static var scenes: [GalleryScene] {
+        ShellGallery.galleryScenes.filter { $0.id == PermissionHelperGallery.sceneID }
+    }
+
     @Test func theSceneIsValidAndHasTheFourStatesOfTheSpec() {
-        let scenes = ShellGallery.galleryScenes
+        let scenes = Self.scenes
         #expect(GalleryScene.validationProblems(scenes).isEmpty, "\(GalleryScene.validationProblems(scenes))")
         #expect(scenes.map(\.id) == [PermissionHelperGallery.sceneID])
         #expect(
@@ -27,13 +32,14 @@ struct PermissionHelperGalleryTests {
         let groups = GalleryCatalog.groups
         let last = try #require(groups.last)
         #expect(last.id == GalleryCatalog.shellGroupID)
-        #expect(last.scenes.map(\.id) == [PermissionHelperGallery.sceneID])
+        let shellScenes = last.scenes.map(\.id).filter { $0 == PermissionHelperGallery.sceneID }
+        #expect(shellScenes == [PermissionHelperGallery.sceneID])
         #expect(GalleryCatalog.scenes(matching: PermissionHelperGallery.sceneID).count == 1)
         #expect(GalleryScene.validationProblems(GalleryCatalog.scenes).isEmpty)
     }
 
     @Test func everyStateDrawsRealContentInTheCIAppearances() async throws {
-        let scene = try #require(ShellGallery.galleryScenes.first)
+        let scene = try #require(Self.scenes.first)
         for state in scene.states {
             for variant in state.variants where variant.language == "en" {
                 let bitmap = try await GalleryRenderer.render(state, variant)
@@ -44,7 +50,7 @@ struct PermissionHelperGalleryTests {
     }
 
     @Test func aStateDrawsTheSameTwiceAndTheStatesDifferFromOneAnother() async throws {
-        let scene = try #require(ShellGallery.galleryScenes.first)
+        let scene = try #require(Self.scenes.first)
         var pictures: [String: String] = [:]
         for state in scene.states {
             let first = GalleryGoldens.sha256(
@@ -58,7 +64,7 @@ struct PermissionHelperGalleryTests {
     }
 
     @Test func lightAndDarkDrawDifferently() async throws {
-        let state = try #require(ShellGallery.galleryScenes.first?.states.first)
+        let state = try #require(Self.scenes.first?.states.first)
         let light = GalleryGoldens.sha256(
             try GalleryRenderer.pngData(try await GalleryRenderer.render(state, Self.lightM)))
         let dark = GalleryGoldens.sha256(

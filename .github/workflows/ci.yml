@@ -133,11 +133,13 @@ jobs:
       # languages come from the app bundle, the build the owner approves (it has the accent colour and the compiled
       # string catalog that `swift test` lacks); the language is a property of the process (`-AppleLanguages`). A
       # change of the renderer fingerprint (macOS build, Xcode) fails here on every open PR until the goldens are
-      # recorded again (gallery-goldens.yml).
+      # recorded again (gallery-goldens.yml). The two language passes render about 400 pictures now (the catalog grows
+      # with every screen), which takes close to 10 minutes, so the limit leaves room above that; a catalog that
+      # outgrows it needs sharding, a decision of its own (spec Q, docs/perf.md).
       - name: Gallery snapshots
         id: gallery
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 15
         env:
           LINTEL_SNAPSHOT_ARTIFACTS: ${{ runner.temp }}/gallery-diffs
         run: |
