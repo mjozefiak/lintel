@@ -6,6 +6,8 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-10
+
 ### Added
 
 - Notes: **My notes**. Each meeting has a My notes tab where you write your own notes, next to the notes Lintel writes and the transcript. Only you write there: Lintel never changes them. They are saved as you type, and if saving fails Lintel says so, keeps your text and keeps trying.
@@ -19,6 +21,9 @@ section (pre-releases use `x.y.z-beta.N`).
 
 - Notes: when Lintel suggests a name for a speaker, the meeting's transcript asks once, under that speaker's first words ("Marek?" with Yes and No), and the answer goes to the meeting.
 
+- Meetings: **speaker names from the conversation**. When someone introduces themselves or is addressed by name, Lintel uses that name in the transcript and the notes. Settings → Meetings → Speaker names has "Your name" and a "From the conversation" switch (on by default). In a meeting's Speakers list you can click a name to change it (Return saves, Esc cancels); a name another speaker already has asks whether to merge them.
+- The disk image has a designed window with the Lintel artwork.
+
 ### Changed
 
 - Notes: a note now opens across the whole window (Return, a double click or Open), with "‹ All notes" to go back (⌘[ or Esc; ⌘W also goes back first). The note tabs and the path bar are gone: one note is open at a time, and the list remembers which one you were reading. An "Ask agent" run keeps going when you go back to the list.
@@ -30,6 +35,9 @@ section (pre-releases use `x.y.z-beta.N`).
 - The welcome screen starts with dictation and meeting notes. It asks for the launcher shortcut only when app search, file search or window management is on; the shortcut stays in Settings → General and works only while one of them is on.
 - On a new install, Lintel writes notes after each meeting with the model on this Mac; nothing is sent anywhere. The welcome screen offers the notes model download (with its size, and with the space needed when the disk is too full). Until the model is downloaded, meetings are recorded and saved as before and say that their notes are written once the model is on this Mac; meetings recorded since Lintel started get their notes as soon as the download finishes. If you used Lintel before this version, the notes switch stays as it was.
 
+- Dictation: the recording indicator is now a small pill with only what you need: the ring or wave while you speak, and the running time and a ✕ when you point at it. Problems (a missing model, a denied microphone, a replaced microphone, Claude taking too long) appear as one short line, only when they happen.
+- Dictation cleanup (Standard) keeps numbers, dates and other details as you said them and drops spoken self-corrections ("Tuesday, no, Wednesday" becomes "Wednesday").
+
 ### Fixed
 
 - Settings → Features no longer says "All set" while a feature that is on still needs something: the banner names those features, the same ones that have a dot in the sidebar.
@@ -38,6 +46,16 @@ section (pre-releases use `x.y.z-beta.N`).
 - Notes: the transcript's speaker column is as wide as the longest name (up to a limit, then the name wraps), so a full name such as "Anna Kowalska" is no longer cut, also at the largest text size.
 - A meeting that was waiting for the notes model is no longer forgotten when Lintel restarts: it still says that its notes need the model, and it gets its notes when the model is downloaded.
 - A meeting that waits for the notes model no longer loses its notes when the model is downloaded while Lintel is saving that wait: they are written as soon as the download finishes.
+
+- Settings → Permissions and the Dictation and Meetings banners notice a change in Accessibility within about a second, without restarting Lintel.
+- Meetings: a microphone that does not start is retried (after the start, on every change of the default input and with "Try again") and the recording keeps going; Lintel only says "Your microphone is not being recorded" when it really is not.
+- Meetings: the start of a remote speaker's sentence is no longer lost before speech recognition picks it up.
+- Meetings: a meeting that is finished later (after a crash or from the library) is transcribed with the speech model it was recorded with, never with the one chosen in Settings at that moment, so one meeting never mixes two engines.
+- Meetings: correcting the language of short phrases at the end of a meeting uses the speech model that is already in memory and never loads a large model in the background.
+- Meetings → Settings: the notes model row says when the model is missing and takes you to Models.
+- Meeting notes: times, decimal numbers, dates and compound hours are checked against the recording correctly, so correct points are no longer removed.
+- Dictation: a second dictation waits until the clipboard has been restored from the first, so your clipboard is not overwritten.
+- The log no longer records the name or the identifier of your microphone, only a hash.
 
 ## [0.1.0-beta.1] - 2026-11-22
 
