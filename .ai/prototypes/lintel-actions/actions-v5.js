@@ -615,7 +615,7 @@
     const root = document.getElementById('app');
     const f = document.activeElement, fk = f && f.dataset && f.dataset.edit ? [f.dataset.edit, f.dataset.key, f.selectionStart] : null;
     document.documentElement.lang = S.lang;
-    document.documentElement.className = `${S.theme} warm ts-${S.ts}${S.chrome ? '' : ' nochrome'}`;
+    document.documentElement.className = `${S.theme} warm ts-${S.ts}${S.chrome ? '' : ' nochrome'}${qs.get('tall') === '1' ? ' tall' : ''}`;
     root.innerHTML = (S.chrome ? bar() : '') + `<div class="stage">${screenFn()(t())}</div>`;
     if (fk) { const el = root.querySelector(`[data-edit="${fk[0]}"][data-key="${fk[1]}"]`); if (el) { el.focus(); try { el.setSelectionRange(fk[2], fk[2]); } catch (e) { /* ignore */ } } }
   }

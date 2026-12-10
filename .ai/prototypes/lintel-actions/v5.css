@@ -95,3 +95,5 @@ html.nochrome .vtag{display:none}
 .zhead .appi{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:.846rem}
 .appi.n{background:#555}
 .chipnew{display:inline-block;padding:0 7px;border-radius:999px;background:var(--warnbg);color:var(--warn);font-size:.769rem;font-weight:600}
+.tall .mainw{height:1130px}
+.tall .setw.wide{height:1240px}
