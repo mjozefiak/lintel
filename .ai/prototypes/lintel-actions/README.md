@@ -8,7 +8,7 @@ Clickable HTML prototype for the owner's vision of 2026-11-26: after a meeting y
 - Query: `?screen=note|inbox|apps|after&tab=notes|actions|mine|transcript&pop=a1..a5&phase=proc|ready&state=ready|finding|none|done|errors|offline&mail=acct|mcp|nomail&theme=light|dark&lang=en|pl&ts=m|l|xl&sel=a1..a5|s1|s2&chrome=0`.
 - All names, addresses, companies and data are fictional (`*.example`).
 
-> **Iteration 5 (spec #381, step 0.1) is in `index-v5.html`.** Iteration 4 (`index.html`, `actions.js`) is unchanged and stays openable. See "Iteration 5" at the end of this file.
+> **Iteration 5 (spec #381, step 0.1, accepted by the owner on 2026-12-10) is in `index-v5.html`.** Iteration 4 (`index.html`, `actions.js`) is unchanged and stays openable. See "Iteration 5" at the end of this file.
 
 ## What you can click
 
@@ -79,11 +79,11 @@ The prototype is HTML that represents native controls, so fonts and controls are
 
 The brief asks for a prototype in the style of the accepted app design, in `.ai/prototypes/lintel-actions/`, so this prototype departs from the skill's defaults on purpose: it uses the brand tokens instead of a neutral wireframe, and a single folder instead of `revision-NNN` with `prototype.json`. Each iteration is a commit on `docs/actions-prototype`. The toolbar's **Reset** button returns to the start of the selected state and clears your edits. Synthetic panels were not used: the owner is the reviewer. Every simulated value is fictional and is not research evidence.
 
-## Iteration 5 (spec #381, step 0.1, decisions applied 2026-12-10, not accepted yet)
+## Iteration 5 (spec #381, step 0.1, accepted by the owner with the answers I1–I25 on 2026-12-10)
 
 Open: `cd .ai/prototypes/lintel-actions && python3 -m http.server 8771 --bind 127.0.0.1`, then `http://127.0.0.1:8771/index-v5.html`. It is the iteration-4 prototype plus everything step 0.1 of the spec lists. The code is `actions-v5.js` (the iteration-4 core, with hooks), `v5-copy.js` (EN and PL strings and fictional data), `v5-cards.js`, `v5-apps.js`, `v5-settings.js`, `v5.css`. No build step. All names and addresses are fictional (`*.example`). Google and Microsoft consent pages are not drawn: Lintel's own waiting and failed sheets describe the browser step.
 
-**Owner rule: the agent decided nothing here.** The first version of this iteration showed every open choice as a variant (questions I1 to I25, `DECYZJA-actions-proto.txt`). The owner answered on 2026-12-10; the variants and their tags are gone and each screen shows the answer (next section). Nothing is left open in the prototype.
+**Owner rule: the agent decided nothing here.** The first version of this iteration showed every open choice as a variant (questions I1 to I25, `DECYZJA-actions-proto.txt`). The owner answered on 2026-12-10; the variants and their tags are gone and each screen shows the answer (next section). Nothing is left open in the prototype. **The owner accepted iteration 5 with these answers on 2026-12-10** (spec amendment 1, PR #390). One later owner decision changed its copy: round 5 H2 (2026-12-10) added the sentence "Suggestions use tasks from your Zapier plan, also these checks." (PL "Propozycje zużywają zadania z Twojego planu Zapiera, także te sprawdzenia.") to the Zapier suggestions connect sheet (`v5-apps.js`, `zapierAgent`).
 
 Query (adds to the iteration-4 one): `errSel=timeout|serverError|forbidden|rejected|notFound|rateLimited|schemaChanged|schemaNative|unsupportedField|unknownOutcome`, `item=nordlys|sync|pipe|old`, `screen=note|inbox|apps|settings|after`, `svc=google|microsoft|jira|linear|asana|zapier|zapierAgent|make|hubspot|salesforce|slack|webhook|webhookEdit|disconnect|remove|missing` with `ph=start|waiting|failed|limit|admin|testing|insecure|ok`, `ed=cloud|dc`, `auth=oauth|url` (Zapier only), `zp=open`, `zag=on|off` (Zapier suggestions), `crm=hubspot|salesforce|both|none`, `hooks=none|one|several`, `sum=yes|no`, `det=none|failed|needsWriter`, `mac=strong|strongdl|weak`, `mail=acct|both|nomail` (R3: there is no `mcp`), `sendFrom=last|google|microsoft`, `days=1|7|30|forever`, `cal=on|off`. The old `q=` and `i1=`…`i25=` parameters are ignored.
 
