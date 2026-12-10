@@ -23,7 +23,10 @@ jobs:
     runs-on: xcode-27
     # Each step limit below is that step's worst case on its own; this limit bounds the whole run (a normal run
     # is far shorter, see the step times in the PR that introduced the single sanitizer step and the caches).
-    timeout-minutes: 60
+    # It was 60 until the test targets got their own step: the sum of the measured worst cases of all steps
+    # (a cold test compile about 9 min, the test run about 7, the gallery close to 10, the sanitizer run up to
+    # 25, the build, the script tests and the setup about 12) reaches about 63 min on a slow runner.
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
@@ -123,9 +126,18 @@ jobs:
         timeout-minutes: 6
         run: zsh scripts/tests/run.zsh
 
+      # The test targets are compiled in their own step (the pattern of release.yml, issue #263): the watchdog
+      # used to include a cold compile of the test targets (266-385 s, the largest runner variance) and sat at
+      # 610-800 s. Now it covers only running the tests, and a slow compile fails on this step's own timeout with
+      # its own name in the log. No test is dropped or filtered. `swift build --build-tests` and `swift test`
+      # both default to the debug configuration, so the products and the cache are the same.
+      - name: Build tests
+        timeout-minutes: 15
+        run: swift build --build-tests
+
       - name: Test
-        timeout-minutes: 21
-        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test
+        timeout-minutes: 14
+        run: scripts/test-with-watchdog.sh --limit 700 --name test -- swift test --skip-build
 
       # The design gallery's golden images (spec 2026-11-23-swiftui-design-gallery). Right after "Test", whose debug
       # build the app bundle reuses, before the Thread Sanitizer builds. It must not hide the steps after it, so it

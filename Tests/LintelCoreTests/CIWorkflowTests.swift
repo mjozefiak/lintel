@@ -111,7 +111,9 @@ import Testing
 
     @Test func thePlainTestsStillRunEverything() throws {
         let test = try step(named: "Test")
-        #expect(test.contains("        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test\n"))
+        #expect(
+            test.contains(
+                "        run: scripts/test-with-watchdog.sh --limit 700 --name test -- swift test --skip-build\n"))
         let limitMatch = try #require(test.firstMatch(of: #/--limit (\d+) --name test/#))
         let limit = try #require(Int(limitMatch.1))
         let minutesMatch = try #require(test.firstMatch(of: /timeout-minutes: (\d+)/))
@@ -119,6 +121,15 @@ import Testing
         // The step limit leaves the watchdog time to sample the hung processes and kill them (about 1 min), like the
         // sanitizer run above.
         #expect(minutes * 60 >= limit + 120)
+        // The test targets are compiled in their own step before the watchdog (the pattern of release.yml, issue
+        // #263), so the limit above covers only running the tests and a slow compile fails with its own name.
+        let buildTests = try step(named: "Build tests")
+        #expect(buildTests.contains("        run: swift build --build-tests\n"))
+        #expect(try #require(buildTests.firstMatch(of: /timeout-minutes: \d+/)) != nil, "its own step timeout")
+        let stepNames = try steps().map { $0.components(separatedBy: "\n")[0] }
+        let buildIndex = try #require(stepNames.firstIndex(of: "      - name: Build tests"))
+        let testIndex = try #require(stepNames.firstIndex(of: "      - name: Test"))
+        #expect(buildIndex < testIndex)
         #expect(try step(named: "Build").contains("        run: swift build\n"))
         #expect(try step(named: "Script tests").contains("        run: zsh scripts/tests/run.zsh\n"))
         #expect(try step(named: "Format lint").contains("        run: swift format lint --strict -r Sources Tests\n"))
