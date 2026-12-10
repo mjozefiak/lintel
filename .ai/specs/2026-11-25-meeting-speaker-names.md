@@ -1,4 +1,5 @@
 # Prawdziwe imiona rozmówców w notatkach i transkrypcji
+> ⚠️ Superseded by `.ai/specs/2026-12-09-post-meeting-actions.md` (2026-12-10) — sections: the planned key `plugins.meetings.namesFromCalendar` (F3), replaced by the shared `plugins.meetings.useCalendar` (owner decision D23). Current state: see the new spec.
 
 Zastępuje szkic `2026-11-06-meeting-speaker-names.md` (jego Faza 1, „Twoje imię”, jest już w kodzie: `plugins.meetings.selfName`, `NotesUtterance.make(from:selfName:)`, operacja zbiorcza `stale` w `MeetingsStore`). Powiązane: `2026-11-06-meeting-speaker-quality.md` (jakość klastrów; pomiar zrobiony 2026-11-06), `2026-11-06-meeting-segment-split.md` (ziarnistość segmentów), `2026-11-25-meeting-notes-structure.md` (#257, sekcja „Uczestnicy” i osoba przy następnym kroku), kierunek UX #247, okno notatek #255. Nazwy w kodzie: produkt to Lintel (`LintelKit`, klucze `plugins.meetings.*`), repozytorium nadal nazywa się Pounce.
 
