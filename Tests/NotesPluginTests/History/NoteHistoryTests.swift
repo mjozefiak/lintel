@@ -290,7 +290,8 @@ import Testing
 }
 
 /// Records the layers a history read asked for, so a test can tell "not asked" from "asked and empty".
-final class HistoryReads: @unchecked Sendable {
+@MainActor
+final class HistoryReads {
     var layers: [String] = []
 }
 
