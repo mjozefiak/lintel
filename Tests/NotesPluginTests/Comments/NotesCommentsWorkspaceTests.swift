@@ -438,7 +438,8 @@ import Testing
     }
 }
 
-final class CommentBox<Value>: @unchecked Sendable {
+@MainActor
+final class CommentBox<Value> {
     var value: Value
     init(_ value: Value) { self.value = value }
 }
