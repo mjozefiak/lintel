@@ -494,9 +494,48 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         _ = try library.store.beginDetection(library.meeting)
         var broken = library.detected()
         broken.evidence.segmentID = 999
-        #expect(throws: DatabaseError.self) {
+        #expect(throws: ActionStoreError.evidenceNotOfMeeting) {
             _ = try library.store.finishDetection(
                 library.meeting, actions: [library.detected(), broken], writer: "w", promptVersion: "p", at: at(1))
+        }
+        #expect(try library.count() == 0)
+        #expect(try library.store.actionsStatus(of: library.meeting) == .running)
+    }
+
+    /// A valid speaker or segment id of another meeting is refused too: the card must never show that meeting's
+    /// label or quote time. The whole result rolls back, the other meeting's rows stay as they were.
+    @Test func aSpeakerOrSentenceFromAnotherMeetingIsRefusedWhole() throws {
+        let library = try Library()
+        let other = try library.otherMeeting(uuid: "m-2", startedAt: 2000)
+        let otherSpeaker = try library.store.insertSpeaker(
+            meetingID: other, label: "Marek", isSelf: false, channel: .system)
+        let otherSegment = try library.store.insertSegment(
+            meetingID: other, channel: .system, startMs: 0, endMs: 1000, text: "Other", speakerID: otherSpeaker)
+        _ = try library.store.beginDetection(library.meeting)
+        var foreignSegment = library.detected()
+        foreignSegment.evidence.segmentID = otherSegment
+        foreignSegment.evidence.speakerID = otherSpeaker
+        #expect(throws: ActionStoreError.evidenceNotOfMeeting) {
+            _ = try library.store.finishDetection(
+                library.meeting, actions: [library.detected(), foreignSegment], writer: "w", promptVersion: "p",
+                at: at(1))
+        }
+        #expect(try library.count() == 0)
+        #expect(try library.store.actionsStatus(of: library.meeting) == .running)
+        #expect(try library.store.actions(meetingID: other).isEmpty)
+    }
+
+    @Test func aSpeakerFromAnotherMeetingAloneIsRefused() throws {
+        let library = try Library()
+        let other = try library.otherMeeting(uuid: "m-2", startedAt: 2000)
+        let otherSpeaker = try library.store.insertSpeaker(
+            meetingID: other, label: "Marek", isSelf: false, channel: .system)
+        _ = try library.store.beginDetection(library.meeting)
+        var foreignSpeaker = library.detected()
+        foreignSpeaker.evidence.speakerID = otherSpeaker
+        #expect(throws: ActionStoreError.evidenceNotOfMeeting) {
+            _ = try library.store.finishDetection(
+                library.meeting, actions: [foreignSpeaker], writer: "w", promptVersion: "p", at: at(1))
         }
         #expect(try library.count() == 0)
         #expect(try library.store.actionsStatus(of: library.meeting) == .running)

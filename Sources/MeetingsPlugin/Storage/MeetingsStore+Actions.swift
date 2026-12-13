@@ -491,6 +491,22 @@ extension MeetingsStore {
     ) throws -> String {
         let uuid = UUID().uuidString
         let origin: ActionOrigin = evidence == nil ? .manual : .detected
+        // A detected card may only point at its own meeting's speaker and sentence: an id from another meeting is
+        // refused whole, so the card never shows that meeting's label or timestamp.
+        if let segmentID = evidence?.segmentID,
+            try Bool.fetchOne(
+                db, sql: "SELECT EXISTS (SELECT 1 FROM meeting_segment WHERE id = ? AND meeting_id = ?)",
+                arguments: [segmentID, meetingID]) != true
+        {
+            throw ActionStoreError.evidenceNotOfMeeting
+        }
+        if let speakerID = evidence?.speakerID,
+            try Bool.fetchOne(
+                db, sql: "SELECT EXISTS (SELECT 1 FROM meeting_speaker WHERE id = ? AND meeting_id = ?)",
+                arguments: [speakerID, meetingID]) != true
+        {
+            throw ActionStoreError.evidenceNotOfMeeting
+        }
         try db.execute(
             sql: """
                 INSERT INTO meeting_action (uuid, meeting_id, ordinal, kind, connector, tool_name,
