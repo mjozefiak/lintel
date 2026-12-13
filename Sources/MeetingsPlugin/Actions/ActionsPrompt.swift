@@ -9,7 +9,7 @@ import LintelSpeech
 ///
 /// - the three fixed tools become the targets the user can act on now (connected apps only, D16 = A): their native
 ///   kinds, listed from `connectors.targets()` through `ActionPromptTarget`. The tool section of a catalogue server
-///   arrives in Phase 5 (`actions2`), and a CRM "log the meeting" record is never offered (R2);
+///   arrives in Phase 5 (`actions3`), and a CRM "log the meeting" record is never offered (R2);
 /// - a source phrase per field (`date_phrase`, `time_phrase`, `people_phrase`), so the guard checks each phrase
 ///   instead of a window of lines (spike §5, last point);
 /// - the notes' Tasks lines, so a card can be linked to the task it belongs to;
@@ -126,6 +126,7 @@ enum ActionsPrompt {
         let lines = meeting.utterances.map { utterance in
             var written = utterance
             written.speaker = speakerLabel(utterance.speaker)
+            written.text = withoutTasksTags(utterance.text)
             return written.line
         }
         let transcript = NotesPrompt.wrap(lines.joined(separator: "\n"), tag: "transcript")
@@ -147,6 +148,17 @@ enum ActionsPrompt {
         angleBracketsReplaced(
             NotesText.truncated(NotesUtterance.sanitized(name), limit: maxSpeakerLabelLength)
         ).replacing("\"", with: "'")
+    }
+
+    /// An utterance has lost the notes' prompt tags already; `<tasks>` is this prompt's own, so it goes here and the
+    /// notes keep their text. Until nothing changes, because removing one tag can join the pieces of another.
+    static func withoutTasksTags(_ text: String) -> String {
+        var result = text
+        while true {
+            let next = NotesText.strippingPromptTags(result.replacing(/(?i)<\s*\/?\s*tasks\b[^<>]*>/, with: ""))
+            if next == result { return result }
+            result = next.split(separator: " ").joined(separator: " ")
+        }
     }
 
     /// The `<tasks>` block: `1. Send the offer.` lines, the first `maxTasks`; the number is the index the model puts

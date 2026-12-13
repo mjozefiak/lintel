@@ -39,7 +39,7 @@ enum ActionsAnswer {
                 case .reasoning(let end):
                     (found, refused, previous, arrays) = (nil, false, nil, OpenArrays())
                     index = end
-                case .unreadable:
+                case .unclosed, .unreadable:
                     return nil
                 }
             } else {
@@ -50,6 +50,69 @@ enum ActionsAnswer {
         }
         guard !refused, let found else { return nil }
         return Data(bytes[found])
+    }
+
+    /// For an answer the token limit cut before its object closed: `{"actions":[...]}` of the actions that closed,
+    /// in their order, without the unfinished one; `nil` when none closed. Stricter about the wrapping than
+    /// `object`, because a draft can look like the start of an answer: after reasoning, the answer has to begin with
+    /// the object itself, spaces and a code fence aside, and no reasoning tag may follow. The time is linear.
+    static func completeActions(in answer: String, maxDepth: Int) -> Data? {
+        let bytes = Array(answer.utf8)
+        // Everything up to the last closing tag was reasoning.
+        var index = 0
+        var next = 0
+        while next < bytes.count {
+            if matches(closing, in: bytes, at: next) {
+                next += closing.count
+                index = next
+            } else {
+                next += 1
+            }
+        }
+        func skipSpaces() {
+            while index < bytes.count, isSpace(bytes[index]) { index += 1 }
+        }
+        func take(_ token: String) -> Bool {
+            skipSpaces()
+            guard bytes[index...].starts(with: token.utf8) else { return false }
+            index += token.utf8.count
+            return true
+        }
+        if take("```") {
+            while index < bytes.count, !isSpace(bytes[index]), bytes[index] != UInt8(ascii: "{") { index += 1 }
+        }
+        skipSpaces()
+        let root = index
+        guard take("{"), take("\"actions\""), take(":"), take("["),
+            // An object that closes is not a cut one, whatever else is wrong with the answer.
+            case .unclosed = scan(bytes, from: root, maxDepth: maxDepth),
+            !(root..<bytes.count).contains(where: { matches(opening, in: bytes, at: $0) })
+        else { return nil }
+
+        var actions: [UInt8] = []
+        var afterComma = false
+        while true {
+            skipSpaces()
+            guard index < bytes.count else { break }
+            if bytes[index] == UInt8(ascii: "]") {
+                guard !afterComma else { return nil }
+                break
+            }
+            guard bytes[index] == UInt8(ascii: "{") else { return nil }
+            // The action the limit ended in.
+            guard case .object(let end) = scan(bytes, from: index, maxDepth: maxDepth) else { break }
+            if !actions.isEmpty { actions.append(UInt8(ascii: ",")) }
+            actions += bytes[index..<end]
+            index = end
+            afterComma = take(",")
+            if !afterComma {
+                skipSpaces()
+                guard index >= bytes.count || bytes[index] == UInt8(ascii: "]") else { return nil }
+                break
+            }
+        }
+        guard !actions.isEmpty else { return nil }
+        return Data("{\"actions\":[".utf8) + actions + Data("]}".utf8)
     }
 
     /// Follows the arrays around the answer's object: the brackets, values and commas since a `[`, for as long as
@@ -147,6 +210,9 @@ enum ActionsAnswer {
         case object(end: Int)
         /// What looked like an object was a draft of a reasoning block that ends at `end`.
         case reasoning(end: Int)
+        /// The answer ends before the object does.
+        case unclosed
+        /// Nested deeper than allowed.
         case unreadable
     }
 
@@ -185,7 +251,7 @@ enum ActionsAnswer {
             }
             index += 1
         }
-        return .unreadable
+        return .unclosed
     }
 
     /// A brace followed by a key or by its closing brace; a brace in a sentence is not one.

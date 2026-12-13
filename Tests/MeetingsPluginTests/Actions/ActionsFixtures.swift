@@ -6,7 +6,7 @@ import LintelKit
 /// Synthetic meeting data for the actions prompt and parser tests. No name, address or meeting is real.
 enum ActionsFixtures {
     static let utc = TimeZone(identifier: "UTC") ?? .gmt
-    /// 2026-11-24 08:00 UTC, a Tuesday.
+    /// 2026-11-24 02:40 UTC, a Tuesday.
     static let started = Date(timeIntervalSince1970: 1_795_488_000)
     static let secretToken = "sk-live-0123456789abcdef0123456789abcdef"
 

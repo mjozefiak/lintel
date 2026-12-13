@@ -1,8 +1,8 @@
 import Foundation
 
 /// A decoded value of the model's answer. Numbers stay `Decimal`: read as `Double` first, `0.99999999999999999` is
-/// the whole number 1. A literal with more significant digits than `Decimal` keeps is read as `null`, so it is no
-/// field's number. Of a repeated key the first value counts (`JSONDecoder`).
+/// the whole number 1. A literal with more significant digits than `Decimal` keeps, or one out of its range (`1e400`),
+/// is read as `null`, so it is no field's number. Of a repeated key the first value counts (`JSONDecoder`).
 enum ActionsValue: Decodable, Equatable {
     case object([String: ActionsValue])
     case array([ActionsValue])
@@ -21,17 +21,19 @@ enum ActionsValue: Decodable, Equatable {
     static let maxSignificantDigits = 38
 
     /// The value of the answer's object. `Decimal` would round a longer number on the way in and its fraction
-    /// could vanish, so such a literal is set aside before decoding.
+    /// could vanish, and one out of its range fails the whole document, so such a literal is set aside before
+    /// decoding.
     init(json data: Data) throws {
-        self = try JSONDecoder().decode(ActionsValue.self, from: Self.withoutLongNumbers(data))
+        self = try JSONDecoder().decode(ActionsValue.self, from: Self.withoutUnreadableNumbers(data))
     }
 
-    /// `data` with every JSON number of more than `maxSignificantDigits` digits, outside strings, replaced by
+    /// `data` with every JSON number that `Decimal` cannot take as written, outside strings, replaced by
     /// `null`. What is not a JSON number stays as written, so broken JSON stays broken.
-    private static func withoutLongNumbers(_ data: Data) -> Data {
+    private static func withoutUnreadableNumbers(_ data: Data) -> Data {
         let bytes = [UInt8](data)
         let numberBytes = Set("0123456789+-.eE".utf8)
         var result = Data(capacity: bytes.count)
+        let decoder = JSONDecoder()
         var inString = false
         var escaped = false
         var index = 0
@@ -40,7 +42,7 @@ enum ActionsValue: Decodable, Equatable {
             if !inString, numberBytes.contains(byte) {
                 let end = bytes[index...].firstIndex { !numberBytes.contains($0) } ?? bytes.count
                 let run = bytes[index..<end]
-                result.append(contentsOf: isLongNumber(run) ? ArraySlice("null".utf8) : run)
+                result.append(contentsOf: isUnreadable(run, decoder: decoder) ? ArraySlice("null".utf8) : run)
                 index = end
                 continue
             }
@@ -57,14 +59,22 @@ enum ActionsValue: Decodable, Equatable {
         return result
     }
 
-    /// The digits of the integer and the fraction count, from the first that is not a zero; the exponent does not.
-    private static func isLongNumber(_ run: ArraySlice<UInt8>) -> Bool {
-        guard run.count > maxSignificantDigits,
+    /// An exponent up to this size keeps a literal of `maxSignificantDigits` bytes inside the range of `Decimal`.
+    private static let harmlessExponent = 80
+
+    /// A JSON number with more than `maxSignificantDigits` digits or out of the range of `Decimal`. Of the digits,
+    /// those of the integer and the fraction count, from the first that is not a zero; the exponent does not. Only a
+    /// long literal or one with a large exponent can be either, and the range is asked of the decoder itself.
+    private static func isUnreadable(_ run: ArraySlice<UInt8>, decoder: JSONDecoder) -> Bool {
+        let mark = run.firstIndex { $0 == UInt8(ascii: "e") || $0 == UInt8(ascii: "E") }
+        let exponent = mark.map { Int(String(decoding: run[($0 + 1)...], as: UTF8.self)) ?? .max } ?? 0
+        guard run.count > maxSignificantDigits || exponent.magnitude > harmlessExponent,
             let number = String(decoding: run, as: UTF8.self)
                 .wholeMatch(of: /-?(0|[1-9][0-9]*)(?:\.([0-9]+))?(?:[eE][+\-]?[0-9]+)?/)
         else { return false }
         let digits = String(number.1) + String(number.2 ?? "")
-        return digits.drop { $0 == "0" }.count > maxSignificantDigits
+        if digits.drop(while: { $0 == "0" }).count > maxSignificantDigits { return true }
+        return (try? decoder.decode(Decimal.self, from: Data(run))) == nil
     }
 
     init(from decoder: any Decoder) throws {

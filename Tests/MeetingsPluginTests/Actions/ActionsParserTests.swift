@@ -131,6 +131,172 @@ import Testing
         #expect(proposal.participants.first == "Osoba 1")
     }
 
+    /// At the cap a value stays whole, one over it loses exactly what is over, one under it loses nothing.
+    @Test(arguments: [-1, 0, 1])
+    func quoteTitleAndTextAreCutExactlyAtTheirCaps(overCap: Int) throws {
+        func value(_ cap: Int) -> String { String(repeating: "a", count: cap + overCap) }
+        let answer = """
+            {"actions": [{"type": "mail", "target": "google", "speaker": "Ja",
+             "quote": "\(value(500))", "title": "\(value(200))", "text": "\(value(2_000))"}]}
+            """
+        let proposal = try #require(try parse(answer).proposals.first)
+        #expect(proposal.quote.count == min(500, 500 + overCap))
+        #expect(proposal.title.count == min(200, 200 + overCap))
+        #expect(proposal.text?.count == min(2_000, 2_000 + overCap))
+    }
+
+    @Test func theTextKeepsItsLinesAndTheTitleAndQuoteStayOneLine() throws {
+        let written =
+            #"\n \nCześć   Ewa,\r\n\r\n\n\n  wysyłam\tofertę. \u2028Cennik w załączniku.\u202E\n \n\n"#
+            + #"Pozdrawiam\n\n"#
+        let answer = """
+            {"actions": [{"type": "mail", "target": "google", "speaker": "Ja", "quote": "\(written)",
+             "title": "\(written)", "text": "\(written)"}]}
+            """
+        let proposal = try #require(try parse(answer).proposals.first)
+        #expect(proposal.text == "Cześć Ewa,\n\nwysyłam ofertę.\nCennik w załączniku.\n\nPozdrawiam")
+        let oneLine = "Cześć Ewa, wysyłam ofertę. Cennik w załączniku. Pozdrawiam"
+        #expect(proposal.title == oneLine)
+        #expect(proposal.quote == oneLine)
+    }
+
+    /// The cap counts line breaks, and a cut at one leaves none hanging.
+    @Test func aTextCutAtALineBreakEndsWithItsLastWord() throws {
+        let body = "a\\n\\n" + String(repeating: "b", count: 2_100)
+        let answer = """
+            {"actions": [{"type": "mail", "target": "google", "speaker": "Ja", "quote": "q", "text": "\(body)"}]}
+            """
+        #expect(try parse(answer).proposals.first?.text == "a")
+    }
+
+    // MARK: An answer cut by the token limit
+
+    private func parseCut(_ raw: String) throws -> ActionsParser.Parsed {
+        try ActionsParser.parse(raw, targets: ActionsFixtures.targets, stoppedByTokenLimit: true)
+    }
+
+    private func expectMalformedCut(_ answer: String, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(throws: ActionsParser.Failure.malformed, "\(answer)", sourceLocation: sourceLocation) {
+            try parseCut(answer)
+        }
+    }
+
+    @Test(arguments: [
+        "", " ", ",", ",\n  ", ",{", ",{\"type\":\"mail\",\"tar",
+        ",{\"type\":\"mail\",\"target\":\"google\",\"quote\":\"third\",\"speaker\":\"Ja\",\"to\":[\"Ewa\"]",
+        ",{\"quote\":\"a } ] \\\" b", "]", "]\n", "], \"note\": \"unfin",
+    ])
+    func aCutAnswerKeepsItsCompleteActionsInOrder(tail: String) throws {
+        let first = action(type: "mail", target: "google", quote: "first")
+        let second = action(type: "mail", target: "google", quote: "second")
+        for start in [
+            "{\"actions\":[", "```json\n{\n  \"actions\" : [\n", "<think>{\"actions\":[</think>\n\n{\"actions\": [",
+            "I could say {\"actions\":[</think>\n```\n{\"actions\": [",
+        ] {
+            let parsed = try parseCut(start + first + ", " + second + tail)
+            #expect(parsed.proposals.map(\.quote) == ["first", "second"], "\(start)")
+            #expect(parsed.answerWasCut, "\(start)")
+            #expect(parsed.rejected == 0)
+        }
+    }
+
+    @Test func anUnfinishedAnswerWithoutTheTokenLimitIsStillMalformed() {
+        let body = "{\"actions\":[" + action(type: "mail", target: "google", quote: "q")
+        for tail in ["", ",{\"type\":\"mail\",\"tar", "]"] {
+            expectMalformed(body + tail)
+        }
+    }
+
+    /// A limit that was reached after the object closed lost no action.
+    @Test func aWholeObjectIsNotMarkedAsCut() throws {
+        let body = "{\"actions\":[\(action(type: "mail", target: "google", quote: "q"))]}"
+        for answer in [body, body + "\nThat is al"] {
+            let parsed = try parseCut(answer)
+            #expect(parsed.proposals.count == 1)
+            #expect(!parsed.answerWasCut)
+        }
+        #expect(!(try parse(body).answerWasCut))
+    }
+
+    @Test func aCutAnswerWithNoCompleteActionIsMalformed() {
+        for answer in [
+            "", "{", "{\"actions\"", "{\"actions\":[", "{\"actions\":[]", "<think>{\"actions\":[",
+            "{\"actions\":[{\"type\":\"mail\"", "{\"actions\":[{\"type\":\"mail\",\"to\":[\"a\"]",
+            "{\"actions\":[ {\"quote\":\"}",
+        ] {
+            expectMalformedCut(answer)
+        }
+    }
+
+    /// Text that only looks like the answer: in a string, in reasoning, after other words or in another shape.
+    @Test func aCutAnswerNeverTakesAnActionFromAStringOrAReasoningBlock() {
+        let draft = action(type: "mail", target: "google", quote: "draft")
+        let answer = "{\"actions\":[\(draft),"
+        let escaped = answer.replacingOccurrences(of: "\"", with: "\\\"")
+        for text in [
+            // Reasoning that never ends, with and without its opening tag.
+            "<think>" + answer, "<think>\n\(answer)", "<THINK>\(draft)</THINK><think>\(answer)",
+            "A draft: " + answer,
+            "Here it is:\n```json\n" + answer,
+            // The draft is the start of the answer, and its reasoning ends or opens later.
+            answer + "</think>\n", answer + "{\"quote\":\"x </think> y", answer + "<think>",
+            answer + "{\"quote\":\"x <think> y", "{\"actions\":[\(draft)]\n<think>",
+            // Inside a string.
+            "\"" + escaped, "{\"note\":\"\(escaped)", "{\"actions\":\"\(escaped)",
+            "{\"actions\":[{\"quote\":\"\(escaped)",
+            "[\"" + escaped, "[" + answer, "{\"data\":" + answer, "{\"other\":[\(draft),",
+            // An object that closes, or one that is broken before its end.
+            "{\"actions\":[\(draft)]} {\"x", "{\"actions\":[\(draft)]}\n{\"actions\":[\(draft),",
+            "{\"actions\":[\(draft) \(draft),",
+            "{\"actions\":[\(draft),]", "{\"actions\":[\(draft),\"x\",", "{\"actions\":[\"\(escaped)\",\(draft),",
+        ] {
+            expectMalformedCut(text)
+        }
+    }
+
+    /// The strings of the unfinished action hold what would be complete actions; only the real one is read.
+    @Test func aStringInTheUnfinishedActionAddsNothing() throws {
+        let real = action(type: "mail", target: "google", quote: "real")
+        let fake = action(type: "mail", target: "google", quote: "fake").replacingOccurrences(of: "\"", with: "\\\"")
+        let parsed = try parseCut("{\"actions\":[\(real),{\"text\":\"}, \(fake), {")
+        #expect(parsed.proposals.map(\.quote) == ["real"])
+    }
+
+    /// As in a whole answer, a broken string in one action refuses all of them.
+    @Test func aBrokenStringInACompleteActionOfACutAnswerIsMalformed() {
+        let good = action(type: "mail", target: "google", quote: "q")
+        for broken in [#"\ud83d"#, "a\nb"] {
+            expectMalformedCut("{\"actions\":[\(good),\(action(type: "mail", target: "google", quote: broken)),{")
+        }
+    }
+
+    @Test func theCapsAndTheDepthLimitHoldForACutAnswer() throws {
+        let good = action(type: "mail", target: "google", quote: "q")
+        let many = try parseCut("{\"actions\":[" + Array(repeating: good, count: 43).joined(separator: ",") + ",{")
+        #expect(many.proposals.count == 40)
+        #expect(many.cut == 3)
+        let deep = String(repeating: "[", count: 40)
+        expectMalformedCut("{\"actions\":[\(good),{\"x\":\(deep)")
+        expectMalformedCut("{\"actions\":[\(good),{\"x\":\(deep)" + String(repeating: "]", count: 40) + "},{")
+    }
+
+    /// Answers close to the byte cap, each of a shape that would be slow if a byte were read once per action.
+    @Test func aCutAnswerIsReadInLinearTime() throws {
+        let good = action(type: "mail", target: "google", quote: "q")
+        let many = "{\"actions\":[" + String(repeating: good + ",", count: 1_800) + "{"
+        let tags = "{\"actions\":[\(good),{" + String(repeating: "</think", count: 27_000)
+        let braces = "{\"actions\":[" + String(repeating: "{},", count: 60_000) + "{"
+        let tail = "{\"actions\":[\(good),{\"x\":\"" + String(repeating: "{", count: 190_000)
+        let clock = ContinuousClock()
+        let elapsed = try clock.measure {
+            let kept = try [many, tags, tail].map { try parseCut($0).proposals.count }
+            let rejected = try parseCut(braces).rejected
+            #expect(kept == [40, 1, 1])
+            #expect(rejected == 60_000)
+        }
+        #expect(elapsed < .seconds(10), "\(elapsed)")
+    }
+
     /// The owner's numbers (spec, step 1.4).
     @Test func theCapsAreTheOwnersNumbers() {
         let limits = ActionsParser.Limits()
@@ -251,6 +417,40 @@ import Testing
             "1.\(String(repeating: "0", count: 37))", "0.\(zeros)1e41", "1e000000000000000000000000000000000000000",
         ] {
             #expect(try read(literal).task == 1, "\(literal)")
+        }
+    }
+
+    @Test(arguments: ["1e400", "-1e400", "1e200", "1E+128", "-1e128", "1e-400", "-1e-400", "12.5e999999999"])
+    func aNumberDecimalCannotHoldLeavesOnlyItsFieldEmpty(literal: String) throws {
+        let mail = action(type: "mail", target: "google", quote: "q")
+        let event = """
+            {"type": "event", "target": "google", "quote": "e", "speaker": "Ja", "title": "Demo",
+             "duration_min": \(literal), "task": \(literal), "ignored": [\(literal)]}
+            """
+        let parsed = try parse("{\"actions\": [\(mail), \(event)]}")
+        #expect(parsed.proposals.map(\.quote) == ["q", "e"])
+        #expect(parsed.proposals.last?.title == "Demo")
+        #expect(parsed.proposals.last?.durationMinutes == nil)
+        #expect(parsed.proposals.last?.task == nil)
+    }
+
+    /// What is not a JSON number stays broken, out of range or not.
+    @Test func aBrokenNumberOutOfRangeIsStillMalformed() {
+        for literal in ["1e400.5", "01e400", "+1e400", "1e400e1", ".1e400"] {
+            expectMalformed("{\"actions\": [], \"n\": \(literal)}")
+        }
+    }
+
+    /// A literal with a large exponent is decoded once on its own, to ask for its range.
+    @Test func anAnswerFullOfExponentsIsReadInTime() throws {
+        for literal in ["1e5,", "1e81,", "1e400,"] {
+            let numbers = String(repeating: literal, count: 190_000 / literal.utf8.count)
+            let answer = "{\"actions\": [], \"n\": [\(numbers)0]}"
+            let elapsed = try ContinuousClock().measure {
+                let count = try parse(answer).proposals.count
+                #expect(count == 0)
+            }
+            #expect(elapsed < .seconds(10), "\(literal) \(elapsed)")
         }
     }
 
@@ -558,6 +758,20 @@ import Testing
         }
         // Some mutations stay readable, so the checks above ran on proposals and not only on refusals.
         #expect(read > 50, "\(read)")
+    }
+
+    /// Every beginning of an answer, as a token limit would leave it: the actions read are the first ones, whole.
+    @Test func everyCutOfAnAnswerGivesOnlyWholeActionsFromItsStart() throws {
+        let whole = try parse(ActionsFixtures.validAnswer).proposals
+        var sizes: Set<Int> = []
+        for length in 0...ActionsFixtures.validAnswer.count {
+            let answer = String(ActionsFixtures.validAnswer.prefix(length))
+            guard let parsed = try? parseCut(answer) else { continue }
+            #expect(parsed.proposals == Array(whole.prefix(parsed.proposals.count)), "\(answer)")
+            #expect(parsed.rejected == 0)
+            sizes.insert(parsed.proposals.count)
+        }
+        #expect(sizes == [1, 2, 3, 4])
     }
 
     // MARK: Helpers

@@ -7,8 +7,11 @@ import LintelKit
 /// see `ActionsAnswer`):
 ///
 /// - the answer is one JSON object `{"actions": [...]}`; anything else is the typed failure `.malformed`;
+/// - of an answer the token limit cut, the actions that are complete are read and the result says it was cut
+///   (`Parsed.answerWasCut`, `ActionsAnswer.completeActions`); the unfinished one is left out whole;
 /// - an action with a type or a target the prompt did not list is rejected, and so is one without its quote or
 ///   speaker (a detected card always has both, `ActionItem`);
+/// - every string is one line, except `text`, which keeps its line breaks with at most one empty line in a row;
 /// - every string is cut to its field's cap, every list and the actions themselves to their count, so a model answer
 ///   can never grow a card without bound; unknown keys are ignored and a wrong-typed value leaves its field empty;
 /// - a day written with its weekday ("2026-11-27 Friday") is read as the day;
@@ -70,6 +73,8 @@ enum ActionsParser {
         var rejected = 0
         /// Actions not read because `Limits.maxActions` proposals were already kept.
         var cut = 0
+        /// The token limit ended the answer before its object closed, so actions may be missing.
+        var answerWasCut = false
     }
 
     /// A closed set: the answer is unusable, not partly readable.
@@ -77,17 +82,22 @@ enum ActionsParser {
         case malformed
     }
 
+    /// `stoppedByTokenLimit`: the writer's flag for this answer (`GenerationResult`). Without it an unfinished
+    /// answer is `.malformed`, and so is a cut one with no complete action.
     static func parse(
-        _ raw: String, targets: [ActionPromptTarget], limits: Limits = Limits()
+        _ raw: String, targets: [ActionPromptTarget], stoppedByTokenLimit: Bool = false, limits: Limits = Limits()
     ) throws(Failure) -> Parsed {
         guard raw.utf8.count <= limits.maxAnswerLength else { throw .malformed }
-        guard let data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth) else { throw .malformed }
+        var data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth)
+        let answerWasCut = data == nil && stoppedByTokenLimit
+        if answerWasCut { data = ActionsAnswer.completeActions(in: raw, maxDepth: limits.maxDepth) }
+        guard let data else { throw .malformed }
         guard let root = try? ActionsValue(json: data),
             case .object(let object) = root, case .array(let actions)? = object["actions"]
         else { throw .malformed }
 
         let allowed = ActionsPrompt.allowedTargets(targets)
-        var parsed = Parsed(proposals: [])
+        var parsed = Parsed(proposals: [], answerWasCut: answerWasCut)
         for (index, value) in actions.enumerated() {
             guard parsed.proposals.count < limits.maxActions else {
                 parsed.cut = actions.count - index
@@ -123,7 +133,7 @@ enum ActionsParser {
         var proposal = Proposal(
             kind: kind, target: target, quote: quote, speaker: speaker,
             title: nonEmpty(object["title"], limit: limits.maxTitleLength) ?? "",
-            text: nonEmpty(object["text"], limit: limits.maxTextLength), to: [], participants: [],
+            text: body(object["text"], limit: limits.maxTextLength), to: [], participants: [],
             assignee: nil, date: nil, due: nil, time: nil, durationMinutes: nil, datePhrase: nil,
             timePhrase: nil, peoplePhrase: nil, condition: nil, task: nil)
         switch kind {
@@ -167,6 +177,22 @@ enum ActionsParser {
         // A value is card text and not prompt input, so a tag in it stays as written.
         let folded = MarkdownText.strippingBidiAndControls(text).split(whereSeparator: \.isWhitespace)
         let cleaned = NotesText.truncated(folded.joined(separator: " "), limit: limit)
+        return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// The body of a mail, event, task or message: each line as `nonEmpty` folds a value, the lines kept, and at
+    /// most one empty line in a row.
+    private static func body(_ value: ActionsValue?, limit: Int) -> String? {
+        guard let text = string(value) else { return nil }
+        var lines: [String] = []
+        // Every kind of line break is "\n" after the stripping.
+        let cleanedText = MarkdownText.strippingBidiAndControls(text)
+        for line in cleanedText.split(separator: "\n", omittingEmptySubsequences: false) {
+            let folded = line.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !folded.isEmpty || lines.last?.isEmpty == false { lines.append(folded) }
+        }
+        let cleaned = NotesText.truncated(lines.joined(separator: "\n"), limit: limit)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? nil : cleaned
     }
 
