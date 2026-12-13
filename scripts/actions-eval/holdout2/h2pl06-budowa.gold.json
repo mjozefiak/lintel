@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [9, 10, 11, 12],
+     "fields": {"title": ["harmonogram"], "to": {"required": [["Kaleta", "Kalecie", "pani Kaleta", "inwestorka"]], "optional": []}, "due": ["2027-03-03"], "condition": false}},
+    {"id": "a2", "type": ["calendar"], "evidence": [2, 3, 5, 6],
+     "fields": {"title": ["odbi"], "date": ["2027-03-05"], "time": "07:30", "participants": {"required": [["Rusin", "Rusinem", "inspektor Rusin"]], "optional": [["Osoba 2"]]}, "condition": false}},
+    {"id": "a3", "type": ["jira"], "evidence": [7, 8, 20, 21],
+     "fields": {"title": ["pęknię"], "assignee": ["Marian", "Mariana"], "due": null, "condition": false}},
+    {"id": "a4", "type": ["calendar"], "evidence": [25, 27],
+     "fields": {"title": ["narad"], "date": ["2027-03-16"], "time": "10:00", "participants": {"required": [], "optional": [["Osoba 2"], ["Osoba 3"]]}, "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "rejected", "evidence": [13, 14]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [17, 18, 19]},
+    {"id": "t3", "kind": "hedge", "evidence": [23, 24]}
+  ]
+}

@@ -1,0 +1,43 @@
+# id: h2pl02-browar
+# lang: pl
+# date: 2027-01-12
+# self: Damian
+# title: Narada produkcyjna w browarze rzemieślniczym
+[00:03] Damian: no dobra kawa jest to zaczynamy produkcja w tym tygodniu
+[00:10] Kinga: pils idzie zgodnie z planem dziś rano było jedenaście ballingów
+[00:17] Wojtek: a ja mam problem z chmielem przyszło osiemnaście kilo za mało
+[00:25] Damian: jak to za mało na fakturze jest wszystko
+[00:31] Wojtek: no na fakturze tak a na palecie nie wadzyłem dwa razy
+[00:38] Damian: ech no to napiszę reklamację do pani Bożeny z hurtowni że brakuje osiemnastu kilo
+[00:47] Kinga: masz do niej maila bo zmieniali adresy
+[00:52] Damian: nie mam podyktuj
+[00:56] Kinga: bozena małpa chmielnik kropka example
+[01:02] Damian: bozena przez zet
+[01:06] Kinga: tak zwykłe zet bozena małpa chmielnik kropka example
+[01:12] Damian: dobra jutro rano jej to wyślę
+[01:18] Wojtek: i jeszcze termometr w tanku czwartym pokazuje głupoty o dwa stopnie przekłamuje
+[01:25] Damian: yyy to trzeba go skalibrować dobra wrzucę zadanie na tablicę kalibracja termometru w czwórce niech będzie do końca miesiąca
+[01:35] Wojtek: a kto to zrobi
+[01:40] Damian: zobaczymy kto będzie miał luz na razie nikogo nie wpisuję
+[01:47] Kinga: sprężarka też rzęzi ja umówię serwis bo mam do nich kontakt
+[01:54] Damian: super
+[01:58] Damian: słuchajcie degustacja nowej ipy robimy ją za tydzień we wtorek o szesnastej wpisuję nam do kalendarza ja Kinga i Wojtek
+[02:09] Kinga: mi pasuje
+[02:12] Wojtek: ja wtedy jestem w trasie z dostawą weź Patryka on ma lepszy nos
+[02:21] Damian: okej to zamiast Wojtka zapraszam Patryka
+[02:26] Wojtek: a co z Czechami bo oni chcieli paletę stouta
+[02:32] Damian: no jakby Czesi potwierdzili paletę to bym im wysłał ofertę eksportową
+[02:40] Kinga: nie potwierdzą napisali wczoraj że rezygnują
+[02:45] Damian: aha no to po temacie
+[02:50] Damian: etykiety na portera wyślę dzisiaj do drukarni do Magdy
+[02:57] Kinga: a wyniki z laboratorium kiedy będą
+[03:02] Damian: chyba w czwartek
+[03:06] Wojtek: i co jak coś znajdą
+[03:12] Damian: jak wyjdzie zakażenie to założę zadanie na mycie linii rozlewniczej
+[03:19] Wojtek: tfu tfu odpukać
+[03:23] Kinga: ej ale w porterze zmieniamy skład przecież
+[03:29] Damian: a faktycznie no to etykiet nie wysyłam nic do Magdy nie idzie dopóki nie ma nowego składu
+[03:39] Wojtek: fajnie by było kiedyś zrobić coś bezalkoholowego i zaprosić ludzi na taki pokaz
+[03:47] Damian: no fajnie by było kiedyś pewnie
+[03:53] Kinga: dobra ja wracam do kadzi
+[03:58] Damian: dzięki na razie

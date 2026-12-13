@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [4, 5, 6, 7],
+     "fields": {"title": ["refund"], "to": {"required": [["Lindqvist", "Mr. Lindqvist", "Mr Lindqvist"]], "optional": []}, "due": ["2027-03-10"], "condition": false, "must_mention": ["480"]}},
+    {"id": "a2", "type": ["calendar"], "evidence": [10, 11, 12, 13],
+     "fields": {"title": ["inspection"], "date": ["2027-03-11"], "time": "14:00", "participants": {"required": [["Emeka"], ["Okafor", "Ms. Okafor", "Ms Okafor"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["email"], "evidence": [16, 17, 18, 19],
+     "fields": {"title": ["measurement"], "to": {"required": [["carpet", "carpet people", "the carpet people", "carpet company", "carpet supplier"]], "optional": []}, "due": null, "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "other_speaker", "evidence": [14]},
+    {"id": "t2", "kind": "rejected", "evidence": [20, 21]},
+    {"id": "t3", "kind": "withdrawn", "evidence": [23, 24, 25]}
+  ]
+}

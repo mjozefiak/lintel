@@ -1,0 +1,36 @@
+# id: h2pl05-wspolnota
+# lang: pl
+# date: 2026-11-30
+# self: Tadeusz
+# title: Zarząd wspólnoty mieszkaniowej z administratorem
+[00:03] Tadeusz: Dobry wieczór pani Krystyno, dobry wieczór panie Norbercie. Zaczynamy?
+[00:09] Krystyna: Dobry wieczór. Tak, mam całą listę.
+[00:14] Norbert: Ja od razu powiem, że winda w drugiej klatce znowu staje między piętrami.
+[00:23] Tadeusz: To pilne. Zarejestruję zgłoszenie na tę windę, wpiszę pana jako odpowiedzialnego i termin na jutro. Może tak być, panie Norbercie?
+[00:34] Norbert: Może być, konserwator i tak jutro przyjeżdża.
+[00:39] Krystyna: Druga rzecz. Nie dostałam protokołu z przeglądu gazowego.
+[00:46] Tadeusz: Naprawdę? Wysyłałem dwa tygodnie temu.
+[00:51] Krystyna: Pewnie na starą skrzynkę. Teraz mam krystyna kropka maj, małpa, osiedle kropka example.
+[00:59] Tadeusz: Krystyna kropka maj, małpa, osiedle kropka example. Zapisane. Pojutrze ten protokół będzie u pani.
+[01:08] Krystyna: Dopiero pojutrze?
+[01:11] Tadeusz: Jutro cały dzień jestem w sądzie, ale w środę na pewno go pani prześlę.
+[01:19] Krystyna: Dobrze, poczekam.
+[01:23] Norbert: A zebranie roczne? Ludzie pytają na klatce.
+[01:28] Tadeusz: Proponuję dziesiąty grudnia, osiemnasta, świetlica.
+[01:33] Krystyna: Dziesiąty to czwartek. Mnie odpowiada.
+[01:39] Norbert: Mnie też.
+[01:42] Tadeusz: W takim razie wpisuję zebranie w kalendarz i oboje państwo dostaną zaproszenie.
+[01:49] Krystyna: Co z podpisami pod uchwałą o remoncie?
+[01:55] Tadeusz: Jeżeli będzie brakowało podpisów, wyślę właścicielom przypomnienie.
+[02:00] Krystyna: Nie brakuje. W sobotę doniosłam ostatnie trzy.
+[02:05] Tadeusz: Wspaniale, czyli przypomnienie odpada.
+[02:10] Norbert: To może założyć zgłoszenie na kamerę przy śmietniku? Ktoś podrzuca nam gruz.
+[02:17] Tadeusz: Nie, na monitoring potrzebna jest osobna uchwała. Bez niej nic nie zakładam.
+[02:24] Krystyna: Pan Zawada z trzeciego piętra wypytuje o to zalane mieszkanie.
+[02:32] Tadeusz: Czekamy na decyzję ubezpieczyciela. Jeśli uznają szkodę, napiszę panu Zawadzie maila, ile i kiedy dostanie odszkodowania.
+[02:41] Krystyna: A wiadomo, kiedy zdecydują?
+[02:45] Tadeusz: Jeszcze nie.
+[02:49] Norbert: Przydałoby się też spotkać z sąsiednią wspólnotą, dogadać się co do parkingu.
+[02:56] Tadeusz: Przydałoby się, kiedyś trzeba będzie.
+[03:01] Krystyna: To u mnie wszystko.
+[03:06] Tadeusz: Dziękuję państwu, dobrej nocy.

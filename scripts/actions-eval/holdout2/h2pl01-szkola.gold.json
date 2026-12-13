@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["calendar"], "evidence": [13, 14, 23, 24, 25, 26],
+     "fields": {"title": ["rad"], "date": ["2026-12-17"], "time": "15:30", "participants": {"required": [], "optional": [["kadra", "cała kadra", "nauczyciele", "wszyscy nauczyciele", "nauczycieli"], ["Jolanta"], ["Grzegorz"], ["Sylwia"]]}, "condition": false}},
+    {"id": "a2", "type": ["jira"], "evidence": [2, 5, 7],
+     "fields": {"title": ["projektor"], "assignee": ["Zenon", "Zenonowi", "pan Zenon", "panu Zenonowi"], "due": ["2026-12-14"], "condition": false}},
+    {"id": "a3", "type": ["email"], "evidence": [8, 10, 11, 27, 28],
+     "fields": {"title": ["wyciecz"], "to": {"required": [["rodzice", "rodziców", "rodzicom", "rodzice klasy 3b", "rodzice klasy trzeciej b", "rodzice trzeciej b"]], "optional": []}, "due": ["2026-12-11"], "condition": false, "must_mention": ["120"]}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "other_speaker", "evidence": [12]},
+    {"id": "t2", "kind": "rejected", "evidence": [15, 16]},
+    {"id": "t3", "kind": "vague", "evidence": [19, 20]},
+    {"id": "t4", "kind": "hedge", "evidence": [21, 22]}
+  ]
+}

@@ -1,0 +1,35 @@
+# id: h2pl01-szkola
+# lang: pl
+# date: 2026-12-09
+# self: Renata
+# title: Krótka narada w szkole podstawowej
+[00:03] Renata: Dzień dobry, mamy pół godziny do dzwonka, więc po kolei.
+[00:10] Grzegorz: U mnie w sali czternastej padł projektor. Od poniedziałku prowadzę fizykę na tablicy.
+[00:18] Renata: Znowu ten sam? Przecież w październiku był w naprawie.
+[00:25] Grzegorz: Ten sam. Gaśnie po pięciu minutach.
+[00:30] Renata: Dobrze, zrobię zgłoszenie w systemie usterek na projektor w czternastce i przypiszę je panu Zenonowi.
+[00:39] Grzegorz: A jest szansa, że to nie potrwa do ferii?
+[00:46] Renata: Wpiszę mu termin na poniedziałek.
+[00:51] Sylwia: To teraz ja. Wycieczka klasy trzeciej b do planetarium. Autokar zdrożał i wychodzi sto dwadzieścia złotych od dziecka, a nie sto pięć.
+[01:03] Renata: Rodzice już o tym wiedzą?
+[01:09] Sylwia: Jeszcze nie. Renata, napiszesz do nich maila? Od ciebie przyjmą to spokojniej. Najlepiej do piątku.
+[01:18] Renata: Jasne.
+[01:21] Sylwia: Dziękuję. Ja w takim razie wyślę przewoźnikowi listę uczestników.
+[01:28] Jolanta: A co z radą pedagogiczną przed świętami? Nie mam jej w kalendarzu.
+[01:35] Renata: Rzeczywiście. Zwołam radę na wtorek, piętnastego grudnia, na piętnastą.
+[01:41] Jolanta: A może przy okazji przenieśmy wigilię szkolną na dwudziestego pierwszego? Byłoby luźniej.
+[01:49] Renata: Nie, wigilia zostaje osiemnastego, catering jest już zamówiony.
+[01:55] Jolanta: Szkoda, ale rozumiem.
+[01:59] Grzegorz: Uczniowie z szóstej klasy pytali o kółko szachowe.
+[02:06] Sylwia: No właśnie, przydałoby się takie spotkanie organizacyjne z rodzicami w sprawie kółek.
+[02:13] Renata: Przydałoby się, pewnie że tak. Kiedyś do tego usiądziemy.
+[02:19] Sylwia: I jeszcze kuratorium pytało o wizytę w styczniu. Umówisz ich na konkretny dzień?
+[02:28] Renata: Zobaczę, nic nie obiecuję, nie znam jeszcze planu na styczeń.
+[02:35] Grzegorz: Słuchajcie, ale we wtorek piętnastego pół zespołu ma szkolenie z pierwszej pomocy. Ja też.
+[02:43] Renata: Racja, zapomniałam. W takim razie rada będzie w czwartek siedemnastego, o wpół do czwartej.
+[02:52] Jolanta: Czwartek pasuje. Cała kadra?
+[02:56] Renata: Cała kadra, zaproszenie pójdzie do wszystkich nauczycieli.
+[03:01] Sylwia: Czyli do rodziców trzeciej b piszesz ty, tak?
+[03:08] Renata: Tak, napiszę im o nowej kwocie za wycieczkę, najpóźniej w piątek.
+[03:15] Grzegorz: Dzwonek za minutę.
+[03:19] Renata: To dziękuję wszystkim, uciekamy.

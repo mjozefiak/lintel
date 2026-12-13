@@ -1,0 +1,43 @@
+# id: h2pl04-teatr
+# lang: pl
+# date: 2027-02-05
+# self: Ja
+# title: Narada przed premierą (jeden mikrofon, tekst z rozpoznawania mowy)
+[00:03] Ja: dobra siadajcie telefon leży nagrywa się to mówcie głośno
+[00:09] Osoba 2: premiera za dwa tygodnie a my nie mamy generalnej w planie
+[00:16] Ja: wiem wpiszę próbę generalną na czwartek jedenastego o osiemnastej
+[00:23] Osoba 3: cały zespół
+[00:27] Ja: cały zespół plus technika
+[00:31] Osoba 4: właśnie co do techniki lewy reflektor nad rampą mruga
+[00:39] Osoba 2: mruga od sylwestra mówiłam
+[00:44] Ja: no dobrze robię na ten reflektor zgłoszenie dla Bolka w systemie technicznym żeby było do środy
+[00:53] Osoba 4: Bolek się ucieszy
+[00:58] Ja: yyy dalej recenzenci
+[01:02] Osoba 2: pani Ludwika Zych z radia chciała przyjść
+[01:08] Ja: no to wyślę jej mailem zaproszenie na premierę na dwie osoby
+[01:16] Osoba 3: ja z kolei wyślę program do składu bo drukarz czeka
+[01:23] Ja: świetnie
+[01:26] Ja: i umówię nas z drukarnią na wtorek w sprawie plakatów
+[01:34] Osoba 2: o której
+[01:38] Ja: gdzieś koło południa
+[01:42] Osoba 4: a Justyna dalej leży z grypą
+[01:48] Ja: no tak jak Justyna wyzdrowieje to umówię jej przymiarkę kostiumu bo suknia jest na oko szyta
+[01:57] Osoba 3: krawcowa mówi że potrzebuje z godzinę
+[02:02] Osoba 2: a ta orkiestra dęta na otwarcie
+[02:08] Ja: gdyby mieli wolną sobotę to bym ich zaprosił na próbę
+[02:15] Osoba 4: nie mają grają w Toruniu dzwoniłem
+[02:20] Ja: no to bez orkiestry trudno
+[02:26] Osoba 2: szkoły pytają o spektakl przedpołudniowy napiszesz do nich
+[02:32] Osoba 2: znaczy do dyrektorek tych dwóch liceów
+[02:37] Ja: nie wiem może napiszę może nie zależy jak się sprzeda premiera
+[02:45] Osoba 3: słuchajcie w czwartek o osiemnastej to salę nad nami ma chór będzie słychać
+[02:53] Ja: o rany to generalna o siedemnastej zdążymy przed nimi dzień zostaje
+[03:00] Osoba 3: może być
+[03:05] Osoba 2: i plakaty jednak bierze na siebie urząd miasta dostałam przed chwilą esemesa
+[03:13] Ja: serio no to drukarnię skreślam nie umawiam nikogo
+[03:19] Osoba 4: zostało nam jakieś ciasto
+[03:25] Ja: zostało jedz
+[03:28] Osoba 2: a do tej Zych to kiedy napiszesz żeby nie zapomnieć
+[03:35] Ja: w poniedziałek pani Ludwika dostanie zaproszenie obiecuję
+[03:41] Osoba 2: trzymam za słowo
+[03:45] Ja: dobra na scenę

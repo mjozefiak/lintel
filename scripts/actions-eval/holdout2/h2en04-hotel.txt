@@ -1,0 +1,32 @@
+# id: h2en04-hotel
+# lang: en
+# date: 2027-03-09
+# self: Rosalind
+# title: Hotel refurbishment check-in
+[00:03] Rosalind: Hello, Emeka. Where are we with the second floor?
+[00:09] Emeka: Plastering is done in nine rooms out of twelve. The painters start tomorrow. The noise is getting to the guests, though.
+[00:20] Rosalind: Any complaints in particular?
+[00:25] Emeka: Mr. Lindqvist in two fourteen was furious.
+[00:30] Rosalind: I spoke to him at breakfast. We agreed on a refund of four hundred and eighty euros.
+[00:40] Emeka: Does he have that in writing?
+[00:46] Rosalind: Not yet. I'll write to him tomorrow to confirm the refund.
+[00:53] Emeka: Good, he checks his inbox every five minutes.
+[00:59] Rosalind: Next.
+[01:03] Emeka: The fire officer needs to see the new stairwell doors before we go on.
+[01:11] Rosalind: Okay, I'll schedule the inspection for the day after tomorrow at two. I want you there as well.
+[01:21] Emeka: Thursday at two, fine.
+[01:26] Rosalind: And Ms. Okafor from the fire service, obviously.
+[01:32] Emeka: I'll send the painters the new colour codes this afternoon.
+[01:39] Rosalind: Thanks.
+[01:43] Emeka: The carpet people are asking for the final room measurements. Can you send those over to them, Rosalind? You have the latest version.
+[01:55] Rosalind: Yep.
+[01:58] Emeka: It's the version with the corrected corridor, right?
+[02:05] Rosalind: Yes, the one with the corrected corridor.
+[02:10] Emeka: Should we invite the press for a preview in April?
+[02:17] Rosalind: No, I don't want cameras in here before everything is finished.
+[02:25] Emeka: Understood.
+[02:28] Rosalind: I'll also open a ticket for the broken lobby screen.
+[02:35] Emeka: No need, it was just unplugged. I fixed it an hour ago.
+[02:43] Rosalind: Ha. Then scrap that, no ticket.
+[02:48] Emeka: Breakfast numbers are up, if anyone wants good news.
+[02:54] Rosalind: Always. Right, let's leave it there. Thank you.
