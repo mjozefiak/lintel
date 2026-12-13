@@ -29,7 +29,6 @@ enum ActionsPrompt {
     static let maxTargetLineLength = 80
     static let maxSelfLabelLength = 100
     static let maxTaskLineLength = 500
-    static let maxTasks = 20
     static let calendarDays = 21
 
     /// One target as the prompt shows it: the connector's id, the app's name in Lintel's own list and the native
@@ -119,9 +118,9 @@ enum ActionsPrompt {
             """
     }
 
-    /// `1. Send the offer.` lines; the number is the index the model puts in `task`.
+    /// `1. Send the offer.` lines, all of them; the number is the index the model puts in `task`.
     static func tasksBlock(_ tasks: [String]) -> String {
-        let lines = tasks.prefix(maxTasks).enumerated().compactMap { index, task -> String? in
+        let lines = tasks.enumerated().compactMap { index, task -> String? in
             let text = safeLine(task, limit: maxTaskLineLength)
             return text.isEmpty ? nil : "\(index + 1). \(text)"
         }

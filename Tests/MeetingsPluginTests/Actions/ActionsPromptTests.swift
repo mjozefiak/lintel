@@ -92,6 +92,12 @@ import Testing
         #expect(ActionsPrompt.system.contains("Use only an id and a type from the same line"))
     }
 
+    @Test func everyTasksLineIsListed() {
+        let block = ActionsPrompt.tasksBlock((1...600).map { "Zadanie numer \($0)." })
+        #expect(block.contains("\n21. Zadanie numer 21.\n"))
+        #expect(block.contains("600. Zadanie numer 600."))
+    }
+
     /// The prompt and the parser take `ActionPromptTarget`, the only projection of an `ActionTarget` that has no
     /// place for a schema default, a label, a constraint or a fingerprint. An API that took `ActionTarget` could
     /// carry one of them into the prompt.
