@@ -827,3 +827,50 @@ enum ExampleSeparation {
         }
     }
 }
+
+/// `NotesNumberForms` reads the transcript's numbers inside the notes guard, which runs in the app's one process:
+/// a speech-recognition repetition loop or a long digit string must never trap (risk R7), and a sequence that does
+/// not fit in an `Int` is dropped instead of being recorded.
+@Suite struct NotesNumberFormsTests {
+    private static func values(_ text: String) -> Set<Int> {
+        NotesNumberForms.spokenValues(NotesText.words(text))
+    }
+
+    @Test func aDigitTooLargeForThousandsIsDroppedWithoutTrapping() {
+        let values = Self.values("9223372036854775807 tysięcy")
+        #expect(values == Set([Int.max]))
+    }
+
+    @Test func aDigitTooLargeForMillionsIsDroppedWithoutTrapping() {
+        let values = Self.values("9223372036854775807 milionów")
+        #expect(values == Set([Int.max]))
+    }
+
+    @Test func aDroppedSequenceDoesNotStopTheNextOne() {
+        let values = Self.values("9223372036854775807 tysięcy dwa tysiące")
+        #expect(values == Set([Int.max, 2, 2_000]))
+    }
+
+    @Test func tenRepeatedHundredsDoNotTrap() {
+        #expect(NotesNumberForms.spokenValues(Array(repeating: "hundred", count: 10)) == Set([100]))
+    }
+
+    @Test func aLongRunOfThousandsDoesNotTrap() {
+        let values = Self.values(String(repeating: "tysiąc ", count: 10_000))
+        #expect(values == Set([10_000_000]))
+    }
+
+    @Test func spokenHoursIgnoresADigitThatFitsNoHour() {
+        #expect(NotesNumberForms.spokenHours(["9223372036854775807"]).isEmpty)
+    }
+
+    @Test(
+        arguments: [
+            ("28 tysięcy", Set([28, 28_000])),
+            ("two hundred", Set([200])),
+            ("trzy miliony", Set([3_000_000])),
+        ])
+    func ordinaryNumbersKeepTheirValues(example: (String, Set<Int>)) {
+        #expect(Self.values(example.0) == example.1, Comment(rawValue: example.0))
+    }
+}

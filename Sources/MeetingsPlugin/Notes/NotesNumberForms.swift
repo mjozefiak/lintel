@@ -95,15 +95,28 @@ enum NotesNumberForms {
         var lastKind: Kind?
         var run = 0
         var lastDigit: Int?
-        func flush() {
-            guard run > 0 else { return }
-            let value = total + current
-            if !(skipOne && run == 1 && value == 1) { values.insert(value) }
-            if current != value, current > 0 { values.insert(current) }
+        /// The sequence so far does not fit in an `Int`, so it is no number: the words that follow start a new one.
+        func dropSequence() {
             total = 0
             current = 0
             lastKind = nil
             run = 0
+        }
+        /// Checked addition: `nil` when the result does not fit. A repeated run or a long digit string must never
+        /// trap in the app's one process (risk R7).
+        func adding(_ left: Int, _ right: Int) -> Int? {
+            let (sum, overflow) = left.addingReportingOverflow(right)
+            return overflow ? nil : sum
+        }
+        func flush() {
+            guard run > 0 else { return }
+            guard let value = adding(total, current) else {
+                dropSequence()
+                return
+            }
+            if !(skipOne && run == 1 && value == 1) { values.insert(value) }
+            if current != value, current > 0 { values.insert(current) }
+            dropSequence()
         }
         for word in words {
             if let digits = Int(word) {
@@ -124,7 +137,9 @@ enum NotesNumberForms {
                 continue
             }
             if let digit = lastDigit, kind == .thousand || kind == .million {
-                values.insert(digit * value)  // "28 tysięcy"
+                // "28 tysięcy": a digit too large for its magnitude is dropped, not inserted.
+                let (product, overflow) = digit.multipliedReportingOverflow(by: value)
+                if !overflow { values.insert(product) }
                 lastDigit = nil
                 continue
             }
@@ -132,26 +147,59 @@ enum NotesNumberForms {
             switch kind {
             case .unit:
                 if let last = lastKind, last == .unit || last == .teen { flush() }
-                current += value
+                guard let added = adding(current, value) else {
+                    dropSequence()
+                    continue
+                }
+                current = added
             case .teen:
                 if let last = lastKind, last != .hundred, last != .thousand, last != .million { flush() }
-                current += value
+                guard let added = adding(current, value) else {
+                    dropSequence()
+                    continue
+                }
+                current = added
             case .ten:
                 if let last = lastKind, last != .hundred, last != .thousand, last != .million { flush() }
-                current += value
+                guard let added = adding(current, value) else {
+                    dropSequence()
+                    continue
+                }
+                current = added
             case .hundred:
                 if value == 100, lastKind == .unit, (1...9).contains(current) {
-                    current *= 100  // English "two hundred"
+                    let (product, overflow) = current.multipliedReportingOverflow(by: 100)
+                    guard !overflow else {
+                        dropSequence()
+                        continue
+                    }
+                    current = product  // English "two hundred"
                 } else {
                     if let last = lastKind, last != .thousand, last != .million { flush() }
-                    current += value
+                    guard let added = adding(current, value) else {
+                        dropSequence()
+                        continue
+                    }
+                    current = added
                 }
             case .thousand:
+                let factor = current == 0 ? 1 : current
+                let (scaled, overflow) = factor.multipliedReportingOverflow(by: 1000)
+                guard !overflow, let added = adding(total, scaled) else {
+                    dropSequence()
+                    continue
+                }
                 if current > 0 { values.insert(current) }
-                total += (current == 0 ? 1 : current) * 1000
+                total = added
                 current = 0
             case .million:
-                total += (current == 0 ? 1 : current) * 1_000_000
+                let factor = current == 0 ? 1 : current
+                let (scaled, overflow) = factor.multipliedReportingOverflow(by: 1_000_000)
+                guard !overflow, let added = adding(total, scaled) else {
+                    dropSequence()
+                    continue
+                }
+                total = added
                 current = 0
             }
             lastKind = kind
