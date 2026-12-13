@@ -269,6 +269,67 @@ import Testing
         #expect(result.kept.first?.proposal.links == [])
     }
 
+    // MARK: The quote
+
+    /// Owner's decision of 2026-12-13: an address in the quote keeps what stands before the sign and loses the rest,
+    /// written or spelled out.
+    @Test(arguments: [
+        ("Wyślij to na anna@firma.pl, proszę", "Wyślij to na anna@…, proszę"),
+        ("Wyślij (anna.nowak+x@poczta.firma.pl) dziś", "Wyślij (anna.nowak+x@…) dziś"),
+        ("Wyślij na mailto:anna@firma.pl.", "Wyślij na mailto:anna@…"),
+        ("Wyślij na anna @ firma . pl dziś", "Wyślij na anna@… dziś"),
+        ("Wyślij na anna@firma.\npl dziś", "Wyślij na anna@… dziś"),
+        ("Wyślij na anna małpa firma kropka pl dziś", "Wyślij na anna@… dziś"),
+        ("Wyślij na jan kropka nowak małpa firma kropka com kropka pl", "Wyślij na jan kropka nowak@…"),
+        ("Wyślij na anna (małpa) firma (kropka) pl", "Wyślij na anna@…"),
+        ("Wyślij na anna m a ł p a firma k r o p k a p l dziś", "Wyślij na anna@… dziś"),
+        ("Send it to anna at firma dot com today", "Send it to anna@… today"),
+        ("Send it to anna at firma d o t com today", "Send it to anna@… today"),
+        ("Na a@firma.pl i b małpa firma kropka pl oba", "Na a@… i b@… oba"),
+        ("Wyślij raport na stronę firma.pl jutro", "Wyślij raport na stronę firma.pl jutro"),
+        ("Spotkajmy się at the office dziś", "Spotkajmy się at the office dziś"),
+    ])
+    func anAddressInTheQuoteIsMasked(_ line: String, _ expected: String) throws {
+        var said = meeting(guests: [anna])
+        said.utterances.append(ActionTestFixtures.utterance(5, "Ola", line))
+        let checker = ActionGuard(meeting: said)
+        func check(_ quote: String) throws -> ActionGuard.Proposal {
+            try #require(
+                checker.check([
+                    ActionGuard.Proposal(
+                        kind: .mail, quote: quote, speaker: "Ola", title: "Raport", description: line,
+                        to: [ActionPerson(name: "Ola", address: "anna@firma.pl")], toEmails: ["anna@firma.pl"])
+                ]).kept.first
+            ).proposal
+        }
+        let whole = try check(line)
+        // The quote ends with its last word, not with the sentence.
+        #expect(whole.quote == expected, "\(line) -> \(whole.quote)")
+        #expect(whole.toEmails.isEmpty)
+        #expect(whole.to == [ActionPerson(name: "Ola", speakerID: "ola")])
+        #expect(!whole.description.contains("@"))
+        #expect(ActionContacts.scrubbed(whole.quote).addresses == 0)
+    }
+
+    /// A quote that begins or ends inside the address shows no more of it.
+    @Test func aQuoteCutThroughAnAddressIsMaskedToo() {
+        var said = meeting()
+        said.utterances.append(
+            ActionTestFixtures.utterance(5, "Ola", "Wyślij umowę na anna małpa tajne kropka pl jeszcze dzisiaj"))
+        let checker = ActionGuard(meeting: said)
+        for (quote, expected) in [
+            ("Wyślij umowę na anna małpa tajne", "Wyślij umowę na anna@…"),
+            ("Wyślij umowę na anna małpa", "Wyślij umowę na anna@…"), ("Wyślij umowę na anna", "Wyślij umowę na anna"),
+            ("małpa tajne kropka pl jeszcze dzisiaj", "@… jeszcze dzisiaj"),
+            ("tajne kropka pl jeszcze dzisiaj", "@… jeszcze dzisiaj"), ("jeszcze dzisiaj", "jeszcze dzisiaj"),
+        ] {
+            let kept = checker.check([
+                ActionGuard.Proposal(kind: .mail, quote: quote, speaker: "Ola", title: "Umowa")
+            ]).kept
+            #expect(kept.first?.proposal.quote == expected, "\(quote)")
+        }
+    }
+
     // MARK: Names to show
 
     /// The labels of the meeting are shown too, and a label can be an address or a link.
@@ -479,6 +540,7 @@ import Testing
             }
             for kept in ActionMerger.merge(ActionGuard(meeting: fuzzed).check(proposals).kept) {
                 let action = kept.proposal
+                #expect(ActionContacts.scrubbed(action.quote).addresses == 0, "\(action.quote)")
                 for name in [kept.speaker.name] + kept.speaker.candidates.map(\.name) {
                     #expect(!ActionContacts.isPresent(in: name), "\(name)")
                 }

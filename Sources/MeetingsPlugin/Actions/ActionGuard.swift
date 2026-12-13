@@ -28,9 +28,10 @@ import LintelKit
 ///
 /// Every returned text goes through the same address and link policy: titles, descriptions, conditions, source phrases
 /// and all names, also those that come from the meeting's own speaker labels. The one exception is the quote. It is the
-/// evidence the card shows, as it was said, so an address or a link said in the meeting may stand in it (card a4 of the
-/// accepted prototype); it is only stripped and capped. It is never a field and must never become part of what a
-/// connector gets (`ActionDraft` has no place for it).
+/// evidence the card shows, as it was said, stripped and capped: a link stays in it, and an address, written or spelled
+/// out, is masked to "anna@…" (owner's decision of 2026-12-13). So it may differ from the transcript; its place there is
+/// `Guarded.utterance`. It is never a field and must never become part of what a connector gets (`ActionDraft` has no
+/// place for it).
 ///
 /// The report counts what each rule did. Nothing here logs or stores text.
 struct ActionGuard: Sendable {
@@ -301,7 +302,7 @@ struct ActionGuard: Sendable {
         }
 
         var action = Proposal(
-            kind: proposal.kind, quote: Self.capped(Self.oneLine(quote.text), Caps.quote), speaker: speaker.name,
+            kind: proposal.kind, quote: Self.capped(Self.oneLine(shownQuote(quote)), Caps.quote), speaker: speaker.name,
             title: "", task: proposal.task.flatMap { $0 > 0 ? $0 : nil }, sourceIndex: line.utterance.id)
 
         action.title = clean(proposal.title, cap: Caps.title, findings: &findings)
@@ -463,6 +464,14 @@ struct ActionGuard: Sendable {
             line: first.line, position: first.position, count: words.count,
             text: material.text(line: first.line, words: first.position..<first.position + words.count),
             isSharedBySpeakers: !isComplete || places.contains { material.lines[$0.line].voice != voice })
+    }
+
+    /// The quote for the card: the transcript's own text, with its addresses masked.
+    private func shownQuote(_ quote: QuoteMatch) -> String {
+        let line = material.lines[quote.line]
+        let ranges = line.folded.ranges[quote.position..<quote.position + quote.count]
+        guard !line.masks.isEmpty, let first = ranges.first, let last = ranges.last else { return quote.text }
+        return ActionContacts.masked(line.text, part: first.lowerBound..<last.upperBound, masks: line.masks)
     }
 
     /// A source phrase where the transcript says it.
@@ -780,6 +789,8 @@ extension ActionGuard {
             /// The line's text without hidden characters; quotes and phrases are cut out of it.
             var text: String
             var folded: ActionText.Folded
+            /// The addresses in `text`, for the quote.
+            var masks: [ActionContacts.Mask]
             /// The words as numbers, so that comparing a phrase is comparing integers.
             var ids: [Int]
             /// Only through the stored speaker id: a label alone identifies nobody.
@@ -825,7 +836,9 @@ extension ActionGuard {
                 let speaker = utterance.speakerID.flatMap { speakers[$0] }
                 lines.append(
                     Line(
-                        utterance: utterance, text: text, folded: folded, ids: ids, speaker: speaker,
+                        utterance: utterance, text: text, folded: folded, masks: ActionContacts.masks(in: text),
+                        ids: ids,
+                        speaker: speaker,
                         voice: speaker.map { "id:" + $0.id } ?? "line:\(index)"))
             }
             self.lines = lines

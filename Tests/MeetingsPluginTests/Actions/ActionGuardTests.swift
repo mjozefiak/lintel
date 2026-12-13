@@ -398,8 +398,9 @@ import Testing
         #expect(result.report.emailRemoved == 2)
     }
 
-    /// The quote is evidence, not a field: the accepted prototype (card a4) shows the address in it, as it was said.
-    @Test func theQuoteStaysAsItWasSaid() {
+    /// The quote is evidence, not a field: it is the transcript's text, with the address in it masked (owner's decision
+    /// of 2026-12-13).
+    @Test func theQuoteIsTheTranscriptsWithTheAddressMasked() {
         let said = ActionGuard.Meeting(
             date: day(2026, 11, 18), speakers: [ActionTestFixtures.speaker("ola", "Ola")],
             utterances: [ActionTestFixtures.utterance(1, "Ola", "Proszę wysłać umowę prawnikowi, anna@tajne.example.")])
@@ -408,7 +409,7 @@ import Testing
                 quote: "prosze wyslac umowe prawnikowi anna@tajne.example", title: "Umowa", kind: .mail,
                 assignee: nil, date: nil, datePhrase: nil)
         ])
-        #expect(result.kept.first?.proposal.quote == "Proszę wysłać umowę prawnikowi, anna@tajne.example")
+        #expect(result.kept.first?.proposal.quote == "Proszę wysłać umowę prawnikowi, anna@…")
     }
 
     /// A person said by full name, in any case, gets the address of the one guest with that name (D1).

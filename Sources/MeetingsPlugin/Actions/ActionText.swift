@@ -762,7 +762,75 @@ enum ActionContacts {
         return !isNextSentence || longDomains.contains(ending) || countryDomains.contains(ending)
     }
 
+    // MARK: Masking
+
+    /// An address in a text as the evidence shows it: what stands before the sign stays, the rest is "@…".
+    struct Mask: Sendable {
+        var range: Range<String.Index>
+        /// Where the sign begins, written or said.
+        var sign: String.Index
+    }
+
+    /// Every address of a text, in order and without overlaps.
+    static func masks(in text: String) -> [Mask] {
+        var merged: [(range: Range<Int>, sign: Int)] = []
+        for next in Reading(text).mentions().sorted(by: { $0.shown.lowerBound < $1.shown.lowerBound }) {
+            if let last = merged.last, next.shown.lowerBound < last.range.upperBound {
+                merged[merged.count - 1] = (
+                    last.range.lowerBound..<max(last.range.upperBound, next.shown.upperBound), min(last.sign, next.sign)
+                )
+            } else {
+                merged.append((next.shown, next.sign))
+            }
+        }
+        let scalars = text.unicodeScalars
+        var offset = 0
+        var index = scalars.startIndex
+        func move(to target: Int) -> String.Index {
+            index = scalars.index(index, offsetBy: target - offset)
+            offset = target
+            return index
+        }
+        return merged.map { mention in
+            let start = move(to: mention.range.lowerBound)
+            let sign = move(to: mention.sign)
+            return Mask(range: start..<move(to: mention.range.upperBound), sign: sign)
+        }
+    }
+
+    /// A part of the text with its addresses masked: "anna małpa firma kropka pl" and "anna@firma.pl" are "anna@…". The
+    /// masks are those of the whole text, so a part that begins or ends inside an address does not show its domain.
+    static func masked(_ text: String, part: Range<String.Index>, masks: [Mask]) -> String {
+        let scalars = text.unicodeScalars
+        var result = ""
+        var index = part.lowerBound
+        for mask in masks where mask.range.upperBound > index && mask.sign < part.upperBound {
+            let start = max(index, mask.range.lowerBound)
+            result += String(scalars[index..<start])
+            let local = scalars[start..<max(start, mask.sign)]
+            // "anna (małpa) firma": the bracket belongs to the sign.
+            let end = local.lastIndex { !$0.properties.isWhitespace && !"([{<,".unicodeScalars.contains($0) }
+            if let end { result += String(local[...end]) }
+            result += "@…"
+            index = min(part.upperBound, mask.range.upperBound)
+        }
+        return result + String(scalars[index..<part.upperBound])
+    }
+
+    /// The whole text with its addresses masked.
+    static func masked(_ text: String) -> String {
+        masked(text, part: text.startIndex..<text.endIndex, masks: masks(in: text))
+    }
+
     // MARK: Reading
+
+    /// An address: what to take out of a field, and what to mask in the evidence.
+    private struct Mention {
+        var range: Range<Int>
+        /// From the first word of its local part to the end of its domain.
+        var shown: Range<Int>
+        var sign: Int
+    }
 
     private struct Link {
         /// Where it stands in the original, without the punctuation of the sentence around it.
@@ -999,8 +1067,10 @@ enum ActionContacts {
         // MARK: Addresses
 
         /// The places of every address, in original scalars.
-        func addresses() -> [Range<Int>] {
-            var found: [Range<Int>] = []
+        func addresses() -> [Range<Int>] { mentions().map(\.range) }
+
+        func mentions() -> [Mention] {
+            var found: [Mention] = []
             // The sign with something at both sides and no space: whatever is written there is an address.
             var chunk = 0
             while chunk < scalars.count {
@@ -1010,7 +1080,16 @@ enum ActionContacts {
                     scalars[chunk..<sign].contains(where: Self.isWordPart),
                     scalars[sign..<end].contains(where: Self.isWordPart)
                 {
-                    found.append(place(chunk..<end))
+                    var start = sign
+                    while start > chunk,
+                        Self.isWordPart(scalars[start - 1]) || "._%+-".unicodeScalars.contains(scalars[start - 1])
+                    {
+                        start -= 1
+                    }
+                    var last = end
+                    while last > sign + 1, !Self.isWordPart(scalars[last - 1]) { last -= 1 }
+                    found.append(
+                        Mention(range: place(chunk..<end), shown: place(start..<last), sign: sources[sign].lowerBound))
                 }
                 chunk = end + 1
             }
@@ -1022,8 +1101,15 @@ enum ActionContacts {
                     index += 1
                     continue
                 }
-                let start = isCertain || tokens[index].isSpelled ? localStart(before: index, limit: limit) : index
-                found.append(place(tokens[start].start..<tokens[end - 1].end))
+                let local = localStart(before: index, limit: limit)
+                // Before a bare or spelled "at" may stand any word of the sentence, so a field keeps it.
+                let start = isCertain || tokens[index].isSpelled ? local : index
+                let first = local == index && index > limit && word(index - 1) != nil ? index - 1 : local
+                found.append(
+                    Mention(
+                        range: place(tokens[start].start..<tokens[end - 1].end),
+                        shown: place(tokens[first].start..<tokens[end - 1].end),
+                        sign: sources[tokens[index].start].lowerBound))
                 limit = end
                 index = max(end, index + 1)
             }
