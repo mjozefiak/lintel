@@ -63,8 +63,9 @@ private struct ScriptedActions: ActionSource {
     func retryDetection(for note: NoteKey) async throws {}
 }
 
-/// One source with one card, as two windows show it: `edit` moves the revision on, and a click names the revision of
-/// the card its window still sees. A stale revision starts nothing, and the answer is the state the action is in.
+/// One source with one card, as two windows show it: every change of the card moves the revision on, and a click
+/// names the revision of the card its window still sees. A stale revision starts nothing, hands nothing over and
+/// sends nothing, and the answer is the state the action is in.
 private final class CardActions: ActionSource {
     struct NoSuchAction: Error {}
 
@@ -231,6 +232,7 @@ private struct EnablingConnectors: ActionConnectors {
         .drop(.notFound)
     }
 }
+
 /// A connector whose inspection after the hold finds the suggested action turned off: it turns the action on only
 /// when the call may enable, as the card that said "Enable and Run in Zapier" does. The failure it answers when it
 /// may not is the double's own choice; the contract leaves the code open.
