@@ -11,10 +11,12 @@ private final class SpeechLoopbackStub: LoopbackStub, @unchecked Sendable {}
 /// A second table, through which `eachStubClassKeepsItsOwnReplies` checks the isolation itself.
 private final class OtherLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
-/// Never reset, so `registerWorksWithoutAResetFirst` meets a class that has no reply table yet.
+/// Never reset, so `registerWorksWithoutAResetFirst` meets a class that has no reply table yet; the test
+/// drops the table at teardown, so a repetition in the same process meets one too.
 private final class UnresetLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
-/// Never reset or registered, so `requestsAreLoggedWithoutAResetFirst` meets one too.
+/// Never reset or registered, so `requestsAreLoggedWithoutAResetFirst` meets one too; it drops its log at
+/// teardown for the same reason.
 private final class UnregisteredLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
 @Suite(.serialized) struct LoopbackTests {
@@ -145,20 +147,33 @@ private final class UnregisteredLoopbackStub: LoopbackStub, @unchecked Sendable 
 
     // MARK: Stub
 
-    /// Two stub classes keep two reply tables, so a suite that resets its own does not wipe another's.
-    @Test func eachStubClassKeepsItsOwnReplies() async {
+    /// Two stub classes keep two reply tables, so a suite that resets its own does not wipe another's: after
+    /// `OtherLoopbackStub` is reset, `SpeechLoopbackStub` keeps its reply and its request log.
+    @Test func eachStubClassKeepsItsOwnReplies() async throws {
         SpeechLoopbackStub.reset()
         OtherLoopbackStub.reset()
         SpeechLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[]}"#))
-        let transport = LoopbackTransport(protocolClasses: [OtherLoopbackStub.self])
+
+        let speech = LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self])
+        let (_, response) = try await speech.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))
+        #expect(response.statusCode == 200)
+        let other = LoopbackTransport(protocolClasses: [OtherLoopbackStub.self])
         await #expect(throws: URLError.self) {
-            _ = try await transport.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))
+            _ = try await other.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))
         }
+        #expect(SpeechLoopbackStub.seen.count == 1)
         #expect(OtherLoopbackStub.seen.count == 1)
-        #expect(SpeechLoopbackStub.seen.isEmpty)
+
+        OtherLoopbackStub.reset()
+
+        let (_, secondResponse) = try await speech.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))
+        #expect(secondResponse.statusCode == 200)
+        #expect(SpeechLoopbackStub.seen.count == 2)
+        #expect(OtherLoopbackStub.seen.isEmpty)
     }
 
     @Test func registerWorksWithoutAResetFirst() async throws {
+        defer { UnresetLoopbackStub.discardState() }
         UnresetLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[]}"#))
         let transport = LoopbackTransport(protocolClasses: [UnresetLoopbackStub.self])
         let (_, response) = try await transport.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))
@@ -166,6 +181,7 @@ private final class UnregisteredLoopbackStub: LoopbackStub, @unchecked Sendable 
     }
 
     @Test func requestsAreLoggedWithoutAResetFirst() async {
+        defer { UnregisteredLoopbackStub.discardState() }
         let transport = LoopbackTransport(protocolClasses: [UnregisteredLoopbackStub.self])
         await #expect(throws: URLError.self) {
             _ = try await transport.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))

@@ -29,6 +29,12 @@ open class LoopbackStub: URLProtocol, @unchecked Sendable {
     public static func reset() {
         states.withLock { states in states[ObjectIdentifier(self)] = State() }
     }
+
+    /// Drops one stub class's reply table and request log, so a test that never resets meets the
+    /// first-use condition again on the next run in the same process.
+    public static func discardState() {
+        states.withLock { states in states[ObjectIdentifier(self)] = nil }
+    }
     public static var seen: [URL] {
         states.withLock { states in state(of: self, in: &states).seen }
     }
