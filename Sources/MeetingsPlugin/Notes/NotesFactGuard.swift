@@ -360,12 +360,16 @@ extension NotesFactGuard {
             for unit in NotesText.numberUnits(text) {
                 if units.contains(unit) { continue }
                 if unit.contains(":") {
-                    let fields = unit.split(separator: ":").compactMap { Int($0.prefix { $0.isNumber }) }
-                    guard let hour = fields.first else { return false }
+                    let pieces = unit.split(separator: ":")
+                    let fields = pieces.compactMap { Int($0.prefix { $0.isNumber }) }
+                    // A field that does not fit in an `Int` is refused, never skipped over.
+                    guard fields.count == pieces.count, let hour = fields.first else { return false }
                     let minute = fields.count > 1 ? fields[1] : 0
                     // A clock phrase the meeting said ("half past ten") backs the hour it names and the minutes
                     // written for it, which the bare numbers of the phrase do not ("30" was never said).
-                    let byPhrase = fields.count <= 2 && phraseTimes.contains((hour % 12) * 60 + minute)
+                    // Only a minute of the clock is summed: a huge one would overflow and trap (R7).
+                    let isMinute = (0...59).contains(minute)
+                    let byPhrase = fields.count <= 2 && isMinute && phraseTimes.contains((hour % 12) * 60 + minute)
                     if !byPhrase, !(values.contains(hour) || hours.contains(hour) || hours.contains(hour % 12)) {
                         return false
                     }
@@ -391,7 +395,10 @@ extension NotesFactGuard {
                     if unit.contains("."), parts.count > 1, !unit.contains("/") {
                         // "1.5": a decimal, compared in tenths ("półtora" is 15); "15.03": a date. The halves said
                         // on their own ("jeden", "cztery") back no decimal: "1.4" needs fourteen or a date.
+                        // Both parts are bounded, so the sum cannot overflow: an unreadable part is missing from
+                        // `parts`, which can put a huge number in the second place.
                         if parts.count == 2, pieces.count == 2, pieces[1].count == 1, parts[0] <= 1_000_000,
+                            parts[1] <= 9,
                             values.contains(parts[0] * 10 + parts[1])
                         {
                             continue
