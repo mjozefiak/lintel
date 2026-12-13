@@ -242,6 +242,13 @@ import Testing
             ("startAction", { _ = try store.startAction(uuid, at: .now) }),
             ("startHeldAction", { _ = try store.startHeldAction(uuid, token: UUID(), at: .now) }),
             ("completeAction", { _ = try store.completeAction(uuid, receipt: ActionReceipt(completedAt: .now)) }),
+            (
+                "completeAction with a contradictory receipt",
+                {
+                    _ = try store.completeAction(
+                        uuid, receipt: ActionReceipt(completedAt: .now), webhookID: "hook", localEvent: true)
+                }
+            ),
             ("failAction", { _ = try store.failAction(uuid, failure: .offline) }),
             ("finishActionAsDraft", { _ = try store.finishActionAsDraft(uuid, at: .now) }),
             ("reopenEventAction", { _ = try store.reopenEventAction(uuid) }),

@@ -311,14 +311,16 @@ extension MeetingsStore {
     func completeAction(
         _ uuid: String, receipt: ActionReceipt, webhookID: String? = nil, localEvent: Bool = false
     ) throws -> Bool {
-        guard webhookID == nil || !localEvent else { throw ActionStoreError.contradictoryReceipt }
         let stored = try ActionJSON.encode(
             StoredActionReceipt(
                 remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
                 webhookID: webhookID, localEvent: localEvent ? true : nil))
         return try transition(
             uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
-            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
+            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false
+        ) {
+            guard webhookID == nil || !localEvent else { throw ActionStoreError.contradictoryReceipt }
+        }
     }
 
     /// `running` → `failed`, or `unknownOutcome` for that failure. What the call left behind is kept: Make's
@@ -468,11 +470,12 @@ extension MeetingsStore {
     }
 
     /// One guarded `UPDATE` of one action; false when it changed nothing. `set` and `condition` are written here,
-    /// never made from data.
+    /// never made from data. `check` refuses the call's own arguments, after the schema was found writable.
     private func transition(
         _ uuid: String, from states: [StoredActionState], set: String,
         _ values: [(any DatabaseValueConvertible)?], and condition: String? = nil,
-        _ conditionValues: [(any DatabaseValueConvertible)?] = [], liveOnly: Bool = true
+        _ conditionValues: [(any DatabaseValueConvertible)?] = [], liveOnly: Bool = true,
+        check: () throws -> Void = {}
     ) throws -> Bool {
         var conditions = ["uuid = ?", "state IN (\(Self.marks(states.count)))"]
         if let condition { conditions.append(condition) }
@@ -481,6 +484,7 @@ extension MeetingsStore {
         arguments += StatementArguments([uuid] + states.map(\.rawValue))
         arguments += StatementArguments(conditionValues)
         return try writeActions { db in
+            try check()
             try db.execute(
                 sql: "UPDATE meeting_action SET \(set) WHERE \(conditions.joined(separator: " AND "))",
                 arguments: arguments)
