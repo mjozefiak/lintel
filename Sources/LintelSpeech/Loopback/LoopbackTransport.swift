@@ -2,11 +2,11 @@ import Foundation
 
 /// Sends a request and returns the answer. The formatting client and the endpoint probe use it, so tests
 /// stub it (spec: `HTTPTransport`).
-protocol HTTPTransport: Sendable {
+public protocol HTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 }
 
-enum TransportError: Error, Equatable {
+public enum TransportError: Error, Equatable {
     /// The address is not on this Mac.
     case notLoopback
     /// The server answered with a redirect, which is never followed.
@@ -16,11 +16,11 @@ enum TransportError: Error, Equatable {
 
 /// The transport to a server on this Mac: an ephemeral session with no proxy, no disk cache and no cookies,
 /// that refuses redirects, and that checks every address with `LoopbackPolicy` before sending.
-final class LoopbackTransport: HTTPTransport {
+public final class LoopbackTransport: HTTPTransport {
     private let session: URLSession
 
     /// - Parameter protocolClasses: for tests, a `URLProtocol` stub in front of the network.
-    init(protocolClasses: [AnyClass]? = nil) {
+    public init(protocolClasses: [AnyClass]? = nil) {
         let configuration = Self.makeConfiguration()
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
         session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
@@ -37,7 +37,7 @@ final class LoopbackTransport: HTTPTransport {
         return configuration
     }
 
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard let url = request.url, let allowed = LoopbackPolicy.validated(url) else {
             throw TransportError.notLoopback
         }

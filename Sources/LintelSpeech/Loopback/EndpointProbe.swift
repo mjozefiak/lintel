@@ -1,19 +1,19 @@
 import Foundation
 
 /// A formatting server found on this Mac.
-struct LLMEndpoint: Equatable, Sendable, Identifiable {
+public struct LLMEndpoint: Equatable, Sendable, Identifiable {
     /// `http://127.0.0.1:11434`
-    let baseURL: URL
-    let name: String
+    public let baseURL: URL
+    public let name: String
     /// The ids `GET /v1/models` listed.
-    let models: [String]
+    public let models: [String]
 
-    var id: String { baseURL.absoluteString }
+    public var id: String { baseURL.absoluteString }
 }
 
 /// Finds OpenAI-compatible servers: `GET /v1/models` on the usual ports and on the address from Settings
 /// (spec: `EndpointProbe`). Only loopback addresses are asked.
-struct EndpointProbe: Sendable {
+public struct EndpointProbe: Sendable {
     static let wellKnown: [(name: String, url: String)] = [
         ("Ollama", "http://127.0.0.1:11434"),
         ("LM Studio", "http://127.0.0.1:1234"),
@@ -23,13 +23,13 @@ struct EndpointProbe: Sendable {
     private let transport: any HTTPTransport
     private let timeout: TimeInterval
 
-    init(transport: any HTTPTransport, timeout: TimeInterval = 1.5) {
+    public init(transport: any HTTPTransport, timeout: TimeInterval = 1.5) {
         self.transport = transport
         self.timeout = timeout
     }
 
     /// Every server that answers, in the order of the list, the one from Settings last.
-    func discover(custom: URL? = nil) async -> [LLMEndpoint] {
+    public func discover(custom: URL? = nil) async -> [LLMEndpoint] {
         var candidates: [(String, URL)] = Self.wellKnown.compactMap { entry in
             URL(string: entry.url).map { (entry.name, $0) }
         }
@@ -49,7 +49,7 @@ struct EndpointProbe: Sendable {
     }
 
     /// One server, or `nil` when nothing answers there.
-    func probe(name: String, base: URL) async -> LLMEndpoint? {
+    public func probe(name: String, base: URL) async -> LLMEndpoint? {
         var request = URLRequest(url: base.appending(path: "v1/models"))
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
