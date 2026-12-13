@@ -345,6 +345,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let uuids = try library.detect([
             library.detected("Task", kind: .task), library.detected("External", kind: .event),
             library.detected("Webhook", kind: .event), library.detected("Local", kind: .event),
+            library.detected("Task local", kind: .task),
         ])
         #expect(try library.store.startAction(uuids[0], at: at(3000)))
         #expect(try library.store.completeAction(uuids[0], receipt: ActionReceipt(completedAt: at(3001))))
@@ -374,6 +375,14 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(event.state == .ready)
         #expect(event.receipt == nil)
         #expect(event.startedAt == nil && event.decidedAt == nil && event.doneAt == nil)
+
+        // A receipt marker never makes another kind an event.
+        #expect(try library.store.startAction(uuids[4], at: at(3000)))
+        #expect(
+            try library.store.completeAction(
+                uuids[4], receipt: ActionReceipt(completedAt: at(3001)), localEvent: true))
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[4]) }
+        #expect(try library.read(uuids[4]).state == .done)
     }
 
     @Test func theAnswerToWhoWillDoItIsKeptOnlyForAnUnsureSpeaker() throws {
