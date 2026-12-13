@@ -155,19 +155,156 @@
       "issueClaim": "hold"
     },
     "retry": {
-      "maxAttempts": 4,
+      "maxAttempts": 2,
       "backoffMs": 5000,
       "backoffMultiplier": 2,
       "timeoutEscalation": 1.5,
       "maxTimeoutMs": 2400000
     },
-    "models": {},
+    "models": {
+      "codex": {
+        "adapter": "command",
+        "family": "openai",
+        "model": "gpt-6.2-sol",
+        "reasoningEffort": "medium",
+        "roles": [
+          "worker"
+        ],
+        "timeoutMs": 1200000,
+        "commands": {
+          "probe": [
+            "codex",
+            "--version"
+          ],
+          "worker": [
+            "codex",
+            "exec",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--ephemeral",
+            "--config",
+            "model_reasoning_effort={reasoningEffort}",
+            "--sandbox",
+            "workspace-write",
+            "--cd",
+            "{worktree}",
+            "--model",
+            "{model}",
+            "-"
+          ]
+        },
+        "workerSecurity": {
+          "network": "disabled",
+          "remoteWrites": "disabled",
+          "refWrites": "disabled",
+          "enforcedBy": "codex-workspace-write-sandbox"
+        }
+      },
+      "codex-deep": {
+        "adapter": "command",
+        "family": "openai",
+        "model": "gpt-6.3-astra",
+        "reasoningEffort": "high",
+        "roles": [
+          "worker",
+          "reviewer"
+        ],
+        "timeoutMs": 1200000,
+        "commands": {
+          "probe": [
+            "codex",
+            "--version"
+          ],
+          "review": [
+            "codex",
+            "exec",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--ephemeral",
+            "--config",
+            "model_reasoning_effort={reasoningEffort}",
+            "--sandbox",
+            "read-only",
+            "--cd",
+            "{worktree}",
+            "--model",
+            "{model}",
+            "--output-schema",
+            "{schemaFile}",
+            "-"
+          ],
+          "worker": [
+            "codex",
+            "exec",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--ephemeral",
+            "--config",
+            "model_reasoning_effort={reasoningEffort}",
+            "--sandbox",
+            "workspace-write",
+            "--cd",
+            "{worktree}",
+            "--model",
+            "{model}",
+            "-"
+          ]
+        },
+        "workerSecurity": {
+          "network": "disabled",
+          "remoteWrites": "disabled",
+          "refWrites": "disabled",
+          "enforcedBy": "codex-workspace-write-sandbox"
+        }
+      }
+    },
     "profiles": {
       "standard": {
         "workers": [],
         "reviewers": [],
         "reviewPolicy": {
           "mode": "advisory"
+        }
+      },
+      "optimized": {
+        "workers": [
+          "codex",
+          "codex-deep"
+        ],
+        "reviewers": [],
+        "reviewPolicy": {
+          "mode": "advisory"
+        }
+      },
+      "multi": {
+        "workers": [],
+        "reviewers": [
+          "codex-deep"
+        ],
+        "maxParallel": 1,
+        "maxInputBytes": 700000,
+        "reviewPolicy": {
+          "mode": "all-required",
+          "requiredReviewers": [
+            "codex-deep"
+          ]
+        }
+      },
+      "multi-optimized": {
+        "workers": [
+          "codex",
+          "codex-deep"
+        ],
+        "reviewers": [
+          "codex-deep"
+        ],
+        "maxParallel": 1,
+        "maxInputBytes": 700000,
+        "reviewPolicy": {
+          "mode": "all-required",
+          "requiredReviewers": [
+            "codex-deep"
+          ]
         }
       }
     }
