@@ -17,14 +17,13 @@ import LintelKit
 /// It never logs or keeps anything about the meeting beyond the values it returns.
 enum ActionsParser {
     /// The caps of one answer. A field over its cap is cut at a word boundary (like the notes' guard); a list over
-    /// its cap keeps the first entries. Every action is kept (spec, edge cases: more than 20 are listed and the list
-    /// scrolls): `maxActions` is a bound no real answer reaches, and what is past it is counted.
+    /// its cap keeps the first entries. The actions have no count cap (spec, edge cases: more than 20 are listed and
+    /// the list scrolls): `maxAnswerLength` bounds them.
     struct Limits: Equatable, Sendable {
         /// Bytes of the answer read at all.
         var maxAnswerLength = 200_000
         /// Brackets and braces nested deeper than this are refused; the format needs at most four levels.
         var maxDepth = 32
-        var maxActions = 1_000
         var maxQuoteLength = 500
         var maxTitleLength = 200
         var maxTextLength = 2_000
@@ -68,8 +67,6 @@ enum ActionsParser {
         var proposals: [Proposal]
         /// Actions the format refused: unknown type or target, wrong shape, no quote or no speaker.
         var rejected = 0
-        /// Actions not read because `Limits.maxActions` proposals were already kept.
-        var cut = 0
     }
 
     /// A closed set: the answer is unusable, not partly readable.
@@ -88,11 +85,7 @@ enum ActionsParser {
 
         let allowed = ActionsPrompt.allowedTargets(targets)
         var parsed = Parsed(proposals: [])
-        for (index, value) in actions.enumerated() {
-            guard parsed.proposals.count < limits.maxActions else {
-                parsed.cut = actions.count - index
-                break
-            }
+        for value in actions {
             if let proposal = proposal(from: value, allowed: allowed, limits: limits) {
                 parsed.proposals.append(proposal)
             } else {

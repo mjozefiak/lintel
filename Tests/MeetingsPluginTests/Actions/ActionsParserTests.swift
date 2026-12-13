@@ -12,7 +12,6 @@ import Testing
     @Test func theAnswerOfEveryOfferedKindParses() throws {
         let parsed = try parse(ActionsFixtures.validAnswer)
         #expect(parsed.rejected == 0)
-        #expect(parsed.cut == 0)
         #expect(parsed.proposals.count == 4)
         let mail = parsed.proposals[0]
         #expect(mail.kind == .mail)
@@ -132,35 +131,25 @@ import Testing
         #expect(proposal.participants.first == "Osoba 1")
     }
 
-    @Test func everyValidActionIsKept() throws {
-        let parsed = try parse(answer(of: 50))
-        #expect(parsed.proposals.count == 50)
+    /// Only the bytes of the answer bound the actions: every one that fits is read.
+    @Test func everyValidActionUpToTheByteCapIsKept() throws {
+        let body = #"{"type":"mail","target":"google","quote":"q","speaker":"J"}"#
+        let limit = ActionsParser.Limits().maxAnswerLength
+        let count = (limit - #"{"actions":[]}"#.utf8.count) / (body.utf8.count + 1)
+        #expect(count > 3_000)
+        let answer = "{\"actions\":[" + Array(repeating: body, count: count).joined(separator: ",") + "]}"
+        #expect(answer.utf8.count > limit - 100 && answer.utf8.count <= limit)
+        let parsed = try parse(answer)
+        #expect(parsed.proposals.count == count)
         #expect(parsed.rejected == 0)
-        #expect(parsed.cut == 0)
     }
 
-    /// The bound is one no real answer reaches; what is past it is counted, never silently lost.
-    @Test func actionsPastTheBoundAreCutAndCounted() throws {
-        let parsed = try parse(answer(of: 1_010))
-        #expect(parsed.proposals.count == 1_000)
-        #expect(parsed.rejected == 0)
-        #expect(parsed.cut == 10)
-    }
-
-    @Test func cutCountsOnlyTheActionsThatWereNotRead() throws {
-        var limits = ActionsParser.Limits()
-        limits.maxActions = 3
+    @Test func aRejectedActionDoesNotStopTheOnesAfterIt() throws {
         let good = action(type: "mail", target: "google", quote: "q")
         let bad = action(type: "record", target: "hubspot", quote: "q")
-        let allRead = try parse("{\"actions\": [\([good, bad, good, bad].joined(separator: ","))]}", limits: limits)
-        #expect(allRead.proposals.count == 2)
-        #expect(allRead.rejected == 2)
-        #expect(allRead.cut == 0)
-        let past = try parse(
-            "{\"actions\": [\([bad, good, good, good, bad, good].joined(separator: ","))]}", limits: limits)
-        #expect(past.proposals.count == 3)
-        #expect(past.rejected == 1)
-        #expect(past.cut == 2)
+        let parsed = try parse("{\"actions\": [\([bad, good, bad, good].joined(separator: ","))]}")
+        #expect(parsed.proposals.count == 2)
+        #expect(parsed.rejected == 2)
     }
 
     @Test func aTaskNumberAndADurationMustBeExactWholeNumbers() throws {
@@ -432,8 +421,7 @@ import Testing
                 let parsed = try ActionsParser.parse(
                     answer, targets: ActionsFixtures.targets, limits: limits)
                 read += parsed.proposals.count
-                #expect(parsed.proposals.count <= limits.maxActions)
-                #expect(parsed.rejected >= 0 && parsed.cut >= 0)
+                #expect(parsed.rejected >= 0)
                 for proposal in parsed.proposals {
                     #expect(allowed[proposal.target]?.contains(proposal.kind) == true)
                     #expect(proposal.quote.count <= limits.maxQuoteLength)
@@ -458,11 +446,6 @@ import Testing
         #expect(throws: ActionsParser.Failure.malformed, "\(answer)", sourceLocation: sourceLocation) {
             try parse(answer)
         }
-    }
-
-    private func answer(of count: Int) -> String {
-        let body = action(type: "mail", target: "google", quote: "q")
-        return "{\"actions\": [" + Array(repeating: body, count: count).joined(separator: ",") + "]}"
     }
 
     private func action(type: String, target: String, quote: String) -> String {
