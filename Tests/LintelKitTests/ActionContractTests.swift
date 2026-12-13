@@ -197,46 +197,11 @@ private struct PlainConnectors: ActionConnectors {
     }
 }
 
-/// The order the contract asks of a connector that turns an action on before it runs it.
+/// A connector whose inspection after the hold finds the suggested action turned off. It turns the action on only when
+/// the call may enable, as the card that said "Enable and Run in Zapier" does, and keeps the order the contract asks
+/// for before it runs it. The failure it answers when it may not is the double's own choice; the contract leaves the
+/// code open.
 private struct EnablingConnectors: ActionConnectors {
-    let plain: PlainConnectors
-    var log: ActionLog { plain.log }
-
-    func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
-        log.add("turned on")
-        let stored = await context.reached(.enabledInZapier)
-        log.add("enabledInZapier \(stored)")
-        let trace = ActionFailureTrace(enabledInZapier: true)
-        if Task.isCancelled { return .failed(.unknownOutcome, trace) }
-        log.add("run")
-        return .failed(.rejected, trace)
-    }
-
-    func targets() async -> [ActionTarget] { await plain.targets() }
-    func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
-    func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
-        try await plain.choices(request)
-    }
-    func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
-        await plain.hold(for: draft, automation: automation)
-    }
-    func status(of connector: ConnectorID) async -> ConnectionStatusSummary { await plain.status(of: connector) }
-    func changes() -> AsyncStream<Void> { plain.changes() }
-    func openDraft(_ draft: ActionDraft) async -> ActionExecution { await plain.openDraft(draft) }
-    func automations() async -> [ActionAutomation] { [] }
-    func sendToAutomation(
-        _ draft: ActionDraft, context: ActionAutomationContext, automation: String
-    ) async -> ActionExecution { .failed(.unsupported) }
-    func preferredMailAccount() async -> ActionAccount? { nil }
-    func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation {
-        .drop(.notFound)
-    }
-}
-
-/// A connector whose inspection after the hold finds the suggested action turned off: it turns the action on only
-/// when the call may enable, as the card that said "Enable and Run in Zapier" does. The failure it answers when it
-/// may not is the double's own choice; the contract leaves the code open.
-private struct DisablingConnectors: ActionConnectors {
     let plain: PlainConnectors
     var log: ActionLog { plain.log }
 
@@ -249,7 +214,10 @@ private struct DisablingConnectors: ActionConnectors {
         log.add("turned on")
         let stored = await context.reached(.enabledInZapier)
         log.add("enabledInZapier \(stored)")
-        return .failed(.rejected, ActionFailureTrace(enabledInZapier: true))
+        let trace = ActionFailureTrace(enabledInZapier: true)
+        if Task.isCancelled { return .failed(.unknownOutcome, trace) }
+        log.add("run")
+        return .failed(.rejected, trace)
     }
 
     func targets() async -> [ActionTarget] { await plain.targets() }
@@ -480,14 +448,15 @@ private struct DisablingConnectors: ActionConnectors {
     @Test func aCheckpointIsStoredBeforeTheActionRuns() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
-        let context = ActionExecutionContext { checkpoint in
-            for _ in 0..<20 { await Task.yield() }
-            log.add("stored \(checkpoint.rawValue)")
-            return true
-        }
+        let context = ActionExecutionContext(
+            reached: { checkpoint in
+                for _ in 0..<20 { await Task.yield() }
+                log.add("stored \(checkpoint.rawValue)")
+                return true
+            }, mayEnable: true)
         let execution = await connectors.execute(Self.suggestion, context: context)
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "stored enabledInZapier", "enabledInZapier true", "run"])
+        #expect(log.all == ["found off", "turned on", "stored enabledInZapier", "enabledInZapier true", "run"])
     }
 
     /// The receiver could not store the flag: the answer `false` reaches the connector, and for `enabledInZapier` the
@@ -496,9 +465,9 @@ private struct DisablingConnectors: ActionConnectors {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
         let execution = await connectors.execute(
-            Self.suggestion, context: ActionExecutionContext { _ in false })
+            Self.suggestion, context: ActionExecutionContext(reached: { _ in false }, mayEnable: true))
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "enabledInZapier false", "run"])
+        #expect(log.all == ["found off", "turned on", "enabledInZapier false", "run"])
     }
 
     /// Lintel stops between the two calls: nothing ran, and what was turned on is known.
@@ -508,23 +477,33 @@ private struct DisablingConnectors: ActionConnectors {
         let call = Task {
             await connectors.execute(
                 Self.suggestion,
-                context: ActionExecutionContext { checkpoint in
-                    log.add("stored \(checkpoint.rawValue)")
-                    withUnsafeCurrentTask { $0?.cancel() }
-                    return true
-                })
+                context: ActionExecutionContext(
+                    reached: { checkpoint in
+                        log.add("stored \(checkpoint.rawValue)")
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        return true
+                    }, mayEnable: true))
         }
         #expect(await call.value == .failed(.unknownOutcome, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "stored enabledInZapier", "enabledInZapier true"])
+        #expect(log.all == ["found off", "turned on", "stored enabledInZapier", "enabledInZapier true"])
     }
 
-    /// `execute(_:)` is the same call with a context that has no receiver: the answer is `false`, nothing was stored.
-    @Test func aContextWithoutAReceiverAnswersFalse() async {
+    /// `execute(_:)` is the same call with an empty context, which may not enable.
+    @Test func theCallWithoutAContextEnablesNothing() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
         let execution = await connectors.execute(Self.suggestion)
+        #expect(execution == .failed(.notFound))
+        #expect(log.all == ["found off", "turned nothing on, ran nothing"])
+    }
+
+    /// A context without a receiver answers the connector `false`: nothing was stored, and the run goes on.
+    @Test func aContextWithoutAReceiverAnswersFalse() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let execution = await connectors.execute(Self.suggestion, context: ActionExecutionContext(mayEnable: true))
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "enabledInZapier false", "run"])
+        #expect(log.all == ["found off", "turned on", "enabledInZapier false", "run"])
     }
 
     /// The default of a context without a host answers `false` for every checkpoint.
@@ -539,15 +518,16 @@ private struct DisablingConnectors: ActionConnectors {
     /// prepared again and asks anew. The failure's code here is the double's choice.
     @Test func onlyTheCardThatSaysEnableMayEnable() async {
         let log = ActionLog()
-        let connectors: any ActionConnectors = DisablingConnectors(plain: PlainConnectors(log: log))
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
         let enabled = await connectors.execute(Self.suggestion, context: ActionExecutionContext(mayEnable: true))
         #expect(enabled == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["found off", "turned on", "enabledInZapier false"])
+        #expect(log.all == ["found off", "turned on", "enabledInZapier false", "run"])
         let refused = await connectors.execute(Self.suggestion, context: ActionExecutionContext(mayEnable: false))
         #expect(refused == .failed(.notFound))
         #expect(
             log.all == [
-                "found off", "turned on", "enabledInZapier false", "found off", "turned nothing on, ran nothing",
+                "found off", "turned on", "enabledInZapier false", "run", "found off",
+                "turned nothing on, ran nothing",
             ])
     }
 

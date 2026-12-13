@@ -634,7 +634,8 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
 ///
 /// Rules:
 ///
-/// - Nothing leaves Lintel before `approve` or `sendToAutomation`, and each of them is called only from a click.
+/// - Nothing leaves Lintel before `approve`, `sendToAutomation`, `openAsDraft` or `copyText`, each called only from a
+///   click; the last two hand the text to the user's own mail app or clipboard and send nothing.
 /// - A method that throws changed nothing. The error is the source's own: the UI shows that nothing happened, never
 ///   the error's text.
 /// - Every change of an action or of a detection status is announced on `changes()`.
@@ -689,7 +690,8 @@ public protocol ActionSource: Sendable {
     /// Hands the email to the mail app; the action is then done, and the answer is the state it is in then. The stale
     /// rule of `approve` holds: a click on a card the action has moved on from (two windows can show the same
     /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in.
-    /// `shownAccountID` is the account the card showed at the click, as in `approve`.
+    /// `shownAccountID` is the account the card showed at the click, as in `approve`, with one difference: the draft
+    /// goes to the mail app of the Mac and needs no connected account, so a missing account does not stop it.
     func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
