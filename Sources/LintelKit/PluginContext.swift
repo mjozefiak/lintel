@@ -167,6 +167,16 @@ public struct PluginContext: Sendable {
     /// `2026-11-23-automatic-language-detection`). Added with automatic language detection; the default is
     /// `FixedSpeechLanguageSettings(.automatic, ["en"])`.
     public let speechLanguages: any SpeechLanguageSettings
+    /// The action sources of the ACTIVE plugins, for the Notes section. The shell drops a source whose `pluginID`
+    /// differs from its plugin's `manifest.id`, like `noteSources`. Added with post-meeting actions; the default has
+    /// none.
+    public let actionSources: @MainActor @Sendable () -> [any ActionSource]
+    /// The connected apps that carry out an approved action. Added with post-meeting actions; the default has none
+    /// connected (`NoConnectors`).
+    public let connectors: any ActionConnectors
+    /// Points the menu bar item at waiting actions, or stops it. Added with post-meeting actions; the default does
+    /// nothing.
+    public let setMenuBarAttention: @MainActor @Sendable (MenuBarAttention) -> Void
 
     public init(
         storageDirectory: URL,
@@ -207,7 +217,10 @@ public struct PluginContext: Sendable {
         },
         trashSources: @escaping @MainActor @Sendable () -> [any TrashSource] = { [] },
         liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil },
-        speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings(.automatic, ["en"])
+        speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings(.automatic, ["en"]),
+        actionSources: @escaping @MainActor @Sendable () -> [any ActionSource] = { [] },
+        connectors: any ActionConnectors = NoConnectors(),
+        setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in }
     ) {
         self.storageDirectory = storageDirectory
         self.settings = settings
@@ -242,5 +255,8 @@ public struct PluginContext: Sendable {
         self.trashSources = trashSources
         self.liveRecorder = liveRecorder
         self.speechLanguages = speechLanguages
+        self.actionSources = actionSources
+        self.connectors = connectors
+        self.setMenuBarAttention = setMenuBarAttention
     }
 }
