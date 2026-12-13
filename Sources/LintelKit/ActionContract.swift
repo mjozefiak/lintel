@@ -980,6 +980,9 @@ public protocol ActionConnectors: Sendable {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice]
+    /// How long this draft waits, with Undo, before it is run; `nil` for no hold. The lengths belong to the connector
+    /// (`HoldPolicy` in the spec): a source asks here, and a plugin never keeps its own table of them.
+    func hold(for draft: ActionDraft) async -> Duration?
     /// Sends what the user approved. A connector that changes something in the app before it runs the action awaits
     /// `context.reached` between the two.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
@@ -1018,6 +1021,8 @@ public struct NoConnectors: ActionConnectors {
     ) async throws(ActionFailure) -> [ActionChoice] {
         throw .notConnected
     }
+    /// It runs nothing, so nothing waits.
+    public func hold(for draft: ActionDraft) async -> Duration? { nil }
     public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         .failed(.notConnected)
     }

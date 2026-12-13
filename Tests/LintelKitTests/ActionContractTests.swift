@@ -67,6 +67,7 @@ private struct PlainConnectors: ActionConnectors {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice] { [] }
+    func hold(for draft: ActionDraft) async -> Duration? { .seconds(10) }
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("plain run")
         return .failed(.rejected)
@@ -103,6 +104,7 @@ private struct EnablingConnectors: ActionConnectors {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice] { [] }
+    func hold(for draft: ActionDraft) async -> Duration? { await plain.hold(for: draft) }
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary { await plain.status(of: connector) }
     func changes() -> AsyncStream<Void> { plain.changes() }
     func openDraft(_ draft: ActionDraft) async -> ActionExecution { await plain.openDraft(draft) }
@@ -185,6 +187,12 @@ private struct EnablingConnectors: ActionConnectors {
         var changes = 0
         for await _ in connectors.changes() { changes += 1 }
         #expect(changes == 0)
+    }
+
+    /// It runs nothing, so nothing waits.
+    @Test func noConnectorsHoldsNothing() async {
+        let connectors: any ActionConnectors = NoConnectors()
+        #expect(await connectors.hold(for: Self.suggestion) == nil)
     }
 
     // MARK: Approval
