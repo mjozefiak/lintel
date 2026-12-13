@@ -78,6 +78,8 @@ struct ActionMerger: Sendable {
         take(.participants, ifMissing: later.proposal.participants.isEmpty) { $0.participants = old.participants }
         take(.links, ifMissing: later.proposal.links.isEmpty) { $0.links = old.links }
         take(.condition, ifMissing: later.proposal.condition == nil) { $0.condition = old.condition }
+        // A promise that depended on something still does, whether its words could be kept or not.
+        if earlier.isConditional { later.isConditional = true }
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
         // The speaker by default is no news: a person named earlier is still the one who does it.
         take(.assignee, ifMissing: !later.isAssigneeNamed) {

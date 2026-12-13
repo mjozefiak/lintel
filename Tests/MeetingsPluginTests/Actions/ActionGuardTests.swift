@@ -949,5 +949,8 @@ import Testing
         ])
         #expect(invented.findings[0].contains(.conditionUnquoted))
         #expect(invented.kept.first?.proposal.condition == nil)
+        // The action stays and is marked; the card shows the quote (owner's decision of 2026-12-13).
+        #expect(invented.kept.first?.isConditional == true)
+        #expect(quoted.kept.first?.isConditional == true)
     }
 }

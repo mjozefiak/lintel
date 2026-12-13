@@ -23,6 +23,8 @@ import LintelKit
 ///   model's date is never used: a phrase with two readings ("w przyszły wtorek") gives none. The model's time only
 ///   chooses between the readings of its phrase ("o trzeciej" is 3:00 or 15:00); any other time, or none, leaves the
 ///   field empty (owner's decision of 2026-12-13).
+/// - a condition is kept only in the words of the transcript. One the model put in its own words is not shown, but the
+///   action stays and is marked conditional: the card shows the quote (owner's decision of 2026-12-13).
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
 ///   the action, a description with one is emptied.
 /// - hidden and direction-changing characters are stripped and every field is capped (rule 8). An address or a link over
@@ -166,6 +168,9 @@ struct ActionGuard: Sendable {
         /// The quote itself says who does it: it gives the task to the assignee, or its speaker takes it over ("wezmę
         /// to sama"). `false` when the assignee is only the line's speaker by default.
         var isAssigneeNamed = false
+        /// The promise depends on something. `condition` has the speaker's words for it, or is `nil` when the model gave
+        /// only its own: then the quote shows it.
+        var isConditional = false
     }
 
     /// A promise taken back, with its evidence. Only `withdrawal(kind:title:quote:)` makes one, so `ActionMerger` never
@@ -299,6 +304,7 @@ struct ActionGuard: Sendable {
         let speaker = speakerInfo(for: quote)
         var findings: [Finding] = []
         var refused: Set<Field> = []
+        var isConditional = false
         if proposal.speaker.trimmingCharacters(in: .whitespacesAndNewlines) != line.utterance.speaker {
             findings.append(.speakerFixed)
         }
@@ -347,7 +353,7 @@ struct ActionGuard: Sendable {
         setTime(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
 
         if let condition = proposal.condition, !Self.isBlank(condition) {
-            // In the speaker's own words or not at all: nobody else's condition is put on a card.
+            // In the speaker's own words or not at all: the model's paraphrase is never put on a card.
             if let said = saidPhrase(condition, cap: Caps.condition, line: quote.line) {
                 let text = clean(said.text, cap: Caps.condition, findings: &findings)
                 action.condition = text.isEmpty ? nil : text
@@ -355,11 +361,12 @@ struct ActionGuard: Sendable {
                 findings.append(.conditionUnquoted)
             }
             if action.condition == nil { refused.insert(.condition) }
+            isConditional = true
         }
         let guarded = Guarded(
             proposal: action, speaker: speaker, utterance: line.utterance.id, position: quote.position,
             length: quote.count, ownerID: speaker.role == .unsure ? nil : line.speaker?.id, refused: refused,
-            isAssigneeNamed: assignee.isNamed)
+            isAssigneeNamed: assignee.isNamed, isConditional: isConditional)
         return (guarded, findings)
     }
 

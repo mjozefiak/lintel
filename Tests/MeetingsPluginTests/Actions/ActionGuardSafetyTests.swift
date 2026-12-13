@@ -407,6 +407,33 @@ import Testing
         }
     }
 
+    /// Owner's decision of 2026-12-13: the model's own words for a condition are nowhere on the card; the mark is.
+    @Test func aParaphrasedConditionOnlyMarksTheAction() throws {
+        var said = meeting()
+        said.utterances.append(
+            ActionTestFixtures.utterance(5, "Marta", "Jak prawnicy dadzą zielone światło, to wyślę umowę"))
+        let checker = ActionGuard(meeting: said)
+        let quote = "Jak prawnicy dadzą zielone światło, to wyślę umowę"
+        func check(_ condition: String?) throws -> (action: ActionGuard.Guarded, findings: [ActionGuard.Finding]) {
+            let result = checker.check([
+                ActionGuard.Proposal(
+                    kind: .mail, quote: quote, speaker: "Marta", title: "Umowa", condition: condition)
+            ])
+            return (try #require(result.kept.first), result.findings[0])
+        }
+        let paraphrased = try check("pod warunkiem zgody działu prawnego")
+        #expect(paraphrased.action.isConditional)
+        #expect(paraphrased.action.proposal.condition == nil)
+        #expect(paraphrased.action.proposal.quote == quote)
+        #expect(paraphrased.findings == [.conditionUnquoted])
+        #expect(!String(describing: paraphrased.action).contains("pod warunkiem"))
+
+        let quoted = try check("jak prawnicy dadzą zielone światło")
+        #expect(quoted.action.isConditional)
+        #expect(quoted.action.proposal.condition == "Jak prawnicy dadzą zielone światło")
+        for none in [nil, "", " \u{200B}\n"] { #expect(try check(none).action.isConditional == false) }
+    }
+
     // MARK: Names to show
 
     /// The labels of the meeting are shown too, and a label can be an address or a link.

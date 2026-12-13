@@ -176,7 +176,9 @@ import Testing
         #expect(alone.condition == "Jeśli Tomek się zgodzi")
         #expect(alone.links == [link])
 
-        let merged = try #require(ActionMerger.merge(checker.check([older, newer]).kept).first).proposal
+        let both = try #require(ActionMerger.merge(checker.check([older, newer]).kept).first)
+        #expect(both.isConditional)
+        let merged = both.proposal
         #expect(merged.date == nil)
         #expect(merged.datePhrase == "w przyszły wtorek")
         #expect(merged.time == nil)
@@ -214,6 +216,20 @@ import Testing
         #expect(assignee([tomek]) == ["Tomek"])
         #expect(assignee([tomek, restated]) == ["Tomek"])
         #expect(assignee([tomek, restated, kuba]) == ["Marta"])
+    }
+
+    /// A later mention that says nothing about the condition does not make the promise certain.
+    @Test func aConditionalPromiseStaysConditional() throws {
+        let checker = guardOver([("marta", "Jak Tomek pozwoli, wyślę ankietę."), ("marta", "Wyślę ankietę jutro.")])
+        let later = mail("Wyślę ankietę jutro")
+        for (condition, kept) in [("jak Tomek pozwoli", "Jak Tomek pozwoli"), ("za zgodą Tomka", nil)] {
+            let first = mail("wyślę ankietę", condition: condition)
+            let merged = ActionMerger.merge(checker.check([first, later]).kept)
+            #expect(merged.count == 1)
+            #expect(merged.first?.isConditional == true)
+            #expect(merged.first?.proposal.condition == kept)
+        }
+        #expect(ActionMerger.merge(checker.check([later]).kept).first?.isConditional == false)
     }
 
     /// The inverse: the ticket went to Tomek and then its speaker takes it over. An ordinary promise does not say that.
