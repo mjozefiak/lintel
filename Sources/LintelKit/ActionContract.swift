@@ -870,8 +870,8 @@ public struct ActionCheckpoint: RawRepresentable, Hashable, Sendable {
 
 /// What a caller gives a call besides the draft. Nothing in it is sent.
 public struct ActionExecutionContext: Sendable {
-    /// Returns when the checkpoint is stored. The connector waits for it before its next request, so a quit in
-    /// between loses nothing.
+    /// Returns when the receiver has handled the checkpoint, and the connector waits for it before its next request. A
+    /// failed write is the receiver's to handle, and the run goes on: the final trace carries the flag again.
     public var reached: @Sendable (ActionCheckpoint) async -> Void
 
     /// Without a receiver the checkpoints are dropped.
