@@ -183,6 +183,20 @@ private struct ScriptedActions: ActionSource {
         #expect(try json(ActionFieldType.longText) == #"["longText"]"#)
     }
 
+    /// Stored with every action, and the values belong to the connectors and to other people's schemas: one that this
+    /// build has never heard of is read and written back unchanged.
+    @Test func anUnknownConnectorOrFieldNameIsReadAndKept() throws {
+        let connectors = Data(#"["mcp.not-known-yet","Some App:2",""]"#.utf8)
+        let connectorIDs = try JSONDecoder().decode([ConnectorID].self, from: connectors)
+        #expect(connectorIDs.map(\.rawValue) == ["mcp.not-known-yet", "Some App:2", ""])
+        #expect(try JSONEncoder().encode(connectorIDs) == connectors)
+
+        let fields = Data(#"["Deal size","x-Kwota_ż",""]"#.utf8)
+        let fieldIDs = try JSONDecoder().decode([ActionFieldID].self, from: fields)
+        #expect(fieldIDs.map(\.rawValue) == ["Deal size", "x-Kwota_ż", ""])
+        #expect(try JSONEncoder().encode(fieldIDs) == fields)
+    }
+
     @Test func theFieldTypesKeepTheirRawValuesAndAnUnknownOneIsKept() throws {
         let types: [ActionFieldType] = [
             .text, .longText, .people, .date, .dateTime, .timeRange, .choice, .choices, .number, .toggle, .textList,
