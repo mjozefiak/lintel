@@ -336,6 +336,28 @@ import Testing
         #expect(one.rejectedNames == ["Bogdan", "Celina"])
     }
 
+    /// The tracks of a plan without diarization take no "To ja", but the name the user typed for that speaker stays.
+    @Test func theNameOfTheChosenSpeakerSurvivesAPlanOfTracks() throws {
+        for renamedFirst in [true, false] {
+            let f = try fixture()
+            defer { withExtendedLifetime(f.directory) {} }
+            try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+            let speaker = try state(f, segment: 2).speakerID
+            if renamedFirst { try f.store.renameSpeaker(speaker, label: "Zofia Wysocka") }
+            #expect(try f.store.markSelf(speakerID: speaker))
+            if !renamedFirst { try f.store.renameSpeaker(speaker, label: "Zofia Wysocka") }
+
+            let tracks = SpeakerAssigner.channels(segments: try f.store.segmentRefs(meetingID: f.meeting))
+            try f.store.applySpeakerPlan(tracks, meetingID: f.meeting, diarizationModelID: nil)
+
+            let named = try state(f, segment: 2)
+            #expect(named.label == "Zofia Wysocka", "renamed first: \(renamedFirst)")
+            #expect(named.source == .user && named.status == .confirmed, "renamed first: \(renamedFirst)")
+            #expect(!named.isSelf)
+            #expect(try state(f, segment: 0).isSelf)
+        }
+    }
+
     /// Tracks are not people: "To ja" is refused in `channels` mode, so a plan of that mode keeps its own "Ja", and
     /// the "Ja" of an earlier one (stored as `confirmed` by a build before this rule) is not a choice.
     @Test func channelsModeNeitherTakesNorGivesTheChoice() throws {

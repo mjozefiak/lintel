@@ -356,7 +356,7 @@ extension MeetingsStore {
 
     /// The speakers whose name, rejected names or "To ja" must survive a new plan, with their segments. In
     /// `channels` mode, before or after, the speakers are tracks: no choice of "me" is read from them or given to
-    /// them.
+    /// them, but a name the user typed for their own speaker is still theirs.
     static func namesToCarry(meetingID: Int64, newMode: SpeakerMode, in db: Database) throws -> [CarriedName] {
         let oldMode = try String.fetchOne(
             db, sql: "SELECT speaker_mode FROM meeting WHERE id = ?", arguments: [meetingID])
@@ -385,8 +385,11 @@ extension MeetingsStore {
             let isSelf: Bool = row["is_self"]
             // The plan writes its own pick as `applied`; "To ja", a merge and a rename leave `confirmed`.
             let keepsSelf = people && isSelf && status == SpeakerNameStatus.confirmed.rawValue
-            // "To ja" on a speaker the user had named stores the source `self`: the name is still theirs.
-            let isNamedSelf = keepsSelf && label != SpeakerLabels.me && !isNumberedLabel(label)
+            // "To ja" on a speaker the user had named stores the source `self`: the name is still theirs, whether
+            // or not the choice of "me" can move.
+            let isNamedSelf =
+                isSelf && source == NameSource.me.rawValue && status == SpeakerNameStatus.confirmed.rawValue
+                && label != SpeakerLabels.me && !isNumberedLabel(label)
             let keepsName =
                 source == NameSource.user.rawValue
                 || (automatic && status == SpeakerNameStatus.confirmed.rawValue)
@@ -428,9 +431,12 @@ extension MeetingsStore {
         }
         for (index, carriedIndex) in matched.names where carried[carriedIndex].keepsName {
             let old = carried[carriedIndex]
+            // Without the flag a name stored as `self` is the user's.
+            let source =
+                old.source == NameSource.me.rawValue && !old.keepsSelf ? NameSource.user.rawValue : old.source
             try db.execute(
                 sql: "UPDATE meeting_speaker SET label = ?, name_source = ?, name_status = ? WHERE id = ?",
-                arguments: [old.label, old.source, old.status, newIDs[index]])
+                arguments: [old.label, source, old.status, newIDs[index]])
         }
         // A speaker left without a match still gives its refused names to the new one that took most of it.
         var rejected: [Int: [String]] = [:]
