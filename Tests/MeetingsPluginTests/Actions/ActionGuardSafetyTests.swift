@@ -87,6 +87,32 @@ import Testing
         #expect(result.to == [ActionPerson(name: "Anna Kowalska")])
     }
 
+    /// "Anna" is a form of "Ann" as well as a name of its own, so "Anna Lee" names one of two guests and neither gets an
+    /// address, whichever of them the model proposes. The same when the other one takes part without an invite entry.
+    @Test func aSpokenNameTwoPeopleAnswerToGivesNoAddress() throws {
+        let ann = ActionGuard.Guest(name: "Ann Lee", address: "ann@firma.example")
+        let annaLee = ActionGuard.Guest(name: "Anna Lee", address: "anna.lee@firma.example")
+        func address(_ name: String, _ guests: [ActionGuard.Guest], speaker: String? = nil) throws -> String? {
+            var said = meeting(guests: guests)
+            said.utterances.append(ActionTestFixtures.utterance(5, "Marta", "Raport dostanie Anna Lee."))
+            if let speaker { said.speakers.append(ActionTestFixtures.speaker("lee", speaker)) }
+            let kept = ActionGuard(meeting: said).check([
+                proposal(to: [ActionPerson(name: name)], toEmails: guests.map(\.address))
+            ]).kept
+            let person = try #require(kept.first?.proposal.to.first)
+            #expect(person.name == name)
+            #expect(kept.first?.proposal.toEmails == [person.address].compactMap { $0 })
+            return person.address
+        }
+        for name in ["Ann Lee", "Anna Lee"] {
+            #expect(try address(name, [ann, annaLee]) == nil)
+            #expect(try address(name, [annaLee, ann]) == nil)
+        }
+        #expect(try address("Anna Lee", [annaLee]) == "anna.lee@firma.example")
+        #expect(try address("Ann Lee", [ann], speaker: "Anna Lee") == nil)
+        #expect(try address("Anna Lee", [annaLee], speaker: "Anna Lee") == "anna.lee@firma.example")
+    }
+
     @Test func aGuestAddressWithoutItsGuestIsRemoved() throws {
         let result = try checked(proposal(toEmails: ["anna@firma.example"]), guests: [anna])
         #expect(result.toEmails == [])
@@ -113,7 +139,26 @@ import Testing
         // Joiners and soft hyphens inside the spoken words, and Cyrillic letters in them.
         "anna ma\u{200D}łpa tajne krop\u{00AD}ka p\u{200C}l", "anna (\u{0430}t) tajne d\u{043E}t c\u{043E}m",
         "anna m\u{0430}łp\u{0430} tajne kr\u{043E}pk\u{0430} \u{0440}l",
+        // The words of the signs spelled letter by letter, in both languages, with joiners and punctuation between.
+        "anna at tajne d o t com", "anna a t tajne d o t c o m", "Anna A T Tajne D O T Com",
+        "anna małpa tajne k r o p k a pl", "anna m a ł p a tajne k r o p k a p l",
+        "anna m-a-ł-p-a tajne k-r-o-p-k-a pl",
+        "anna at tajne d. o. t. com", "anna, a, t, tajne, d, o, t, com", "anna (a t) tajne (d o t) com",
+        "a n n a a t t a j n e d o t c o m", "anna at tajne d\u{200D} o\u{00AD} t com",
+        "anna at tajne d o t c o m a potem", "m a t e u s z m a ł p a t a j n e k r o p k a p l",
+        // Any case, and a line break at the dot.
+        "anna małpa tajne kropka PL", "anna at tajne.\nPL", "anna małpa tajne.\npl", "anna małpa tajne\nkropka\npl",
+        "anna@tajne.\nPl",
     ]
+
+    /// What the rules cannot see, so that the documented limits stay true. None of it is a usable address as it stands.
+    @Test(arguments: [
+        "ola firma pl", "ola przy firma punkt pl", "ola monkey firma period com", "ola firma de o te com",
+        "olaatfirmadotcom", "firma. It", "firma.\nto", "firma kropka to",
+    ])
+    func knownLimitsOfTheContactSearch(_ text: String) {
+        #expect(!ActionContacts.isPresent(in: text))
+    }
 
     @Test(arguments: addresses)
     func noAddressSurvivesInAnyText(_ address: String) throws {
@@ -158,6 +203,12 @@ import Testing
         "tajne[.]pl", "tajne kropka pl", "tajne dot com", "hxxps://tajne.pl", "tajne\u{200B}.pl", "tajne\u{3002}pl",
         "https://firma.example/Raport?id=ab1&x=tajne", "tajne . pl",
         "tajne\u{200D}.\u{200C}pl", "www\u{200D}.tajne\u{00AD}.pl/plik", "https:\u{200D}//tajne/plik",
+        // Any case, a space or a line break at either side of the dot, and spelled separators.
+        "tajne.Pl", "tajne.PL", "Tajne.Com", "tajne.Ru", "tajne.Online", "tajne kropka Pl", "tajne.\npl", "tajne.\nPL",
+        "tajne\n.pl", "tajne\n.\nPl", "tajne. pl", "tajne.\u{200B}\n\u{200D}pl", "tajne.\u{2028}com", "tajne.\nio",
+        "tajne.\npl/plik", "tajne d o t com", "tajne d o t c o m", "tajne k r o p k a p l", "tajne\nkropka\npl",
+        // The user's own link with one more or one less character is another link.
+        "https://firma.example/Raport?id=Ab1_tajne", "https://firma.example/Raport?id=Ab1,tajne",
     ]
 
     @Test(arguments: foreignLinks)
@@ -169,8 +220,91 @@ import Testing
     }
 
     @Test func theUsersOwnLinkStaysInTheText() throws {
-        let text = "Raport jest na \(Self.ownLink)."
-        #expect(try checked(proposal(description: text)).description == text)
+        for text in [
+            "Raport jest na \(Self.ownLink).", "Raport (\(Self.ownLink)) jest gotowy", "Raport: \(Self.ownLink)",
+        ] {
+            #expect(try checked(proposal(description: text)).description == text)
+        }
+    }
+
+    /// A link is authorised only by the exact text the user said: nothing is cut off it, on either side.
+    @Test(arguments: [
+        // What the user said, and what is another link however close it looks.
+        ("https://firma.example/Report_", ["https://firma.example/Report", "https://firma.example/Report__"]),
+        ("https://firma.example/Report", ["https://firma.example/Report_", "https://firma.example/report"]),
+        ("https://firma.example/a*", ["https://firma.example/a", "https://firma.example/a**"]),
+        ("https://firma.example/A(b)", ["https://firma.example/A(b", "https://firma.example/A"]),
+        ("https://Firma.example/a", ["https://firma.example/a", "HTTPS://Firma.example/a", "Firma.example/a"]),
+        ("firma.example/a~b", ["firma.example/a", "firma.example", "https://firma.example/a~b"]),
+        ("firma.example~b", ["firma.example"]),
+        ("https://firma.example/a'b'", ["https://firma.example/a'b", "https://firma.example/a"]),
+        ("https://firma.example/a%2Eb", ["https://firma.example/a.b", "https://firma.example/a%2eb"]),
+    ])
+    func aLinkIsNeverTrimmedOrChanged(_ said: String, _ others: [String]) throws {
+        for ending in ["", ".", ", a potem", ")."] {
+            var own = meeting()
+            own.utterances[2].text = "Raport jest (na \(said)\(ending)"
+            let checker = ActionGuard(meeting: own)
+            let kept = try #require(
+                checker.check([
+                    proposal(description: "Plik \(said) czeka", links: [said] + others + [" \(said)\n"])
+                ]).kept.first)
+            #expect(kept.proposal.links == [said])
+            #expect(kept.proposal.description == "Plik \(said) czeka")
+            for other in others {
+                let changed = try #require(checker.check([proposal(description: "Plik \(other) czeka")]).kept.first)
+                #expect(changed.proposal.description == "Plik czeka", "\(other)")
+            }
+        }
+    }
+
+    /// A hidden character makes another text of a link: it is refused, not repaired.
+    @Test func aLinkWithAHiddenCharacterIsRefused() throws {
+        #expect(
+            try checked(proposal(links: ["https://firma.example/Raport\u{200B}?id=Ab1", "\u{2066}\(Self.ownLink)"]))
+                .links == [])
+        var own = meeting()
+        own.utterances[2].text = "Raport jest na https://firma.example/a\u{202E}b"
+        let result = ActionGuard(meeting: own).check([proposal(links: ["https://firma.example/ab"])])
+        #expect(result.kept.first?.proposal.links == [])
+    }
+
+    // MARK: Names to show
+
+    /// The labels of the meeting are shown too, and a label can be an address or a link.
+    @Test func aLabelThatIsAnAddressIsShownNowhere() throws {
+        for (contact, quote) in [
+            ("ola@tajne.pl", "ola@tajne.pl założy ticket"), ("www.tajne.pl/ola", "www.tajne.pl/ola założy ticket"),
+            ("ola małpa tajne kropka pl", "ola małpa tajne kropka pl założy ticket"),
+        ] {
+            for label in [contact, "Ola \(contact)"] {
+                for isUser in [false, true] {
+                    var labelled = meeting()
+                    labelled.speakers[isUser ? 0 : 1].label = label
+                    labelled.utterances[0].speaker = label
+                    labelled.utterances[0].speakerID = isUser ? "marta" : "ola"
+                    labelled.utterances.append(ActionTestFixtures.utterance(5, isUser ? "Ola" : "Marta", quote))
+                    // Nobody is known to have said this one: it has candidates.
+                    labelled.utterances.append(
+                        ActionGuard.Utterance(id: 6, speaker: label, text: "To ja wezmę raport", channel: .system))
+                    let result = ActionGuard(meeting: labelled).check(
+                        ["Wyślę raport do Anny Kowalskiej", quote, "To ja wezmę raport"].map {
+                            ActionGuard.Proposal(
+                                kind: .task, quote: $0, speaker: label, title: "Raport",
+                                assignee: ActionPerson(name: label), to: [ActionPerson(name: label)])
+                        })
+                    #expect(result.kept.count == 3)
+                    for kept in result.kept {
+                        let names =
+                            [kept.speaker.name, kept.proposal.speaker, kept.proposal.assignee?.name ?? "Ola"]
+                            + kept.speaker.candidates.map(\.name) + kept.proposal.to.map(\.name)
+                        for name in names {
+                            #expect(!name.contains("tajne") && !name.isEmpty, "\(name)")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Rule 8
@@ -211,6 +345,27 @@ import Testing
             let kept = try #require(result.kept.first).proposal
             #expect(!kept.title.contains("firma.example"))
             #expect(kept.links == [long])
+        }
+    }
+
+    /// An address or a link over its cap is refused whole: cut, it would be somebody else's.
+    @Test func anOversizedLinkOrAddressIsRefused() throws {
+        let path = "https://firma.example/"
+        func link(_ length: Int) -> String { path + String(repeating: "a", count: length - path.count) }
+        var said = meeting()
+        said.utterances.append(ActionTestFixtures.utterance(5, "Marta", "Plik jest na \(link(2_000))"))
+        said.utterances.append(ActionTestFixtures.utterance(6, "Marta", "Drugi jest na \(link(3_000))"))
+        let links = ActionGuard(meeting: said).check([proposal(links: [link(3_000), link(2_000), link(1_999)])])
+        #expect(links.kept.first?.proposal.links == [link(2_000)])
+        #expect(links.report.linkRemoved == 2)
+
+        func address(_ length: Int) -> String { String(repeating: "a", count: length - 14) + "@firma.example" }
+        for (length, isKept) in [(254, true), (255, false), (5_000, false)] {
+            let guest = ActionGuard.Guest(name: "Anna Kowalska", address: address(length))
+            let result = try checked(
+                proposal(to: [ActionPerson(name: "Anna Kowalska")], toEmails: [guest.address]), guests: [guest])
+            #expect(result.to == [ActionPerson(name: "Anna Kowalska", address: isKept ? guest.address : nil)])
+            #expect(result.toEmails == (isKept ? [guest.address] : []))
         }
     }
 
@@ -259,7 +414,9 @@ import Testing
         "Spotkanie @ 14:00 w biurze", "Wersja 17.4, m.in. poprawki itd. Potem reszta", "Kropka nad i, np. w tytule",
         "Firma ABC sp. z o.o. wysyła ofertę", "Zrobione.Potem reszta", "Adres: ul. Długa 5, Wrocław",
         "Notatka: plan na piątek (wersja 2)", "Linia 1\nLinia 2", "Emoji 👨‍👩‍👧 zostaje", "a/b i km/h oraz 1.5/2",
-        "Małpa w zoo. Pies w domu.", "Zadanie dla @Ola",
+        "Małpa w zoo. Pies w domu.", "Zadanie dla @Ola", "Zrobione. It works", "Gotowe.\nCo dalej?",
+        "Done.\nNo changes. At ten we meet. Us too", "Nowe narzędzie. AI pomoże. EU też", "Poprawki itd. co do reszty",
+        "Programy, np. app i net", "Spell it: a t, then d o t", "Plan a t shirt", "Litery a, t i d, o, t",
     ])
     func ordinaryTextIsUntouched(_ text: String) {
         #expect(ActionContacts.scrubbed(text).text == text)
@@ -268,14 +425,19 @@ import Testing
 
     @Test func linksOfALine() {
         func links(_ text: String) -> [String] { ActionContacts.webLinks(in: text) }
-        #expect(links("Jest na https://Firma.example/A(b)?c=D#e.") == ["https://Firma.example/A(b)?c=D#e"])
+        // The text as it stands, and without the punctuation that may be the sentence's. Both are exactly there.
         #expect(
-            links("(zobacz www.firma.example/a), albo firma.pl:8080/x") == ["www.firma.example/a", "firma.pl:8080/x"])
+            links("Jest na https://Firma.example/A(b)?c=D#e.") == [
+                "https://Firma.example/A(b)?c=D#e.", "https://Firma.example/A(b)?c=D#e",
+            ])
+        #expect(
+            links("(zobacz www.firma.example/a), albo firma.pl:8080/x") == [
+                "www.firma.example/a),", "www.firma.example/a)", "www.firma.example/a", "firma.pl:8080/x",
+            ])
         // An address, a link that carries one, another scheme and a spoken domain are not web links of the line.
         #expect(links("ola@firma.pl, https://firma.pl/?u=ola@firma.pl, https://firma.pl%40tajne.pl") == [])
         #expect(links("javascript:alert(1) file:///etc/x ftp://firma.pl/x firma kropka pl") == [])
-        #expect(ActionContacts.canonical("HTTPS://Firma.PL/Raport?X=Y") == "https://firma.pl/Raport?X=Y")
-        #expect(ActionContacts.canonical("Firma.PL/Raport") == "firma.pl/Raport")
+        #expect(links("https://firma.pl/" + String(repeating: ".", count: 50)).count == 1)
     }
 
     /// Random mixtures of the characters and words the rules look for: nothing stops the app, every field stays inside
@@ -301,6 +463,8 @@ import Testing
         for _ in 0..<40 {
             var fuzzed = meeting(guests: [ActionGuard.Guest(name: text(2), address: text(2)), anna])
             fuzzed.utterances += (5..<9).map { ActionTestFixtures.utterance($0, "Marta", text(40)) }
+            fuzzed.speakers[next(2)].label = text(4)
+            fuzzed.utterances[0].speaker = text(4)
             let line = fuzzed.utterances[5].text
             let proposals = (0..<4).map { _ in
                 ActionGuard.Proposal(
@@ -315,6 +479,9 @@ import Testing
             }
             for kept in ActionMerger.merge(ActionGuard(meeting: fuzzed).check(proposals).kept) {
                 let action = kept.proposal
+                for name in [kept.speaker.name] + kept.speaker.candidates.map(\.name) {
+                    #expect(!ActionContacts.isPresent(in: name), "\(name)")
+                }
                 for field in [action.title, action.description, action.condition ?? "", action.datePhrase ?? ""]
                     + action.to.map(\.name) + [action.assignee?.name ?? ""]
                 {
@@ -326,6 +493,18 @@ import Testing
                 #expect(action.task != 0 && action.task != -1)
             }
         }
+    }
+
+    /// The work grows with the text: every chain of endings and every overlapping place is read once. Read again from
+    /// each of its ends, a chain of this length takes minutes.
+    @Test(arguments: ["pl dot ", "małpa dot ", "a małpa b dot pl dot ", "pl. ", "a ", "x.pl,", "a t ", "d o t "])
+    func aLongChainIsReadOnce(_ piece: String) {
+        let text = String(repeating: piece, count: 120_000 / piece.count)
+        let elapsed = ContinuousClock().measure {
+            _ = ActionContacts.scrubbed(text)
+            _ = ActionContacts.webLinks(in: text)
+        }
+        #expect(elapsed < .seconds(20), "\(piece)")
     }
 
     /// Long runs of what the searches look for are read in time that grows with the text.

@@ -10,16 +10,25 @@ import LintelKit
 /// left empty for the user, never replaced by the model's guess:
 /// - `quote` must be one unbroken part of ONE utterance (case, diacritics and punctuation ignored), else the action is
 ///   dropped. The quote that is kept is the transcript's own text, and the speaker is that line's, never the model's
-///   claim. It is the evidence the card shows, so it is the one field an address said in the meeting may stand in.
+///   claim.
 /// - persons must be named in the transcript, in any grammatical case. An address comes only from the meeting's invite
 ///   (D1): the one guest whose full name is the person's, said in the meeting as one name. The model's own addresses
 ///   are never used, and no text field keeps one, however it is written (`ActionContacts`).
-/// - a link is kept only when it is, whole, a link of a line whose resolved speaker is the user (V5).
+/// - the assignee is the line's speaker, unless the quote itself gives the task to somebody (`ActionAssignment`).
+/// - a link is kept only when it is, whole and character for character, a link of one line whose resolved speaker is the
+///   user (V5). It is never shortened or rewritten.
 /// - the date and the time are computed from `datePhrase` and `timePhrase`, which must stand in the transcript. The
-///   model's date is never used; its time only tells 3:00 from 15:00 when the phrase leaves that open.
+///   model's date and time are never used: a phrase with two readings ("w przyszły wtorek", "o trzeciej") gives none.
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
 ///   the action, a description with one is emptied.
-/// - hidden and direction-changing characters are stripped and every field is capped (rule 8).
+/// - hidden and direction-changing characters are stripped and every field is capped (rule 8). An address or a link over
+///   its cap is refused whole, because half of one is another one.
+///
+/// Every returned text goes through the same address and link policy: titles, descriptions, conditions, source phrases
+/// and all names, also those that come from the meeting's own speaker labels. The one exception is the quote. It is the
+/// evidence the card shows, as it was said, so an address or a link said in the meeting may stand in it (card a4 of the
+/// accepted prototype); it is only stripped and capped. It is never a field and must never become part of what a
+/// connector gets (`ActionDraft` has no place for it).
 ///
 /// The report counts what each rule did. Nothing here logs or stores text.
 struct ActionGuard: Sendable {
@@ -85,7 +94,7 @@ struct ActionGuard: Sendable {
         var date: ActionDay?
         /// The words of the transcript that give the day.
         var datePhrase: String?
-        /// `HH:MM`.
+        /// The model's `HH:MM`; the guard computes its own from `timePhrase`.
         var time: String?
         /// The words of the transcript that give the time.
         var timePhrase: String?
@@ -142,31 +151,44 @@ struct ActionGuard: Sendable {
         var speaker: ActionSpeaker
         /// The quote's 1-based line.
         var utterance: Int
-        /// The quote's first word in that line, to order two promises of one line.
+        /// The quote's first word in that line, to order two promises of one line, and its number of words.
         var position = 0
+        var length = 1
         /// The store's id of the speaker, only when the speaker is certain (`self` or `other`).
         var ownerID: String?
         /// Fields given and refused, or ambiguous: an earlier mention must not fill them again (`ActionMerger`).
         var refused: Set<Field> = []
-        /// The assignee is a person the quote names, not the line's speaker by default.
+        /// The quote itself says who does it: it gives the task to the assignee, or its speaker takes it over ("wezmę
+        /// to sama"). `false` when the assignee is only the line's speaker by default.
         var isAssigneeNamed = false
     }
 
     /// A promise taken back, with its evidence. Only `withdrawal(kind:title:quote:)` makes one, so `ActionMerger` never
-    /// removes an action on a string the transcript does not have.
+    /// removes an action on a string the transcript does not have, or on one that takes nothing back.
     struct Withdrawal: Sendable, Equatable {
         let kind: ActionKind
         let title: String
         let ownerID: String
         let utterance: Int
         let position: Int
+        /// The folded words of the quote that takes it back.
+        private let evidence: [String]
 
-        fileprivate init(kind: ActionKind, title: String, ownerID: String, utterance: Int, position: Int) {
+        fileprivate init(
+            kind: ActionKind, title: String, ownerID: String, utterance: Int, position: Int, evidence: [String]
+        ) {
             self.kind = kind
             self.title = title
             self.ownerID = ownerID
             self.utterance = utterance
             self.position = position
+            self.evidence = evidence
+        }
+
+        /// The words are about this promise: they name what its title names, or they deny its own verb and say nothing
+        /// but "it" ("Nie wyślę jej").
+        func refers(to action: Guarded) -> Bool {
+            ActionAssignment.refers(evidence, toTitle: action.proposal.title, quote: action.proposal.quote)
         }
     }
 
@@ -179,6 +201,8 @@ struct ActionGuard: Sendable {
         static let phrase = 200
         static let condition = 300
         static let link = 2_000
+        /// The longest address a mail server accepts.
+        static let address = 254
         static let people = 20
         static let links = 20
     }
@@ -329,22 +353,26 @@ struct ActionGuard: Sendable {
         }
         let guarded = Guarded(
             proposal: action, speaker: speaker, utterance: line.utterance.id, position: quote.position,
-            ownerID: speaker.role == .unsure ? nil : line.speaker?.id, refused: refused,
+            length: quote.count, ownerID: speaker.role == .unsure ? nil : line.speaker?.id, refused: refused,
             isAssigneeNamed: assignee.isNamed)
         return (guarded, findings)
     }
 
-    /// A promise the meeting took back ("…jednak wyśle dział obsługi, nie ja"), when the quote is in the transcript and
-    /// its speaker is certain; `nil` otherwise, and the card stays for the user to dismiss. `title` is the title of the
-    /// promise.
+    /// A promise the meeting took back ("…jednak wyśle dział obsługi, nie ja"), when the quote is in the transcript, its
+    /// speaker is certain and its words do take something back; `nil` otherwise, and the card stays for the user to
+    /// dismiss. `title` is the title of the promise. Whether the words are later than a promise and about it is decided
+    /// for each promise (`ActionMerger`).
     func withdrawal(kind: ActionKind, title: String, quote: String) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
         guard !ActionText.fold(title).isEmpty, let match = matchQuote(quote) else { return nil }
         let line = material.lines[match.line]
-        guard speakerInfo(for: match).role != .unsure, let owner = line.speaker?.id else { return nil }
+        guard speakerInfo(for: match).role != .unsure, let owner = line.speaker?.id,
+            assignment(in: match).takesBack
+        else { return nil }
         return Withdrawal(
-            kind: kind, title: title, ownerID: owner, utterance: line.utterance.id, position: match.position)
+            kind: kind, title: title, ownerID: owner, utterance: line.utterance.id, position: match.position,
+            evidence: Array(line.folded.tokens[match.position..<match.position + match.count]))
     }
 
     // MARK: Text
@@ -360,18 +388,24 @@ struct ActionGuard: Sendable {
         let text = Self.stripped(raw, cap: cap)
         let scrubbed = ActionContacts.scrubbed(
             keepsLines ? text.trimmingCharacters(in: .whitespacesAndNewlines) : Self.oneLine(text),
-            keeping: Set(material.ownLinks.keys))
+            keeping: material.ownLinks)
         findings.append(contentsOf: Array(repeating: .emailRemoved, count: scrubbed.addresses))
         findings.append(contentsOf: Array(repeating: .linkRemoved, count: scrubbed.links))
         let result = Self.capped(scrubbed.text, cap)
         if result.unicodeScalars.count == scrubbed.text.unicodeScalars.count { return result }
         // The cut may have gone through the user's own link, and half of a link is another link.
-        return ActionContacts.scrubbed(result, keeping: Set(material.ownLinks.keys)).text
+        return ActionContacts.scrubbed(result, keeping: material.ownLinks).text
     }
 
-    /// A speaker's label as a name to show.
+    /// A name to show: one line, stripped and capped.
     private static func cleanName(_ raw: String) -> String {
         capped(oneLine(stripped(raw, cap: Caps.name)), Caps.name)
+    }
+
+    /// A speaker's label as a name to show, under the same policy as every other text: a label can be an address taken
+    /// from a calendar. Empty when nothing else is in it.
+    private static func displayName(_ label: String) -> String {
+        ActionContacts.scrubbed(cleanName(ActionContacts.scrubbed(stripped(label, cap: Caps.name)).text)).text
     }
 
     /// Without bidi and control characters. Only a few caps' worth of a huge text is read at all.
@@ -409,7 +443,8 @@ struct ActionGuard: Sendable {
         var position: Int
         var count: Int
         var text: String
-        /// The same words were said by another speaker too, so the line does not tell who promised.
+        /// The same words were said by another speaker too, or so often that not every place was looked at, so the line
+        /// does not tell who promised.
         var isSharedBySpeakers = false
     }
 
@@ -419,13 +454,13 @@ struct ActionGuard: Sendable {
             text = String(text.dropFirst(label.count + 1))
         }
         let words = ActionText.tokens(text)
-        let places = material.places(of: words)
+        let (places, isComplete) = material.places(of: words)
         guard let first = places.first else { return nil }
         let voice = material.lines[first.line].voice
         return QuoteMatch(
             line: first.line, position: first.position, count: words.count,
             text: material.text(line: first.line, words: first.position..<first.position + words.count),
-            isSharedBySpeakers: places.contains { material.lines[$0.line].voice != voice })
+            isSharedBySpeakers: !isComplete || places.contains { material.lines[$0.line].voice != voice })
     }
 
     /// A source phrase as the transcript says it, and where. The quote's own line comes first: the other lines count
@@ -433,7 +468,7 @@ struct ActionGuard: Sendable {
     private func saidPhrase(_ phrase: String?, cap: Int, line: Int) -> (text: String, places: [Place], count: Int)? {
         guard let phrase else { return nil }
         let words = ActionText.tokens(Self.stripped(phrase, cap: cap))
-        let all = material.places(of: words)
+        let all = material.places(of: words).places
         let own = all.filter { $0.line == line }
         let places = own.isEmpty ? all : own
         guard let first = places.first else { return nil }
@@ -520,13 +555,13 @@ struct ActionGuard: Sendable {
 
     // MARK: Links
 
-    /// V5: only a whole link of the user's own line, and it is that line's text that is kept.
+    /// V5: only a whole link of the user's own line, character for character, or nothing.
     private func links(_ proposed: [String], findings: inout [Finding]) -> [String] {
         var kept: [String] = []
         for link in proposed {
-            let text = Self.stripped(link, cap: Caps.link).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let own = material.ownLinks[ActionContacts.canonical(text)], kept.count < Caps.links {
-                if !kept.contains(own) { kept.append(own) }
+            let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+            if material.ownLinks.contains(text), kept.count < Caps.links {
+                if !kept.contains(text) { kept.append(text) }
             } else {
                 findings.append(.linkRemoved)
             }
@@ -579,60 +614,89 @@ struct ActionGuard: Sendable {
         return only
     }
 
-    /// Who does it (rule 4): the person the quote itself names, when that is the full name of exactly one participant;
-    /// else the line's speaker, and nobody when the speaker is not certain.
+    /// Who does it (rule 4): the person the quote gives the task to, when that is the full name of exactly one
+    /// participant; else the line's speaker, and nobody when the speaker is not certain. A person the quote only mentions
+    /// ("założę ticket dla Oli") does not get the task.
     private func assignee(
         _ proposed: ActionPerson?, kind: ActionKind, quote: QuoteMatch, speaker: ActionSpeaker
     ) -> (person: ActionPerson?, isNamed: Bool, isRefused: Bool) {
         let row = material.lines[quote.line].speaker
         var own: ActionPerson?
         if kind == .task, speaker.role != .unsure, let row {
-            let label = ActionContacts.scrubbed(speaker.name).text
+            let label = Self.displayName(material.lines[quote.line].utterance.speaker)
             if !label.isEmpty { own = person(named: label) }
             own?.speakerID = row.id
         }
-        guard let proposed, !Self.isBlank(proposed.name) else { return (own, false, proposed?.address != nil) }
+        let evidence = assignment(in: quote)
+        let takesOver = own != nil && evidence.speakerTakesOver
+        guard let proposed, !Self.isBlank(proposed.name) else { return (own, takesOver, proposed?.address != nil) }
         let words = ActionText.fullName(Self.stripped(proposed.name, cap: Caps.name))
-        if let row, Set(words) == Set(ActionText.fullName(row.label)), own != nil { return (own, false, false) }
-        guard names(words, in: quote) else { return (own, false, true) }
+        if let row, Set(words) == Set(ActionText.fullName(row.label)), own != nil { return (own, takesOver, false) }
+        let heard = heardNames(words, in: quote).filter { evidence.assigns(to: $0) }
+        guard !heard.isEmpty else { return (own, takesOver, true) }
+        /// Somebody else these words could name just as well ("Anna" is Ann's name in another case too).
+        func isShared(with names: [[String]]) -> Bool {
+            names.contains { name in
+                name.sorted() != words.sorted()
+                    && heard.contains {
+                        ActionText.couldName(Array(material.lines[quote.line].folded.tokens[$0]), name)
+                    }
+            }
+        }
+        let speakerNames = material.namedSpeakers.map { ActionText.fullName($0.label) }
         if let participant = Self.onlyMatch(words, in: material.namedSpeakers, name: { $0.label }) {
-            var person = person(named: Self.cleanName(participant.label))
+            let name = Self.displayName(participant.label)
+            guard !name.isEmpty, !isShared(with: speakerNames) else { return (own, takesOver, true) }
+            var person = person(named: name)
             person.speakerID = participant.id
             return (person, true, false)
         }
         // A guest of the invite who was never heard, unless the name could also be one of the speakers.
-        let couldBeSpeaker = material.namedSpeakers.contains {
-            !Set(words).isDisjoint(with: ActionText.fullName($0.label))
-        }
+        let couldBeSpeaker = speakerNames.contains { !Set(words).isDisjoint(with: $0) }
         if !couldBeSpeaker, let guest = Self.onlyMatch(words, in: meeting.inviteGuests, name: { $0.name }),
+            !isShared(with: speakerNames + meeting.inviteGuests.map { ActionText.fullName($0.name) }),
             let name = supportedName(guest.name)
         {
             return (person(named: name), true, false)
         }
-        return (own, false, true)
+        return (own, takesOver, true)
     }
 
-    /// The quote says this name, word by word in some grammatical case, and not only to call the person ("Marta, założę
-    /// ten ticket").
-    private func names(_ name: [String], in quote: QuoteMatch) -> Bool {
-        guard !name.isEmpty, name.count <= quote.count else { return false }
-        let line = material.lines[quote.line]
-        for start in quote.position...(quote.position + quote.count - name.count) {
-            let heard = line.folded.tokens[start..<start + name.count]
-            guard zip(heard, name).allSatisfy({ ActionText.isForm($0, of: $1) }) else { continue }
-            let opensClause = start == 0 || !material.gap(line: quote.line, before: start).allSatisfy(\.isWhitespace)
-            let isFollowedByComma = material.gap(line: quote.line, before: start + name.count).contains(",")
-            if opensClause, isFollowedByComma { continue }
-            return true
+    /// Where the quote says this name, word by word in some grammatical case.
+    private func heardNames(_ name: [String], in quote: QuoteMatch) -> [Range<Int>] {
+        guard !name.isEmpty, name.count <= quote.count else { return [] }
+        let tokens = material.lines[quote.line].folded.tokens
+        return (quote.position...(quote.position + quote.count - name.count)).compactMap { start in
+            let range = start..<start + name.count
+            return zip(tokens[range], name).allSatisfy { ActionText.isForm($0, of: $1) } ? range : nil
         }
-        return false
+    }
+
+    private func assignment(in quote: QuoteMatch) -> ActionAssignment {
+        let line = material.lines[quote.line]
+        // A few words around the quote are read too: "dam Oli" may go on with "znać".
+        let low = max(0, quote.position - 1)
+        let high = min(line.folded.tokens.count, quote.position + quote.count + 4)
+        return ActionAssignment(
+            words: Array(line.folded.tokens[low..<high]),
+            written: (low..<high).map { material.text(line: quote.line, words: $0..<$0 + 1).lowercased() },
+            breaks: (low..<high).map { index in
+                index == 0
+                    || material.gap(line: quote.line, before: index).contains {
+                        !$0.isWhitespace && !"'’-".contains($0)
+                    }
+            },
+            quote: quote.position - low..<quote.position - low + quote.count, offset: low,
+            isEnglish: material.isEnglish)
     }
 
     // MARK: Speaker role
 
     private func speakerInfo(for quote: QuoteMatch) -> ActionSpeaker {
         let line = material.lines[quote.line]
-        let name = Self.cleanName(line.utterance.speaker)
+        var name = Self.displayName(line.utterance.speaker)
+        // Nothing but an address was in the label: the generic labels of the meeting stay.
+        if name.isEmpty { name = line.speaker?.isSelf == true ? SpeakerLabels.me : SpeakerLabels.others }
         guard let speaker = line.speaker, !quote.isSharedBySpeakers else {
             let channel = line.speaker?.channel ?? line.utterance.channel
             return ActionSpeaker(name: name, role: .unsure, candidates: candidates(channel: channel))
@@ -653,14 +717,18 @@ struct ActionGuard: Sendable {
     /// "Who will do it?": always the user, then at most two named speakers of that channel.
     private func candidates(channel: AudioChannel?) -> [ActionSpeaker.Candidate] {
         let user = meeting.speakers.first(where: \.isSelf)
+        let userName = user.map { Self.displayName($0.label) } ?? ""
         var result = [
             ActionSpeaker.Candidate(
-                id: user?.id ?? Self.userCandidateID, name: user.map { Self.cleanName($0.label) } ?? SpeakerLabels.me,
-                isSelf: true)
+                id: user?.id ?? Self.userCandidateID, name: userName.isEmpty ? SpeakerLabels.me : userName, isSelf: true
+            )
         ]
         guard let channel else { return result }
-        for speaker in material.namedSpeakers.filter({ !$0.isSelf && $0.channel == channel }).prefix(2) {
-            result.append(ActionSpeaker.Candidate(id: speaker.id, name: Self.cleanName(speaker.label)))
+        for speaker in material.namedSpeakers where !speaker.isSelf && speaker.channel == channel {
+            let name = Self.displayName(speaker.label)
+            // A label that is nothing but an address is no name to choose.
+            if !name.isEmpty { result.append(ActionSpeaker.Candidate(id: speaker.id, name: name)) }
+            if result.count == 3 { break }
         }
         return result
     }
@@ -698,8 +766,8 @@ extension ActionGuard {
         let words: ActionText.Vocabulary
         let isEnglish: Bool
         let numbers: Set<Double>
-        /// Links of the user's own lines by their canonical form.
-        let ownLinks: [String: String]
+        /// The links of the user's own lines, exactly as they stand there.
+        let ownLinks: Set<String>
         /// Speakers whose label is a real name.
         let namedSpeakers: [Speaker]
         /// The address of a guest by the sorted words of the full name.
@@ -745,17 +813,27 @@ extension ActionGuard {
             numbers = lines.reduce(into: []) {
                 $0.formUnion(ActionText.saidNumbers($1.text, isEnglish: isEnglish))
             }
-            ownLinks = lines.reduce(into: [:]) { links, line in
-                guard line.speaker?.isSelf == true, line.text.contains(".") || line.text.contains("://") else { return }
-                for link in ActionContacts.webLinks(in: line.text) { links[ActionContacts.canonical(link)] = link }
+            ownLinks = lines.reduce(into: []) { links, line in
+                // The text as it is stored: a link with a hidden character in it is not the one without.
+                let text = line.utterance.text
+                guard line.speaker?.isSelf == true, text.contains(".") || text.contains("://") else { return }
+                for link in ActionContacts.webLinks(in: text) where link.unicodeScalars.count <= Caps.link {
+                    links.insert(link)
+                }
             }
-            namedSpeakers = meeting.speakers.filter { !NotesGuard.isGenericLabel($0.label) }
+            let namedSpeakers = meeting.speakers.filter { !NotesGuard.isGenericLabel($0.label) }
+            self.namedSpeakers = namedSpeakers
             let spoken = SpokenNames(wordIDs: wordIDs, occurrences: occurrences, lines: lines, labels: labelWords)
-            guestAddresses = Self.addresses(of: meeting.inviteGuests, spoken: spoken)
+            guestAddresses = Self.addresses(
+                of: meeting.inviteGuests, speakers: namedSpeakers.map { ActionText.fullName($0.label) }, spoken: spoken)
         }
 
-        /// D1: the address of each guest who can be meant by exactly one full name that was said.
-        private static func addresses(of guests: [Guest], spoken: SpokenNames) -> [[String]: String] {
+        /// D1: the address of each guest who can be meant by exactly one full name that was said. Every way the name was
+        /// said is held against all guests and speakers together: "Anna Lee" may be Anna Lee or a form of Ann Lee, so
+        /// with both of them in the meeting neither gets an address.
+        private static func addresses(
+            of guests: [Guest], speakers: [[String]], spoken: SpokenNames
+        ) -> [[String]: String] {
             var entries: [(words: [String], address: String)] = []
             for guest in guests {
                 let entry = (ActionText.fullName(guest.name), guest.address.trimmingCharacters(in: .whitespaces))
@@ -765,12 +843,16 @@ extension ActionGuard {
                 }
                 if !isKnown { entries.append(entry) }
             }
+            let names = Set(entries.map(\.words) + speakers)
             var result: [[String]: String] = [:]
-            for entry in entries where !entry.words.isEmpty && isPlainAddress(entry.address) {
+            // No name has this many words; a longer one is not compared word by word.
+            for entry in entries where (1...8).contains(entry.words.count) && isPlainAddress(entry.address) {
                 let wanted = Set(entry.words)
-                guard entries.count(where: { wanted.isSubset(of: $0.words) }) == 1, spoken.contains(entry.words) else {
-                    continue
-                }
+                guard entries.count(where: { wanted.isSubset(of: $0.words) }) == 1 else { continue }
+                let heard = spoken.forms(of: entry.words)
+                guard !heard.isEmpty || spoken.isLabel(entry.words) else { continue }
+                let others = names.filter { $0.sorted() != entry.words.sorted() }
+                if heard.contains(where: { words in others.contains { ActionText.couldName(words, $0) } }) { continue }
                 result[entry.words.sorted()] = entry.address
             }
             return result
@@ -781,26 +863,46 @@ extension ActionGuard {
             let parts = text.split(separator: "@", omittingEmptySubsequences: false)
             return parts.count == 2 && parts.allSatisfy { !$0.isEmpty } && !text.contains(where: \.isWhitespace)
                 && !text.contains(where: { ",;<>\"".contains($0) })
-                && MarkdownText.strippingBidiAndControls(text) == text
+                && text.unicodeScalars.count <= Caps.address && MarkdownText.strippingBidiAndControls(text) == text
         }
 
-        /// The places where these words stand next to each other, in order. At most `limit`.
-        func places(of words: [String], limit: Int = 1_000) -> [Place] {
+        /// The most places one search returns, and the most it looks at.
+        private static let placeLimit = 1_000
+        private static let searchLimit = 5_000
+
+        /// The places where these words stand next to each other, in order, in the whole meeting or in one line.
+        /// `isComplete` is `false` when a limit stopped the search: then the places prove nothing about the others.
+        func places(of words: [String], inLine only: Int? = nil) -> (places: [Place], isComplete: Bool) {
             let ids = words.compactMap { wordIDs[$0] }
             guard !ids.isEmpty, ids.count == words.count,
                 let rarest = ids.indices.min(by: { occurrences[ids[$0]].count < occurrences[ids[$1]].count })
-            else { return [] }
+            else { return ([], true) }
+            let all = occurrences[ids[rarest]]
+            let range = only.map { line in
+                Self.firstIndex(in: all, ofLine: line)..<Self.firstIndex(in: all, ofLine: line + 1)
+            }
             var result: [Place] = []
-            for place in occurrences[ids[rarest]] {
+            for (seen, place) in all[range ?? all.indices].enumerated() {
+                if seen == Self.searchLimit || result.count == Self.placeLimit { return (result, false) }
                 let start = place.position - rarest
                 let line = lines[place.line].ids
                 guard start >= 0, start + ids.count <= line.count,
                     ids.indices.allSatisfy({ line[start + $0] == ids[$0] })
                 else { continue }
                 result.append(Place(line: place.line, position: start))
-                if result.count == limit { break }
             }
-            return result
+            return (result, true)
+        }
+
+        /// The places are in the order of the lines.
+        private static func firstIndex(in places: [Place], ofLine line: Int) -> Int {
+            var low = 0
+            var high = places.count
+            while low < high {
+                let middle = (low + high) / 2
+                if places[middle].line < line { low = middle + 1 } else { high = middle }
+            }
+            return low
         }
 
         /// The line's own text of these words.
@@ -843,22 +945,377 @@ extension ActionGuard {
             byInitial = Dictionary(grouping: wordIDs.keys) { $0.first ?? " " }
         }
 
-        /// "Anna Kowalska" was said ("Annie Kowalskiej", "Kowalska Anna"), or is a speaker's label.
-        func contains(_ name: [String]) -> Bool {
-            [name, Array(name.reversed())].contains { order in
-                if labels.contains(where: { ActionText.fullName($0.joined(separator: " ")) == order }) { return true }
+        /// The name is a speaker's label.
+        func isLabel(_ name: [String]) -> Bool {
+            labels.contains { label in
+                let words = ActionText.fullName(label.joined(separator: " "))
+                return words == name || words == name.reversed()
+            }
+        }
+
+        /// The different ways "Anna Kowalska" was said as one name: "Annie Kowalskiej", "Kowalska Anna".
+        func forms(of name: [String]) -> Set<[String]> {
+            var result: Set<[String]> = []
+            for order in [name, Array(name.reversed())] {
                 let forms = order.map { part in
                     Set((part.first.flatMap { byInitial[$0] } ?? []).filter { ActionText.isForm($0, of: part) })
                 }
-                return (forms.first ?? []).contains { first in
-                    guard let id = wordIDs[first] else { return false }
-                    return occurrences[id].contains { place in
+                for first in forms.first ?? [] {
+                    for place in wordIDs[first].map({ occurrences[$0] }) ?? [] {
                         let words = lines[place.line].folded.tokens
-                        guard place.position + forms.count <= words.count else { return false }
-                        return forms.indices.allSatisfy { forms[$0].contains(words[place.position + $0]) }
+                        guard place.position + forms.count <= words.count,
+                            forms.indices.allSatisfy({ forms[$0].contains(words[place.position + $0]) })
+                        else { continue }
+                        result.insert(Array(words[place.position..<place.position + forms.count]))
                     }
                 }
             }
+            return result
         }
     }
+}
+
+// MARK: - Assignment
+
+/// What a quote says about who does the task (spec rule 4, line 710), and whether it takes a promise back (rule 7). It
+/// knows a closed list of Polish and English verbs, so it misses forms rather than inventing one: what it does not
+/// recognise leaves the task with the line's speaker, and a promise on its card.
+struct ActionAssignment {
+    /// Folded words: those of the quote and a few around it.
+    let words: [String]
+    /// The same words in lower case as they stand in the transcript: "wyślę" (I) and "wyśle" (he or she) fold alike.
+    let written: [String]
+    /// Punctuation, or the beginning of the line, stands before the word.
+    let breaks: [Bool]
+    /// The quote among `words`.
+    let quote: Range<Int>
+    /// The place of the first word in its line.
+    let offset: Int
+    let isEnglish: Bool
+
+    // MARK: Who does it
+
+    /// The quote gives the task to the person named at these words of the line: "przypiszę Oli", "give it to Leo", "Ola
+    /// założy ticket", "Ola, możesz założyć ticket?". Being mentioned ("ticket dla Oli", "for Leo") is not enough, and a
+    /// promise of the speaker's own ("założę ticket, Ola o to prosiła") keeps the task with the speaker.
+    func assigns(to lineWords: Range<Int>) -> Bool {
+        let name = lineWords.lowerBound - offset..<lineWords.upperBound - offset
+        guard name.lowerBound >= quote.lowerBound, name.upperBound <= quote.upperBound else { return false }
+        if isGiven(to: name) { return true }
+        return !speakerPromises && (isSubject(name) || isAsked(name))
+    }
+
+    /// The speaker takes the task over, in words that say so: "wezmę to", "założę go sama", "I'll take it", "assign it to
+    /// me". An ordinary promise ("założę ticket jutro") does not say that it changes who does the task.
+    var speakerTakesOver: Bool {
+        quote.contains { index in
+            if let verb = promise(at: index) {
+                if !isEnglish, quote.contains(where: { ["sam", "sama", "samodzielnie"].contains(words[$0]) }) {
+                    return true
+                }
+                if quote.contains(where: { words[$0] == "myself" }) { return true }
+                return takes(at: verb)
+            }
+            guard Self.giveVerbs.contains(words[index]) || Self.isAssignVerb(words[index]), !isDenied(index) else {
+                return false
+            }
+            return (index + 1..<min(index + 6, quote.upperBound)).contains { next in
+                ["mi", "mnie", "sobie", "siebie", "me", "myself"].contains(words[next])
+                    && !breaks[index + 1...next].contains(true)
+            }
+        }
+    }
+
+    /// A verb of taking a task, with the task as its object: "wezmę to", "I'll take that one", not "I'll take a look".
+    private func takes(at verb: Int) -> Bool {
+        let next = word(verb + 1)
+        if ["wezme", "biore", "przejme", "przejmuje", "zajme", "zajmuje", "ogarne", "ogarniam"].contains(words[verb]) {
+            return !["udzial", "urlop", "wolne", "pod", "ze", "sobie"].contains(next)
+        }
+        guard ["take", "do", "handle", "own", "keep"].contains(words[verb]) else { return false }
+        return ["it", "this", "that", "the", "over", "on"].contains(next) && word(verb + 2) != "back"
+            || next == "care" && word(verb + 2) == "of"
+    }
+
+    private func word(_ index: Int) -> String { words.indices.contains(index) ? words[index] : "" }
+
+    /// "Nie przypiszę", "won't assign", "do not give".
+    private func isDenied(_ index: Int) -> Bool {
+        (max(0, index - 2)..<index).contains {
+            ["nie", "not"].contains(words[$0]) || (words[$0] == "t" && $0 > 0 && !breaks[$0])
+        }
+    }
+
+    // MARK: Promises
+
+    /// The speaker promises something in the first person.
+    private var speakerPromises: Bool { quote.contains { promise(at: $0) != nil } }
+
+    /// The verb of a first-person promise that starts here ("założę", "I'll file", "let me check"), unless it is denied.
+    private func promise(at index: Int) -> Int? {
+        if Self.isTaskVerb(words[index]) || ["bede"].contains(words[index]) {
+            let form = written[index]
+            let isFirstPerson = form.hasSuffix("ę") || (form.hasSuffix("am") && !form.hasSuffix("łam"))
+            return isFirstPerson && !isDenied(index) ? index : nil
+        }
+        var verb: Int
+        if words[index] == "i", ["ll", "will", "shall", "can"].contains(word(index + 1)) {
+            verb = index + 2
+        } else if words[index] == "let", word(index + 1) == "me" {
+            verb = index + 2
+        } else if words[index] == "i", ["m", "am"].contains(word(index + 1)), word(index + 2) == "going" {
+            verb = index + 4
+        } else {
+            return nil
+        }
+        while ["just", "probably", "actually", "then", "also", "have", "to", "definitely"].contains(word(verb)) {
+            verb += 1
+        }
+        guard quote.contains(verb), words[verb] != "not" else { return nil }
+        return verb
+    }
+
+    // MARK: Forms of assignment
+
+    /// Before a name these make it something other than the person who gets the task.
+    private static let prepositions: Set<String> = [
+        "dla", "for", "z", "ze", "od", "do", "u", "o", "na", "po", "przez", "przed", "w", "we", "with", "from", "about",
+        "by", "of", "to", "przy", "bez", "jak", "niz", "than", "like", "via", "at", "on",
+    ]
+    private static let giveVerbs: Set<String> = [
+        "dam", "daje", "damy", "dajemy", "dac", "daj", "dajmy", "dajcie", "oddam", "oddaje", "oddac", "oddaj",
+        "przekaze",
+        "przekazuje", "przekazac", "przekaz", "give", "giving", "hand", "handing", "pass", "passing", "delegate",
+    ]
+    /// The task as the thing that is given.
+    private static let objects: Set<String> = [
+        "go", "to", "ja", "je", "ten", "te", "it", "this", "that", "them", "one",
+    ]
+    private static func isTaskNoun(_ word: String) -> Bool {
+        ["ticket", "zadani", "task", "zgloszeni", "temat", "spraw", "blad", "issue", "bug", "job"].contains {
+            word.hasPrefix($0)
+        }
+    }
+    private static func isAssignVerb(_ word: String) -> Bool {
+        ["przypis", "przypisz", "przydziel", "powierz", "zlec", "assign"].contains { word.hasPrefix($0) }
+    }
+    /// What may follow the name in "dam Oli, …" without being the thing that is given ("dam Oli znać", "give Leo access").
+    private static let connectors: Set<String> = [
+        "bo", "i", "a", "oraz", "albo", "lub", "zeby", "do", "na", "w", "od", "jutro", "dzis", "dzisiaj", "pojutrze",
+        "skoro", "jak", "ze", "z", "termin", "po", "przed", "ale", "and", "because", "so", "on", "until", "tomorrow",
+        "today", "as", "since", "next", "with", "but", "by", "then", "or",
+    ]
+
+    /// "Przypiszę Oli", "daję go Kubie", "ticket na eksport dam Uli", "give it to Leo", "assign Leo".
+    private func isGiven(to name: Range<Int>) -> Bool {
+        let before = word(name.lowerBound - 1)
+        // "Leo's ticket" is a ticket, not Leo.
+        if word(name.upperBound) == "s", !breaks[name.upperBound],
+            !["going", "got"].contains(word(name.upperBound + 1))
+        {
+            return false
+        }
+        var verb = name.lowerBound - 1
+        while verb >= quote.lowerBound, name.lowerBound - verb <= 8, !breaks[verb + 1] {
+            defer { verb -= 1 }
+            let isAssign = Self.isAssignVerb(words[verb])
+            guard isAssign || Self.giveVerbs.contains(words[verb]) else { continue }
+            if isDenied(verb) { return false }
+            let isNext = verb == name.lowerBound - 1
+            let between = words[(verb + 1)..<name.lowerBound]
+            if isAssign { return isNext || ["to", "do", "na"].contains(before) || !Self.prepositions.contains(before) }
+            let isPolish = !["give", "giving", "hand", "handing", "pass", "passing", "delegate"].contains(words[verb])
+            let followed = word(name.upperBound)
+            let gives: Bool
+            if isPolish {
+                // "To" is "it" here: "dam to Oli".
+                guard before == "to" || !Self.prepositions.contains(before) else { return false }
+                var clause = verb
+                while clause > quote.lowerBound, !breaks[clause] { clause -= 1 }
+                gives =
+                    between.contains { Self.objects.contains($0) } || Self.isTaskNoun(followed)
+                    || words[clause..<name.lowerBound].contains(where: Self.isTaskNoun)
+                    || verb > clause && Self.objects.contains(words[verb - 1])
+            } else if before == "to" {
+                let object = between.dropLast().filter { $0 != "over" }
+                gives =
+                    object.contains(where: Self.isTaskNoun)
+                    || (object.last.map(Self.objects.contains) == true && object.count <= 2)
+            } else {
+                return isNext && (Self.objects.contains(followed) || Self.isTaskNoun(word(name.upperBound + 1)))
+            }
+            return gives
+                && (name.upperBound >= words.count || breaks[name.upperBound] || Self.connectors.contains(followed)
+                    || Self.isTaskNoun(followed))
+        }
+        return false
+    }
+
+    /// The name is who will do it: "Ola założy ticket", "niech Ola to zrobi", "Leo will file it", "Leo is going to fix it".
+    private func isSubject(_ name: Range<Int>) -> Bool {
+        let before = word(name.lowerBound - 1)
+        if !breaks[name.lowerBound], Self.prepositions.contains(before) { return false }
+        let fillers: Set<String> = [
+            "sie", "to", "go", "ja", "je", "tym", "tam", "tu", "juz", "nam", "mi", "ci", "tez", "wam", "im", "mu",
+            "jej",
+            "ten", "jutro", "dzis", "potem", "also", "just", "then", "probably",
+        ]
+        var next = name.upperBound
+        while next < quote.upperBound, next - name.upperBound < 4, !breaks[next] {
+            defer { next += 1 }
+            let current = words[next]
+            if current == "nie" || current == "not" { return false }
+            if Self.isTaskVerb(current) { return isThirdPerson(written[next]) || isSecondPerson(current) }
+            if ["ma", "musi", "powinien", "powinna", "moze", "bedzie"].contains(current) {
+                return (next + 1..<min(next + 4, quote.upperBound)).contains {
+                    Self.isTaskVerb(words[$0]) && words[$0].hasSuffix("c")
+                } && !words[next..<min(next + 3, quote.upperBound)].contains("nie")
+            }
+            let isModal =
+                ["will", "ll", "shall", "should", "must", "can"].contains(current)
+                || (["is", "s"].contains(current) && word(next + 1) == "going")
+                || (["has", "needs"].contains(current) && word(next + 1) == "to")
+            if isModal {
+                return (next + 1..<min(next + 5, quote.upperBound)).contains { Self.englishVerbs.contains(words[$0]) }
+                    && !words[next..<min(next + 4, quote.upperBound)].contains("not")
+            }
+            if ["let", "have"].contains(before) { return Self.englishVerbs.contains(current) }
+            if !fillers.contains(current) { return false }
+        }
+        return false
+    }
+
+    /// The name is called, and the same sentence asks: "Ola, możesz założyć ticket?", "Could you file it, Leo?".
+    private func isAsked(_ name: Range<Int>) -> Bool {
+        guard breaks[name.lowerBound], name.upperBound >= words.count || breaks[name.upperBound] else { return false }
+        return quote.contains { index in
+            guard !name.contains(index), !isDenied(index) else { return false }
+            let current = words[index]
+            if isSecondPerson(current) || ["mozesz", "moglbys", "moglabys"].contains(current) { return true }
+            if Self.imperatives.contains(current) { return !written[index].hasSuffix("ę") }
+            if ["could", "can", "would", "will"].contains(current) { return word(index + 1) == "you" }
+            if current == "please" { return Self.englishVerbs.contains(word(index + 1)) }
+            return index == name.upperBound && Self.englishVerbs.contains(current)
+        }
+    }
+
+    /// "Założy", "zrobi", "wyśle", "zakłada": not "założę", and not the past "założyła".
+    private func isThirdPerson(_ form: String) -> Bool {
+        ["y", "i", "e", "a"].contains { form.hasSuffix($0) } && !form.hasSuffix("ła") && !form.hasSuffix("li")
+            && !form.hasSuffix("ły")
+    }
+
+    private func isSecondPerson(_ word: String) -> Bool {
+        Self.isTaskVerb(word) && word.hasSuffix("sz") && !Self.imperatives.contains(word)
+    }
+
+    /// The stems of the verbs a task is promised with.
+    private static func isTaskVerb(_ word: String) -> Bool { verbStem(word) != nil }
+
+    private static func verbStem(_ word: String) -> String? {
+        guard word.count >= 4 else { return nil }
+        return verbStems.first { word.hasPrefix($0) }
+    }
+
+    private static let verbStems = [
+        "zaloz", "zaklada", "zrob", "robi", "wysl", "wysyl", "przesl", "rozesl", "napisz", "napisa", "opisz", "opisa",
+        "przygotuj", "przygotow", "popraw", "wpisz", "wpisa", "wpisuj", "dopisz", "dopisa", "utworz", "stworz",
+        "zglosz",
+        "zglosi", "zglasz", "sprawdz", "uzupeln", "zajm", "wezm", "wezmi", "biore", "bierz", "przejm", "dodam", "dodaj",
+        "doda", "napraw", "umowi", "umawia", "dokoncz", "ogarn", "przejrz", "przetestuj", "wdroz", "zadzwon", "zaprosz",
+        "zapros", "zarezerwuj", "zaplanuj", "ustaw", "ustal", "zorganizuj", "poprosz", "zmieni", "usun", "odnow",
+    ]
+    private static let imperatives: Set<String> = [
+        "zaloz", "zrob", "wyslij", "przeslij", "napisz", "opisz", "przygotuj", "popraw", "wpisz", "dopisz", "utworz",
+        "stworz", "zglos", "sprawdz", "uzupelnij", "zajmij", "wez", "przejmij", "dodaj", "napraw", "umow", "dokoncz",
+        "ogarnij", "przejrzyj", "przetestuj", "wdroz", "zadzwon", "zapros", "zarezerwuj", "zaplanuj", "ustaw", "prosze",
+    ]
+    private static let englishVerbs: Set<String> = [
+        "file", "open", "create", "take", "handle", "do", "write", "send", "make", "fix", "own", "add", "check",
+        "prepare",
+        "look", "set", "review", "update", "draft", "raise", "log", "pick", "follow", "finish", "schedule", "book",
+        "call",
+        "invite", "share", "email", "investigate", "put",
+    ]
+
+    // MARK: Taking back
+
+    /// The words deny the speaker's own promise ("nie wyślę", "I won't send"), give it to somebody else ("jednak wyśle
+    /// dział obsługi", "nie ja") or cancel it. Not when they promise something at the same time: "nie dziś, wyślę jutro"
+    /// moves a promise.
+    var takesBack: Bool {
+        let cancels = quote.contains { index in
+            !isDenied(index)
+                && ([
+                    "skresl", "wykresl", "anuluj", "odwoluj", "odwolam", "rezygnuj", "odpuszcz", "wycofuj", "zapomnij",
+                ]
+                .contains { words[index].hasPrefix($0) }
+                    || ["cancel", "scrap", "drop", "forget"].contains(words[index]))
+        }
+        if cancels { return true }
+        if speakerPromises { return false }
+        return quote.contains { index in
+            let next = word(index + 1)
+            switch words[index] {
+            case "nie":
+                if next == "ja" { return quote.contains(index + 1) }
+                // "Nie wyślę", "nie będę tego wysyłać", "nie dam rady", "nie mogę".
+                return (index + 1..<min(index + 3, quote.upperBound)).contains { verb in
+                    let isOwn = written[verb].hasSuffix("ę") || written[verb].hasSuffix("am")
+                    return isOwn && !written[verb].hasSuffix("łam")
+                        && (Self.isTaskVerb(words[verb]) || ["bede", "moge", "dam"].contains(words[verb]))
+                }
+            case "jednak":
+                return (index + 1..<quote.upperBound).contains {
+                    Self.isTaskVerb(words[$0]) && isThirdPerson(written[$0])
+                }
+            case "won", "can":
+                return next == "t" && index > quote.lowerBound && words[index - 1] == "i"
+            case "cannot":
+                return index > quote.lowerBound && words[index - 1] == "i"
+            case "not":
+                let before = index > quote.lowerBound ? words[index - 1] : ""
+                return next == "me" || (next == "going" && ["m", "am"].contains(before))
+                    || (before == "will" && index > quote.lowerBound + 1 && words[index - 2] == "i")
+            default:
+                return false
+            }
+        }
+    }
+
+    /// The words that take a promise back are about this one: they share a word of its title that tells it from others;
+    /// or they say only "it" and deny the verb of its own quote.
+    static func refers(_ evidence: [String], toTitle title: String, quote: String) -> Bool {
+        let subjects = ActionText.tokens(title).filter {
+            $0.count > 2 && !ActionText.stopWords.contains($0) && !isTaskNoun($0) && !isTaskVerb($0)
+                && !generalWords.contains($0) && !englishVerbs.contains($0)
+        }
+        func isSame(_ first: String, _ second: String) -> Bool {
+            first == second || NotesText.wordsMatch(first, second) || NotesText.sharesStem(first, second)
+        }
+        if subjects.contains(where: { subject in evidence.contains { isSame($0, subject) } }) { return true }
+        let promised = ActionText.tokens(quote)
+        func isSharedVerb(_ word: String) -> Bool {
+            if let stem = verbStem(word) { return promised.contains { verbStem($0) == stem } }
+            return englishVerbs.contains(word) && promised.contains(word)
+        }
+        return evidence.contains(where: isSharedVerb) && evidence.contains(where: pronouns.contains)
+            && evidence.allSatisfy { isSharedVerb($0) || pronouns.contains($0) || smallWords.contains($0) }
+    }
+
+    /// Words of a title that say the kind of the action, not what it is about.
+    private static let generalWords: Set<String> = [
+        "mail", "maila", "mailem", "email", "wiadomosc", "wiadomosci", "spotkanie", "spotkania", "meeting", "event",
+        "kalendarz", "kalendarza", "nowy", "nowa", "nowe", "new", "for", "with", "about", "from", "dla", "przez",
+        "oraz",
+    ]
+    private static let pronouns: Set<String> = [
+        "go", "je", "jej", "to", "tego", "ten", "te", "tym", "niej", "nim", "ich", "it", "that", "this", "them", "ja",
+    ]
+    private static let smallWords: Set<String> = [
+        "a", "i", "no", "nie", "jednak", "tak", "dobra", "dobrze", "ok", "okej", "wiec", "jako", "ze", "juz", "w",
+        "takim", "razie", "niestety", "sam", "sama", "chyba", "raczej", "u", "siebie", "bede", "moge", "ll", "won", "t",
+        "can", "cannot", "will", "not", "sorry", "well", "then", "so", "m", "am", "going", "actually", "after", "all",
+        "na", "pewno", "teraz",
+    ]
 }

@@ -201,6 +201,20 @@ enum ActionText {
         return NotesText.namesMatch(name, heard)
     }
 
+    /// The words that were heard can be said for this person: each one is a form of a different word of the name.
+    static func couldName(_ heard: [String], _ name: [String]) -> Bool {
+        guard let first = heard.first else { return true }
+        guard heard.count <= name.count else { return false }
+        // No name is this long: such a list of words is compared loosely, not in every order.
+        if name.count > 8 { return heard.allSatisfy { word in name.contains { isForm(word, of: $0) } } }
+        return name.indices.contains { index in
+            guard isForm(first, of: name[index]) else { return false }
+            var rest = name
+            rest.remove(at: index)
+            return couldName(Array(heard.dropFirst()), rest)
+        }
+    }
+
     /// Distinct words that can be asked for a prefix without scanning them all.
     struct Vocabulary: Sendable {
         private let words: Set<String>
@@ -493,10 +507,18 @@ enum ActionText {
 
 /// Finds email addresses and links in a text a model wrote, however they are written, and takes them out (spec
 /// "Detection guard" rule 3, D1 and V5): literal, with spaces or brackets around the sign, percent or HTML encoded,
-/// spoken ("ola małpa firma kropka pl"), spelled letter by letter, with hidden or lookalike characters.
+/// spoken in English or Polish ("ola małpa firma kropka pl", "ola at firma dot com"), with the words of the signs
+/// spelled letter by letter ("a t", "d o t", "k r o p k a"), with hidden or lookalike characters, in any case, and with
+/// a line break at the dot.
 ///
 /// It errs on the side of taking out too much: a removed word is typed back on the card, a leaked address is not
-/// taken back. What it cannot see: an address with neither its sign nor its dot ("ola firma pl").
+/// taken back. Known limits, which stay in the text:
+/// - neither the sign nor the dot is there: "ola firma pl";
+/// - other words for the signs: "ola przy firma punkt pl", "ola monkey firma period com", or the names of the letters:
+///   "de o te com";
+/// - everything in one word: "olaatfirmadotcom";
+/// - a domain ending that is also a common word, after a dot and a space or line break: "firma. It", "firma.\nto";
+/// - a spoken dot before an ending that `spokenDomains` does not have: "firma kropka to".
 enum ActionContacts {
     struct Scrubbed: Equatable, Sendable {
         var text: String
@@ -504,8 +526,8 @@ enum ActionContacts {
         var links = 0
     }
 
-    /// The text without any address, and without any link that is not, whole and letter for letter, one of `links`
-    /// (`canonical` forms).
+    /// The text without any address, and without any link that is not, whole and character for character, one of
+    /// `links` (`webLinks`). A link that stays is not changed.
     static func scrubbed(_ text: String, keeping links: Set<String> = []) -> Scrubbed {
         var result = Scrubbed(text: text)
         // Removing one can bring the pieces of another together, so the text is read again until nothing is found.
@@ -513,7 +535,7 @@ enum ActionContacts {
             let reading = Reading(result.text)
             var found = reading.addresses()
             if found.isEmpty {
-                found = reading.links().filter { !links.contains(canonical($0.text)) }.map(\.range)
+                found = reading.links().filter { !$0.spellings.contains(where: links.contains) }.map(\.range)
                 if found.isEmpty { return result }
                 result.links += found.count
             } else {
@@ -531,44 +553,71 @@ enum ActionContacts {
         return !reading.addresses().isEmpty || !reading.links().isEmpty
     }
 
-    /// The web links a transcript line says literally, as written there. One that carries an address is not a link.
+    /// The web links a transcript line says literally, exactly as written there: the whole run of characters, and that
+    /// run without the punctuation that may belong to the sentence ("…/Raport." and "…/Raport"). Nothing else is cut
+    /// off, so "…/Report_" never gives "…/Report". A link that carries an address or a hidden character is left out.
     static func webLinks(in text: String) -> [String] {
         let reading = Reading(text)
-        let rest = reading.addresses().isEmpty ? reading : Reading(reading.removing(reading.addresses()))
-        return rest.links().compactMap { link in
-            guard !link.isSpoken else { return nil }
-            let lower = link.text.lowercased()
+        let links = reading.links()
+        guard !links.isEmpty else { return [] }
+        var isAddress = [Bool](repeating: false, count: text.unicodeScalars.count)
+        for index in reading.addresses().joined() { isAddress[index] = true }
+        return links.flatMap { link -> [String] in
+            guard let whole = link.spellings.first, !isAddress[link.range].contains(true) else { return [] }
+            let lower = whole.lowercased()
             let hasOtherScheme = lower.contains(":") && !lower.hasPrefix("http://") && !lower.hasPrefix("https://")
             // "firma.pl:8080/x" has a colon and no scheme.
-            if hasOtherScheme, lower.contains("://") || !lower.prefix(while: { $0 != ":" }).contains(".") { return nil }
-            return link.text
+            if hasOtherScheme, lower.contains("://") || !lower.prefix(while: { $0 != ":" }).contains(".") { return [] }
+            return link.spellings.filter { !$0.unicodeScalars.contains(where: Reading.isHidden) }
         }
-    }
-
-    /// The form two links are compared in: the scheme and the host ignore case, everything after them does not.
-    static func canonical(_ link: String) -> String {
-        let scheme = link.range(of: "://").map { link[..<$0.upperBound] } ?? ""
-        let rest = link.dropFirst(scheme.count)
-        let host = rest.prefix { !"/?#\\".contains($0) }
-        return scheme.lowercased() + host.lowercased() + rest.dropFirst(host.count)
     }
 
     // MARK: Words
 
-    /// The top-level domains a spoken or spaced-out domain may end with. A literal `name.xx` needs no list.
+    /// The top-level domains a spoken or spaced-out domain may end with.
     private static let spokenDomains: Set<String> = [
         "pl", "com", "org", "net", "eu", "io", "de", "uk", "co", "ai", "dev", "info", "app", "gov", "edu", "biz", "cz",
         "sk", "fr", "es", "it", "us", "ua", "ch", "at", "nl", "be", "se", "no", "example", "online", "cloud", "shop",
-        "store", "tech", "xyz", "site",
+        "store", "tech", "xyz", "site", "ru", "lt", "lv", "ee", "hu", "ro", "bg", "hr", "dk", "fi", "pt", "tr", "jp",
+        "cn", "au", "nz", "ca", "br", "ie", "gr", "tv", "me", "cc", "ly", "gg",
     ]
     /// The ones that end an address even when nobody said the dot.
     private static let bareDomains: Set<String> = ["pl", "com", "org", "net", "eu", "io"]
+    /// Endings that are no word, so they end a domain also after a dot and a space or line break, in any case.
+    private static let splitDomains: Set<String> = ["pl", "com", "org", "biz", "gov", "edu", "xyz"]
+    /// Endings that are also words: after a dot and a space they are the next sentence.
+    private static let wordDomains: Set<String> = [
+        "at", "it", "be", "no", "us", "es", "co", "de", "se", "me", "ca", "ie",
+    ]
+    /// Their full stop ends no sentence and no domain: "np. app".
+    private static let abbreviations: Set<String> = [
+        "np", "itd", "itp", "tj", "tzn", "tzw", "ul", "al", "nr", "str", "tel", "godz", "ok", "dr", "mgr", "inz",
+        "prof",
+        "etc", "eg", "ie", "vs", "mr", "mrs", "ms", "st", "no", "wg", "ds",
+    ]
     /// After a bare "at" only these: "at the net" is ordinary English.
     private static let certainDomains: Set<String> = ["pl", "com"]
-    /// Longer endings written with a capital after a missing space would be one ("firma.Online").
+    /// Longer endings that are domains also when written with a capital ("firma.Online").
     private static let longDomains: Set<String> = [
         "com", "org", "net", "info", "app", "dev", "gov", "edu", "biz", "example", "online", "cloud", "shop", "store",
         "tech", "xyz", "site", "page", "link", "click", "live", "email", "zip", "mov",
+    ]
+    /// The country domains, for the same: "firma.Pl" is a domain, "Zrobione.Potem" a missing space.
+    private static let countryDomains: Set<String> = [
+        "ac", "ad", "ae", "af", "ag", "ai", "al", "am", "ao", "aq", "ar", "as", "at", "au", "aw", "ax", "az", "ba",
+        "bb", "bd", "be", "bf", "bg", "bh", "bi", "bj", "bm", "bn", "bo", "br", "bs", "bt", "bw", "by", "bz", "ca",
+        "cc", "cd", "cf", "cg", "ch", "ci", "ck", "cl", "cm", "cn", "co", "cr", "cu", "cv", "cw", "cx", "cy", "cz",
+        "de", "dj", "dk", "dm", "do", "dz", "ec", "ee", "eg", "er", "es", "et", "eu", "fi", "fj", "fk", "fm", "fo",
+        "fr", "ga", "gb", "gd", "ge", "gf", "gg", "gh", "gi", "gl", "gm", "gn", "gp", "gq", "gr", "gs", "gt", "gu",
+        "gw", "gy", "hk", "hm", "hn", "hr", "ht", "hu", "id", "ie", "il", "im", "in", "io", "iq", "ir", "is", "it",
+        "je", "jm", "jo", "jp", "ke", "kg", "kh", "ki", "km", "kn", "kp", "kr", "kw", "ky", "kz", "la", "lb", "lc",
+        "li", "lk", "lr", "ls", "lt", "lu", "lv", "ly", "ma", "mc", "md", "me", "mg", "mh", "mk", "ml", "mm", "mn",
+        "mo", "mp", "mq", "mr", "ms", "mt", "mu", "mv", "mw", "mx", "my", "mz", "na", "nc", "ne", "nf", "ng", "ni",
+        "nl", "no", "np", "nr", "nu", "nz", "om", "pa", "pe", "pf", "pg", "ph", "pk", "pl", "pm", "pn", "pr", "ps",
+        "pt", "pw", "py", "qa", "re", "ro", "rs", "ru", "rw", "sa", "sb", "sc", "sd", "se", "sg", "sh", "si", "sk",
+        "sl", "sm", "sn", "so", "sr", "ss", "st", "su", "sv", "sx", "sy", "sz", "tc", "td", "tf", "tg", "th", "tj",
+        "tk", "tl", "tm", "tn", "to", "tr", "tt", "tv", "tw", "tz", "ua", "ug", "uk", "us", "uy", "uz", "va", "vc",
+        "ve", "vg", "vi", "vn", "vu", "wf", "ws", "ye", "yt", "za", "zm", "zw",
     ]
     /// File names and products that look like a domain and are not one (none of these is a top-level domain).
     private static let fileEndings: Set<String> = [
@@ -595,15 +644,16 @@ enum ActionContacts {
         let isNextSentence =
             last.first?.isUppercase == true && last.dropFirst().first?.isLowercase == true
             && labels[labels.count - 2].last?.isLowercase == true
-        return !isNextSentence || longDomains.contains(ending)
+        return !isNextSentence || longDomains.contains(ending) || countryDomains.contains(ending)
     }
 
     // MARK: Reading
 
     private struct Link {
-        var text: String
+        /// Where it stands in the original, without the punctuation of the sentence around it.
         var range: Range<Int>
-        var isSpoken = false
+        /// The exact texts it can be, the whole run of characters first; none for a spoken link.
+        var spellings: [String] = []
     }
 
     /// One text prepared for the search: hidden characters left out, lookalike signs as ASCII, encoded signs
@@ -620,6 +670,8 @@ enum ActionContacts {
             var end: Int
             /// Brackets stand right around it: "(at)", "[.]", "{ dot }".
             var isBracketed = false
+            /// Put together from single letters: "a t".
+            var isSpelled = false
         }
 
         private let original: [Unicode.Scalar]
@@ -644,9 +696,7 @@ enum ActionContacts {
                 if scalar.isASCII {
                     scalars.append(scalar)
                     sources.append(index..<index + 1)
-                } else if !(scalar.properties.isDefaultIgnorableCodePoint
-                    || scalar.properties.generalCategory == .format)
-                {
+                } else if !Self.isHidden(scalar) {
                     for part in String(scalar).precomposedStringWithCompatibilityMapping.unicodeScalars {
                         scalars.append(Self.sign(part))
                         sources.append(index..<index + 1)
@@ -657,6 +707,12 @@ enum ActionContacts {
             self.scalars = scalars
             self.sources = sources
             tokens = Self.tokens(scalars)
+        }
+
+        static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
+            if scalar.properties.isWhitespace { return false }
+            return scalar.properties.isDefaultIgnorableCodePoint || scalar.properties.generalCategory == .format
+                || scalar.properties.generalCategory == .control
         }
 
         private static let encodedSigns: [(String, Unicode.Scalar)] = [
@@ -705,6 +761,7 @@ enum ActionContacts {
                 if scalars[start] == "@" { result.append(Token(kind: .at, start: start, end: index)) }
                 if scalars[start] == "." { result.append(Token(kind: .dot, start: start, end: index)) }
             }
+            result = joiningSpelledWords(result)
             for position in result.indices {
                 var before = result[position].start - 1
                 while before >= 0, scalars[before] == " " { before -= 1 }
@@ -717,6 +774,52 @@ enum ActionContacts {
             return result
         }
 
+        /// The words for the signs; `?` is any last vowel ("kropka", "kropkę").
+        private static let signWords: [[Character]] = ["kropk?", "malp?", "dot", "at"].map(Array.init)
+
+        /// "k r o p k a", "d-o-t" and "a. t." as the words they spell.
+        private static func joiningSpelledWords(_ tokens: [Token]) -> [Token] {
+            func letter(_ index: Int) -> Character? {
+                guard index < tokens.count, case .word(let word) = tokens[index].kind, word.count == 1 else {
+                    return nil
+                }
+                return word.first
+            }
+            /// The index after the last letter of `sign`, when it is spelled from `index` on.
+            func end(of sign: [Character], at index: Int) -> Int? {
+                var next = index
+                var hasDots = false
+                for (position, expected) in sign.enumerated() {
+                    if position > 0, next < tokens.count, tokens[next].kind == .dot {
+                        next += 1
+                        hasDots = true
+                    }
+                    guard let letter = letter(next), letter == expected || (expected == "?" && "aeiyo".contains(letter))
+                    else { return nil }
+                    next += 1
+                }
+                // "D. o. t. com": the last letter has its full stop too.
+                return hasDots && next < tokens.count && tokens[next].kind == .dot ? next + 1 : next
+            }
+            var result: [Token] = []
+            var index = 0
+            while index < tokens.count {
+                let spelled =
+                    letter(index) == nil
+                    ? nil : signWords.lazy.compactMap { sign in end(of: sign, at: index).map { (sign, $0) } }.first
+                guard let (sign, next) = spelled else {
+                    result.append(tokens[index])
+                    index += 1
+                    continue
+                }
+                let word = String(sign).replacingOccurrences(of: "?", with: "a")
+                result.append(
+                    Token(kind: .word(word), start: tokens[index].start, end: tokens[next - 1].end, isSpelled: true))
+                index = next
+            }
+            return result
+        }
+
         // MARK: Tokens
 
         private func word(_ index: Int) -> String? {
@@ -725,6 +828,11 @@ enum ActionContacts {
         }
 
         private func isLetter(_ index: Int) -> Bool { word(index)?.count == 1 }
+
+        /// A letter, or the "a t" inside a spelled name ("m a t e u s z").
+        private func isSpelledPart(_ index: Int) -> Bool {
+            isLetter(index) || (word(index) == "at" && tokens[index].isSpelled)
+        }
 
         private func isSpaced(_ index: Int) -> Bool {
             index < 0 || index >= scalars.count || scalars[index].properties.isWhitespace
@@ -747,12 +855,30 @@ enum ActionContacts {
             if known.contains(first) { return index + 1 }
             var letters = ""
             var next = index
+            var end: Int?
             while let letter = word(next), letter.count == 1, letters.count < 7 {
                 letters += letter
                 next += 1
-                if letters.count > 1, known.contains(letters), !isLetter(next) { return next }
+                // The longest one: the letters after it may be words of their own ("p l a potem").
+                if letters.count > 1, known.contains(letters) { end = next }
             }
-            return nil
+            return end
+        }
+
+        /// The end of a domain ending that stands after a full stop and a space or line break: "firma.\nPL".
+        private func splitEnding(after dot: Int) -> Int? {
+            guard let previous = word(dot - 1), previous.count > 1, previous.contains(where: \.isLetter),
+                !ActionContacts.abbreviations.contains(previous), !isSpaced(tokens[dot].start - 1),
+                tokens.indices.contains(dot + 1),
+                scalars[tokens[dot].end..<tokens[dot + 1].start].allSatisfy(\.properties.isWhitespace)
+            else { return nil }
+            if let end = ending(at: dot + 1, in: ActionContacts.splitDomains) { return end }
+            // Other endings begin the next sentence when they have a capital or are ordinary words.
+            let written = scalars[tokens[dot + 1].start..<tokens[dot + 1].end]
+            guard let next = word(dot + 1), !ActionContacts.wordDomains.contains(next),
+                !written.contains(where: \.properties.isUppercase)
+            else { return nil }
+            return ending(at: dot + 1, in: ActionContacts.spokenDomains)
         }
 
         // MARK: Addresses
@@ -773,12 +899,18 @@ enum ActionContacts {
                 }
                 chunk = end + 1
             }
-            for index in tokens.indices {
+            var index = 0
+            // Where the last one ended: each part of a chain is read once.
+            var limit = 0
+            while index < tokens.count {
                 guard let isCertain = atSign(index), let end = domainEnd(after: index, isCertain: isCertain) else {
+                    index += 1
                     continue
                 }
-                let start = isCertain ? localStart(before: index) : index
+                let start = isCertain || tokens[index].isSpelled ? localStart(before: index, limit: limit) : index
                 found.append(place(tokens[start].start..<tokens[end - 1].end))
+                limit = end
+                index = max(end, index + 1)
             }
             return found
         }
@@ -816,7 +948,7 @@ enum ActionContacts {
                 }
                 guard word(next) != nil else { return nil }
                 words += 1
-                let isSpelled = (at + 1...next).allSatisfy(isLetter)
+                let isSpelled = (at + 1...next).allSatisfy(isSpelledPart)
                 if words > (isCertain ? 12 : (isSpelled ? 12 : 3)) { return nil }
                 next += 1
             }
@@ -836,15 +968,16 @@ enum ActionContacts {
             return end
         }
 
-        /// The first word of "jan kropka nowak małpa …" or of a name spelled in letters.
-        private func localStart(before at: Int) -> Int {
+        /// The first word of "jan kropka nowak małpa …" or of a name spelled in letters, not before `limit`. Before a
+        /// spelled "a t" only letters and joined words count, as before a bare "at".
+        private func localStart(before at: Int, limit: Int) -> Int {
             let connectors: Set<String> = ["myslnik", "podkreslnik", "podkreslenie", "minus", "dash", "underscore"]
             var start = at
-            if word(at - 1) != nil { start = at - 1 }
-            while start > 0, start < at {
-                if isLetter(start), isLetter(start - 1) {
+            if at > limit, word(at - 1) != nil, !tokens[at].isSpelled || isSpelledPart(at - 1) { start = at - 1 }
+            while start > limit, start < at {
+                if isSpelledPart(start), isSpelledPart(start - 1) {
                     start -= 1
-                } else if start > 1, word(start - 2) != nil,
+                } else if start > limit + 1, word(start - 2) != nil,
                     isDot(start - 1) || word(start - 1).map(connectors.contains) == true
                 {
                     start -= 2
@@ -878,11 +1011,10 @@ enum ActionContacts {
             var covered = 0
             func add(_ range: NSRange) {
                 let start = offsets[range.location]
-                let end = trimmed(start..<offsets[range.location + range.length])
-                guard start >= covered, end > start else { return }
-                covered = end
-                let origin = place(start..<end)
-                found.append(Link(text: String(String.UnicodeScalarView(original[origin])), range: origin))
+                guard start >= covered, range.length > 0 else { return }
+                let link = literal(from: start)
+                covered = link.end
+                found.append(link.link)
             }
             var matches = ActionRegex.ranges(Self.literalLink, in: text).map(\.range)
             for match in ActionRegex.ranges(Self.literalDomain, in: text) {
@@ -892,32 +1024,75 @@ enum ActionContacts {
             }
             for range in matches.sorted(by: { ($0.location, -$0.length) < ($1.location, -$1.length) }) { add(range) }
 
-            for index in tokens.indices where word(index) != nil {
-                let dot = index + 1
-                guard tokens.indices.contains(dot) else { break }
-                // A dot that is not simply written: said, bracketed, or with a space before it.
-                let token = tokens[dot]
-                let isSpoken = token.kind == .dot ? token.isBracketed || isSpaced(token.start - 1) : isDot(dot)
-                guard isSpoken, let end = ending(at: dot + 1, in: spokenDomains) else { continue }
-                var start = index
-                while start > 1, isDot(start - 1), word(start - 2) != nil { start -= 2 }
-                while isLetter(start), isLetter(start - 1) { start -= 1 }
-                let range = place(tokens[start].start..<tokens[chain(from: end) - 1].end)
-                found.append(Link(text: "", range: range, isSpoken: true))
+            var dot = 1
+            var limit = 0
+            while dot < tokens.count {
+                guard word(dot - 1) != nil, let end = spokenEnding(after: dot) else {
+                    dot += 1
+                    continue
+                }
+                var start = dot - 1
+                while start > limit + 1, isDot(start - 1), word(start - 2) != nil { start -= 2 }
+                while start > limit, isSpelledPart(start), isSpelledPart(start - 1) { start -= 1 }
+                // Each part of a chain is read once.
+                limit = chain(from: end)
+                var last = tokens[limit - 1].end
+                if last < scalars.count, "/?#:".unicodeScalars.contains(scalars[last]) { last = runEnd(from: last) }
+                found.append(Link(range: place(tokens[start].start..<last)))
+                dot = limit
             }
             return found
         }
 
-        /// Without the punctuation of the sentence around it; a closing bracket stays when the link opened it.
-        private func trimmed(_ range: Range<Int>) -> Int {
-            var end = range.upperBound
-            let opened = scalars[range].contains("(")
-            while end > range.lowerBound {
-                let last = scalars[end - 1]
-                guard ".,;:!?]}>\"'”’»…*_".unicodeScalars.contains(last) || (last == ")" && !opened) else { break }
-                end -= 1
-            }
+        /// The end of the domain ending after a dot that is not simply written: said, bracketed, or with a space or a
+        /// line break beside it.
+        private func spokenEnding(after dot: Int) -> Int? {
+            let token = tokens[dot]
+            if token.kind != .dot { return isDot(dot) ? ending(at: dot + 1, in: spokenDomains) : nil }
+            if token.isBracketed || isSpaced(token.start - 1) { return ending(at: dot + 1, in: spokenDomains) }
+            return isSpaced(token.end) ? splitEnding(after: dot) : nil
+        }
+
+        private func runEnd(from start: Int) -> Int {
+            var end = start
+            while end < scalars.count, !scalars[end].properties.isWhitespace { end += 1 }
             return end
+        }
+
+        /// The link that starts here: everything up to the next space, and where the sentence's punctuation may begin.
+        private func literal(from start: Int) -> (link: Link, end: Int) {
+            let whole = runEnd(from: start)
+            var end = whole
+            var ends = [whole]
+            /// Closing brackets that no bracket inside the link opens belong to the sentence.
+            var unopened = [")": 0, "]": 0, "}": 0] as [Unicode.Scalar: Int]
+            for scalar in scalars[start..<whole] {
+                switch scalar {
+                case ")", "]", "}": unopened[scalar, default: 0] += 1
+                case "(": unopened[")", default: 0] -= 1
+                case "[": unopened["]", default: 0] -= 1
+                case "{": unopened["}", default: 0] -= 1
+                default: break
+                }
+            }
+            let isQuoted = start > 0 && scalars[start - 1] == "'"
+            while end > start + 1 {
+                let last = scalars[end - 1]
+                if let count = unopened[last] {
+                    guard count > 0 else { break }
+                    unopened[last] = count - 1
+                } else if last == "'" {
+                    guard isQuoted else { break }
+                } else if !".,;:!?\"”“„»«<>".unicodeScalars.contains(last) {
+                    break
+                }
+                end -= 1
+                // No sentence ends in more signs than this, and each one is another text to compare.
+                if ends.count <= 8 { ends.append(end) }
+            }
+            if whole - end > 8 { ends = [whole] }
+            let spellings = ends.map { String(String.UnicodeScalarView(original[place(start..<$0)])) }
+            return (Link(range: place(start..<end), spellings: spellings), whole)
         }
 
         // MARK: Places
@@ -928,18 +1103,20 @@ enum ActionContacts {
 
         /// The original text without these places, each replaced by a space so that its neighbours do not join.
         func removing(_ places: [Range<Int>]) -> String {
-            var isRemoved = [Bool](repeating: false, count: original.count)
-            for place in places {
-                for index in place { isRemoved[index] = true }
-            }
             var result = String.UnicodeScalarView()
-            for (index, scalar) in original.enumerated() {
-                if isRemoved[index] {
-                    if result.last != " " { result.append(" ") }
-                } else if scalar != " " || result.last != " " {
-                    result.append(scalar)
+            var index = 0
+            func keep(to end: Int) {
+                while index < end {
+                    if original[index] != " " || result.last != " " { result.append(original[index]) }
+                    index += 1
                 }
             }
+            for place in places.sorted(by: { $0.lowerBound < $1.lowerBound }) where place.upperBound > index {
+                keep(to: place.lowerBound)
+                if result.last != " " { result.append(" ") }
+                index = place.upperBound
+            }
+            keep(to: original.count)
             return String(result).trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }

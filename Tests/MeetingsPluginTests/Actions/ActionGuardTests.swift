@@ -6,6 +6,16 @@ import Testing
 /// The guard tables of `scripts/actions-eval/test_actions_eval.py` (`GuardTests`), ported one test per Python case,
 /// plus the rules the spec adds. Where the spec changed a rule of the spike, the expectation is the spec's and the
 /// test says so. The attacks on D1, V5 and rule 8 are in `ActionGuardSafetyTests`.
+///
+/// Six cases of that file are not ported to any suite, because they test only the Python harness, which the app does
+/// not contain:
+/// - `CorpusTests.test_corpus_size_and_languages`: counts the files of the evaluation corpus.
+/// - `CorpusTests.test_gold_refers_to_real_utterances_and_types`: checks the format of the gold answer files.
+/// - `CorpusTests.test_padding_keeps_the_gold_on_the_same_lines`: checks `corpus.padded`, which makes long test meetings.
+/// - `CorpusTests.test_prompt_carries_the_header_and_calendar`: checks the spike's prompt; the app's own prompt has its
+///   snapshot test in step 1.4.
+/// - `ScoreTests.test_match_trap_and_fields`: checks the scorer that compares a model's answers with the gold.
+/// - `ScoreTests.test_parse_answer`: checks the spike's JSON reader; the app's own parser is tested in step 1.4.
 @Suite struct ActionGuardTests {
     private let meeting = ActionTestFixtures.sprint()
 
@@ -420,6 +430,89 @@ import Testing
                 == ActionPerson(name: "Ewa Lis", address: "ewa@firma.example"))
     }
 
+    /// Spec rule 4 and line 710: naming somebody is not giving them the task. The speaker's own promise keeps it with the
+    /// speaker; the task goes to the person the quote gives it to, who does it, or who is asked to.
+    static let assignments: [(String, String?)] = [
+        // Only mentioned: the speaker does it.
+        ("I'll file the ticket for Ola", nil), ("I'll file the ticket Ola asked for", nil),
+        ("Założę ticket dla Oli", nil), ("Założę ticket, Ola o to prosiła", nil), ("Wyślę Oli ticket na testy", nil),
+        ("Założę ticket i dam Oli znać", nil), ("Założę ticket i dam Oli dostęp", nil),
+        ("I'll open a ticket and give Ola access", nil), ("I'll open a ticket to give Ola a hand", nil),
+        ("Założę ticket z Olą", nil), ("Ticket po Oli przejmę", nil), ("I'll check Ola's ticket", nil),
+        ("I will file it, Ola will test it", nil), ("Założę ticket, a Ola zrobi resztę", nil),
+        ("Nie przypiszę Oli tego ticketu", nil), ("I won't assign it to Ola", nil), ("Ola nie założy ticketu", nil),
+        ("Ola założyła ticket", nil), ("Ola ma problem, trzeba ticket", nil), ("Ola will not file it", nil),
+        ("Ola prosiła o ticket", nil), ("Ola, założę ten ticket", nil),
+        // Given to Ola.
+        ("Założę ticket i przypiszę Oli", "Ola"), ("Ticket na testy dam Oli", "Ola"),
+        ("Zakładam ticket i daję go Oli", "Ola"),
+        ("Przypisuję ten ticket Oli, termin piątek", "Ola"), ("Najlepiej dać go Oli, bo już w tym siedzi", "Ola"),
+        ("I'll file it and give it to Ola", "Ola"), ("I'll assign the ticket to Ola", "Ola"),
+        ("I'll assign Ola", "Ola"),
+        ("I'll hand this ticket to Ola", "Ola"),
+        // Ola does it.
+        ("Ola założy ticket na testy", "Ola"), ("Niech Ola to zrobi", "Ola"), ("Ola ma założyć ticket", "Ola"),
+        ("Ola się tym zajmie", "Ola"), ("Ola will file the ticket", "Ola"), ("Ola is going to file it", "Ola"),
+        ("Let Ola file it", "Ola"),
+        // Ola is asked.
+        ("Ola, możesz założyć ticket?", "Ola"), ("Ola, załóż ticket", "Ola"), ("Ola, could you file a ticket?", "Ola"),
+        ("Can you file it, Ola?", "Ola"), ("Olu, założysz ten ticket?", "Ola"),
+    ]
+
+    @Test(arguments: assignments)
+    func aMentionIsNoAssignment(_ line: String, _ expected: String?) throws {
+        let planning = talk(
+            [("Natalia", line)],
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("natalia", "Natalia"), ActionTestFixtures.speaker("ola", "Ola"),
+            ])
+        let kept = try #require(
+            ActionGuard(meeting: planning).check([
+                ActionGuard.Proposal(
+                    kind: .task, quote: line, speaker: "Natalia", title: "Ticket", assignee: ActionPerson(name: "Ola"))
+            ]).kept.first)
+        #expect(
+            kept.proposal.assignee
+                == ActionPerson(name: expected ?? "Natalia", speakerID: (expected ?? "Natalia").lowercased()), "\(line)"
+        )
+        #expect(kept.refused.contains(.assignee) == (expected == nil), "\(line)")
+    }
+
+    /// The quote ends at the name, the line does not: "dam Oli znać" gives nobody a task.
+    @Test func aQuoteCutShortGivesNobodyTheTask() {
+        let planning = talk(
+            [("Marta", "Założę ticket i dam Tomkowi znać jutro")],
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("tomek", "Tomek"),
+            ])
+        let result = ActionGuard(meeting: planning).check([
+            ActionGuard.Proposal(
+                kind: .task, quote: "Założę ticket i dam Tomkowi", speaker: "Marta", title: "Ticket",
+                assignee: ActionPerson(name: "Tomek"))
+        ])
+        #expect(result.kept.first?.proposal.assignee?.name == "Marta")
+    }
+
+    /// "Anna" can be Ann: the task goes to neither of them.
+    @Test func aTaskForOneOfTwoNamesakesStaysWithTheSpeaker() {
+        let planning = talk(
+            [("Marta", "Ticket na testy dam Anna Lee")],
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("ann", "Ann Lee"), ActionTestFixtures.speaker("anna", "Anna Lee"),
+            ])
+        for name in ["Ann Lee", "Anna Lee"] {
+            let result = ActionGuard(meeting: planning).check([
+                ActionGuard.Proposal(
+                    kind: .task, quote: "Ticket na testy dam Anna Lee", speaker: "Marta", title: "Testy",
+                    assignee: ActionPerson(name: name))
+            ])
+            #expect(result.kept.first?.proposal.assignee?.speakerID == "marta")
+        }
+    }
+
     /// Spec rule 2: a generic label is unsure only where several voices share the channel.
     @Test func aGenericLabelIsUnsureByTheVoicesOfItsChannel() {
         func role(_ speakers: [ActionGuard.Speaker], _ label: String, _ mode: SpeakerMode) -> ActionSpeaker? {
@@ -521,6 +614,34 @@ import Testing
                 description: "Czterdzieści dwa tysiące netto, 42 000.")
         ])
         #expect(said.kept.first?.proposal.description == "Czterdzieści dwa tysiące netto, 42 000.")
+    }
+
+    /// The set of the user's links is made once for the meeting, not again for every field of every proposal: checking
+    /// the same proposals costs about the same with a hundred times as many links.
+    @Test func theUsersLinksAreCollectedOnce() {
+        let link = "https://firma.example/7/0"
+        func time(linksPerLine: Int) -> Duration {
+            let lines = (0..<300).map { line in
+                let links = (0..<linksPerLine).map { "https://firma.example/\(line)/\($0)" }
+                return ("Marta", "wyślę to i raport " + links.joined(separator: " "))
+            }
+            let checker = ActionGuard(
+                meeting: talk(
+                    lines, speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)]))
+            let proposal = ActionGuard.Proposal(
+                kind: .mail, quote: "wyślę to i raport", speaker: "Marta", title: "Raport",
+                description: "Raport: \(link)", condition: "to i raport", links: [link])
+            var kept: [ActionGuard.Guarded] = []
+            let elapsed = ContinuousClock().measure {
+                kept = checker.check(Array(repeating: proposal, count: 300)).kept
+            }
+            #expect(kept.count == 300)
+            #expect(kept.allSatisfy { $0.proposal.links == [link] && $0.proposal.description == "Raport: \(link)" })
+            return elapsed
+        }
+        let few = time(linksPerLine: 1)
+        let many = time(linksPerLine: 100)
+        #expect(many < few * 4 + .milliseconds(200), "\(few) and \(many)")
     }
 
     /// A long meeting with many proposals: the transcript is read once, not once per proposal.
