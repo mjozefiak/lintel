@@ -79,7 +79,7 @@ enum ActionsParser {
     ) throws(Failure) -> Parsed {
         guard raw.utf8.count <= limits.maxAnswerLength else { throw .malformed }
         guard let data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth) else { throw .malformed }
-        guard let root = try? JSONDecoder().decode(ActionsValue.self, from: data),
+        guard let root = try? ActionsValue(json: data),
             case .object(let object) = root, case .array(let actions)? = object["actions"]
         else { throw .malformed }
 

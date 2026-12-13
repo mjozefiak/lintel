@@ -177,6 +177,49 @@ import Testing
         }
     }
 
+    /// `Decimal` keeps 38 significant digits, so a longer literal could lose its fraction on the way in: it is
+    /// not a whole number, and the rest of the answer is read.
+    @Test func aNumberWithMoreDigitsThanDecimalKeepsIsNotAWholeNumber() throws {
+        func read(_ literal: String) throws -> ActionsParser.Proposal {
+            let answer = """
+                {"actions": [{"type": "event", "target": "google", "quote": "q", "speaker": "Ja",
+                 "duration_min": \(literal), "task": \(literal)}]}
+                """
+            return try #require(try parse(answer).proposals.first)
+        }
+        let zeros = String(repeating: "0", count: 40)
+        let nines = String(repeating: "9", count: 41)
+        for literal in [
+            "1.\(zeros)1", "0.\(nines)", "1440.\(zeros)1", "1.\(zeros)1e0", "1.\(zeros)1E+0",
+            "1.\(String(repeating: "0", count: 38))", "1\(zeros)e-40",
+        ] {
+            let proposal = try read(literal)
+            #expect(proposal.durationMinutes == nil, "\(literal)")
+            #expect(proposal.task == nil, "\(literal)")
+        }
+        // 38 significant digits are kept exactly; zeros in front of them and an exponent are not counted.
+        for literal in [
+            "1.\(String(repeating: "0", count: 37))", "0.\(zeros)1e41", "1e000000000000000000000000000000000000000",
+        ] {
+            #expect(try read(literal).task == 1, "\(literal)")
+        }
+    }
+
+    @Test func longDigitRunsInsideStringsStayAsWritten() throws {
+        let digits = String(repeating: "7", count: 50)
+        let quote = "Numer \(digits), \\\"\(digits)\\\" i \\\\ \(digits)"
+        let parsed = try parse("{\"actions\": [\(action(type: "mail", target: "google", quote: quote))]}")
+        #expect(parsed.proposals.map(\.quote) == ["Numer \(digits), \"\(digits)\" i \\ \(digits)"])
+    }
+
+    /// A long number that is not JSON does not become JSON by being set aside.
+    @Test func aBrokenLongNumberIsStillMalformed() {
+        let zeros = String(repeating: "0", count: 40)
+        for literal in ["0\(zeros)1", "1.\(zeros).1", "+1\(zeros)", "1\(zeros)e", "--1\(zeros)"] {
+            expectMalformed("{\"actions\": [], \"n\": \(literal)}")
+        }
+    }
+
     @Test func aMalformedAnswerIsATypedFailure() {
         let malformed = [
             "", "nothing here", "{\"actions\": 3}", "{\"actions\": [}", "[1, 2, 3]", "{\"other\": []}",
