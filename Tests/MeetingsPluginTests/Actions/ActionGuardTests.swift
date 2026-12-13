@@ -480,6 +480,16 @@ import Testing
         #expect(noChannel.kept.first?.speaker.candidates.map(\.id) == ["marta"])
     }
 
+    /// A window of a long meeting keeps the line numbers of the whole transcript, with gaps.
+    @Test func lineNumbersMayBeSparse() {
+        var window = meeting
+        for index in window.utterances.indices { window.utterances[index].id = 9_000 + index * 37 }
+        let result = ActionGuard(meeting: window).check([action()]).kept.first
+        #expect(result?.utterance == 9_000 + 4 * 37)
+        #expect(result?.proposal.sourceIndex == 9_000 + 4 * 37)
+        #expect(result?.proposal.date == day(2026, 11, 20))
+    }
+
     /// The same words of two speakers do not tell who promised.
     @Test func aQuoteTwoSpeakersSaidIsUnsure() {
         let both = talk(

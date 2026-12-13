@@ -183,14 +183,15 @@ import Testing
     /// Different titles, kinds or owners are different actions, and an owner is a speaker, not a label.
     @Test func differentTasksStayApart() {
         let checker = guardOver([
-            ("marta", "Wyślę ankietę."), ("marta", "Wyślę raport."), ("ola1", "Ja wyślę ankietę."),
+            ("marta", "Ankieta pójdzie ode mnie."), ("marta", "Wyślę raport."), ("ola1", "Ankietę to ja roześlę."),
             ("ola2", "To ja wyślę ankietę."), ("nikt", "Albo ja wyślę ankietę."), ("nikt", "Dobrze, ja wyślę ankietę."),
         ])
         let kept = checker.check([
-            mail("Wyślę ankietę"), mail("Wyślę raport", title: "Raport"), mail("Ja wyślę ankietę"),
+            mail("Ankieta pójdzie ode mnie"), mail("Wyślę raport", title: "Raport"), mail("Ankietę to ja roześlę"),
             mail("To ja wyślę ankietę"), mail("Albo ja wyślę ankietę"), mail("Dobrze, ja wyślę ankietę"),
         ]).kept
         #expect(kept.count == 6)
+        #expect(kept.map(\.ownerID) == ["marta", "marta", "ola1", "ola2", nil, nil])
         #expect(ActionMerger.merge(kept).count == 6)
     }
 
