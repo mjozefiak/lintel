@@ -126,11 +126,12 @@ enum ActionsPrompt {
     }
 
     /// A speaker's label, written the same way on the header line and on every transcript line: the model is told
-    /// which label is the user's and copies the others from their lines. It is the transcript's own cleaning, so a
-    /// name reads as in the notes, and no angle brackets, so it cannot spell a tag.
+    /// which label is the user's and copies the others from their lines. It is the transcript's own cleaning, then
+    /// no angle brackets, so it cannot spell a tag, and no quotation mark, so it cannot end the header's quotation.
     static func speakerLabel(_ name: String) -> String {
         angleBracketsReplaced(
-            NotesText.truncated(NotesUtterance.sanitized(name), limit: maxSpeakerLabelLength))
+            NotesText.truncated(NotesUtterance.sanitized(name), limit: maxSpeakerLabelLength)
+        ).replacing("\"", with: "'")
     }
 
     /// The `<tasks>` block: `1. Send the offer.` lines, all of them; the number is the index the model puts in `task`.
@@ -203,13 +204,18 @@ enum ActionsPrompt {
         text.replacing("<", with: "‹").replacing(">", with: "›")
     }
 
-    /// An app's name from `ActionPromptTarget.appName`, keeping only the words a name in Lintel's list is made of:
-    /// short words without digits, or a short number ("Microsoft 365"). A URL, an address, a host or a token is none
-    /// of these, so the target list never carries one, even when the caller's name does. A word of letters can still
-    /// be a secret by its prefix (`sk-`, `xox`); `ghp_` and its like fail the word pattern on the underscore.
+    /// The app names in Lintel's own list that hold a digit; only one of these, as a whole, keeps it.
+    private static let appNamesWithDigits: Set<String> = ["Microsoft 365"]
+
+    /// An app's name from `ActionPromptTarget.appName`: a name of `appNamesWithDigits`, or else only the words a
+    /// name is made of, short and without digits. A URL, an address, a host or a token is not such a word, so the
+    /// target list never carries one, even when the caller's name does. A word of letters can still be a secret by
+    /// its prefix (`sk-`, `xox`); `ghp_` and its like fail the word pattern on the underscore.
     static func safeAppName(_ name: String, fallback: String) -> String {
-        let words = safeLine(name, limit: .max).split(whereSeparator: \.isWhitespace).filter { word in
-            word.wholeMatch(of: /[\p{L}\p{M}&+'’()\-]{1,20}[.,:]?|[0-9]{1,4}/) != nil
+        let line = safeLine(name, limit: .max)
+        if appNamesWithDigits.contains(line) { return line }
+        let words = line.split(whereSeparator: \.isWhitespace).filter { word in
+            word.wholeMatch(of: /[\p{L}\p{M}&+'’()\-]{1,20}[.,:]?/) != nil
                 && word.firstMatch(of: /(?i)(?:^|[^\p{L}])(?:sk-|xox)/) == nil
         }
         let text = NotesText.truncated(words.joined(separator: " "), limit: maxTargetLineLength)
@@ -225,11 +231,12 @@ enum ActionsPrompt {
     /// The names of the MCP catalogue, listed as `mcp.<name>`. Empty until step 5.6 fills it.
     private static let mcpCatalogueNames: [String] = []
 
-    /// Lintel's own connectors (spec, `ConnectorDescriptor`) and the catalogue's.
+    /// Lintel's own connectors (spec, `ConnectorDescriptor`) and the catalogue's. The webhook is not one: it is a
+    /// destination on every card, never a target of detection.
     private static let connectorIDs = Set(
         [
             "microsoft", "google", "calendar.mac", "mail.draft", "jira", "jira.dc", "slack", "hubspot",
-            "salesforce", "webhook",
+            "salesforce",
         ] + mcpCatalogueNames.map { "mcp.\($0)" })
 
     // MARK: System
