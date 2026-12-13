@@ -145,11 +145,15 @@ extension MeetingsStore {
     }
 
     /// The actions of every live meeting, newest meeting first and in card order within one. `after` is the last
-    /// action of the page before; a page after an action that no longer exists is empty.
+    /// action of the page before; a page after an action that no longer exists is empty. A row this build cannot
+    /// read is skipped, not counted against the page: raw rows are read until `limit` cards are collected or the
+    /// query runs out, so an unreadable row never hides a card behind it.
     func actionInbox(after: String? = nil, limit: Int) throws -> [StoredAction] {
-        try read { db in
-            var arguments: StatementArguments = ["limit": max(0, limit)]
-            var cursor = ""
+        let limit = max(0, limit)
+        guard limit > 0 else { return [] }
+        return try read { db in
+            // Where the next raw row starts: the last raw row read, readable or not.
+            var position: (started: Double, meeting: Int64, ordinal: Int, id: Int64)?
             if let after {
                 guard
                     let row = try Row.fetchOne(
@@ -160,37 +164,63 @@ extension MeetingsStore {
                             """,
                         arguments: [after])
                 else { return [] }
-                cursor = """
-                    AND (m.started_at < :started
-                        OR (m.started_at = :started AND m.id < :meeting)
-                        OR (m.id = :meeting AND (a.ordinal > :ordinal OR (a.ordinal = :ordinal AND a.id > :id))))
-                    """
-                arguments += [
-                    "started": row["started_at"] as Double, "meeting": row["meeting_id"] as Int64,
-                    "ordinal": row["ordinal"] as Int, "id": row["id"] as Int64,
-                ]
+                position = (
+                    row["started_at"] as Double, row["meeting_id"] as Int64, row["ordinal"] as Int,
+                    row["id"] as Int64
+                )
             }
-            return try Row.fetchAll(
-                db,
-                sql: """
-                    \(Self.selectActions) \(cursor)
-                    ORDER BY m.started_at DESC, m.id DESC, a.ordinal, a.id LIMIT :limit
-                    """,
-                arguments: arguments
-            ).compactMap(Self.action(from:))
+            var cards: [StoredAction] = []
+            while true {
+                var arguments: StatementArguments = ["limit": limit]
+                var cursor = ""
+                if let position {
+                    cursor = """
+                        AND (m.started_at < :started
+                            OR (m.started_at = :started AND m.id < :meeting)
+                            OR (m.id = :meeting AND (a.ordinal > :ordinal OR (a.ordinal = :ordinal AND a.id > :id))))
+                        """
+                    arguments += [
+                        "started": position.started, "meeting": position.meeting,
+                        "ordinal": position.ordinal, "id": position.id,
+                    ]
+                }
+                let rows = try Row.fetchAll(
+                    db,
+                    sql: """
+                        \(Self.selectActions) \(cursor)
+                        ORDER BY m.started_at DESC, m.id DESC, a.ordinal, a.id LIMIT :limit
+                        """,
+                    arguments: arguments)
+                if rows.isEmpty { break }
+                for row in rows {
+                    position = (
+                        row["meeting_started_at"] as Double, row["meeting_id"] as Int64,
+                        row["ordinal"] as Int, row["id"] as Int64
+                    )
+                    if let card = Self.action(from: row) {
+                        cards.append(card)
+                        if cards.count == limit { return cards }
+                    }
+                }
+                if rows.count < limit { break }
+            }
+            return cards
         }
     }
 
-    /// The detected actions of live meetings that wait for the user. A manual card never counts.
+    /// The detected actions of live meetings that wait for the user, counting only rows this build can read. A
+    /// manual card and a row a newer build wrote in a form this build cannot read never count.
     func waitingActionCount() throws -> Int {
         try read { db in
-            try Int.fetchOne(
+            try Row.fetchAll(
                 db,
                 sql: """
-                    SELECT count(*) FROM meeting_action a JOIN meeting m ON m.id = a.meeting_id
-                    WHERE a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome') AND a.origin = 'detected'
-                        AND m.deleted_at IS NULL
-                    """) ?? 0
+                    \(Self.selectActions) AND a.origin = 'detected'
+                        AND a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome')
+                    """
+            )
+            .compactMap(Self.action(from:))
+            .count
         }
     }
 
@@ -527,7 +557,8 @@ extension MeetingsStore {
 
     /// Every read starts here: only live meetings. More conditions follow with `AND`.
     private static let selectActions = """
-        SELECT a.*, m.uuid AS meeting_uuid, s.label AS speaker_label, g.start_ms AS quote_start_ms
+        SELECT a.*, m.uuid AS meeting_uuid, m.started_at AS meeting_started_at,
+            s.label AS speaker_label, g.start_ms AS quote_start_ms
         FROM meeting_action a
         JOIN meeting m ON m.id = a.meeting_id
         LEFT JOIN meeting_speaker s ON s.id = a.speaker_id

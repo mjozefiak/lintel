@@ -978,6 +978,38 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.store.actionInbox(after: "missing", limit: 10).isEmpty)
     }
 
+    /// A row this build cannot read is no card, but it must not take a page's place either: with pages of one, an
+    /// unreadable first row used to return an empty page and no cursor, hiding every readable card behind it.
+    @Test func anUnreadableRowDoesNotHideACardBehindIt() throws {
+        let library = try Library()
+        let uuids = try library.detect((0..<3).map { library.detected("a\($0)") })
+        try library.queue.write {
+            try $0.execute(
+                sql: "UPDATE meeting_action SET proposed_json = 'garbage' WHERE uuid = ?", arguments: [uuids[0]])
+        }
+        #expect(try library.store.actionInbox(limit: 100).map(\.title) == ["a1", "a2"])
+        var seen: [String] = []
+        var after: String?
+        repeat {
+            let page = try library.store.actionInbox(after: after, limit: 1)
+            #expect(page.count <= 1)
+            seen += page.map(\.title)
+            after = page.last?.uuid
+        } while after != nil && seen.count <= 2
+        #expect(seen == ["a1", "a2"])
+    }
+
+    @Test func theWaitingCountIgnoresRowsThisBuildCannotRead() throws {
+        let library = try Library()
+        let uuids = try library.detect([library.detected("a"), library.detected("b")])
+        #expect(try library.store.waitingActionCount() == 2)
+        try library.queue.write {
+            try $0.execute(
+                sql: "UPDATE meeting_action SET proposed_json = 'garbage' WHERE uuid = ?", arguments: [uuids[0]])
+        }
+        #expect(try library.store.waitingActionCount() == 1)
+    }
+
     @Test func onlyDetectedActionsThatWaitAreCounted() throws {
         for state in StoredActionState.allCases {
             let library = try Library()
