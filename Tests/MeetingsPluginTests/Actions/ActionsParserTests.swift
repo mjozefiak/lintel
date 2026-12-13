@@ -1,0 +1,270 @@
+import Foundation
+import LintelKit
+import Testing
+
+@testable import MeetingsPlugin
+
+@Suite struct ActionsParserTests {
+    private func parse(_ raw: String, limits: ActionsParser.Limits = .init()) throws -> ActionsParser.Parsed {
+        try ActionsParser.parse(raw, targets: ActionsFixtures.targets, limits: limits)
+    }
+
+    @Test func theAnswerOfEveryOfferedKindParses() throws {
+        let parsed = try parse(ActionsFixtures.validAnswer)
+        #expect(parsed.rejected == 0)
+        #expect(parsed.cut == 0)
+        #expect(parsed.proposals.count == 4)
+        let mail = parsed.proposals[0]
+        #expect(mail.kind == .mail)
+        #expect(mail.target == ConnectorID(rawValue: "google"))
+        #expect(mail.quote == "Tak, wyślę ofertę do piątku")
+        #expect(mail.speaker == "Ja")
+        #expect(mail.title == "Oferta dla klienta")
+        #expect(mail.text == "Wysyłam ofertę do piątku.")
+        #expect(mail.to == ["Marek"])
+        #expect(mail.due == "2026-11-27")
+        #expect(mail.datePhrase == "do piątku")
+        #expect(mail.timePhrase == nil)
+        #expect(mail.peoplePhrase == "Marek")
+        #expect(mail.condition == nil)
+        #expect(mail.task == 1)
+        let event = parsed.proposals[1]
+        #expect(event.kind == .event)
+        #expect(event.participants == ["Marek", "Ewa"])
+        #expect(event.date == "2026-11-27")
+        #expect(event.time == "10:00")
+        #expect(event.durationMinutes == 60)
+        #expect(event.condition == "jeśli budżet przejdzie")
+        let task = parsed.proposals[2]
+        #expect(task.kind == .task)
+        #expect(task.assignee == "Ewa")
+        #expect(task.due == nil)
+        let message = parsed.proposals[3]
+        #expect(message.kind == .message)
+        #expect(message.to == ["#sales"])
+        #expect(message.title == "")
+    }
+
+    @Test func anUnknownTypeIsRejectedAndTheOthersAreKept() throws {
+        let answer = """
+            {"actions": [
+              \(action(type: "record", target: "hubspot", quote: "q")),
+              \(action(type: "email", target: "google", quote: "q")),
+              \(action(type: "tool", target: "google", quote: "q")),
+              \(action(type: "mail", target: "google", quote: "Zamknę to dziś"))
+            ]}
+            """
+        let parsed = try parse(answer)
+        #expect(parsed.rejected == 3)
+        #expect(parsed.proposals.count == 1)
+        #expect(parsed.proposals[0].quote == "Zamknę to dziś")
+    }
+
+    @Test func aTargetThePromptDidNotOfferIsRejected() throws {
+        for (type, target) in [("mail", "jira"), ("event", "slack"), ("task", "google"), ("record", "hubspot")] {
+            let parsed = try parse(
+                "{\"actions\": [\(action(type: type, target: target, quote: "q"))]}")
+            #expect(parsed.proposals.isEmpty)
+            #expect(parsed.rejected == 1)
+        }
+        // A record target is never offered, even when the connector list holds one (R2).
+        let allowed = ActionsPrompt.allowedTargets(ActionsFixtures.targets)
+        #expect(allowed[ConnectorID(rawValue: "hubspot")] == [.task])
+    }
+
+    @Test func anActionWithoutItsQuoteOrSpeakerIsRejected() throws {
+        for missing in ["quote", "speaker"] {
+            let fields = [
+                "type": "\"mail\"", "target": "\"google\"", "quote": "\"q\"", "speaker": "\"Ja\"",
+            ].filter { $0.key != missing }
+            let object = fields.map { "\"\($0.key)\": \($0.value)" }.joined(separator: ", ")
+            let parsed = try parse("{\"actions\": [{\(object)}]}")
+            #expect(parsed.proposals.isEmpty, "an action without \(missing)")
+            #expect(parsed.rejected == 1, "an action without \(missing)")
+        }
+    }
+
+    @Test func aWrongTypedValueLeavesItsFieldEmpty() throws {
+        let answer = """
+            {"actions": [
+              {"type": "mail", "target": "google", "quote": "q", "speaker": "Ja",
+               "title": {"x": 1}, "text": 7, "to": "Marek", "due": ["2026-11-27"], "task": true}
+            ]}
+            """
+        let parsed = try parse(answer)
+        #expect(parsed.proposals.count == 1)
+        let proposal = parsed.proposals[0]
+        #expect(proposal.title == "")
+        #expect(proposal.text == nil)
+        #expect(proposal.to.isEmpty)
+        #expect(proposal.due == nil)
+        #expect(proposal.task == nil)
+    }
+
+    @Test func everyStringIsCutToItsCapAndEveryListToItsCount() throws {
+        let long = String(repeating: "a", count: 4_000)
+        let names = (1...30).map { "\"Osoba \($0)\"" }.joined(separator: ", ")
+        let answer = """
+            {"actions": [
+              {"type": "event", "target": "google", "quote": "\(long)", "speaker": "\(long)",
+               "title": "\(long)", "text": "\(long)", "participants": [\(names)],
+               "date": "\(long)", "time": "\(long)", "duration_min": 99999,
+               "date_phrase": "\(long)", "time_phrase": "\(long)", "people_phrase": "\(long)",
+               "condition": "\(long)", "task": 1000}
+            ]}
+            """
+        let limits = ActionsParser.Limits()
+        let parsed = try parse(answer, limits: limits)
+        let proposal = try #require(parsed.proposals.first)
+        #expect(proposal.quote.count <= limits.maxQuoteLength)
+        #expect(proposal.speaker.count <= limits.maxNameLength)
+        #expect(proposal.title.count <= limits.maxTitleLength)
+        #expect(proposal.text?.count ?? 0 <= limits.maxTextLength)
+        #expect(proposal.participants.count == limits.maxNames)
+        #expect(proposal.date?.count ?? 0 <= limits.maxPhraseLength)
+        #expect(proposal.time?.count ?? 0 <= limits.maxPhraseLength)
+        #expect(proposal.datePhrase?.count ?? 0 <= limits.maxPhraseLength)
+        #expect(proposal.timePhrase?.count ?? 0 <= limits.maxPhraseLength)
+        #expect(proposal.peoplePhrase?.count ?? 0 <= limits.maxPhraseLength)
+        #expect(proposal.condition?.count ?? 0 <= limits.maxConditionLength)
+        #expect(proposal.durationMinutes == nil)
+        #expect(proposal.task == nil)
+        #expect(proposal.participants.first == "Osoba 1")
+    }
+
+    @Test func moreActionsThanTheCapAreCutNotKept() throws {
+        let actions = (1...50).map { _ in action(type: "mail", target: "google", quote: "q") }
+        let answer = "{\"actions\": [" + actions.joined(separator: ",") + "]}"
+        let parsed = try parse(answer)
+        #expect(parsed.proposals.count == 40)
+        #expect(parsed.rejected == 0)
+        #expect(parsed.cut == 10)
+    }
+
+    @Test func aMalformedAnswerIsATypedFailure() {
+        let malformed = [
+            "", "nothing here", "{\"actions\": 3}", "{\"actions\": [}", "[1, 2, 3]", "{\"other\": []}",
+            "```json\n{\"actions\": [\n```",
+        ]
+        for answer in malformed {
+            #expect(throws: ActionsParser.Failure.malformed) {
+                try ActionsParser.parse(answer, targets: ActionsFixtures.targets)
+            }
+        }
+    }
+
+    @Test func deepNestingAndAnOversizedAnswerAreRefusedBeforeParsing() {
+        // Valid JSON, nested deeper than the cap, in a key the parser would ignore: the limit itself must refuse it.
+        let deep =
+            "{\"actions\": [], \"ignored\": " + String(repeating: "[", count: 64)
+            + String(repeating: "]", count: 64) + "}"
+        #expect(throws: ActionsParser.Failure.malformed) {
+            try ActionsParser.parse(deep, targets: ActionsFixtures.targets)
+        }
+        // A valid, parseable answer over the byte cap: the cap itself must refuse it.
+        let huge =
+            "{\"actions\": [{\"type\": \"mail\", \"target\": \"google\", \"quote\": \""
+            + String(repeating: "a", count: ActionsParser.Limits().maxAnswerLength) + "\", \"speaker\": \"Ja\"}]}"
+        #expect(throws: ActionsParser.Failure.malformed) {
+            try ActionsParser.parse(huge, targets: ActionsFixtures.targets)
+        }
+    }
+
+    @Test func theAnswerMayWearAReasoningBlockACodeFenceAndASentence() throws {
+        let answer = """
+            Let me think.
+            <think>the user promised to send the offer</think>
+            Here is the answer:
+            ```json
+            {"actions": [\(action(type: "mail", target: "google", quote: "Tak, wyślę ofertę do piątku"))]}
+            ```
+            Done.
+            """
+        let parsed = try parse(answer)
+        #expect(parsed.proposals.count == 1)
+        #expect(parsed.proposals[0].quote == "Tak, wyślę ofertę do piątku")
+    }
+
+    @Test func bidiAndControlCharactersNeverReachAProposal() throws {
+        let answer = """
+            {"actions": [{"type": "mail", "target": "google", "quote": "Tak\u{202E}, wyślę\u{200B}",
+             "speaker": "Ja\u{202E}", "title": "Oferta\\u0007", "to": ["Marek\u{202E}"]}]}
+            """
+        let proposal = try #require(try parse(answer).proposals.first)
+        #expect(!proposal.quote.contains("\u{202E}") && !proposal.quote.contains("\u{200B}"))
+        #expect(!proposal.speaker.contains("\u{202E}"))
+        #expect(!proposal.title.contains("\u{0007}"))
+        #expect(!(proposal.to.first ?? "").contains("\u{202E}"))
+    }
+
+    /// Random and mutated answers, with a fixed seed: the parser either refuses the answer or returns proposals that
+    /// obey every cap and every offered kind and target. It never traps and never takes longer than the caps allow.
+    @Test func randomAndMutatedAnswersNeverCrashOrBreakACap() throws {
+        var rng = SeededGenerator(state: 0xA14)
+        let alphabet = Array("{}[]\",:\\/*-0123456789abcABC \n\u{202E}😀")
+        var answers: [String] = []
+        for _ in 0..<150 {
+            var text = ""
+            for _ in 0..<Int.random(in: 0...300, using: &rng) {
+                text.append(alphabet[Int.random(in: 0..<alphabet.count, using: &rng)])
+            }
+            answers.append(text)
+        }
+        for _ in 0..<150 {
+            var valid = Array(ActionsFixtures.validAnswer)
+            for _ in 0..<Int.random(in: 1...8, using: &rng) where !valid.isEmpty {
+                let index = Int.random(in: 0..<valid.count, using: &rng)
+                switch Int.random(in: 0...2, using: &rng) {
+                case 0: valid.remove(at: index)
+                case 1: valid[index] = alphabet[Int.random(in: 0..<alphabet.count, using: &rng)]
+                default: valid.insert(alphabet[Int.random(in: 0..<alphabet.count, using: &rng)], at: index)
+                }
+            }
+            answers.append(String(valid))
+        }
+
+        let limits = ActionsParser.Limits()
+        let allowed = ActionsPrompt.allowedTargets(ActionsFixtures.targets)
+        for answer in answers {
+            do {
+                let parsed = try ActionsParser.parse(
+                    answer, targets: ActionsFixtures.targets, limits: limits)
+                #expect(parsed.proposals.count <= limits.maxActions)
+                #expect(parsed.rejected >= 0 && parsed.cut >= 0)
+                for proposal in parsed.proposals {
+                    #expect(allowed[proposal.target]?.contains(proposal.kind) == true)
+                    #expect(proposal.quote.count <= limits.maxQuoteLength)
+                    #expect(proposal.title.count <= limits.maxTitleLength)
+                    #expect(proposal.text?.count ?? 0 <= limits.maxTextLength)
+                    #expect(proposal.to.count <= limits.maxNames)
+                    #expect(proposal.participants.count <= limits.maxNames)
+                    #expect(proposal.datePhrase?.count ?? 0 <= limits.maxPhraseLength)
+                    #expect(proposal.task.map { (1...limits.maxTaskNumber).contains($0) } ?? true)
+                }
+            } catch {
+                #expect(error == .malformed)
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private func action(type: String, target: String, quote: String) -> String {
+        """
+        {"type": "\(type)", "target": "\(target)", "quote": "\(quote)", "speaker": "Ja", "title": "T"}
+        """
+    }
+}
+
+/// A small deterministic generator (SplitMix64), so the fuzz test fails the same way on every run.
+private struct SeededGenerator: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
+    }
+}
