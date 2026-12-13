@@ -42,20 +42,44 @@ public protocol CalendarEventStore: Sendable {
     func add(_ event: CalendarEvent) async throws(CalendarStoreError) -> String?
 }
 
+/// What `add` writes into an `EKEvent`, apart from the calendar, so it is tested without one.
+struct CalendarEntryFields: Equatable {
+    var title: String
+    var startDate: Date
+    var endDate: Date
+    var notes: String?
+}
+
+extension CalendarEntryFields {
+    init(_ event: CalendarEvent) {
+        self.init(
+            title: event.title, startDate: event.start, endDate: event.end,
+            notes: event.details.isEmpty ? nil : event.details)
+    }
+}
+
 /// EventKit with write-only access.
 public actor EventKitCalendarStore: CalendarEventStore {
     static let usageKey = "NSCalendarsWriteOnlyAccessUsageDescription"
 
     private let hasUsageText: Bool
+    private let authorization: @Sendable () -> EKAuthorizationStatus
     private lazy var store = EKEventStore()
 
     public init(bundle: Bundle = .main) {
-        let text = bundle.object(forInfoDictionaryKey: Self.usageKey) as? String
+        self.init(bundle: bundle) { EKEventStore.authorizationStatus(for: .event) }
+    }
+
+    /// `authorization` is what macOS says about this app, so a test does not depend on the tester's own answer.
+    init(bundle: Bundle, authorization: @escaping @Sendable () -> EKAuthorizationStatus) {
+        // The question needs the text in `Info.plist` itself; a localized lookup also answers from `InfoPlist.strings`.
+        let text = bundle.infoDictionary?[Self.usageKey] as? String
         hasUsageText = text?.isEmpty == false
+        self.authorization = authorization
     }
 
     public func access() -> CalendarAccess {
-        switch EKEventStore.authorizationStatus(for: .event) {
+        switch authorization() {
         case .fullAccess, .writeOnly: .allowed
         // Asking without the usage text in Info.plist is a programming error to macOS, not a question.
         case .notDetermined: hasUsageText ? .notAsked : .unavailable
@@ -75,10 +99,11 @@ public actor EventKitCalendarStore: CalendarEventStore {
         guard let calendar = store.defaultCalendarForNewEvents else { throw .noCalendar }
         let entry = EKEvent(eventStore: store)
         entry.calendar = calendar
-        entry.title = event.title
-        entry.startDate = event.start
-        entry.endDate = event.end
-        entry.notes = event.details.isEmpty ? nil : event.details
+        let fields = CalendarEntryFields(event)
+        entry.title = fields.title
+        entry.startDate = fields.startDate
+        entry.endDate = fields.endDate
+        entry.notes = fields.notes
         do {
             try store.save(entry, span: .thisEvent, commit: true)
         } catch let error as EKError where error.code == .eventStoreNotAuthorized {

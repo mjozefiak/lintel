@@ -31,12 +31,28 @@ extension ActionDraft {
         return []
     }
 
-    /// The addresses of a field. A person without one is left out: the user adds it in the mail app.
-    func addresses(_ id: ActionFieldID) -> [String] {
-        people(id).compactMap { person in
+    /// The addresses of a field. A person without one is left out: the user adds it in the mail app. An address that is
+    /// not exactly one address refuses the whole draft, so nothing is dropped or added on the way out.
+    func addresses(_ id: ActionFieldID) throws(ConnectorError) -> [String] {
+        var result: [String] = []
+        for person in people(id) {
             let address = person.address?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return address.isEmpty ? nil : address
+            if address.isEmpty { continue }
+            guard Self.isOneAddress(address) else { throw .needsField(id) }
+            result.append(address)
         }
+        return result
+    }
+
+    /// One `@` with something on both sides, and nothing that ends an address or a header. By scalar: a comma with a
+    /// combining mark is another character but still a comma on the way out.
+    private static func isOneAddress(_ address: String) -> Bool {
+        let parts = address.unicodeScalars.split(separator: "@", omittingEmptySubsequences: false)
+        return parts.count == 2 && parts.allSatisfy { !$0.isEmpty }
+            && !address.unicodeScalars.contains { scalar in
+                ",;<>\"".unicodeScalars.contains(scalar) || scalar.properties.isWhitespace
+                    || scalar.properties.generalCategory == .control
+            }
     }
 
     /// The event on the card, without its guests.

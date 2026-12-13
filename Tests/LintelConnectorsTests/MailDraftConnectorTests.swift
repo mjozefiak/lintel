@@ -103,6 +103,65 @@ import Testing
         #expect(mail.calls.isEmpty)
     }
 
+    // MARK: Addresses
+
+    /// Each breaks one rule; most of them have their single `@`, so no other rule refuses them.
+    nonisolated static let refused = [
+        "a@x.example\r\nBcc:", "a@x.example,evil", "a@x.example;evil", "a@x.example evil",
+        "a@x.example\u{A0}evil", "a@x.example\u{0}", "<a@x.example", "a@x.example>", "\"a\"@x.example",
+        "a@x.example,\u{301}", "a@x.example,evil@y.example", "b@x.example\r\nBcc: z@y.example", "ingrid", "@x.example",
+        "a@", "a@@x.example", "a@x.example@evil.example",
+    ]
+
+    /// The bad address stands next to a good one: the draft is refused, never opened without it.
+    private func people(with address: String) -> [ActionPerson] {
+        [ActionPerson(name: "Ola", address: "ola@x.example"), ActionPerson(name: "A", address: address)]
+    }
+
+    @Test(arguments: refused)
+    func anEmailWithARefusedAddressIsNotOpened(address: String) async {
+        let connector = MailDraftConnector(environment: environment(mail: mail))
+        // A short text would go as a link, a long one through the sharing service.
+        for body in ["Hi", String(repeating: "a", count: 3000)] {
+            let to = await failure(of: mailDraft(to: people(with: address), body: body), in: connector)
+            #expect(to == .needsField(.to))
+            let cc = await failure(of: mailDraft(cc: people(with: address), body: body), in: connector)
+            #expect(cc == .needsField(.cc))
+        }
+        #expect(mail.calls.isEmpty)
+    }
+
+    @Test(arguments: refused)
+    func anInvitationWithARefusedAddressIsNotOpenedOrWritten(address: String) async {
+        let folder = TemporaryFolder()
+        let connector = MailDraftConnector(environment: environment(mail: mail, invitations: folder.url))
+        let found = await failure(of: eventDraft(guests: people(with: address)), in: connector)
+        #expect(found == .needsField(.guests))
+        #expect(mail.calls.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: folder.url.path))
+    }
+
+    @Test func aPlusAddressAndAPolishDomainPass() async throws {
+        let folder = TemporaryFolder()
+        let connector = MailDraftConnector(environment: environment(mail: mail, invitations: folder.url))
+        let addresses = ["a+b@x.example", "jan@żółć.example"]
+        let people = addresses.map { ActionPerson(name: "A", address: " \($0)\n") }
+
+        _ = try await connector.execute(mailDraft(to: people, body: ""))
+        // RFC 6068 allows percent-encoded UTF-8 in the domain.
+        let link = "mailto:a%2Bb@x.example,jan@%C5%BC%C3%B3%C5%82%C4%87.example?subject=Recap"
+        #expect(mail.calls == [.link(try #require(URL(string: link)))])
+        let plain = MailMessage(to: addresses, subject: "Recap", body: "")
+        #expect(mail.calls.first == .link(try #require(MailtoURL.make(plain))))
+
+        _ = try await connector.execute(eventDraft(guests: people))
+        guard case .message(let message, _) = mail.calls.last else {
+            Issue.record("the invitation goes through the sharing service")
+            return
+        }
+        #expect(message.to == addresses)
+    }
+
     // MARK: Invitations
 
     /// The text is short enough for a link, which cannot carry the file.
@@ -123,6 +182,16 @@ import Testing
         let contents = try Data(contentsOf: file)
         #expect(contents == IcsBuilder.file(for: event, stamp: completion))
         #expect(!String(decoding: contents, as: UTF8.self).contains("nordlys"), "the file names no guest")
+    }
+
+    @Test func aRefusedInvitationLeavesNoFile() async throws {
+        mail.opens = false
+        let folder = TemporaryFolder()
+        let connector = MailDraftConnector(environment: environment(mail: mail, invitations: folder.url))
+        let found = await failure(of: eventDraft(), in: connector)
+        #expect(found == .unsupported)
+        #expect(mail.calls.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
     }
 
     @Test func anInvitationNeedsATime() async {

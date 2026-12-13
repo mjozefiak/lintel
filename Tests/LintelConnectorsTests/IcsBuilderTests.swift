@@ -33,6 +33,15 @@ import Testing
         #expect(IcsBuilder.file(for: Self.polish, stamp: Self.stamp) == (try golden("polish")))
     }
 
+    /// The same moment, or less than a second later: the file has whole seconds, so both are one time in it.
+    @Test(arguments: [0, 0.9])
+    func anEventThatEndsWhenItStartsHasNoEnd(length: TimeInterval) throws {
+        var event = Self.plain
+        event.title = "Deadline"
+        event.end = event.start + length
+        #expect(IcsBuilder.file(for: event, stamp: Self.stamp) == (try golden("instant")))
+    }
+
     @Test func noLineIsLongerThan75OctetsAndUnfoldingGivesTheTextBack() {
         for length in 60...90 {
             for unit in ["a", "ż", "📅"] {

@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
 
-/// The user's mail app. Both calls only open a draft; `false` means nothing was opened.
+/// The user's mail app. Both calls only hand over a draft and send nothing. `true` means handed over to the mail app,
+/// not that a draft is open: the sharing service can still fail after that. `false` means nothing was handed over.
 @MainActor
 public protocol MailComposer: Sendable {
     func open(_ mailto: URL) -> Bool

@@ -9,6 +9,8 @@ import Foundation
 enum IcsBuilder {
     /// `stamp` is when the file is made. It does not change the UID.
     static func file(for event: CalendarEvent, stamp: Date) -> Data {
+        let start = utc(event.start)
+        let end = utc(event.end)
         var lines = [
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
@@ -17,9 +19,10 @@ enum IcsBuilder {
             "BEGIN:VEVENT",
             "UID:" + uid(of: event),
             "DTSTAMP:" + utc(stamp),
-            "DTSTART:" + utc(event.start),
-            "DTEND:" + utc(event.end),
+            "DTSTART:" + start,
         ]
+        // RFC 5545: an end is later than the start. Without one the event ends when it starts.
+        if end != start { lines.append("DTEND:" + end) }
         if !event.title.isEmpty { lines.append("SUMMARY:" + escaped(event.title)) }
         if !event.details.isEmpty { lines.append("DESCRIPTION:" + escaped(event.details)) }
         lines += ["END:VEVENT", "END:VCALENDAR"]

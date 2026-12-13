@@ -78,8 +78,9 @@ public struct MailDraftConnector: Connector {
     }
 
     private func openEmail(_ draft: ActionDraft) async throws(ConnectorError) {
-        let message = MailMessage(
-            to: draft.addresses(.to), cc: draft.addresses(.cc), subject: draft.text(.subject), body: draft.text(.body))
+        let to = try draft.addresses(.to)
+        let cc = try draft.addresses(.cc)
+        let message = MailMessage(to: to, cc: cc, subject: draft.text(.subject), body: draft.text(.body))
         if let link = MailtoURL.make(message) {
             guard await environment.mail.open(link) else { throw .unsupported }
         } else {
@@ -92,13 +93,17 @@ public struct MailDraftConnector: Connector {
 
     private func openInvitation(_ draft: ActionDraft) async throws(ConnectorError) {
         let event = try draft.calendarEvent()
+        let guests = try draft.addresses(.guests)
         let file: URL
         do {
             file = try await environment.invitations.write(IcsBuilder.file(for: event, stamp: environment.now()))
         } catch {
             throw .serverError(httpStatus: nil)
         }
-        let message = MailMessage(to: draft.addresses(.guests), subject: event.title, body: event.details)
-        guard await environment.mail.compose(message, attachment: file) else { throw .unsupported }
+        let message = MailMessage(to: guests, subject: event.title, body: event.details)
+        guard await environment.mail.compose(message, attachment: file) else {
+            await environment.invitations.discard(file)
+            throw .unsupported
+        }
     }
 }

@@ -304,6 +304,25 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
 
     // MARK: Texts and entitlement
 
+    /// The Polish of the accepted prototype (`.ai/prototypes/lintel-actions/actions-v5.js`).
+    private static let acceptedPolish = [
+        "connectors.calendarMac.name": "Kalendarz na tym Macu",
+        "connectors.calendarMac.help": "Wydarzenia tylko dla Ciebie, bez gości",
+        "connectors.calendarMac.via": "Trafi do Kalendarza na tym Macu. Nikt inny nie jest zapraszany.",
+        "connectors.mailDraft.name": "Mail",
+        "connectors.mailDraft.via":
+            "Nie masz połączonej poczty, więc mail otworzy się jako szkic w Twojej aplikacji pocztowej.",
+        "connectors.field.to": "Do",
+        "connectors.field.cc": "DW",
+        "connectors.field.subject": "Temat",
+        "connectors.field.body": "Treść",
+        "connectors.field.title": "Tytuł",
+        "connectors.field.when": "Kiedy",
+        "connectors.field.guests": "Goście",
+        "connectors.field.description": "Opis",
+        "connectors.field.calendar": "Kalendarz",
+    ]
+
     @Test func theConnectorsTextsAreInTheCatalog() throws {
         let data = try Data(contentsOf: repositoryRoot.appending(path: "Resources/Localizable.xcstrings"))
         let catalog = try JSONDecoder().decode(StringCatalogTests.Catalog.self, from: data)
@@ -320,10 +339,12 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             }
         }
         #expect(texts.count == 14)
+        #expect(Set(texts.map(\.key)) == Set(Self.acceptedPolish.keys))
         for text in texts {
             let english = catalog.strings[text.key]?.localizations?["en"]?.stringUnit?.value
             #expect(english == String(localized: text), "\(text.key)")
-            #expect(catalog.strings[text.key]?.localizations?["pl"] != nil, "\(text.key)")
+            let polish = catalog.strings[text.key]?.localizations?["pl"]?.stringUnit?.value
+            #expect(polish == Self.acceptedPolish[text.key], "\(text.key)")
         }
     }
 

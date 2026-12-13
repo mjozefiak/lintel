@@ -21,6 +21,22 @@ import Testing
         #expect(try permissions(folder.url) == 0o700)
     }
 
+    @Test func anExistingFolderIsClosedToOthers() async throws {
+        try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: folder.url.path)
+        _ = try await InvitationFolder(root: folder.url, clock: clock).write(Data("x".utf8))
+        #expect(try permissions(folder.url) == 0o700)
+    }
+
+    @Test func aLinkInThePlaceOfTheFolderIsRefused() async throws {
+        let elsewhere = TemporaryFolder()
+        try FileManager.default.createDirectory(at: elsewhere.url, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: folder.url.path, withDestinationPath: elsewhere.url.path)
+        let invitations = InvitationFolder(root: folder.url, clock: clock)
+        await #expect(throws: CocoaError.self) { try await invitations.write(Data("x".utf8)) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: elsewhere.url.path).isEmpty)
+    }
+
     @Test func aFileIsDeletedAfterAnHour() async throws {
         let file = try await InvitationFolder(root: folder.url, clock: clock).write(Data("x".utf8))
         await clock.waitForSleepers(1)
