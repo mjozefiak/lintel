@@ -242,16 +242,24 @@ private let automatic = SpeechLanguageSelection(mode: .automatic, languages: ["p
             mic: mic, system: nil, withSystem: false,
             language: MeetingLanguage(
                 settings: ChangingSpeechLanguages(["pl", "en"]), identifier: TableIdentifier(answers)))
+        let events = SessionEventLog(session)
         _ = try await session.start()
-        rig.mic.push(mic.samples)
+        // One utterance at a time, the next one only after this one's text is saved. Pushed all at once, the 101.5 s
+        // pass the 60 s backlog on a loaded machine: a segment waits in the spool, is sent after the later ones, and
+        // the 10th-segment re-check, which counts in send order, moves to another segment.
+        var pushed = 0
+        for (index, span) in mic.spans.enumerated() {
+            // Half a second of the silence after it, so the detector reports the end.
+            let end = span.upperBound + rate / 2
+            rig.mic.push(Array(mic.samples[pushed..<end]))
+            pushed = end
+            try #require(await events.wait { $0 == .segmentSaved(.mic, total: index + 1) })
+        }
         rig.mic.end()
         let outcome = await session.finish()
         #expect(outcome.result == .ready)
 
-        // A short segment may overtake a long one in the engine queue under load (the CI runner did): compare by
-        // segment code. Short segments never count towards the settled profile or the 10th-segment re-check, so
-        // their position does not change what the others are sent.
-        let sent = rig.engine.options.sorted { $0.code < $1.code }
+        let sent = rig.engine.options
         #expect(sent.map(\.code) == utterances.map(\.code))
         let detect = { (fallback: String) in WhisperLanguageChoice.detect(candidates: ["pl", "en"], fallback: fallback)
         }
