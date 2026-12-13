@@ -6,7 +6,7 @@ import Testing
 @Suite struct SourceScanTests {
     private static let repositoryTargets = [
         "LintelKit", "LintelCore", "LintelPersistence", "LintelUI", "LintelApp", "AppsPlugin", "FilesPlugin",
-        "ClipboardPlugin", "DictationPlugin", "MeetingsPlugin", "NotesPlugin", "WindowsPlugin",
+        "ClipboardPlugin", "DictationPlugin", "MeetingsPlugin", "NotesPlugin", "WindowsPlugin", "LintelConnectors",
     ]
 
     private static var root: URL {

@@ -7,6 +7,7 @@ import PackageDescription
 //   LintelCore (docs/decisions/0008-main-window-and-notes-library.md, decision 8)
 //   plugins that use speech (DictationPlugin, MeetingsPlugin) -> LintelSpeech, which depends on no repository target
 //   (docs/decisions/0006-shared-speech-layer.md)
+//   LintelApp -> LintelConnectors (the apps post-meeting actions go to) -> LintelKit; no plugin depends on it
 // Only LintelApp is MainActor by default; every other target stays nonisolated and declares
 // isolation explicitly.
 let package = Package(
@@ -103,6 +104,13 @@ let package = Package(
             dependencies: ["LintelSpeech"]
         ),
         .target(
+            name: "LintelConnectors",
+            // The apps a post-meeting action goes to (spec 2026-12-09-post-meeting-actions, "Connector model"). Only
+            // `LintelApp` uses it, behind the port `ActionConnectors`: no plugin ever sees a connector, an address of a
+            // server or a token (`LintelConnectorsTests` checks that).
+            dependencies: ["LintelKit"]
+        ),
+        .target(
             name: "DictationPlugin",
             dependencies: [
                 "LintelKit",
@@ -163,6 +171,8 @@ let package = Package(
                 "LintelUI",
                 // The Models pane lists and removes models through `ModelManagers.shared` (spec A, R-A5).
                 "LintelSpeech",
+                // Behind `ConnectorHub`, the shell's `ActionConnectors`.
+                "LintelConnectors",
                 "AppsPlugin",
                 "FilesPlugin",
                 "ClipboardPlugin",
@@ -269,6 +279,12 @@ let package = Package(
             dependencies: ["LintelProviders", "LintelSpeech", "LintelTestSupport"]
         ),
         .testTarget(
+            name: "LintelConnectorsTests",
+            dependencies: ["LintelConnectors", "LintelKit", "LintelTestSupport"],
+            // Read from the source tree.
+            exclude: ["Golden"]
+        ),
+        .testTarget(
             name: "LintelPersistenceTests",
             dependencies: [
                 "LintelPersistence",
@@ -279,7 +295,10 @@ let package = Package(
         ),
         .testTarget(
             name: "LintelAppTests",
-            dependencies: ["LintelApp", "LintelKit", "LintelUI", "LintelSpeech", "LintelProviders", "LintelTestSupport"],
+            dependencies: [
+                "LintelApp", "LintelKit", "LintelUI", "LintelSpeech", "LintelProviders", "LintelConnectors",
+                "LintelTestSupport",
+            ],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
     ],
