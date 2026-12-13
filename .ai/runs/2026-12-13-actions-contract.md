@@ -19,7 +19,7 @@ Add the `LintelKit` contracts that detection (Meetings), the cards (Notes) and t
 
 - Any other step: migration, guard, prompt, service, connectors target, UI, strings, settings keys.
 - Shell wiring of the new `PluginContext` values: no plugin has an `ActionSource` yet and `ConnectorHub` is step 2.3.
-- Members the spec's table does not list. Gaps found are reported in the PR body, not filled.
+- New behaviour the spec's table does not list. The few members the listed ones cannot work without are named with their reasons in the PR body; other gaps are only reported there.
 
 ## Implementation Plan
 

@@ -33,7 +33,7 @@ nonisolated struct SystemKeychainClient: KeychainClient {
         guard status == errSecSuccess else { throw KeychainStatus.error(for: status) }
     }
 
-    /// Changes the value in place, so the item is never missing in between and keeps its access list.
+    /// Changes the value in place, so the item is never missing in between.
     func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
         let changes = [kSecValueData as String: data]
         let status = updateItem(baseQuery(service: service, account: account) as CFDictionary, changes as CFDictionary)

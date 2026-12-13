@@ -727,11 +727,24 @@ public struct ActionReceipt: Sendable, Equatable {
     }
 }
 
+/// What a call that did not finish left behind in the app.
+public struct ActionFailureTrace: Sendable, Equatable {
+    /// The app's id of a run that goes on after `unknownOutcome` (Make's execution id).
+    public var remoteID: String?
+    /// The suggested action was turned on in Zapier before its run failed: it stays on, and a retry must not turn it
+    /// on again.
+    public var enabledInZapier: Bool
+
+    public init(remoteID: String? = nil, enabledInZapier: Bool = false) {
+        self.remoteID = remoteID
+        self.enabledInZapier = enabledInZapier
+    }
+}
+
 /// How a call ended.
 public enum ActionExecution: Sendable, Equatable {
     case done(ActionReceipt)
-    /// `remoteID` is the app's id of a run that goes on after `unknownOutcome` (Make's execution id).
-    case failed(ActionFailure, remoteID: String? = nil)
+    case failed(ActionFailure, ActionFailureTrace = ActionFailureTrace())
 }
 
 /// The connection of one app.
@@ -802,8 +815,9 @@ public enum ActionSuggestionPreparation: Sendable, Equatable {
 /// The connected apps, implemented by the shell. Plugins hand over a typed draft and get a typed result: no token,
 /// address of a server or network code ever reaches them.
 ///
-/// `execute` and `sendToAutomation` are called only after the user's click, when the hold has ended. Everything else
-/// sends no content of a meeting.
+/// `execute` and `sendToAutomation` are called only after the user's click, when the hold has ended. `choices` sends its
+/// query, which can be a person's name, and `openDraft` hands the card to the mail app; every other method sends no
+/// content of a meeting.
 public protocol ActionConnectors: Sendable {
     /// What detection may propose: connected apps only, never a webhook.
     func targets() async -> [ActionTarget]
@@ -813,11 +827,12 @@ public protocol ActionConnectors: Sendable {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice]
+    /// Carries out a draft. It never sends `ActionDraft.automationContext`.
     func execute(_ draft: ActionDraft) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
     func changes() -> AsyncStream<Void>
-    /// Opens the draft in the mail app. Nothing is sent.
+    /// Opens the draft in the mail app, without `ActionDraft.automationContext`. Nothing is sent.
     func openDraft(_ draft: ActionDraft) async -> ActionExecution
     /// The user's webhooks, by id and name only.
     func automations() async -> [ActionAutomation]

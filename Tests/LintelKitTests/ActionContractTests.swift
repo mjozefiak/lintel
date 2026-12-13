@@ -21,11 +21,10 @@ import Testing
 private struct ScriptedActions: ActionSource {
     var pluginID: PluginID = "meetings"
     let detectorName = "This Mac"
-    var items: [ActionItem] = []
 
-    func actions(for note: NoteKey) async throws -> [ActionItem] { items.filter { $0.noteKey == note } }
-    func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { Array(items.prefix(limit)) }
-    func waitingCount() async -> Int { items.count { $0.origin == .detected } }
+    func actions(for note: NoteKey) async throws -> [ActionItem] { [] }
+    func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { [] }
+    func waitingCount() async -> Int { 0 }
     func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
     func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws {}
     func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
@@ -159,19 +158,23 @@ private struct ScriptedActions: ActionSource {
         #expect(draft.account == nil)
     }
 
-    @Test func aManualCardHasNoQuoteAndNoSpeakerAndNeverWaits() async throws {
-        let note = NoteKey(pluginID: "meetings", id: "m1")
-        func item(_ id: String, _ origin: ActionOrigin) -> ActionItem {
-            ActionItem(
-                key: ActionKey(pluginID: "meetings", id: id), noteKey: note, kind: .record, origin: origin,
-                connectorID: ConnectorID(rawValue: "hubspot"), title: "Save", layout: .native(.record),
-                createdAt: Date(timeIntervalSince1970: 0))
-        }
-        let source: any ActionSource = ScriptedActions(items: [item("1", .manual), item("2", .detected)])
-        #expect(await source.waitingCount() == 1)
-        let manual = try #require(try await source.actions(for: note).first)
-        #expect(manual.quote == nil && manual.speaker == nil)
-        #expect(manual.state == .ready)
+    @Test func aManualCardNeedsNoQuoteAndNoSpeaker() {
+        let item = ActionItem(
+            key: ActionKey(pluginID: "meetings", id: "1"), noteKey: NoteKey(pluginID: "meetings", id: "m1"),
+            kind: .record, origin: .manual, connectorID: ConnectorID(rawValue: "hubspot"), title: "Save",
+            layout: .native(.record), createdAt: Date(timeIntervalSince1970: 0))
+        #expect(item.quote == nil && item.speaker == nil)
+        #expect(item.state == .ready)
+        #expect(!item.isEdited)
+        #expect(item.chosenAccountID == nil)
+    }
+
+    @Test func aFailedCallSaysWhatItLeftBehind() {
+        #expect(ActionExecution.failed(.offline) == .failed(.offline, ActionFailureTrace()))
+        #expect(ActionFailureTrace().remoteID == nil)
+        #expect(!ActionFailureTrace().enabledInZapier)
+        let execution = ActionExecution.failed(.rejected, ActionFailureTrace(enabledInZapier: true))
+        #expect(execution != .failed(.rejected))
     }
 
     // MARK: Route
