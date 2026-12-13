@@ -47,4 +47,4 @@ Move the loopback-only HTTP client out of `DictationPlugin` into `LintelSpeech`,
 
 ### Phase 2: Docs
 
-- [ ] 2.1 Update AGENTS.md and CODE_REVIEW.md
+- [x] 2.1 Update AGENTS.md and CODE_REVIEW.md — 8300eee7
