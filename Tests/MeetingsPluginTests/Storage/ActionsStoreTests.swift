@@ -1065,29 +1065,75 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(seen == ["a1", "a2"])
     }
 
-    /// The tables are not STRICT, so an ordering column can hold another type. Such a row is unreadable: no read
-    /// crashes on it, and paging goes on past it. The damaged row sits in the newest meeting, ahead of every card.
+    /// The tables are not STRICT, so a column can hold another type. Such a row is unreadable on every read path
+    /// alike: no read crashes on it, the inbox and the count never offer a card that cannot be opened, and paging goes
+    /// on past it. The damaged card sits in the newest meeting, ahead of every other, with its own speaker and
+    /// sentence. `x'ff'` is a blob that is no text; the ids in `id` and `meeting_id` cannot be damaged (a rowid, and
+    /// the join).
     @Test(arguments: [
         "UPDATE meeting_action SET ordinal = 'first' WHERE title = 'damaged'",
         "UPDATE meeting_action SET ordinal = 'first', proposed_json = 'garbage' WHERE title = 'damaged'",
         "UPDATE meeting_action SET ordinal = 0.5, proposed_json = 'garbage' WHERE title = 'damaged'",
         "UPDATE meeting SET started_at = 'yesterday' WHERE uuid = 'm-2'",
+        "UPDATE meeting SET uuid = x'ff' WHERE uuid = 'm-2'",
+        "UPDATE meeting_segment SET start_ms = 'soon' WHERE text = 'Synthetic sentence'",
+        "UPDATE meeting_speaker SET label = x'ff' WHERE label = 'Marek Testowy'",
+        "UPDATE meeting_action SET created_at = 'yesterday' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET hold_until = 'yesterday' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET started_at = 'yesterday' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET decided_at = 'yesterday' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET done_at = 'yesterday' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET task_ordinal = 'first' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET quote_segment_id = 'first' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET speaker_id = 'first' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET uuid = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET kind = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET connector = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET tool_name = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET schema_fingerprint = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET origin = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET state = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET failure = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET title = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET quote = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET speaker_role = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET speaker_name = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET chosen_owner = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET task_hash = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET proposed_json = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET edited_json = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET flags_json = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET receipt_json = x'ff' WHERE title = 'damaged'",
     ])
-    func aRowWithAnUnreadableOrderingColumnIsSkipped(damage: String) throws {
+    func aRowWithAColumnOfAnotherTypeIsSkippedByEveryRead(damage: String) throws {
         let library = try Library()
         let newer = try library.otherMeeting(uuid: "m-2", startedAt: 3000)
+        let speaker = try library.store.insertSpeaker(
+            meetingID: newer, label: "Marek Testowy", isSelf: false, channel: .system)
+        let segment = try library.store.insertSegment(
+            meetingID: newer, channel: .system, startMs: 0, endMs: 1000, text: "Synthetic sentence",
+            speakerID: speaker)
+        var broken = library.detected("damaged")
+        broken.evidence.speakerID = speaker
+        broken.evidence.segmentID = segment
         func plain(_ title: String) -> DetectedAction {
             var action = library.detected(title)
             action.evidence.segmentID = nil
             action.evidence.speakerID = nil
             return action
         }
-        let damaged = try #require(try library.detect([plain("damaged")], in: newer).first)
+        let damaged = try #require(try library.detect([broken], in: newer).first)
         try library.detect([plain("a1"), plain("a2")])
-        try library.queue.write { try $0.execute(sql: damage) }
+        // Without the foreign keys, so a reference can hold what only a damaged file would.
+        try library.queue.writeWithoutTransaction {
+            try $0.execute(sql: "PRAGMA foreign_keys = OFF")
+            try $0.execute(sql: damage)
+            try $0.execute(sql: "PRAGMA foreign_keys = ON")
+        }
 
         #expect(try library.store.actions(meetingID: newer).isEmpty)
         #expect(try library.store.action(uuid: damaged) == nil)
+        #expect(try library.store.editActionField(damaged, field: subject, value: .text("New")) == false)
         #expect(try library.store.waitingActionCount() == 2)
         var seen: [String] = []
         var after: String?
@@ -1097,8 +1143,32 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             after = page.last?.uuid
         } while after != nil && seen.count <= 2
         #expect(seen == ["a1", "a2"])
-        // A page after the damaged row itself still finds what follows it.
-        #expect(try library.store.actionInbox(after: damaged, limit: 10).map(\.title) == ["a1", "a2"])
+        // A page after the damaged row itself still finds what follows it (unless its uuid is what was damaged).
+        if !damage.contains("SET uuid = x'ff' WHERE title") {
+            #expect(try library.store.actionInbox(after: damaged, limit: 10).map(\.title) == ["a1", "a2"])
+        }
+    }
+
+    /// Undo reads three columns of its own: another type in one of them changes nothing or is refused, never a crash.
+    @Test func undoOfADamagedRowChangesNothing() throws {
+        let library = try Library()
+        let uuids = try library.detect((0..<3).map { library.detected("a\($0)", kind: .event) })
+        for uuid in uuids {
+            #expect(try library.store.startAction(uuid, at: at(3000)))
+            #expect(
+                try library.store.completeAction(
+                    uuid, receipt: ActionReceipt(completedAt: at(3001)), localEvent: true))
+        }
+        try library.queue.write {
+            for (column, uuid) in zip(["state", "kind", "receipt_json"], uuids) {
+                try $0.execute(sql: "UPDATE meeting_action SET \(column) = x'ff' WHERE uuid = ?", arguments: [uuid])
+            }
+        }
+        let before = try uuids.map { try library.row($0) }
+        #expect(try library.store.reopenEventAction(uuids[0]) == false)
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[1]) }
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[2]) }
+        #expect(try uuids.map { try library.row($0) } == before)
     }
 
     @Test func theWaitingCountIgnoresRowsThisBuildCannotRead() throws {

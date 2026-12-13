@@ -379,11 +379,12 @@ extension MeetingsStore {
                     db, sql: "SELECT state, kind, receipt_json FROM meeting_action WHERE uuid = ?",
                     arguments: [uuid])
             else { return false }
+            let columns = ActionColumns(row: row)
             // A call from a screen that is older than the row changes nothing, and is no refusal.
-            guard (row["state"] as String) == StoredActionState.done.rawValue else { return false }
+            guard (try? columns.value("state")) == StoredActionState.done.rawValue else { return false }
             guard
-                ActionKind(rawValue: row["kind"]) == .event,
-                let json = row["receipt_json"] as String?,
+                let kind: String = try? columns.value("kind"), ActionKind(rawValue: kind) == .event,
+                let json: String = try? columns.value("receipt_json"),
                 let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json),
                 receipt.localEvent == true, receipt.webhookID == nil
             else { throw ActionStoreError.notALocalEvent }
@@ -563,42 +564,77 @@ extension MeetingsStore {
         """
 
     /// `nil` for a row this build cannot read: an unknown state or origin, fields or edits it cannot decode (showing
-    /// the proposed value in place of an unreadable edit would send what the user did not approve), or an ordering
-    /// column that holds another type (the tables are not `STRICT`; the two ids are rowids).
+    /// the proposed value in place of an unreadable edit would send what the user did not approve), or a column that
+    /// holds another type (the tables are not `STRICT`). Every read makes its cards here, so none of them offers a
+    /// card another one cannot open.
     private static func action(from row: Row) -> StoredAction? {
-        guard let state = StoredActionState(rawValue: row["state"]),
-            let origin = ActionOrigin(rawValue: row["origin"]),
-            let proposed = ActionJSON.decode(ProposedActionFields.self, from: row["proposed_json"]),
-            let ordinal = Int.fromDatabaseValue(row["ordinal"]),
-            Double.fromDatabaseValue(row["meeting_started_at"]) != nil
-        else { return nil }
+        try? decodeAction(ActionColumns(row: row))
+    }
+
+    private static func decodeAction(_ columns: ActionColumns) throws -> StoredAction {
+        guard let state = StoredActionState(rawValue: try columns.value("state")),
+            let origin = ActionOrigin(rawValue: try columns.value("origin")),
+            let proposed = ActionJSON.decode(ProposedActionFields.self, from: try columns.value("proposed_json"))
+        else { throw ActionColumns.Unreadable() }
         var edits = ActionEdits()
-        if let json = row["edited_json"] as String? {
-            guard let stored = ActionJSON.decode(ActionEdits.self, from: json) else { return nil }
+        if let json: String = try columns.optional("edited_json") {
+            guard let stored = ActionJSON.decode(ActionEdits.self, from: json) else { throw ActionColumns.Unreadable() }
             edits = stored
         }
-        let flags = try? JSONDecoder().decode(ActionFlags.self, from: Data((row["flags_json"] as String).utf8))
-        func date(_ column: String) -> Date? { (row[column] as Double?).map(Date.init(timeIntervalSince1970:)) }
-        var taskRef: ActionTaskRef?
-        if let ordinal = row["task_ordinal"] as Int?, let hash = row["task_hash"] as String? {
-            taskRef = ActionTaskRef(ordinal: ordinal, textHash: hash)
+        // The inbox is ordered by it: a meeting without a readable start has no place in it.
+        let _: Double = try columns.value("meeting_started_at")
+        let flagsJSON: String = try columns.value("flags_json")
+        let flags = try? JSONDecoder().decode(ActionFlags.self, from: Data(flagsJSON.utf8))
+        func date(_ column: String) throws -> Date? {
+            let seconds: Double? = try columns.optional(column)
+            return seconds.map(Date.init(timeIntervalSince1970:))
         }
+        let taskOrdinal: Int? = try columns.optional("task_ordinal")
+        let taskHash: String? = try columns.optional("task_hash")
+        var taskRef: ActionTaskRef?
+        if let taskOrdinal, let taskHash {
+            taskRef = ActionTaskRef(ordinal: taskOrdinal, textHash: taskHash)
+        }
+        let speakerLabel: String? = try columns.optional("speaker_label")
+        let speakerName: String? = try columns.optional("speaker_name")
+        let failure: String? = try columns.optional("failure")
+        let role: String? = try columns.optional("speaker_role")
+        let receipt: String? = try columns.optional("receipt_json")
         return StoredAction(
-            id: row["id"], uuid: row["uuid"], meetingID: row["meeting_id"], meetingUUID: row["meeting_uuid"],
-            ordinal: ordinal, kind: ActionKind(rawValue: row["kind"]),
-            connector: ConnectorID(rawValue: row["connector"]), toolName: row["tool_name"],
-            schemaFingerprint: row["schema_fingerprint"], origin: origin, state: state,
-            failure: (row["failure"] as String?).flatMap(ActionFailure.init(storedCode:)), title: row["title"],
-            quote: row["quote"], quoteSegmentID: row["quote_segment_id"], quoteStartMs: row["quote_start_ms"],
-            speakerID: row["speaker_id"],
-            speakerName: (row["speaker_label"] as String?) ?? (row["speaker_name"] as String?),
-            speakerRole: (row["speaker_role"] as String?).flatMap(ActionSpeaker.Role.init(rawValue:)),
-            chosenOwner: row["chosen_owner"], taskRef: taskRef, proposed: proposed.fields, edits: edits,
-            flags: flags ?? ActionFlags(),
-            receipt: (row["receipt_json"] as String?).flatMap {
-                ActionJSON.decode(StoredActionReceipt.self, from: $0)
-            },
-            holdUntil: date("hold_until"), startedAt: date("started_at"), decidedAt: date("decided_at"),
-            doneAt: date("done_at"), createdAt: Date(timeIntervalSince1970: row["created_at"]))
+            id: try columns.value("id"), uuid: try columns.value("uuid"),
+            meetingID: try columns.value("meeting_id"), meetingUUID: try columns.value("meeting_uuid"),
+            ordinal: try columns.value("ordinal"), kind: ActionKind(rawValue: try columns.value("kind")),
+            connector: ConnectorID(rawValue: try columns.value("connector")),
+            toolName: try columns.optional("tool_name"),
+            schemaFingerprint: try columns.optional("schema_fingerprint"), origin: origin, state: state,
+            failure: failure.flatMap(ActionFailure.init(storedCode:)), title: try columns.value("title"),
+            quote: try columns.optional("quote"), quoteSegmentID: try columns.optional("quote_segment_id"),
+            quoteStartMs: try columns.optional("quote_start_ms"), speakerID: try columns.optional("speaker_id"),
+            speakerName: speakerLabel ?? speakerName,
+            speakerRole: role.flatMap(ActionSpeaker.Role.init(rawValue:)),
+            chosenOwner: try columns.optional("chosen_owner"), taskRef: taskRef, proposed: proposed.fields,
+            edits: edits, flags: flags ?? ActionFlags(),
+            receipt: receipt.flatMap { ActionJSON.decode(StoredActionReceipt.self, from: $0) },
+            holdUntil: try date("hold_until"), startedAt: try date("started_at"),
+            decidedAt: try date("decided_at"), doneAt: try date("done_at"),
+            createdAt: Date(timeIntervalSince1970: try columns.value("created_at")))
+    }
+}
+
+/// The columns of one `meeting_action` row, converted from what SQLite stores. GRDB's typed subscript is never used
+/// for them: on a mismatched type it converts in a cursor's row and traps in a copied one, and the reads use both.
+private struct ActionColumns {
+    struct Unreadable: Error {}
+
+    let row: Row
+
+    func value<Value: DatabaseValueConvertible>(_ column: String) throws -> Value {
+        guard let value = Value.fromDatabaseValue(row[column] as DatabaseValue) else { throw Unreadable() }
+        return value
+    }
+
+    /// `nil` only for `NULL`: a value of another type makes the row unreadable, not empty.
+    func optional<Value: DatabaseValueConvertible>(_ column: String) throws -> Value? {
+        (row[column] as DatabaseValue).isNull ? nil : try value(column)
     }
 }
