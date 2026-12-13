@@ -373,7 +373,8 @@ extension MeetingsStore {
         /// The meeting's segments this speaker had.
         let segments: Set<Int64>
         /// The actions of this speaker and those whose "Who will do it?" answer is this speaker, filled only for a
-        /// carried name: they are read before the delete, which clears the first reference and strands the second.
+        /// carried name or "To ja": they are read before the delete, which clears the first reference and strands the
+        /// second.
         var actionIDs: [Int64] = []
         var ownedActionIDs: [Int64] = []
     }
@@ -425,7 +426,7 @@ extension MeetingsStore {
             var carried = CarriedName(
                 speakerID: id, label: label, source: source, status: status, rejectedNames: rejectedNames,
                 keepsName: keepsName, keepsSelf: keepsSelf, segments: segments[id] ?? [])
-            if keepsName, try actionsAreWritable(in: db) {
+            if keepsName || keepsSelf, try actionsAreWritable(in: db) {
                 carried.actionIDs = try Int64.fetchAll(
                     db, sql: "SELECT id FROM meeting_action WHERE meeting_id = ? AND speaker_id = ?",
                     arguments: [meetingID, id])
@@ -441,9 +442,10 @@ extension MeetingsStore {
     /// the speaker rows do not). A carried speaker that shares no segment with any new one is dropped with its row.
     /// The plan decides who the microphone's owner is unless the user did: the speaker matched to the user's choice
     /// is made "me" like "To ja" does it (`makeSelf`). Restoring a name never turns the plan's own pick into that
-    /// choice: it stays `applied`. An action follows a carried name to the speaker that gets it, both as its speaker
-    /// and as the answer to "Who will do it?". Without that speaker it is left as the delete left it, never given to
-    /// another name.
+    /// choice: it stays `applied`. An action follows a carried name or "To ja" to the speaker that gets it: the
+    /// answer to "Who will do it?" always, its speaker only when the quoted sentence is that speaker's now (or it
+    /// quotes none). Otherwise, and without that speaker, it is left as the delete left it, never given to another
+    /// name.
     static func carryNames(
         _ carried: [CarriedName], to newIDs: [Int64], assignments: [Int64: Int], meetingID: Int64, in db: Database
     ) throws {
@@ -466,8 +468,25 @@ extension MeetingsStore {
                 try makeSelf(speakerID: id, label: label, meetingID: meetingID, in: db)
             }
         }
-        for (index, carriedIndex) in matched.names where carried[carriedIndex].keepsName {
+        for (index, carriedIndex) in matched.names {
             let old = carried[carriedIndex]
+            // The segments are already linked to the new speakers, so a split voice is seen here.
+            for action in old.actionIDs {
+                try db.execute(
+                    sql: """
+                        UPDATE meeting_action SET speaker_id = ?
+                        WHERE id = ? AND (quote_segment_id IS NULL
+                            OR quote_segment_id IN (SELECT id FROM meeting_segment WHERE speaker_id = ?))
+                        """,
+                    arguments: [newIDs[index], action, newIDs[index]])
+            }
+            for action in old.ownedActionIDs {
+                try db.execute(
+                    sql: "UPDATE meeting_action SET chosen_owner = ? WHERE id = ?",
+                    arguments: [String(newIDs[index]), action])
+            }
+            // "To ja" alone has moved above and names nobody.
+            guard old.keepsName else { continue }
             // Without the flag a name stored as `self` is the user's; a `user` name is never `applied` except on
             // the plan's own pick, which the statement below writes.
             let source =
@@ -484,15 +503,6 @@ extension MeetingsStore {
                     WHERE id = ?
                     """,
                 arguments: [old.label, source, status, newIDs[index]])
-            for action in old.actionIDs {
-                try db.execute(
-                    sql: "UPDATE meeting_action SET speaker_id = ? WHERE id = ?", arguments: [newIDs[index], action])
-            }
-            for action in old.ownedActionIDs {
-                try db.execute(
-                    sql: "UPDATE meeting_action SET chosen_owner = ? WHERE id = ?",
-                    arguments: [String(newIDs[index]), action])
-            }
         }
         // A speaker left without a match still gives its refused names to the new one that took most of it.
         var rejected: [Int: [String]] = [:]

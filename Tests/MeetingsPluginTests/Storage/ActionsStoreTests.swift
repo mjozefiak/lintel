@@ -808,7 +808,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid)["edited_json"] == .null)
         #expect(try library.store.editActionField(uuid, field: subject, value: .toggle(true)))
         #expect(try library.store.chooseActionAccount(uuid, accountID: "work"))
-        let edits = #"{"account":"work","v":1,"values":[{"id":"subject","value":{"toggle":true,"type":"toggle"}}]}"#
+        let edits = #"{"v":1,"values":[{"id":"subject","value":{"toggle":true,"type":"toggle"}}],"account":"work"}"#
         #expect(try library.row(uuid)["edited_json"] == edits.databaseValue)
 
         #expect(try library.store.startAction(uuid, at: at(3000)))
@@ -951,6 +951,38 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
                     """)
         }
         #expect(try library.read(uuid).proposed.first?.value == .unsupported(reason: "hologram"))
+    }
+
+    /// A newer build may add a key or a value type at `"v":1`, with no migration. After a downgrade an edit changes
+    /// only its own entry and leaves the rest of `edited_json` as it was.
+    @Test func anEditKeepsWhatANewerBuildStoredNextToIt() throws {
+        let library = try Library()
+        var detected = library.detected()
+        let body = ActionFieldID(rawValue: "body")
+        let cc = ActionFieldID(rawValue: "cc")
+        detected.content.fields += [
+            StoredActionField(id: body, type: .longText, value: .empty),
+            StoredActionField(id: cc, type: .text, value: .empty),
+        ]
+        let uuid = try library.add(detected)
+        let hologram = #"{"id":"body","value":{"type":"hologram","mesh":[1.50,9007199254740993]}}"#
+        let newer =
+            #"{"v":1,"values":[{"id":"subject","value":{"type":"text","text":"Old"},"by":"later"},"#
+            + hologram + #"],"signature":{"id":"s1"}}"#
+        try library.queue.write {
+            try $0.execute(sql: "UPDATE meeting_action SET edited_json = ?", arguments: [newer])
+        }
+        #expect(try library.store.editActionField(uuid, field: subject, value: .text("New")))
+        #expect(try library.store.editActionField(uuid, field: cc, value: .toggle(true)))
+        #expect(try library.store.chooseActionAccount(uuid, accountID: "work"))
+        let kept =
+            #"{"v":1,"values":[{"id":"subject","value":{"text":"New","type":"text"},"by":"later"},"#
+            + hologram + #",{"id":"cc","value":{"toggle":true,"type":"toggle"}}],"signature":{"id":"s1"},"#
+            + #""account":"work"}"#
+        #expect(try library.row(uuid)["edited_json"] == kept.databaseValue)
+        #expect(
+            try library.read(uuid).fields.map(\.value)
+                == [.text("New"), .unsupported(reason: "hologram"), .toggle(true)])
     }
 
     @Test(arguments: [
@@ -1130,6 +1162,70 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(!ids.contains(library.speaker), "\(why)")
     }
 
+    /// One old speaker was two voices: the name goes to the voice with more of its sentences. An action that quotes a
+    /// sentence of the other voice does not move to that name, so the card never credits it with a line the
+    /// transcript gives to someone else; "Who will do it?" is the user's own answer and follows the name.
+    @Test(arguments: ["the quoted sentence goes with the name", "it goes to the other voice", "no quoted sentence"])
+    func inASplitVoiceAnActionsSpeakerFollowsOnlyWithItsSentence(_ why: String) throws {
+        let library = try Library()
+        let others = try (0..<2).map { index in
+            try library.store.insertSegment(
+                meetingID: library.meeting, channel: .system, startMs: 7000 + index * 1000,
+                endMs: 7500 + index * 1000, text: "Zielony", speakerID: library.speaker)
+        }
+        var detected = library.detected()
+        if why == "no quoted sentence" { detected.evidence.segmentID = nil }
+        let uuid = try library.add(detected)
+        #expect(try library.store.chooseActionOwner(uuid, owner: String(library.speaker)))
+        try library.store.renameSpeaker(library.speaker, label: "Anna Nowak")
+        let quotedVoice = why == "the quoted sentence goes with the name" ? 0 : 1
+        try library.replan(
+            ["Mówca 1", "Mówca 2"], assignments: [others[0]: 0, others[1]: 0, library.segment: quotedVoice])
+        let named = try #require(try library.store.speakers(meetingID: library.meeting).first)
+        #expect(named.label == "Anna Nowak")
+        let action = try library.read(uuid)
+        #expect(action.chosenOwner == String(named.id), "\(why)")
+        if why == "it goes to the other voice" {
+            #expect(action.speakerID == nil && action.speakerName == "Speaker 1", "\(why)")
+        } else {
+            #expect(action.speakerID == named.id && action.speakerName == "Anna Nowak", "\(why)")
+        }
+    }
+
+    /// "To ja" on a speaker without a typed name moves to the new speaker, and the actions go with it under the same
+    /// rule as with a name.
+    @Test(arguments: [false, true])
+    func toJaWithoutATypedNameKeepsItsActions(quotedInAnotherVoice: Bool) throws {
+        let library = try Library()
+        let owner = try library.store.insertSpeaker(
+            meetingID: library.meeting, label: "Mówca 2", isSelf: false, channel: .system)
+        let segments = try (0..<3).map { index in
+            try library.store.insertSegment(
+                meetingID: library.meeting, channel: .system, startMs: 7000 + index * 1000,
+                endMs: 7500 + index * 1000, text: "Zielony", speakerID: owner)
+        }
+        var detected = library.detected()
+        detected.evidence.speakerID = owner
+        detected.evidence.segmentID = segments[0]
+        let uuid = try library.add(detected)
+        #expect(try library.store.chooseActionOwner(uuid, owner: String(owner)))
+        #expect(try library.store.markSelf(speakerID: owner))
+        try library.replan(
+            ["Mówca 1", "Mówca 2"],
+            assignments: [
+                library.segment: 0, segments[0]: quotedInAnotherVoice ? 0 : 1, segments[1]: 1, segments[2]: 1,
+            ])
+        let me = try #require(try library.store.speakers(meetingID: library.meeting).first(where: \.isSelf))
+        #expect(me.id != owner && me.label == "Ja")
+        let action = try library.read(uuid)
+        #expect(action.chosenOwner == String(me.id))
+        if quotedInAnotherVoice {
+            #expect(action.speakerID == nil && action.speakerName == "Speaker 1")
+        } else {
+            #expect(action.speakerID == me.id && action.speakerName == "Ja")
+        }
+    }
+
     @Test func aRunningCardKeepsThatZapierTurnedTheActionOn() throws {
         let library = try Library()
         var action = library.detected()
@@ -1236,6 +1332,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         "UPDATE meeting_action SET edited_json = x'ff' WHERE title = 'damaged'",
         "UPDATE meeting_action SET flags_json = x'ff' WHERE title = 'damaged'",
         "UPDATE meeting_action SET receipt_json = x'ff' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET flags_json = 'garbage' WHERE title = 'damaged'",
     ])
     func aRowWithAColumnOfAnotherTypeIsSkippedByEveryRead(damage: String) throws {
         let library = try Library()

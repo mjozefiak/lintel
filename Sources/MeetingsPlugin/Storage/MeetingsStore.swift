@@ -329,6 +329,7 @@ final class MeetingsStore: Sendable {
         // detection, kept apart from `proposed_json` so the proposal holds only its fields. `hold_token` is a new UUID
         // for every approval that waits on a hold and NULL otherwise: only its holder may start the call. Actions go
         // with their meeting. Additive only: an older build never names the columns or the table and loses nothing.
+        // The indexes on the two `SET NULL` references keep a deleted sentence or speaker from scanning the table.
         migrator.registerMigration("v6-actions") { db in
             try db.execute(
                 sql: """
@@ -372,6 +373,10 @@ final class MeetingsStore: Sendable {
                     CREATE INDEX meeting_action_on_meeting ON meeting_action(meeting_id, ordinal);
                     CREATE INDEX meeting_action_waiting ON meeting_action(state)
                         WHERE state IN ('ready','needsYou','failed','unknownOutcome');
+                    CREATE INDEX meeting_action_on_segment ON meeting_action(quote_segment_id)
+                        WHERE quote_segment_id IS NOT NULL;
+                    CREATE INDEX meeting_action_on_speaker ON meeting_action(speaker_id)
+                        WHERE speaker_id IS NOT NULL;
                     """
             )
         }

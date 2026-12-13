@@ -184,7 +184,8 @@ struct ProposedActionFields: VersionedActionJSON, Equatable {
 }
 
 /// `edited_json`: the fields the user changed on the card and the account picked on it. `NULL` when neither was;
-/// only the fields make a card "Edited" (`StoredAction.isEdited`).
+/// only the fields make a card "Edited" (`StoredAction.isEdited`). An edit patches the stored text, so this type
+/// reads it and writes only one entry at a time.
 struct ActionEdits: VersionedActionJSON, Equatable, Sendable {
     struct Value: Codable, Equatable, Sendable {
         var id: ActionFieldID

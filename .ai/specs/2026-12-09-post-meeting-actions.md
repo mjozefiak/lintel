@@ -504,6 +504,7 @@ CREATE TABLE meeting_action (
     quote_segment_id INTEGER REFERENCES meeting_segment(id) ON DELETE SET NULL,
     speaker_id INTEGER REFERENCES meeting_speaker(id) ON DELETE SET NULL,
     speaker_role TEXT,                         -- self | other | unsure; NULL only for origin = 'manual'
+    speaker_name TEXT,                         -- the name at detection, shown when there is no speaker row; not in proposed_json
     chosen_owner TEXT,                         -- the answer to "Who will do it?" (speaker id or 'self')
     task_ordinal INTEGER, task_hash TEXT,      -- link to the notes' Tasks line (hover card), checked on read
     proposed_json TEXT NOT NULL,               -- versioned fields as detected and guarded
@@ -512,11 +513,17 @@ CREATE TABLE meeting_action (
     flags_json TEXT NOT NULL DEFAULT '{}',     -- guard flags: otherSpeakerAddress, ambiguousDate, conditional…; fallbackLayout (I2),
                                                -- vendorAIFields (I3), notYetEnabled and enabledInZapier (Z1)
     receipt_json TEXT,                         -- remote id, link, time, the webhook's id for "Send to <automation>", Make's executionId; no content
-    hold_until REAL, started_at REAL, decided_at REAL, done_at REAL,
-    created_at REAL NOT NULL
+    hold_until REAL,
+    hold_token TEXT,                           -- new for every approval that waits on a hold, else NULL; only its holder starts the call
+    started_at REAL, decided_at REAL, done_at REAL,
+    created_at REAL NOT NULL,
+    CHECK (origin = 'manual' OR (quote IS NOT NULL AND speaker_role IS NOT NULL))
 );
 CREATE INDEX meeting_action_on_meeting ON meeting_action(meeting_id, ordinal);
 CREATE INDEX meeting_action_waiting ON meeting_action(state) WHERE state IN ('ready','needsYou','failed','unknownOutcome');
+-- the two SET NULL references: without these, every deleted sentence or speaker scans the table
+CREATE INDEX meeting_action_on_segment ON meeting_action(quote_segment_id) WHERE quote_segment_id IS NOT NULL;
+CREATE INDEX meeting_action_on_speaker ON meeting_action(speaker_id) WHERE speaker_id IS NOT NULL;
 ```
 
 - **Lifecycle follows the meeting:** trash (`meeting.deleted_at`) hides its actions from the inbox and cancels a hold; restore brings them back; the 30-day purge, retention by age and Erase Data delete them by `ON DELETE CASCADE`. A trashed meeting is never sent to detection (like notes).

@@ -217,24 +217,20 @@ extension MeetingsStore {
     /// The user's value for one of the card's fields. False for a field the card does not have.
     @discardableResult
     func editActionField(_ uuid: String, field: ActionFieldID, value: ActionValue) throws -> Bool {
-        try updateEdits(uuid) { proposed, edits in
-            guard proposed.contains(where: { $0.id == field }) else { return false }
-            if let index = edits.values.firstIndex(where: { $0.id == field }) {
-                edits.values[index].value = value
-            } else {
-                edits.values.append(ActionEdits.Value(id: field, value: value))
+        let entry = try ActionJSON.encode(ActionEdits.Value(id: field, value: value))
+        return try updateEdits(uuid) { action in
+            guard action.proposed.contains(where: { $0.id == field }) else { return nil }
+            guard let index = action.edits.values.firstIndex(where: { $0.id == field }) else {
+                return ("'$.values[#]', json(?)", entry)
             }
-            return true
+            return ("'$.values[\(index)].value', json_extract(?, '$.value')", entry)
         }
     }
 
     /// The account picked on the card.
     @discardableResult
     func chooseActionAccount(_ uuid: String, accountID: String) throws -> Bool {
-        try updateEdits(uuid) { _, edits in
-            edits.account = accountID
-            return true
-        }
+        try updateEdits(uuid) { _ in ("'$.account', ?", accountID) }
     }
 
     /// The answer to "Who will do it?" (a speaker id or `self`), only for a card whose speaker is unsure.
@@ -517,21 +513,24 @@ extension MeetingsStore {
         }
     }
 
-    /// Reads the card's edits, lets `change` alter them and writes them back, in one transaction.
+    /// Changes one entry of the card's edits, in one transaction. `patch` names the entry as the path and value
+    /// arguments of `json_set` (written here, never made from data) and the text bound to its `?`. The stored JSON is
+    /// patched, never encoded again from what this build decoded, so a key or a value type a newer build stored next
+    /// to the entry stays.
     private func updateEdits(
-        _ uuid: String, _ change: ([StoredActionField], inout ActionEdits) -> Bool
+        _ uuid: String, _ patch: (StoredAction) -> (set: String, value: String)?
     ) throws -> Bool {
         try writeActions { db in
             guard
                 let row = try Row.fetchOne(
                     db, sql: "\(Self.selectActions) AND a.uuid = ?", arguments: [uuid]),
-                let action = Self.action(from: row), Self.editable.contains(action.state)
+                let action = Self.action(from: row), Self.editable.contains(action.state),
+                let patch = patch(action)
             else { return false }
-            var edits = action.edits
-            guard change(action.proposed, &edits) else { return false }
             try db.execute(
-                sql: "UPDATE meeting_action SET edited_json = ? WHERE id = ?",
-                arguments: [try ActionJSON.encode(edits), action.id])
+                sql: "UPDATE meeting_action SET edited_json = json_set(coalesce(edited_json, ?), \(patch.set)) "
+                    + "WHERE id = ?",
+                arguments: [try ActionJSON.encode(ActionEdits()), patch.value, action.id])
             return db.changesCount == 1
         }
     }
@@ -587,9 +586,9 @@ extension MeetingsStore {
         WHERE m.deleted_at IS NULL
         """
 
-    /// `nil` for a row this build cannot read: an unknown state or origin, fields or edits it cannot decode (showing
-    /// the proposed value in place of an unreadable edit would send what the user did not approve), or a column that
-    /// holds another type (the tables are not `STRICT`). Every read makes its cards here, so none of them offers a
+    /// `nil` for a row this build cannot read: an unknown state or origin, fields, edits or flags it cannot decode
+    /// (showing the proposed value in place of an unreadable edit would send what the user did not approve), or a
+    /// column that holds another type (the tables are not `STRICT`). Every read makes its cards here, so none of them offers a
     /// card another one cannot open.
     private static func action(from row: Row) -> StoredAction? {
         try? decodeAction(ActionColumns(row: row))
@@ -608,7 +607,8 @@ extension MeetingsStore {
         // The inbox is ordered by it: a meeting without a readable start has no place in it.
         let _: Double = try columns.value("meeting_started_at")
         let flagsJSON: String = try columns.value("flags_json")
-        let flags = try? JSONDecoder().decode(ActionFlags.self, from: Data(flagsJSON.utf8))
+        // Read as "no flags", a damaged column would drop the guard's warnings from a card that can be approved.
+        let flags = try JSONDecoder().decode(ActionFlags.self, from: Data(flagsJSON.utf8))
         func date(_ column: String) throws -> Date? {
             let seconds: Double? = try columns.optional(column)
             return seconds.map(Date.init(timeIntervalSince1970:))
@@ -639,7 +639,7 @@ extension MeetingsStore {
             speakerName: speakerLabel ?? speakerName,
             speakerRole: role.flatMap(ActionSpeaker.Role.init(rawValue:)),
             chosenOwner: try columns.optional("chosen_owner"), taskRef: taskRef, proposed: proposed.fields,
-            edits: edits, flags: flags ?? ActionFlags(),
+            edits: edits, flags: flags,
             receipt: receipt.flatMap { ActionJSON.decode(StoredActionReceipt.self, from: $0) },
             holdUntil: try date("hold_until"), startedAt: try date("started_at"),
             decidedAt: try date("decided_at"), doneAt: try date("done_at"),

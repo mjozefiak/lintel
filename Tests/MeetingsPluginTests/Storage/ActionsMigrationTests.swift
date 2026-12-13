@@ -144,6 +144,32 @@ import Testing
             try index("meeting_action_waiting")
                 == "CREATE INDEX meeting_action_waiting ON meeting_action(state) "
                 + "WHERE state IN ('ready','needsYou','failed','unknownOutcome')")
+        #expect(
+            try index("meeting_action_on_segment")
+                == "CREATE INDEX meeting_action_on_segment ON meeting_action(quote_segment_id) "
+                + "WHERE quote_segment_id IS NOT NULL")
+        #expect(
+            try index("meeting_action_on_speaker")
+                == "CREATE INDEX meeting_action_on_speaker ON meeting_action(speaker_id) WHERE speaker_id IS NOT NULL")
+    }
+
+    /// Every deleted sentence and speaker makes SQLite look for the actions that point at it
+    /// (`ON DELETE SET NULL`). Without an index that is a scan of `meeting_action` per deleted row, so deleting
+    /// meetings would be quadratic. The plan is the app's own SQLite's.
+    @Test(arguments: [
+        ("meeting_segment", "meeting_action_on_segment (quote_segment_id=?)"),
+        ("meeting_speaker", "meeting_action_on_speaker (speaker_id=?)"),
+    ])
+    func deletingASentenceOrASpeakerFindsItsActionsByIndex(table: String, lookup: String) throws {
+        let queue = try DatabaseQueue()
+        try MeetingsStore.migrator.migrate(queue)
+        let plan = try queue.write { db in
+            #expect(try Bool.fetchOne(db, sql: "PRAGMA foreign_keys") == true)
+            return try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN DELETE FROM \(table) WHERE id = 1")
+                .map { $0["detail"] as String }
+        }
+        #expect(!plan.contains { $0.hasPrefix("SCAN meeting_action") }, "\(plan)")
+        #expect(plan.contains { $0.hasPrefix("SEARCH meeting_action ") && $0.hasSuffix(lookup) }, "\(plan)")
     }
 
     /// `origin = 'manual'` rows accept a NULL quote and speaker role; `detected` rows do not.
