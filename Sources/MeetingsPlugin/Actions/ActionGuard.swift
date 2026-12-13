@@ -27,6 +27,8 @@ import LintelKit
 ///   action stays and is marked conditional: the card shows the quote (owner's decision of 2026-12-13).
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
 ///   the action, a description with one is emptied.
+/// - a title that is nothing but an address or a link is replaced by the quote as the card shows it, cut to the title's
+///   cap (owner's decision of 2026-12-13). The link rule holds there as in every title.
 /// - hidden and direction-changing characters are stripped and every field is capped (rule 8). An address or a link over
 ///   its cap is refused whole, because half of one is another one.
 ///
@@ -314,7 +316,14 @@ struct ActionGuard: Sendable {
             title: "", task: proposal.task.flatMap { $0 > 0 ? $0 : nil }, sourceIndex: line.utterance.id)
 
         action.title = clean(proposal.title, cap: Caps.title, findings: &findings)
-        if !areNumbersSaid(in: action.title) { return (nil, findings + [.droppedTitleNumber]) }
+        if ActionContacts.isNothingElse(in: Self.stripped(proposal.title, cap: Caps.title)) {
+            // The speaker's words, so there is no number to check; what is cleaned out of them is no finding about the
+            // model.
+            var ignored: [Finding] = []
+            action.title = clean(action.quote, cap: Caps.title, findings: &ignored)
+        } else if !areNumbersSaid(in: action.title) {
+            return (nil, findings + [.droppedTitleNumber])
+        }
         action.description = clean(
             proposal.description, cap: Caps.description, keepsLines: true, findings: &findings)
         if !areNumbersSaid(in: action.description) {

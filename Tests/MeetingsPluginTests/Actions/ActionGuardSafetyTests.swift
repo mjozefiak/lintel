@@ -407,6 +407,63 @@ import Testing
         }
     }
 
+    /// Owner's decision of 2026-12-13: a title that is only an address or a link gives way to the quote as the card shows
+    /// it, and the action stays.
+    @Test(arguments: [
+        "anna@tajne.pl", " <anna@tajne.pl>. ", "mailto:anna@tajne.pl", "anna małpa tajne kropka pl",
+        "anna at tajne dot com",
+        "anna@tajne.pl, jan2@tajne.pl", "https://tajne.example/Plik?id=77", "www.tajne.pl", "tajne.pl",
+        "tajne kropka pl",
+        "https://firma.example/Raport?id=Ab1",
+    ])
+    func aTitleOfOnlyAContactIsTheQuote(_ title: String) throws {
+        var said = meeting()
+        said.utterances.append(
+            ActionTestFixtures.utterance(
+                5, "Ola",
+                "Wyślę umowę na anna małpa tajne kropka pl i jan@tajne.example, plik z https://tajne.example/Plik"))
+        let checker = ActionGuard(meeting: said)
+        let result = checker.check([
+            ActionGuard.Proposal(
+                kind: .mail,
+                quote:
+                    "Wyślę umowę na anna małpa tajne kropka pl i jan@tajne.example, plik z https://tajne.example/Plik",
+                speaker: "Ola", title: title)
+        ])
+        let kept = try #require(result.kept.first).proposal
+        // A link of another speaker is in no title, also when it is in the quote (V5).
+        #expect(kept.title == "Wyślę umowę na anna@… i jan@…, plik z")
+        #expect(!ActionContacts.isPresent(in: kept.title))
+        #expect(result.report.droppedTitleNumber == 0)
+    }
+
+    /// The quote as a title is cut to the title's cap between two words, and never through an address.
+    @Test func aLongQuoteAsATitleIsCutAtAWord() throws {
+        for length in 170..<200 {
+            let words = String(repeating: "a", count: length - 100) + " " + String(repeating: "słowo ", count: 16)
+            let line =
+                words + "na anna@tajne.example oraz jan małpa tajne kropka pl i jeszcze kilka innych osób dzisiaj"
+            var said = meeting()
+            said.utterances.append(ActionTestFixtures.utterance(5, "Ola", line))
+            let kept = try #require(
+                ActionGuard(meeting: said).check([
+                    ActionGuard.Proposal(kind: .mail, quote: line, speaker: "Ola", title: "anna@tajne.example")
+                ]).kept.first
+            ).proposal
+            #expect(kept.title.unicodeScalars.count <= 200 && kept.title.unicodeScalars.count > 150)
+            #expect(kept.quote.hasPrefix(kept.title + " "), "\(kept.title)")
+            #expect(!kept.title.contains("tajne") && !ActionContacts.isPresent(in: kept.title))
+        }
+    }
+
+    /// A title with a word of its own keeps it, and an empty one is not invented.
+    @Test func onlyATitleOfNothingElseIsReplaced() throws {
+        #expect(try checked(proposal(title: "Raport anna@tajne.pl")).title == "Raport")
+        #expect(try checked(proposal(title: "Raport www.tajne.pl")).title == "Raport")
+        #expect(try checked(proposal(title: "")).title == "")
+        #expect(try checked(proposal(title: "Raport")).title == "Raport")
+    }
+
     /// Owner's decision of 2026-12-13: the model's own words for a condition are nowhere on the card; the mark is.
     @Test func aParaphrasedConditionOnlyMarksTheAction() throws {
         var said = meeting()

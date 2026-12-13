@@ -762,6 +762,14 @@ enum ActionContacts {
         return !isNextSentence || longDomains.contains(ending) || countryDomains.contains(ending)
     }
 
+    /// Nothing but addresses and links is in the text: no other letter or digit.
+    static func isNothingElse(in text: String) -> Bool {
+        let reading = Reading(text)
+        let found = reading.mentions().map(\.shown) + reading.links().map(\.range)
+        guard !found.isEmpty else { return false }
+        return !reading.removing(found).unicodeScalars.contains { ActionText.isWord($0) && $0 != "_" }
+    }
+
     // MARK: Masking
 
     /// An address in a text as the evidence shows it: what stands before the sign stays, the rest is "@…".
