@@ -511,16 +511,15 @@ extension MeetingsStore {
             sql: """
                 INSERT INTO meeting_action (uuid, meeting_id, ordinal, kind, connector, tool_name,
                     schema_fingerprint, origin, state, title, quote, quote_segment_id, speaker_id, speaker_role,
-                    task_ordinal, task_hash, proposed_json, flags_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    speaker_name, task_ordinal, task_hash, proposed_json, flags_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
             arguments: [
                 uuid, meetingID, ordinal, content.kind.rawValue, content.connector.rawValue, content.toolName,
                 content.schemaFingerprint, origin.rawValue, content.readiness.state.rawValue, content.title,
                 evidence?.quote, evidence?.segmentID, evidence?.speakerID, evidence?.speakerRole.rawValue,
-                taskRef?.ordinal, taskRef?.textHash,
-                try ActionJSON.encode(
-                    ProposedActionFields(fields: content.fields, speakerName: evidence?.speakerName)),
+                evidence?.speakerName, taskRef?.ordinal, taskRef?.textHash,
+                try ActionJSON.encode(ProposedActionFields(fields: content.fields)),
                 try ActionJSON.encode(content.flags), date.timeIntervalSince1970,
             ])
         return uuid
@@ -562,7 +561,7 @@ extension MeetingsStore {
             failure: (row["failure"] as String?).flatMap(ActionFailure.init(storedCode:)), title: row["title"],
             quote: row["quote"], quoteSegmentID: row["quote_segment_id"], quoteStartMs: row["quote_start_ms"],
             speakerID: row["speaker_id"],
-            speakerName: (row["speaker_label"] as String?) ?? proposed.speakerName,
+            speakerName: (row["speaker_label"] as String?) ?? (row["speaker_name"] as String?),
             speakerRole: (row["speaker_role"] as String?).flatMap(ActionSpeaker.Role.init(rawValue:)),
             chosenOwner: row["chosen_owner"], taskRef: taskRef, proposed: proposed.fields, edits: edits,
             flags: flags ?? ActionFlags(),

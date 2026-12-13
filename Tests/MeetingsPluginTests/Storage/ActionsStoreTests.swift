@@ -671,8 +671,9 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             #"{"fields":[{"id":"subject","type":"text","value":{"text":"Hi","type":"text"}},"#
             + #"{"id":"due","type":"date","value":{"day":{"day":14,"month":12,"year":2026},"type":"day"}},"#
             + #"{"id":"priority","type":"choice","value":{"choices":[{"id":"p","number":"2","title":"P"}],"#
-            + #""type":"choice"}}],"speakerName":"Speaker 1","v":1}"#
+            + #""type":"choice"}}],"v":1}"#
         #expect(try library.row(uuid)["proposed_json"] == proposed.databaseValue)
+        #expect(try library.row(uuid)["speaker_name"] == "Speaker 1".databaseValue)
         let flags =
             #"{"ambiguousDate":true,"conditional":false,"enabledInZapier":false,"fallbackLayout":false,"#
             + #""notYetEnabled":false,"otherSpeakerAddress":false,"vendorAIFields":[]}"#
@@ -697,12 +698,33 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid)["receipt_json"] == receipt.databaseValue)
     }
 
+    /// An ordinary connector's proposal holds only the proposed fields: the meeting's speaker is stored in its own
+    /// column, not in the text a connector would read.
+    @Test func theSpeakerNameIsStoredApartFromTheProposal() throws {
+        let library = try Library()
+        var action = library.detected()
+        action.evidence.speakerName = "Marek"
+        let uuid = try library.add(action)
+        let proposed =
+            #"{"fields":[{"id":"subject","type":"text","value":{"text":"Offer","type":"text"}}],"v":1}"#
+        #expect(try library.row(uuid)["proposed_json"] == proposed.databaseValue)
+        #expect(try library.row(uuid)["speaker_name"] == "Marek".databaseValue)
+        // A manual card has no speaker name at all.
+        let manual = try #require(
+            try library.store.insertManualAction(
+                library.meeting,
+                content: NewActionContent(
+                    kind: .record, connector: ConnectorID(rawValue: "hubspot"), title: "Save", fields: []),
+                at: at(1)))
+        #expect(try library.row(manual)["speaker_name"] == DatabaseValue.null)
+    }
+
     /// The other direction: these texts, written out here and not by the code under test, keep reading as this.
     @Test func theStoredTextsReadBack() throws {
         let library = try Library()
         let uuid = try library.add()
         let proposed = #"""
-            {"v":1,"speakerName":"Speaker 2","fields":[
+            {"v":1,"fields":[
             {"id":"a","type":"text","value":{"type":"text","text":"Hi"}},
             {"id":"b","type":"longText","value":{"type":"longText","text":"Long"}},
             {"id":"c","type":"people","value":{"type":"people","people":[
@@ -727,8 +749,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         try library.queue.write {
             try $0.execute(
                 sql: """
-                    UPDATE meeting_action SET speaker_id = NULL, proposed_json = ?, edited_json = ?, receipt_json = ?,
-                        flags_json = ?
+                    UPDATE meeting_action SET speaker_id = NULL, speaker_name = 'Speaker 2', proposed_json = ?,
+                        edited_json = ?, receipt_json = ?, flags_json = ?
                     """,
                 arguments: [proposed, edited, receipt, flags])
         }

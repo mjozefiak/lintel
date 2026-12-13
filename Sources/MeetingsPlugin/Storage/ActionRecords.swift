@@ -170,12 +170,11 @@ enum ActionJSON {
     }
 }
 
-/// `proposed_json`.
+/// `proposed_json`: the fields as detected, and nothing about the meeting. The speaker's name at detection lives in
+/// `meeting_action.speaker_name`, never here, so what a connector reads is only the proposal.
 struct ProposedActionFields: VersionedActionJSON, Equatable {
     var v = ActionJSON.version
     var fields: [StoredActionField]
-    /// `ActionEvidence.speakerName`; absent on a manual card.
-    var speakerName: String?
 }
 
 /// `edited_json`: what the user changed on the card. `NULL` when nothing was.
