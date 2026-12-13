@@ -396,6 +396,7 @@ import Testing
             expectMalformed(quoted(broken))
         }
         #expect(try parse(quoted(#"😀 ą"#)).proposals.map(\.quote) == ["😀 ą"])
+        #expect(try parse(quoted(#"\uD83D\uDE00 \u0105"#)).proposals.map(\.quote) == ["😀 ą"])
     }
 
     /// Well-formed answers with awkward strings in awkward wrappings, with a fixed seed: every one is read whole.
