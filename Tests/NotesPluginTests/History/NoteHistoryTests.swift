@@ -178,6 +178,57 @@ import Testing
         #expect(try r.store.revisions(of: doc.id).count == revisions.count)
     }
 
+    // MARK: A note without a layer (#383)
+
+    /// An interrupted meeting has no transcript and no notes yet: the note is loaded but shows no layer (#383).
+    private func modelWithoutALayer(
+        configure: (inout NotesWorkspaceModel.Environment) -> Void = { _ in }
+    ) throws -> (rig: ReconRig, model: NotesWorkspaceModel, item: NoteItemID) {
+        let r = try ReconRig()
+        r.publish([])
+        var environment = NotesWorkspaceModel.Environment(library: r.library, pasteboard: RecordingPasteboard())
+        environment.registry = r.registry
+        environment.installHistory(store: { r.store })
+        configure(&environment)
+        let model = NotesWorkspaceModel(environment: environment)
+        model.inspectorTab = .history
+        let item = NoteItemID.live(r.key)
+        model.open(item)
+        return (r, model, item)
+    }
+
+    @Test func aNoteWithoutALayerHasNoHistoryInsteadOfLoadingForever() async throws {
+        let s = try modelWithoutALayer()
+        let document = try #require(s.model.documents[s.item])
+        #expect(document.history == HistoryState.idle)  // the note itself is still loading: nothing to say yet
+        await s.model.loadHistory(for: s.item)
+        #expect(document.history == HistoryState.idle)  // the read waits while the note loads
+        await s.model.loadContent(s.item)
+        #expect(document.phase == .loaded)
+        #expect(document.layerID == nil)
+        #expect(document.history == HistoryState.none)
+    }
+
+    @Test func aNoteWhoseLayerArrivesLaterReadsItsHistoryThen() async throws {
+        let reads = HistoryReads()
+        let s = try modelWithoutALayer { environment in
+            let read = environment.loadHistory
+            environment.loadHistory = { item, layer in
+                reads.layers.append(layer)
+                return await read(item, layer)
+            }
+        }
+        let document = try #require(s.model.documents[s.item])
+        await s.model.loadContent(s.item)
+        #expect(document.history == HistoryState.none)
+        #expect(reads.layers.isEmpty)  // there is no layer to read
+        s.rig.publish([s.rig.rig.layer("## Decisions\n\nShip on Friday.", version: "n1")])
+        await s.model.loadContent(s.item)
+        #expect(document.layerID == "notes")
+        #expect(reads.layers == ["notes"])  // the layer arrived: its history is read after all
+        #expect(document.history == HistoryState.none)  // the store has no overlay for it
+    }
+
     // MARK: Compare
 
     @Test func compareShowsTheRevisionAgainstTheOneBeforeAndClosesAgain() async throws {
@@ -236,6 +287,11 @@ import Testing
         await model.restore(revisionID: proposed)
         #expect(try r.store.revisions(of: doc.id).count == revisions.count + 1)
     }
+}
+
+/// Records the layers a history read asked for, so a test can tell "not asked" from "asked and empty".
+final class HistoryReads: @unchecked Sendable {
+    var layers: [String] = []
 }
 
 extension RevisionRecord {
