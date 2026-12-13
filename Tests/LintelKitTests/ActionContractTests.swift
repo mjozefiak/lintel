@@ -1,9 +1,8 @@
 import Foundation
+import LintelKit
 import SwiftUI
 import Synchronization
 import Testing
-
-@testable import LintelKit
 
 /// A plugin written before post-meeting actions: it must compile unchanged and offer no actions.
 @MainActor private final class PreActionsPlugin: LintelPlugin {
@@ -17,7 +16,9 @@ import Testing
     var actionSources: [any ActionSource] { [ScriptedActions()] }
 }
 
-/// The smallest source: it proves the protocol can be implemented outside `LintelKit` with plain values.
+/// The smallest source: it proves the protocol can be implemented outside `LintelKit` with plain values. That the
+/// tests import `LintelKit` without `@testable` is part of what they check: a consumer compiles against the public
+/// contract alone.
 private struct ScriptedActions: ActionSource {
     struct NoSuchAction: Error {}
 
@@ -292,8 +293,9 @@ private struct DisablingConnectors: ActionConnectors {
         context.setMenuBarAttention(.none)
     }
 
-    @MainActor @Test func aContextKeepsWhatTheHostGivesIt() {
+    @MainActor @Test func aContextKeepsWhatTheHostGivesIt() async {
         let seen = Mutex<[MenuBarAttention]>([])
+        let log = ActionLog()
         let context = PluginContext(
             storageDirectory: FileManager.default.temporaryDirectory.appending(path: "lintel-kit-tests"),
             settings: PluginSettings(pluginID: "host", store: TestContext.MemorySettings()),
@@ -302,10 +304,15 @@ private struct DisablingConnectors: ActionConnectors {
             events: TestContext.NoEvents(), workspace: TestContext.NoWorkspace(),
             permissions: TestContext.NoPermissions(), clock: ContinuousClock(),
             actionSources: { [ScriptedActions()] },
+            connectors: PlainConnectors(log: log),
             setMenuBarAttention: { attention in seen.withLock { $0.append(attention) } })
         #expect(context.actionSources().count == 1)
         context.setMenuBarAttention(.actionsWaiting)
         #expect(seen.withLock { $0 } == [.actionsWaiting])
+        // The context hands the host's connectors to whoever runs an approved action.
+        #expect(context.connectors is PlainConnectors)
+        #expect(await context.connectors.hold(for: Self.suggestion, automation: "hook-1") == .seconds(10))
+        #expect(log.all == ["hold for hook-1"])
     }
 
     // MARK: NoConnectors
