@@ -404,6 +404,28 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.read(uuids[4]).state == .done)
     }
 
+    @Test func aWebhookDeliveryIsNeverALocalEvent() throws {
+        let library = try Library()
+        let uuid = try library.add(library.detected(kind: .event))
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        #expect(throws: ActionStoreError.contradictoryReceipt) {
+            _ = try library.store.completeAction(
+                uuid, receipt: ActionReceipt(completedAt: at(3001)), webhookID: "hook-1", localEvent: true)
+        }
+        #expect(try library.read(uuid).state == .running)
+
+        // A receipt that says both, however it got there, never lets Undo delete an event.
+        let both = try ActionJSON.encode(
+            StoredActionReceipt(completedAt: at(3001), webhookID: "hook-1", localEvent: true))
+        try library.queue.write {
+            try $0.execute(
+                sql: "UPDATE meeting_action SET state = 'done', receipt_json = ? WHERE uuid = ?",
+                arguments: [both, uuid])
+        }
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuid) }
+        #expect(try library.read(uuid).state == .done)
+    }
+
     @Test func theAnswerToWhoWillDoItIsKeptOnlyForAnUnsureSpeaker() throws {
         let library = try Library()
         var sure = library.detected()

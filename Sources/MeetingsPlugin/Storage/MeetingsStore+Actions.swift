@@ -323,11 +323,13 @@ extension MeetingsStore {
     }
 
     /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook. `localEvent` is
-    /// passed for an event created in Calendar on this Mac with no guests, so its Undo may delete it later.
+    /// passed for an event created in Calendar on this Mac with no guests, so its Undo may delete it later. A card
+    /// delivered by a webhook was not created here: both together are refused with `contradictoryReceipt`.
     @discardableResult
     func completeAction(
         _ uuid: String, receipt: ActionReceipt, webhookID: String? = nil, localEvent: Bool = false
     ) throws -> Bool {
+        guard webhookID == nil || !localEvent else { throw ActionStoreError.contradictoryReceipt }
         let stored = try ActionJSON.encode(
             StoredActionReceipt(
                 remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
@@ -383,7 +385,8 @@ extension MeetingsStore {
 
     /// Undo of an event this app created locally with no invited guests, after its event was deleted from the
     /// calendar: `done` → `ready`. Only such an event (`StoredActionReceipt.localEvent`) can come back from `done`;
-    /// an event created elsewhere, one with guests, or any other kind is refused with `ActionStoreError.notALocalEvent`.
+    /// an event created elsewhere or sent to a webhook, one with guests, or any other kind is refused with
+    /// `ActionStoreError.notALocalEvent`.
     @discardableResult
     func reopenEventAction(_ uuid: String) throws -> Bool {
         try writeActions { db in
@@ -398,7 +401,7 @@ extension MeetingsStore {
                 ActionKind(rawValue: row["kind"]) == .event,
                 let json = row["receipt_json"] as String?,
                 let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json),
-                receipt.localEvent == true
+                receipt.localEvent == true, receipt.webhookID == nil
             else { throw ActionStoreError.notALocalEvent }
             try db.execute(
                 sql: """

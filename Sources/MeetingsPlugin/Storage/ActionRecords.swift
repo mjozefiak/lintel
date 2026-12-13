@@ -26,6 +26,8 @@ enum ActionStoreError: Error, Equatable {
     /// Undo from `done` deletes the event through EventKit; only an event this app created locally with no invited
     /// guests carries that proof in its receipt.
     case notALocalEvent
+    /// A finished card cannot both have gone to a webhook and be an event this app created locally.
+    case contradictoryReceipt
 }
 
 /// How a detection that did not store a result ends (`MeetingsStore.settleDetection`).
