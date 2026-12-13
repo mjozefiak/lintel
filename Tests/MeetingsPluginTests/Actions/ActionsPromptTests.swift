@@ -98,6 +98,38 @@ import Testing
         #expect(block.contains("600. Zadanie numer 600."))
     }
 
+    @Test func theTargetListNeverCarriesABareHostOrAShortToken() {
+        for leak in [
+            "acme.atlassian.net", "acme.atlassian.net/browse", "jira.acme.io:8443", "10.1.2.3", "localhost:8080",
+            "sk-abc123", "xoxb-1234-abcd", "ghp_a1b2", "token=abc", "AKIA1234ABCD", "abcdefghijklmnopqrstuvwxyz",
+        ] {
+            let targets = [ActionsFixtures.native("jira", "Jira \(leak)", .task)].map(\.promptTarget)
+            #expect(ActionsPrompt.targetList(targets).map(\.appName) == ["Jira"], "\(leak)")
+            let alone = [ActionsFixtures.native("jira", leak, .task)].map(\.promptTarget)
+            #expect(ActionsPrompt.targetList(alone).map(\.appName) == ["jira"], "\(leak)")
+        }
+        for name in ["Google", "Jira Data Center", "Microsoft 365", "Zapier suggestions", "Jira (Server)"] {
+            let targets = [ActionsFixtures.native("jira", name, .task)].map(\.promptTarget)
+            #expect(ActionsPrompt.targetList(targets).map(\.appName) == [name])
+        }
+    }
+
+    @Test func aConnectorIDIsPlainAndNotAHost() {
+        // The ids of the spec's catalogue.
+        for id in [
+            "microsoft", "google", "calendar.mac", "mail.draft", "jira", "jira.dc", "slack", "hubspot",
+            "salesforce", "mcp.linear", "mcp.asana", "mcp.zapier", "mcp.zapier.suggestions", "mcp.make", "webhook",
+        ] {
+            #expect(ActionsPrompt.isConnectorID(id), "\(id)")
+        }
+        for id in [
+            "", "Jira", "jira dc", "acme.atlassian.net", "acme.io", "jira.acme.com", "mcp.zapier.com", "mcp..x",
+            "https://x", "a@b", "jira\n", String(repeating: "a", count: 65),
+        ] {
+            #expect(!ActionsPrompt.isConnectorID(id), "\(id)")
+        }
+    }
+
     /// The prompt and the parser take `ActionPromptTarget`, the only projection of an `ActionTarget` that has no
     /// place for a schema default, a label, a constraint or a fingerprint. An API that took `ActionTarget` could
     /// carry one of them into the prompt.

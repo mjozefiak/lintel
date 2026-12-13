@@ -178,22 +178,25 @@ enum ActionsPrompt {
         return NotesText.truncated(folded, limit: limit)
     }
 
-    /// An app's name from `ActionPromptTarget.appName`, with anything that looks like a URL, an address or a long
-    /// token removed: the target list never carries a site, a webhook or a token, even when the caller's name does.
+    /// An app's name from `ActionPromptTarget.appName`, keeping only the words a name in Lintel's list is made of:
+    /// short words without digits, or a short number ("Microsoft 365"). A URL, an address, a host or a token is none
+    /// of these, so the target list never carries one, even when the caller's name does.
     static func safeAppName(_ name: String, fallback: String) -> String {
-        var text = safeLine(name, limit: maxTargetLineLength)
-        text = text.replacing(/[A-Za-z][A-Za-z0-9+.\-]*:\/\/\S+/, with: " ")
-        text = text.replacing(/[^\s@]+@[^\s@]+\.[^\s@]+/, with: " ")
-        text = text.replacing(/[A-Za-z0-9_\-]{32,}/, with: " ")
-        text = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let words = safeLine(name, limit: .max).split(whereSeparator: \.isWhitespace).filter { word in
+            word.wholeMatch(of: /[\p{L}\p{M}&+'’()\-]{1,20}[.,:]?|[0-9]{1,4}/) != nil
+        }
+        let text = NotesText.truncated(words.joined(separator: " "), limit: maxTargetLineLength)
         return text.isEmpty ? safeLine(fallback, limit: maxTargetLineLength) : text
     }
 
-    /// The connector ids are Lintel's own (`google`, `jira.dc`, `mcp.linear`); a value with a scheme, an address or
-    /// whitespace is not one and its line is dropped.
+    /// The connector ids are Lintel's own: lowercase, and dotted only in the forms below, so a host name
+    /// (`acme.atlassian.net`) is not one. A new dotted id has to be added here, or its target line is dropped.
     static func isConnectorID(_ text: String) -> Bool {
-        text.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9._\-]{0,63}/) != nil
+        guard text.wholeMatch(of: /[a-z0-9][a-z0-9._\-]{0,63}/) != nil else { return false }
+        return !text.contains(".") || dottedIDs.contains(text) || text.wholeMatch(of: /mcp\.[a-z0-9_\-]+/) != nil
     }
+
+    private static let dottedIDs: Set<String> = ["calendar.mac", "jira.dc", "mail.draft", "mcp.zapier.suggestions"]
 
     // MARK: System
 
