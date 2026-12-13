@@ -163,7 +163,8 @@ private struct EnablingConnectors: ActionConnectors {
 
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("turned on")
-        await context.reached(.enabledInZapier)
+        let stored = await context.reached(.enabledInZapier)
+        log.add("enabledInZapier \(stored)")
         let trace = ActionFailureTrace(enabledInZapier: true)
         if Task.isCancelled { return .failed(.unknownOutcome, trace) }
         log.add("run")
@@ -353,17 +354,29 @@ private struct EnablingConnectors: ActionConnectors {
         kind: .tool, connectorID: ConnectorID(rawValue: "mcp.zapier.suggestions"),
         target: .tool(name: "notion.create_page", schemaFingerprint: "f1"), values: [])
 
-    /// The plugin's write is slow here: the connector must still wait for it.
+    /// The plugin's write is slow here: the connector must still wait for the answer before it runs.
     @Test func aCheckpointIsStoredBeforeTheActionRuns() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
         let context = ActionExecutionContext { checkpoint in
             for _ in 0..<20 { await Task.yield() }
             log.add("stored \(checkpoint.rawValue)")
+            return true
         }
         let execution = await connectors.execute(Self.suggestion, context: context)
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "stored enabledInZapier", "run"])
+        #expect(log.all == ["turned on", "stored enabledInZapier", "enabledInZapier true", "run"])
+    }
+
+    /// The receiver could not store the flag: the answer `false` reaches the connector, and for `enabledInZapier` the
+    /// run goes on, because the next try inspects the action again before it turns anything on.
+    @Test func aCheckpointThatCouldNotBeStoredStillReachesTheConnector() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let execution = await connectors.execute(
+            Self.suggestion, context: ActionExecutionContext { _ in false })
+        #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
+        #expect(log.all == ["turned on", "enabledInZapier false", "run"])
     }
 
     /// Lintel stops between the two calls: nothing ran, and what was turned on is known.
@@ -376,25 +389,35 @@ private struct EnablingConnectors: ActionConnectors {
                 context: ActionExecutionContext { checkpoint in
                     log.add("stored \(checkpoint.rawValue)")
                     withUnsafeCurrentTask { $0?.cancel() }
+                    return true
                 })
         }
         #expect(await call.value == .failed(.unknownOutcome, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "stored enabledInZapier"])
+        #expect(log.all == ["turned on", "stored enabledInZapier", "enabledInZapier true"])
     }
 
-    /// `execute(_:)` is the same call with a context that has no receiver.
-    @Test func aContextWithoutAReceiverDropsTheCheckpoint() async {
+    /// `execute(_:)` is the same call with a context that has no receiver: the answer is `false`, nothing was stored.
+    @Test func aContextWithoutAReceiverAnswersFalse() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
         let execution = await connectors.execute(Self.suggestion)
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "run"])
+        #expect(log.all == ["turned on", "enabledInZapier false", "run"])
+    }
+
+    /// The default of a context without a host answers `false` for every checkpoint.
+    @Test func aReceiverlessContextAnswersFalse() async {
+        #expect(await ActionExecutionContext().reached(.enabledInZapier) == false)
+        #expect(await ActionExecutionContext().reached(ActionCheckpoint(rawValue: "later")) == false)
     }
 
     @Test func aConnectorWithoutCheckpointsStillRuns() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = PlainConnectors(log: log)
-        let context = ActionExecutionContext { _ in log.add("stored") }
+        let context = ActionExecutionContext { _ in
+            log.add("stored")
+            return true
+        }
         #expect(await connectors.execute(Self.suggestion, context: context) == .failed(.rejected))
         #expect(log.all == ["plain run"])
         #expect(await NoConnectors().execute(Self.suggestion, context: context) == .failed(.notConnected))

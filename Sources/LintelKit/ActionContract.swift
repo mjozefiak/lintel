@@ -885,12 +885,14 @@ public struct ActionCheckpoint: RawRepresentable, Hashable, Sendable {
 
 /// What a caller gives a call besides the draft. Nothing in it is sent.
 public struct ActionExecutionContext: Sendable {
-    /// Returns when the receiver has handled the checkpoint, and the connector waits for it before its next request. A
-    /// failed write is the receiver's to handle, and the run goes on: the final trace carries the flag again.
-    public var reached: @Sendable (ActionCheckpoint) async -> Void
+    /// The answer of the receiver that stores the checkpoint: `true` when it is stored, `false` when it could not be.
+    /// The connector waits for the answer before its next request. For `enabledInZapier` the run goes on also after
+    /// `false`, because the next try inspects the action again before it turns anything on; a later checkpoint may
+    /// require `true`. The trace of a failed run carries the flag again.
+    public var reached: @Sendable (ActionCheckpoint) async -> Bool
 
-    /// Without a receiver the checkpoints are dropped.
-    public init(reached: @escaping @Sendable (ActionCheckpoint) async -> Void = { _ in }) {
+    /// Without a receiver nothing is stored, so the answer is `false`.
+    public init(reached: @escaping @Sendable (ActionCheckpoint) async -> Bool = { _ in false }) {
         self.reached = reached
     }
 }
@@ -1025,7 +1027,7 @@ public protocol ActionConnectors: Sendable {
     /// spec): a source asks here, and a plugin never keeps its own table of them.
     func hold(for draft: ActionDraft, automation: String?) async -> Duration?
     /// Sends what the user approved. A connector that changes something in the app before it runs the action awaits
-    /// `context.reached` between the two.
+    /// the answer of `context.reached` between the two.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
@@ -1045,7 +1047,7 @@ public protocol ActionConnectors: Sendable {
 }
 
 extension ActionConnectors {
-    /// `execute(_:context:)` for a caller that stores nothing on the way: the checkpoints are dropped.
+    /// `execute(_:context:)` for a caller that stores nothing on the way: the answer of every checkpoint is `false`.
     public func execute(_ draft: ActionDraft) async -> ActionExecution {
         await execute(draft, context: ActionExecutionContext())
     }
