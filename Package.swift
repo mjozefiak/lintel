@@ -85,8 +85,8 @@ let package = Package(
         .target(
             name: "LintelSpeech",
             // The shared speech layer (ADR 0006): audio capture, speech to text, voice activity detection, model
-            // downloads and the built-in language model. Depends on nothing from this repository
-            // (`LintelSpeechTests` checks that), so every plugin may use it.
+            // downloads, the built-in language model and the loopback-only HTTP client. Depends on nothing from this
+            // repository (`LintelSpeechTests` checks that), so every plugin may use it.
             dependencies: [
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
@@ -260,7 +260,7 @@ let package = Package(
         .testTarget(
             name: "LintelSpeechTests",
             dependencies: [
-                "LintelSpeech",
+                "LintelSpeech", "LintelTestSupport",
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ]
         ),

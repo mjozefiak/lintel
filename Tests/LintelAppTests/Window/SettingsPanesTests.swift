@@ -23,6 +23,29 @@ import Testing
         for id in SettingsSidebarModel.focusOrder(sections) { #expect(ids.contains(id)) }
     }
 
+    // Changes in actions step 2.9: "Connected apps" joins the sidebar. No other row moves.
+    @MainActor @Test func theSidebarOfTheRegisteredPluginsInOrder() throws {
+        let environment = try TestEnvironment()
+        defer { environment.tearDown() }
+        let host = environment.makeHost(PluginRegistry.all)
+        let sections = SettingsPanes.sidebarSections(plugins: host.settingsPanes())
+
+        #expect(sections.map(\.title) == ["Lintel", "Search", "Voice", "Models", "Advanced"])
+        #expect(
+            sections.map { $0.items.map(\.id) } == [
+                ["general", "features", "notes", "windows", "permissions"],
+                ["apps", "files", "clipboard"],
+                ["dictation", "meetings"],
+                ["models"],
+                ["advanced"],
+            ])
+        #expect(
+            sections.flatMap(\.items).map(\.title) == [
+                "General", "Features", "Notes", "Window Management", "Permissions", "Apps", "Files", "Clipboard",
+                "Dictation", "Meetings", "Models", "Advanced",
+            ])
+    }
+
     @Test func everyShellPaneAndEveryPluginPaneIsReachable() {
         let ids = Set(entries().map(\.id))
         for pane in SettingsShellPane.allCases { #expect(ids.contains(pane.rawValue)) }
