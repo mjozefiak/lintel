@@ -173,6 +173,43 @@ private struct ScriptedActions: ActionSource {
         #expect(field.constraints == ActionFieldConstraints())
     }
 
+    /// A schema's `integer` and `number` are both `ActionFieldType.number`; only the limit tells them apart, on the spec
+    /// and on the card's field alike.
+    @Test func anIntegerFieldIsNotTheSameAsANumberField() {
+        let id = ActionFieldID(rawValue: "quantity")
+        let integer = ActionFieldConstraints(minimum: 1, maximum: 10, integerOnly: true)
+        let number = ActionFieldConstraints(minimum: 1, maximum: 10)
+        #expect(!number.integerOnly)
+        #expect(integer != number)
+        let spec = ActionFieldSpec(id: id, label: .verbatim("Quantity"), type: .number, constraints: integer)
+        let field = ActionField(id: id, label: spec.label, type: spec.type, constraints: spec.constraints)
+        #expect(spec.constraints.integerOnly && field.constraints.integerOnly)
+        #expect(!field.constraints.allows(2.5))
+    }
+
+    @Test(arguments: ["2.5", "0.1", "-1.5", "3.0000000000000000001"])
+    func anIntegerFieldRefusesAFractionAndANumberFieldTakesIt(_ text: String) throws {
+        let fraction = try #require(Decimal(string: text))
+        #expect(!ActionFieldConstraints(integerOnly: true).allows(fraction))
+        #expect(ActionFieldConstraints().allows(fraction))
+    }
+
+    /// `2.0` is the integer 2 in a JSON Schema too.
+    @Test(arguments: ["0", "2", "-7", "2.0", "1e30", "99999999999999999999999999999999999999"])
+    func anIntegerFieldTakesAWholeNumber(_ text: String) throws {
+        let whole = try #require(Decimal(string: text))
+        #expect(ActionFieldConstraints(integerOnly: true).allows(whole))
+        #expect(ActionFieldConstraints().allows(whole))
+    }
+
+    @Test(arguments: [false, true])
+    func theRangeHoldsForBothKindsOfNumber(integerOnly: Bool) {
+        let limits = ActionFieldConstraints(minimum: 1, maximum: 3, integerOnly: integerOnly)
+        #expect(limits.allows(1) && limits.allows(2) && limits.allows(3))
+        #expect(!limits.allows(0) && !limits.allows(4))
+        #expect(!ActionFieldConstraints(integerOnly: integerOnly).allows(.nan))
+    }
+
     @Test func theOpenIdentifiersAreStoredAsPlainStrings() throws {
         func json(_ value: some Encodable) throws -> String {
             String(decoding: try JSONEncoder().encode([value]), as: UTF8.self)

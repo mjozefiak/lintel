@@ -196,7 +196,7 @@ public enum ActionFieldLabel: Sendable, Equatable {
     case verbatim(String)
 }
 
-/// Limits the editor enforces; `nil` means no limit.
+/// Limits for the editor, and for what checks a value before it is sent; `nil` means no limit.
 public struct ActionFieldConstraints: Sendable, Equatable {
     /// Characters of a text.
     public var maxLength: Int?
@@ -204,12 +204,31 @@ public struct ActionFieldConstraints: Sendable, Equatable {
     public var maximum: Decimal?
     /// Entries of a list.
     public var maxItems: Int?
+    /// The app takes whole numbers only (a schema's `integer`); the field's type is `number` either way.
+    public var integerOnly: Bool
 
-    public init(maxLength: Int? = nil, minimum: Decimal? = nil, maximum: Decimal? = nil, maxItems: Int? = nil) {
+    public init(
+        maxLength: Int? = nil, minimum: Decimal? = nil, maximum: Decimal? = nil, maxItems: Int? = nil,
+        integerOnly: Bool = false
+    ) {
         self.maxLength = maxLength
         self.minimum = minimum
         self.maximum = maximum
         self.maxItems = maxItems
+        self.integerOnly = integerOnly
+    }
+
+    /// Whether a `number` field takes this value as it is. A value it does not take is refused, never rounded or
+    /// moved into the range.
+    public func allows(_ number: Decimal) -> Bool {
+        if number.isNaN { return false }
+        if let minimum, number < minimum { return false }
+        if let maximum, number > maximum { return false }
+        guard integerOnly else { return true }
+        var value = number
+        var whole = Decimal()
+        NSDecimalRound(&whole, &value, 0, .plain)
+        return whole == number
     }
 }
 
