@@ -135,7 +135,7 @@ public struct ActionTimeRange: Sendable, Hashable {
 }
 
 /// The value of a field. A reader shows a type it does not know as `unsupported`, and a source reports one that way,
-/// so a field type added later is additive.
+/// so a new `ActionFieldType` that uses one of these cases is additive; a new case is not.
 public enum ActionValue: Sendable, Hashable {
     case text(String)
     case longText(String)
@@ -873,6 +873,21 @@ public struct ActionSuggestionProposal: Sendable, Equatable {
     }
 }
 
+/// A suggestion whose fields were read: its card can be shown.
+public struct ActionPreparedSuggestion: Sendable, Equatable {
+    /// The app's key of the action: the tool name of the draft.
+    public var actionKey: String
+    public var schema: ActionToolSchema
+    /// Running it turns it on first.
+    public var notYetEnabled: Bool
+
+    public init(actionKey: String, schema: ActionToolSchema, notYetEnabled: Bool) {
+        self.actionKey = actionKey
+        self.schema = schema
+        self.notYetEnabled = notYetEnabled
+    }
+}
+
 /// What came of a suggestion before its card is shown.
 public enum ActionSuggestionPreparation: Sendable, Equatable {
     /// Why no card is shown. A closed set, logged as a code.
@@ -888,8 +903,7 @@ public enum ActionSuggestionPreparation: Sendable, Equatable {
         case noSupportedField
     }
 
-    /// `actionKey` is the tool name of the draft. `notYetEnabled`: running it turns it on first.
-    case ready(actionKey: String, schema: ActionToolSchema, notYetEnabled: Bool)
+    case ready(ActionPreparedSuggestion)
     case drop(DropReason)
 }
 
