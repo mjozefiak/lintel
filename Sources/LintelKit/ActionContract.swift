@@ -686,8 +686,11 @@ public protocol ActionSource: Sendable {
     func dismiss(_ key: ActionKey) async throws
     /// Brings a dismissed action back.
     func restore(_ key: ActionKey) async throws
-    /// Hands the email to the mail app; the action is then done.
-    func openAsDraft(_ key: ActionKey) async throws
+    /// Hands the email to the mail app; the action is then done, and the answer is the state it is in then. The stale
+    /// rule of `approve` holds: a click on a card the action has moved on from (two windows can show the same
+    /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in.
+    /// `shownAccountID` is the account the card showed at the click, as in `approve`.
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
     /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks like `approve`

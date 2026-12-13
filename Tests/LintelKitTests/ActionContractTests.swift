@@ -45,7 +45,10 @@ private struct ScriptedActions: ActionSource {
     func undo(_ key: ActionKey) async throws {}
     func dismiss(_ key: ActionKey) async throws {}
     func restore(_ key: ActionKey) async throws {}
-    func openAsDraft(_ key: ActionKey) async throws {}
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        log.add("draft \(revision) from \(shownAccountID ?? "no account")")
+        return .done(ActionReceiptSummary(line: "Draft open", completedAt: Date(timeIntervalSince1970: 0)))
+    }
     func copyText(_ key: ActionKey) async throws {}
     func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
         log.add("sent \(revision) to \(webhook)")
@@ -107,7 +110,14 @@ private final class CardActions: ActionSource {
     func undo(_ key: ActionKey) async throws {}
     func dismiss(_ key: ActionKey) async throws {}
     func restore(_ key: ActionKey) async throws {}
-    func openAsDraft(_ key: ActionKey) async throws {}
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        guard revision == String(current.withLock { $0 }) else {
+            log.add("refused draft \(revision)")
+            return .ready
+        }
+        log.add("draft \(revision) from \(shownAccountID ?? "no account")")
+        return .done(ActionReceiptSummary(line: "Draft open", completedAt: Date(timeIntervalSince1970: 0)))
+    }
     func copyText(_ key: ActionKey) async throws {}
     func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
         guard revision == String(current.withLock { $0 }) else {
@@ -375,6 +385,23 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: shown.revision) == .ready)
         #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: "2") == .running)
         #expect(log.all == ["edit", "refused send 1", "sent 2 to hook-1"])
+    }
+
+    /// Open as Draft hands the card to the mail app, so a stale one is refused like a stale approval: nothing is
+    /// handed over and nothing is marked done, and the answer is the state the action is in.
+    @Test func anOpenAsDraftOfAStaleRevisionHandsNothingOver() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let shown = try #require(try await source.actions(for: Self.note).first)
+        try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        #expect(
+            try await source.openAsDraft(key, revision: shown.revision, shownAccountID: nil) == .ready)
+        #expect(log.all == ["edit", "refused draft 1"])
+        #expect(
+            try await source.openAsDraft(key, revision: "2", shownAccountID: "google:ann@example.com")
+                == .done(ActionReceiptSummary(line: "Draft open", completedAt: shown.createdAt)))
+        #expect(log.all == ["edit", "refused draft 1", "draft 2 from google:ann@example.com"])
     }
 
     /// The window that made a change gets the card back with its new revision, so it can click Send in the same
