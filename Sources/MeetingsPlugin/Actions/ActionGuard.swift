@@ -532,7 +532,8 @@ struct ActionGuard: Sendable {
     /// `isReading` is a word of the kind the phrase is looked for; it belongs only after an "or".
     /// Empty when the places are too many to be evidence of one reading.
     private func contexts(
-        of phrase: Said, belongs: (String) -> Bool, isReading: (String) -> Bool = { _ in false }
+        of phrase: Said, belongs: (String) -> Bool, isReading: (String) -> Bool = { _ in false },
+        takesNext: (String) -> Bool = { _ in false }
     ) -> Set<String> {
         guard phrase.isComplete else { return [] }
         let reach = 7
@@ -562,11 +563,37 @@ struct ActionGuard: Sendable {
             {
                 high += 1
             }
+            // One more word, when nothing but a space or a hyphen stands before it.
+            if high > 0, high < tokens.count, takesNext(tokens[high - 1]),
+                material.gap(line: place.line, before: high).allSatisfy({ $0.isWhitespace || $0 == "-" })
+            {
+                high += 1
+            }
             result.insert(material.text(line: place.line, words: low..<high))
             // A phrase said in this many ways ("w") is no evidence of one day.
             if result.count > 24 { return [] }
         }
         return result
+    }
+
+    /// The sentences that hold the phrase, as they were said; of a line without punctuation, the words around it.
+    private func sentences(of phrase: Said) -> Set<String> {
+        let reach = 40
+        return Set(
+            phrase.places.map { place in
+                let end = material.lines[place.line].folded.tokens.count
+                var low = place.position
+                var high = place.position + phrase.count
+                while low > 0, place.position - low < reach, !material.isSentenceEnd(line: place.line, before: low) {
+                    low -= 1
+                }
+                while high < end, high - place.position < reach,
+                    !material.isSentenceEnd(line: place.line, before: high)
+                {
+                    high += 1
+                }
+                return material.text(line: place.line, words: low..<high)
+            })
     }
 
     private func setDate(
@@ -578,11 +605,16 @@ struct ActionGuard: Sendable {
         {
             action.datePhrase = said.text
             let readings = contexts(
-                of: said, belongs: ActionDateResolver.belongsToDate, isReading: ActionDateResolver.isDay
+                of: said, belongs: ActionDateResolver.belongsToDate, isReading: ActionDateResolver.isDay,
+                takesNext: ActionDateResolver.isReadWithTheNextWord
             ).map(resolver.resolve)
             let days = readings.reduce(into: Set<ActionDay>()) { $0.formUnion($1) }
             // A place where the neighbours leave the day open ("nie w piątek") makes it open.
-            if days.count == 1, !readings.contains([]) { action.date = days.first }
+            if days.count == 1, !readings.contains([]), let day = days.first,
+                !sentences(of: said).contains(where: { resolver.namesAnotherDay(than: day, in: $0) })
+            {
+                action.date = day
+            }
         }
         if action.date == nil {
             if proposal.date != nil { findings.append(.dateRemoved) }

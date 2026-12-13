@@ -412,6 +412,28 @@ struct ActionDateResolver: Sendable {
         return out
     }
 
+    /// Whether the sentence names a day of a month that is not this date's. A weekday or a "tomorrow" read from a part
+    /// of the sentence cannot stand for it then ("Thursday, I mean the 28th").
+    func namesAnotherDay(than date: ActionDay, in sentence: String) -> Bool {
+        // Clause by clause: in "the 28th, okay?" the word after the comma is no noun of the number.
+        sentence.split(whereSeparator: { ",()–—".contains($0) }).contains { clause in
+            let words = ActionText.tokens(String(clause))
+            var taken: Set<Int> = []
+            for (index, word) in words.enumerated() where Self.monthIndexOfWord(word) != nil {
+                _ = Self.days(before: index, in: words, taking: &taken)
+                _ = Self.days(after: index, in: words, taking: &taken)
+            }
+            return Self.bareDays(in: words, except: taken).contains { $0.isCertain && $0.day != date.day }
+        }
+    }
+
+    /// The word after one of these says what the number is ("the 2nd draft", "28th of Jan", "28 XI"), so a phrase is
+    /// read together with it.
+    static func isReadWithTheNextWord(_ word: String) -> Bool {
+        word == "of" || ActionText.ordinalValue([word]) != nil
+            || ActionRegex.fullMatch("\\d{1,2}(?:st|nd|rd|th)?", word) != nil
+    }
+
     /// Words that change the meaning of a date phrase beside them ("przyszły", "za dwa tygodnie", a month name, a year,
     /// "or", "not", "after"), and the small words between them. A phrase is read together with these neighbours, so that
     /// "wtorek" cut out of "w przyszły wtorek" keeps both of its readings.

@@ -77,7 +77,10 @@ import Testing
         #expect(resolve("w piątek do 15") == [friday])
         #expect(resolve("Friday 3 pm") == [friday])
         #expect(resolve("drugi etap") == [])
-        for phrase in ["do drugiego etapu", "the 2nd floor", "the second half", "the first week", "do 30 osób"] {
+        for phrase in [
+            "do drugiego etapu", "the 2nd floor", "the second half", "the first week", "do 30 osób",
+            "do piątego etapu", "the 25th anniversary", "na 40 sztuk",
+        ] {
             #expect(resolve(phrase) == [], "\(phrase)")
         }
         #expect(resolve("do 15") == [])
@@ -138,6 +141,53 @@ import Testing
             "Umówię wyjazd na czwartek, \(rest).", quote: "Umówię wyjazd", phrase: "na czwartek",
             model: day(2027, 1, 21), on: meetingDay)
         #expect(found == day(2027, 1, 28))
+    }
+
+    /// Words between the weekday and the day that the phrase is not read through: the date is not the weekday's then.
+    @Test(arguments: [
+        ("I'll do it Thursday, I mean the 28th.", "Thursday"),
+        ("Zrobię to w czwartek, a konkretnie dwudziestego ósmego.", "w czwartek"),
+        ("Zrobię to jutro, a najlepiej jednak 28-go.", "jutro"),
+        ("I'll do it Thursday, I mean the 28th, okay?", "Thursday"),
+    ])
+    func aDayElsewhereInTheSentenceLeavesTheDateEmpty(_ line: String, _ phrase: String) {
+        let found = date(line, quote: line, phrase: phrase, model: day(2027, 1, 21), on: meetingDay)
+        #expect(found == nil)
+    }
+
+    /// A month the resolver does not read stays with the day, though the context of the phrase would end before it.
+    @Test(arguments: [
+        ("I'll send it on the 28th of Jan.", "the 28th"), ("I'll send it on the 28th Feb.", "on the 28th"),
+        ("Wyślę to do 28 XI.", "do 28"), ("Wyślę to w czwartek 28 sty.", "w czwartek"),
+    ])
+    func aMonthCutShortLeavesTheDateEmpty(_ line: String, _ phrase: String) {
+        let found = date(line, quote: line, phrase: phrase, model: day(2027, 1, 28), on: meetingDay)
+        #expect(found == nil)
+    }
+
+    /// The word after the day is read with it, and most words change nothing.
+    @Test(arguments: [
+        ("I'll send it on the 28th for the board.", "the 28th"),
+        ("I'll send it on the 28th so you have it.", "on the 28th"),
+        ("I'll send it on the 28th, Marek.", "the 28th"),
+        ("Do dwudziestego ósmego wyślę raport.", "Do dwudziestego ósmego"),
+        ("Wyślę to dwudziestego ósmego klientowi.", "dwudziestego ósmego"),
+    ])
+    func aDayInTheMiddleOfASentence(_ line: String, _ phrase: String) {
+        let found = date(line, quote: line, phrase: phrase, model: day(2027, 1, 28), on: meetingDay)
+        #expect(found == day(2027, 1, 28))
+    }
+
+    /// An ordinal of something else, the same day, and a day of another sentence change nothing.
+    @Test(arguments: [
+        "I'll send it tomorrow, after the 2nd draft.", "Wyślę to jutro, po raporcie z drugiego sprintu.",
+        "Wyślę to jutro, czyli dwudziestego pierwszego.", "I'll send it tomorrow. We meet on the 28th.",
+        "I'll send it tomorrow, the report of 3 December.",
+    ])
+    func otherNumbersInTheSentenceKeepTheDate(_ line: String) {
+        let phrase = line.hasPrefix("W") ? "jutro" : "tomorrow"
+        let found = date(line, quote: line, phrase: phrase, model: day(2027, 1, 21), on: meetingDay)
+        #expect(found == day(2027, 1, 21))
     }
 
     @Test func aWeekdayThatContradictsTheDayLeavesTheDateEmpty() {

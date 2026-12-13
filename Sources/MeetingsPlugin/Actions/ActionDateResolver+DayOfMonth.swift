@@ -11,6 +11,8 @@ extension ActionDateResolver {
         var isCertain = true
         /// Another number stands right before or after it, which may be its month ("28/11").
         var isBesideNumber = false
+        /// Said as a number and not as an ordinal ("28", not "28th"), so it may count something ("do 30 osób").
+        var isPlainNumber = false
     }
 
     /// A month the resolver does not read: cut short ("28th of Jan") or in Roman figures ("28 XI").
@@ -23,8 +25,11 @@ extension ActionDateResolver {
     private static let tens: Set<String> = [
         "twenty", "thirty", "dwudziesty", "dwudziestego", "trzydziesty", "trzydziestego",
     ]
-    /// Small words of dates and clocks that are still the noun of an ordinal: "the second half", "the first week".
-    private static let ordinalNouns: Set<String> = ["week", "tydzien", "tygodniu", "half", "quarter", "one"]
+    /// What is often counted with an ordinal: "the second half", "the 25th anniversary", "drugiego sprintu".
+    private static let ordinalNouns =
+        "week|half|quarter|one|floor|draft|version|round|stage|phase|sprint|edition|time|thing|anniversary|birthday"
+        + "|tydzien|tygodniu|raz|razu|pietr\\w*|etap\\w*|sprint\\w*|wersj\\w*|rund\\w*|faz\\w*|edycj\\w*|rocznic\\w*"
+        + "|urodzin\\w*"
     /// Words after a day that are neither date nor clock words: "do piętnastego włącznie".
     private static let afterADay: Set<String> = [
         "wlacznie", "najpozniej", "latest", "bm", "godz", "godzine", "godzinie", "godziny",
@@ -44,8 +49,8 @@ extension ActionDateResolver {
         while index < words.count {
             let found = taken.contains(index) ? nil : bareDay(in: words, at: index)
             if var day = found?.day, let end = found?.end, (1...31).contains(day.day) {
-                // "Do drugiego etapu", "the 2nd floor": a noun after the number makes it something else than a day.
-                if end < words.count, !canFollowADay(words[end]) { day.isCertain = false }
+                // "Do drugiego etapu", "do 30 osób": the word after the number makes it something else than a day.
+                if end < words.count, !canFollow(words[end], day) { day.isCertain = false }
                 day.isBesideNumber = [index - 1, end].contains {
                     words.indices.contains($0) && words[$0].allSatisfy(\.isNumber)
                 }
@@ -56,9 +61,12 @@ extension ActionDateResolver {
         return result
     }
 
-    private static func canFollowADay(_ word: String) -> Bool {
-        !ordinalNouns.contains(word)
-            && (belongsToDate(word) || belongsToClock(word) || isDay(word) || afterADay.contains(word))
+    /// Any word may follow "the 28th" ("on the 28th for the board", "do dwudziestego ósmego wyślę"). After "the 2nd"
+    /// and after a plain number only a word of a date or a clock keeps it a day.
+    private static func canFollow(_ word: String, _ day: BareDay) -> Bool {
+        guard ActionRegex.fullMatch(ordinalNouns, word) == nil else { return false }
+        if belongsToDate(word) || belongsToClock(word) || isDay(word) || afterADay.contains(word) { return true }
+        return !day.isPlainNumber && day.day > 3
     }
 
     private static func bareDay(in words: [String], at index: Int) -> (day: BareDay, end: Int)? {
@@ -66,8 +74,10 @@ extension ActionDateResolver {
         let next = index + 1 < words.count ? words[index + 1] : ""
         let previous = index > 0 ? words[index - 1] : ""
         let followsWeekday = isWeekday(previous)
-        func found(_ day: Int, words count: Int = 1, isCertain: Bool = true) -> (day: BareDay, end: Int) {
-            (BareDay(day: day, start: index, isCertain: isCertain), index + count)
+        func found(_ day: Int, words count: Int = 1, isCertain: Bool = true, isPlainNumber: Bool = false) -> (
+            day: BareDay, end: Int
+        ) {
+            (BareDay(day: day, start: index, isCertain: isCertain, isPlainNumber: isPlainNumber), index + count)
         }
 
         if let match = ActionRegex.fullMatch("(\\d{1,2})(?:st|nd|rd|th|ego|go)", word), match.count > 1,
@@ -80,9 +90,10 @@ extension ActionDateResolver {
             if ActionRegex.fullMatch(countedUnits, next) != nil || (day <= 23 && afterAnHour.contains(next)) {
                 return nil
             }
-            if followsWeekday || previous == "the" { return found(day, isCertain: day > 23) }
+            if followsWeekday || previous == "the" { return found(day, isCertain: day > 23, isPlainNumber: true) }
             // No clock shows it.
-            return day > 23 && ["do", "na", "on", "by", "until", "till", "dnia"].contains(previous) ? found(day) : nil
+            let isLimit = day > 23 && ["do", "na", "on", "by", "until", "till", "dnia"].contains(previous)
+            return isLimit ? found(day, isPlainNumber: true) : nil
         }
 
         let compound = tens.contains(word) ? ActionText.ordinalValue([word, next]) : nil
