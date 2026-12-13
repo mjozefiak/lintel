@@ -1,0 +1,16 @@
+---
+paths:
+  - "Sources/MeetingsPlugin/Storage/**"
+  - "Sources/MeetingsPlugin/Notes/MeetingNote*.swift"
+  - "Tests/MeetingsPluginTests/Storage/**"
+---
+
+# Meetings plugin: Notes source and Recently deleted
+
+## Notes source (Notes workspace spec, steps 2.x)
+
+the plugin offers its recordings to the Notes workspace through `noteSources` (`MeetingNoteSource`, an `any NoteSource` from `LintelKit`; Meetings never imports `NotesPlugin`): `list`/`exists`/`content` read the library, `delete` is the meeting's own delete (refused while it is recording or processing), `NoteSourceEditing` renames the title and speakers inside `meetings.sqlite`, and its change stream ends on `deactivate()`. Clear Library and Erase Data show "N copies in Notes are kept" and call `PluginContext.deleteKeptNoteCopies` only after the user ticked the box and the deletion succeeded (`keptNoteCopies`).
+
+## Recently deleted (spec `2026-11-24-notes-explorer-main-window`, step 1.2, no UI and no caller yet)
+
+migration `v4-trash` adds `meeting.deleted_at` (`NULL` = live) with the partial index `meeting_deleted`; `MeetingsStore+Trash.swift` (`TrashStamp`, `trash` refusing recording, processing and protected meetings with `busy`, `trashAll`, `restore`, `restoreBatch`, `trashedEntries`, `purgeTrashed`) and `MeetingNoteSource : NoteSourceTrash` (`taskCount`, `liveSince`, `writer` from `notes_provider`: `NULL` is `thisMac`, `claude-code` is `claude`, anything else `nil`; `purgeAt` = the earlier of deleted + 30 days and the retention limit). The library list and its filters, counts, both full-text searches, `loadDocument(id:)`, recovery, "Dokończ" and the notes-provider reads filter `deleted_at IS NULL`; `exists`, `content` and the orphan-spool bookkeeping (`allMeetingUUIDs`, so a trashed meeting's spool is never swept) see a trashed row. The spool and the kept recording stay with a trashed meeting. `RetentionJob` purges trashed meetings 30 days after `deleted_at` (first purge 10 minutes after activation, never on a retention-setting change); retention by age still deletes trashed rows at once. `keptAudioCount`, Delete Kept/Temporary Recordings and Clear Library still count and delete trashed rows (Phase 5).

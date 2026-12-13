@@ -1,0 +1,29 @@
+---
+paths:
+  - "Sources/DictationPlugin/**"
+  - "Tests/DictationPluginTests/**"
+---
+
+# Dictation plugin: recording, HUD, settings pane
+
+Read first: `Sources/DictationPlugin/`, `Tests/DictationPluginTests/`, `.ai/specs/2026-11-01-voice-dictation.md`, `docs/decisions/0003-speech-engine.md`, `docs/decisions/0004-dictation-formatting.md`.
+
+## Basics
+
+The audio, engine, model-download and llama.cpp types named below (`MicrophoneCapture`, `ParakeetEngine`, `SileroVAD`, `ModelCatalog`/`ModelManager`, `LlamaRuntime`, `KeepWarmRuntime`, ...) live in `Sources/LintelSpeech/` since the shared-speech extraction (ADR 0006); the plugin keeps the policy around them. Enabled by default since 2026-11-24.
+
+## HUD pill (minimal HUD spec `2026-11-25-minimal-hud`, Phase 2)
+
+the dictation HUD is a `LintelPill` in a fixed transparent 580 × 56 pt non-activating panel (`PillHoverHost`: the pill's pixels take the pointer, the rest passes clicks through); `HUDState.pill(elapsed:microphoneLineVisible:)` maps every state (`nil` for a partial cleanup, OD-4), `HUDModel` owns the hover (`PillHoverModel`), the 3 s replaced-microphone line (OD-11, `InputFallback.pillLine` in `LintelSpeech`) and the buttons (`HUDPillAction`), `HUDPlacement` puts the pill's bottom edge 48 pt above the visible frame; the gallery scene is `dictation.hud-pills` (`DictationPlugin+HUDGallery.swift`, DEBUG), the QA keys `plugins.dictation.qaHUDHover` / `qaHUDReduceMotion` are in `docs/qa.md`.
+
+## Recording, models and paste
+
+`RecordingGesture` (tap/hold/menu/Esc state machine), `DictationController` (glue: microphone permission asked only on the key press, model check, Esc claim, HUD, paste), `DictationSession` (actor; VAD segments go to the engine while recording, the model loads in the background), `SpeechEngine` (`ParakeetEngine` through FluidAudio `AsrModels.loadLocal`, never `downloadAndLoad`), `SileroVAD`, `MicrophoneCapture`, `TextPaster` (transient marker, guarded clipboard restore), `DictationHUDPanel` + `HUDState`, `ModelCatalog`/`ModelManager` (the only code that downloads: HTTPS to the Hugging Face allow list, pinned revisions, SHA-256 per file, resumable, atomic rename).
+
+## Settings pane
+
+The Dictation settings pane (`DictationSettingsPane`): in the main window `DictationPaneContent` on the `SettingsPane` template with Basics (Dictate, Speech model with the `ModelChoiceRow` summary and "Use Downloaded Model" while a chosen folder is used, the Whisper language only for Whisper, "Tidy up my text" (Off, Light, Standard) and, at Standard, where it runs), Advanced (input device, restore the clipboard) and History (Keep a history, Keep for, At most, Clear History…); banner from `settingsStatus`, which only reads the model place and microphone that `DictationSettingsModel.refreshStatus()` caches on activation, pane appear and app activation (`AppActivationObserver`): "1 thing to do"/"2 things to do" with Get It in Models (`.models(packageID:)`) and Allow Microphone (`.plugin(id: "allowMicrophone")`, asks only on the click) for a missing model or a `.notDetermined` microphone, "History is paused" with Try Again (`.plugin(id: "retry")`) when the history cannot be opened, else Ready; a denied microphone or Accessibility is listed by the shell's derivation and counted in the title's number (`ThingsToDo` in `LintelUI`).
+
+## Real-model tests
+
+Real-model, real-download and real-LLM tests are off by default (`LINTEL_DICTATION_MODEL_FOLDER`, `LINTEL_DICTATION_DOWNLOAD`, `LINTEL_LLM_URL` + `LINTEL_LLM_MODEL`, `LINTEL_LLAMA_MODEL`, `LINTEL_LLM_DOWNLOAD`).
