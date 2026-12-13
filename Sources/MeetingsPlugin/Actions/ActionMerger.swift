@@ -9,8 +9,10 @@ import LintelKit
 /// one without a title, is merged only with the same quote found twice (overlapping windows).
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
-/// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. A
-/// withdrawal removes every mention before it, so a promise made again later starts from nothing.
+/// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
+/// named earlier stays the assignee until a later quote gives the task to somebody, its own speaker included. A
+/// withdrawal that begins after the end of a promise and is about it removes that mention and every one before it, so a
+/// promise made again later starts from nothing.
 ///
 /// Pure: it works on guarded proposals and withdrawals the guard found in the transcript
 /// (`ActionGuard.withdrawal(kind:title:quote:)`), and calls no store or clock.
@@ -19,19 +21,25 @@ struct ActionMerger: Sendable {
     static func merge(
         _ actions: [ActionGuard.Guarded], withdrawing withdrawals: [ActionGuard.Withdrawal] = []
     ) -> [ActionGuard.Guarded] {
-        var withdrawn: [Key: Moment] = [:]
+        var withdrawn: [Key: [ActionGuard.Withdrawal]] = [:]
         for withdrawal in withdrawals {
             let key = Key(
                 kind: withdrawal.kind.rawValue, owner: .speaker(withdrawal.ownerID),
                 title: ActionText.fold(withdrawal.title))
-            let moment = Moment(line: withdrawal.utterance, position: withdrawal.position)
-            withdrawn[key] = max(withdrawn[key] ?? moment, moment)
+            withdrawn[key, default: []].append(withdrawal)
         }
+        var all: [Key: [(offset: Int, action: ActionGuard.Guarded)]] = [:]
+        for (offset, action) in actions.enumerated() { all[key(of: action), default: []].append((offset, action)) }
         var groups: [Key: [(offset: Int, action: ActionGuard.Guarded)]] = [:]
-        for (offset, action) in actions.enumerated() {
-            let key = key(of: action)
-            if let end = withdrawn[key], Moment(of: action) <= end { continue }
-            groups[key, default: []].append((offset, action))
+        for (key, mentions) in all {
+            // The last words that took one of the mentions back; every mention that ended before them went with it.
+            let end = (withdrawn[key] ?? []).filter { withdrawal in
+                mentions.contains {
+                    Moment(after: $0.action) <= Moment(of: withdrawal) && withdrawal.refers(to: $0.action)
+                }
+            }.map(Moment.init(of:)).max()
+            let left = mentions.filter { mention in end.map { Moment(after: mention.action) > $0 } ?? true }
+            if !left.isEmpty { groups[key] = left }
         }
         let merged = groups.values.compactMap { group -> (offset: Int, action: ActionGuard.Guarded)? in
             // Latest first; of one quote proposed twice, the later proposal.
@@ -71,7 +79,7 @@ struct ActionMerger: Sendable {
         take(.links, ifMissing: later.proposal.links.isEmpty) { $0.links = old.links }
         take(.condition, ifMissing: later.proposal.condition == nil) { $0.condition = old.condition }
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
-        // The speaker is only the default assignee: a person named earlier is still the one who does it.
+        // The speaker by default is no news: a person named earlier is still the one who does it.
         take(.assignee, ifMissing: !later.isAssigneeNamed) {
             if earlier.isAssigneeNamed { $0.assignee = old.assignee }
         }
@@ -91,6 +99,15 @@ struct ActionMerger: Sendable {
 
         init(of action: ActionGuard.Guarded) {
             self.init(line: action.utterance, position: action.position)
+        }
+
+        /// The first word after the quote: what begins here is strictly later.
+        init(after action: ActionGuard.Guarded) {
+            self.init(line: action.utterance, position: action.position + action.length)
+        }
+
+        init(of withdrawal: ActionGuard.Withdrawal) {
+            self.init(line: withdrawal.utterance, position: withdrawal.position)
         }
 
         static func < (lhs: Moment, rhs: Moment) -> Bool {

@@ -85,6 +85,55 @@ import Testing
         #expect(merged.map(\.proposal.title) == ["Ankieta"])
     }
 
+    /// Words that take nothing back, that are about something else, or that are not later than the promise remove nothing.
+    @Test func aWithdrawalMustTakeBackThisPromise() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę klientom."), ("marta", "Wyślę ankietę, ale nie wyślę raportu."),
+            ("marta", "Nie wyślę faktury."), ("marta", "Nie ma sprawy, ankietę wyślę jutro."),
+            ("marta", "Super, dzięki."),
+            ("marta", "Nie wiem, co z ankietą."), ("marta", "Nie dziś, ankietę wyślę w piątek."),
+            ("marta", "Nie wyślę jej faktury."), ("marta", "Ankietę skreślam."),
+        ])
+        let promise = checker.check([mail("Wyślę ankietę klientom")]).kept
+        func withdrawal(_ quote: String) -> ActionGuard.Withdrawal? {
+            checker.withdrawal(kind: .mail, title: "Ankieta", quote: quote)
+        }
+        // The promise's own words, a thank-you, a question and a new day.
+        for quote in [
+            "Wyślę ankietę klientom", "Super, dzięki", "Nie ma sprawy, ankietę wyślę jutro", "Nie wiem, co z ankietą",
+            "Nie dziś, ankietę wyślę w piątek",
+        ] {
+            #expect(withdrawal(quote) == nil, "\(quote)")
+        }
+        // Something else is taken back.
+        for quote in ["nie wyślę raportu", "Nie wyślę faktury", "Nie wyślę jej faktury"] {
+            let other = try #require(withdrawal(quote), "\(quote)")
+            #expect(ActionMerger.merge(promise, withdrawing: [other]).count == 1, "\(quote)")
+        }
+        let own = try #require(withdrawal("Ankietę skreślam"))
+        #expect(ActionMerger.merge(promise, withdrawing: [own]).isEmpty)
+    }
+
+    /// A withdrawal begins after the promise ends: words inside the promise's own quote are its context, not later news.
+    @Test func aWithdrawalIsStrictlyLater() throws {
+        let checker = guardOver([("marta", "Nie wyślę ankiety, albo dobra, wyślę ankietę, a nie, ankiety nie wyślę.")])
+        let whole = checker.check([mail("Nie wyślę ankiety, albo dobra, wyślę ankietę")]).kept
+        let inside = try #require(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Nie wyślę ankiety"))
+        #expect(ActionMerger.merge(whole, withdrawing: [inside]).count == 1)
+        let after = try #require(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "ankiety nie wyślę"))
+        #expect(ActionMerger.merge(whole, withdrawing: [after]).isEmpty)
+    }
+
+    /// Every earlier mention goes with the one the withdrawal names, also when it used another verb.
+    @Test func aWithdrawalTakesTheEarlierMentionsToo() throws {
+        let checker = guardOver([
+            ("marta", "Przygotuję ankietę."), ("marta", "Wyślę ankietę."), ("marta", "Nie wyślę jej jednak."),
+        ])
+        let kept = checker.check([mail("Przygotuję ankietę"), mail("Wyślę ankietę")]).kept
+        let withdrawal = try #require(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Nie wyślę jej jednak"))
+        #expect(ActionMerger.merge(kept, withdrawing: [withdrawal]).isEmpty)
+    }
+
     /// Spike §4.5: the same promise with a later day keeps one card with the later day, phrase and quote.
     @Test func aLaterDayReplacesTheEarlierOne() {
         let checker = guardOver([
@@ -165,6 +214,25 @@ import Testing
         #expect(assignee([tomek]) == ["Tomek"])
         #expect(assignee([tomek, restated]) == ["Tomek"])
         #expect(assignee([tomek, restated, kuba]) == ["Marta"])
+    }
+
+    /// The inverse: the ticket went to Tomek and then its speaker takes it over. An ordinary promise does not say that.
+    @Test(arguments: [
+        ("To jednak ja wezmę ten ticket", "Marta"), ("Ticket na eksport zrobię jednak sama", "Marta"),
+        ("Przypiszę go jednak sobie", "Marta"), ("I'll take it myself", "Marta"), ("I will do it then", "Marta"),
+        ("Ticket na eksport założę jutro", "Tomek"), ("I'll take a look at the ticket", "Tomek"),
+        ("Nie wezmę tego ticketu", "Tomek"),
+    ])
+    func aTaskTakenBackByItsSpeakerIsTheirs(_ later: String, _ expected: String) {
+        let checker = guardOver([("marta", "Ticket na eksport dam Tomkowi."), ("marta", later + ".")])
+        for proposed in ["Marta", nil] {
+            let merged = ActionMerger.merge(
+                checker.check([
+                    mail("Ticket na eksport dam Tomkowi", title: "Eksport", kind: .task, assignee: "Tomek"),
+                    mail(later, title: "Eksport", kind: .task, assignee: proposed),
+                ]).kept)
+            #expect(merged.map(\.proposal.assignee?.name) == [expected], "\(later)")
+        }
     }
 
     /// A later mention without a date keeps the deadline an earlier one named, with the phrase it came from.
