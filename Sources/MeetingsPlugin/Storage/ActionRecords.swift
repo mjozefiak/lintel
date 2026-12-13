@@ -137,6 +137,10 @@ struct StoredAction: Equatable, Sendable {
     var doneAt: Date?
     var createdAt: Date
 
+    /// The card's "Edited" mark: the user changed a field. The account picked on it is kept in `edits` too and is no
+    /// change to the content.
+    var isEdited: Bool { !edits.values.isEmpty }
+
     /// The fields of the card: the proposed ones with the user's edits over them.
     var fields: [StoredActionField] {
         proposed.map { field in
@@ -179,7 +183,8 @@ struct ProposedActionFields: VersionedActionJSON, Equatable {
     var fields: [StoredActionField]
 }
 
-/// `edited_json`: what the user changed on the card. `NULL` when nothing was.
+/// `edited_json`: the fields the user changed on the card and the account picked on it. `NULL` when neither was;
+/// only the fields make a card "Edited" (`StoredAction.isEdited`).
 struct ActionEdits: VersionedActionJSON, Equatable, Sendable {
     struct Value: Codable, Equatable, Sendable {
         var id: ActionFieldID

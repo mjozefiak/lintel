@@ -913,6 +913,21 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.read(uuid).fields.first?.value == .text("two"))
     }
 
+    /// Which account a mail goes from and who the user says will do it change nothing of the card's content.
+    @Test func onlyAChangeToAFieldMarksACardEdited() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.read(uuid).isEdited == false)
+        #expect(try library.store.chooseActionAccount(uuid, accountID: "work"))
+        #expect(try library.store.chooseActionOwner(uuid, owner: "self"))
+        #expect(try library.read(uuid).edits.account == "work")
+        #expect(try library.read(uuid).isEdited == false)
+        #expect(try library.store.editActionField(uuid, field: subject, value: .text("New")))
+        #expect(try library.read(uuid).isEdited)
+        #expect(try library.store.chooseActionAccount(uuid, accountID: "home"))
+        #expect(try library.read(uuid).isEdited)
+    }
+
     @Test func aValueTypeFromANewerBuildReadsAsUnsupported() throws {
         let library = try Library()
         let uuid = try library.add()
