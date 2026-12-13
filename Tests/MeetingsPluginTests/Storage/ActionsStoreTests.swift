@@ -450,6 +450,55 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(action.decidedAt == nil)
     }
 
+    /// Dismissing does not settle what became of a call: the restored card still says it is unconfirmed.
+    @Test(arguments: [ActionReadiness.ready, .needsYou])
+    func restoringACardWithAnUnknownOutcomeKeepsItUnknown(readiness: ActionReadiness) throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        #expect(try library.store.failAction(uuid, failure: .unknownOutcome))
+        #expect(try library.store.dismissAction(uuid, at: at(3100)))
+        #expect(try library.store.waitingActionCount() == 0)
+        #expect(try library.store.restoreAction(uuid, as: readiness))
+        let action = try library.read(uuid)
+        #expect(action.state == .unknownOutcome)
+        #expect(action.failure == .unknownOutcome)
+        #expect(action.decidedAt == nil)
+        #expect(try library.store.waitingActionCount() == 1)
+    }
+
+    /// An event with no guests is created at once and its Undo deletes what that call created. After a retry, the
+    /// unconfirmed earlier call may still have left an event of its own, so the warning comes back with the card.
+    @Test(
+        arguments: [
+            (ActionFailure.unknownOutcome, StoredActionState.unknownOutcome),
+            (ActionFailure.offline, StoredActionState.ready),
+        ], [false, true])
+    func undoOfARetriedEventRemembersAnUnconfirmedTry(
+        first: (failure: ActionFailure, undone: StoredActionState), held: Bool
+    ) throws {
+        let library = try Library()
+        let uuid = try library.add(library.detected(kind: .event))
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        #expect(try library.store.failAction(uuid, failure: first.failure))
+        if held {
+            let token = try #require(try library.store.holdAction(uuid, until: at(4010), at: at(4000)))
+            #expect(try library.store.startHeldAction(uuid, token: token, at: at(4010)))
+        } else {
+            #expect(try library.store.startAction(uuid, at: at(4000)))
+        }
+        #expect(try library.read(uuid).failure == nil)
+        #expect(
+            try library.store.completeAction(
+                uuid, receipt: ActionReceipt(completedAt: at(4011)), localEvent: true))
+        #expect(try library.read(uuid).failure == nil)
+        #expect(try library.store.reopenEventAction(uuid))
+        let action = try library.read(uuid)
+        #expect(action.state == first.undone)
+        #expect(action.failure == (first.undone == .unknownOutcome ? .unknownOutcome : nil))
+        #expect(action.receipt == nil && action.doneAt == nil)
+    }
+
     @Test func aQuitLeavesHeldActionsUnsentAndRunningOnesUnknown() throws {
         let library = try Library()
         let uuids = try library.detect((0..<5).map { library.detected("A\($0)") })

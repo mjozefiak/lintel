@@ -275,14 +275,14 @@ extension MeetingsStore {
 
     /// → `running`, stored before the call is made, for an action without a hold: from `ready`, `failed` or
     /// `unknownOutcome`. A card that is `holding` starts only through `startHeldAction`, so an immediate start never
-    /// consumes a hold.
+    /// consumes a hold. Both starts remember an unconfirmed earlier try (`unconfirmed`).
     @discardableResult
     func startAction(_ uuid: String, at date: Date) throws -> Bool {
         try transition(
             uuid, from: [.ready, .failed, .unknownOutcome],
             set: """
-                state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, started_at = ?,
-                decided_at = ?
+                state = 'running', failure = \(Self.unconfirmed), receipt_json = NULL, hold_until = NULL,
+                started_at = ?, decided_at = ?
                 """,
             [date.timeIntervalSince1970, date.timeIntervalSince1970])
     }
@@ -296,8 +296,8 @@ extension MeetingsStore {
         try transition(
             uuid, from: [.holding],
             set: """
-                state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, hold_token = NULL,
-                started_at = ?
+                state = 'running', failure = \(Self.unconfirmed), receipt_json = NULL, hold_until = NULL,
+                hold_token = NULL, started_at = ?
                 """,
             [date.timeIntervalSince1970],
             and: "hold_token = ? AND hold_until IS NOT NULL AND hold_until <= ?",
@@ -368,7 +368,8 @@ extension MeetingsStore {
     }
 
     /// Undo of an event this app created locally with no invited guests, after its event was deleted from the
-    /// calendar: `done` → `ready`. Only such an event (`StoredActionReceipt.localEvent`) can come back from `done`;
+    /// calendar: `done` → `ready`, or back to `unknownOutcome` when an earlier try is unconfirmed, because that call
+    /// may have left an event of its own. Only such an event (`StoredActionReceipt.localEvent`) can come back from `done`;
     /// an event created elsewhere or sent to a webhook, one with guests, or any other kind is refused with
     /// `ActionStoreError.notALocalEvent`.
     @discardableResult
@@ -391,7 +392,8 @@ extension MeetingsStore {
             try db.execute(
                 sql: """
                     UPDATE meeting_action
-                    SET state = 'ready', receipt_json = NULL, started_at = NULL, decided_at = NULL, done_at = NULL
+                    SET \(Self.back(to: "'ready'")), receipt_json = NULL, started_at = NULL, decided_at = NULL,
+                        done_at = NULL
                     WHERE uuid = ? AND state = 'done'
                         AND meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)
                     """,
@@ -408,10 +410,12 @@ extension MeetingsStore {
             uuid, from: Self.editable, set: "state = 'dismissed', decided_at = ?", [date.timeIntervalSince1970])
     }
 
+    /// `dismissed` → `ready` or `needsYou`, or back to `unknownOutcome` when what became of a call is unconfirmed:
+    /// dismissing a card settles nothing about it.
     @discardableResult
     func restoreAction(_ uuid: String, as readiness: ActionReadiness) throws -> Bool {
         try transition(
-            uuid, from: [.dismissed], set: "state = ?, failure = NULL, decided_at = NULL", [readiness.state.rawValue])
+            uuid, from: [.dismissed], set: "\(Self.back(to: "?")), decided_at = NULL", [readiness.state.rawValue])
     }
 
     // MARK: Recovery
@@ -446,11 +450,20 @@ extension MeetingsStore {
 
     // MARK: Private
 
-    /// The right-hand sides read the row as it was before the `UPDATE`.
+    /// What stays of the earlier tries' failure once a call starts: only that one of them is unconfirmed (D14).
+    private static let unconfirmed = "CASE WHEN failure = 'unknownOutcome' THEN failure END"
+
+    /// A card that goes back becomes `otherwise` (SQL), unless a call of it is unconfirmed: then it is
+    /// `unknownOutcome` and keeps its warning. The right-hand sides read the row as it was before the `UPDATE`.
+    private static func back(to otherwise: String) -> String {
+        """
+        state = CASE WHEN failure = 'unknownOutcome' THEN 'unknownOutcome' ELSE \(otherwise) END,
+        failure = \(unconfirmed)
+        """
+    }
+
     private static let cancelledHold = """
-        state = CASE WHEN failure = 'unknownOutcome' THEN 'unknownOutcome' ELSE 'ready' END,
-        failure = CASE WHEN failure = 'unknownOutcome' THEN failure END,
-        hold_until = NULL, hold_token = NULL, decided_at = NULL
+        \(back(to: "'ready'")), hold_until = NULL, hold_token = NULL, decided_at = NULL
         """
 
     /// Whether this build may write `meeting_action` rows: `false` on a database a newer Lintel migrated. The two
@@ -607,7 +620,9 @@ extension MeetingsStore {
             connector: ConnectorID(rawValue: try columns.value("connector")),
             toolName: try columns.optional("tool_name"),
             schemaFingerprint: try columns.optional("schema_fingerprint"), origin: origin, state: state,
-            failure: failure.flatMap(ActionFailure.init(storedCode:)), title: try columns.value("title"),
+            // A running or finished card shows none: there the column only remembers an unconfirmed try, for Undo.
+            failure: state == .running || state == .done ? nil : failure.flatMap(ActionFailure.init(storedCode:)),
+            title: try columns.value("title"),
             quote: try columns.optional("quote"), quoteSegmentID: try columns.optional("quote_segment_id"),
             quoteStartMs: try columns.optional("quote_start_ms"), speakerID: try columns.optional("speaker_id"),
             speakerName: speakerLabel ?? speakerName,

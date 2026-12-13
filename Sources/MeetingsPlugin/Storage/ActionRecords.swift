@@ -111,7 +111,7 @@ struct StoredAction: Equatable, Sendable {
     var schemaFingerprint: String?
     var origin: ActionOrigin
     var state: StoredActionState
-    /// `nil` also for a code this build does not know.
+    /// `nil` also for a code this build does not know, and always for a `running` or `done` card.
     var failure: ActionFailure?
     var title: String
     /// `nil` only for a manual card, like `speakerRole`.
