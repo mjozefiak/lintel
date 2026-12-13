@@ -107,6 +107,45 @@ import Testing
         #expect(MeetingHUDState.allowMicrophone.hidesAfter == nil)
     }
 
+    // Changes in actions step 2.8: with actions to detect, "Ready · N actions · Open ✕" for 8 s takes this pill's
+    // place. Today there is no button at all, neither "Open" nor ✕.
+    @Test func theSavedPillSaysMeetingSavedHasNoButtonAndLastsThreeSeconds() {
+        let state = MeetingHUDState.saved
+        #expect(state.title == "Meeting saved")
+        #expect(state.detail == nil)
+        #expect(state.actions.isEmpty)
+        #expect(state.symbolName == "checkmark.circle.fill")
+        #expect(state.pillHeight == 44)
+        #expect(state.hidesAfter == .seconds(3))
+    }
+
+    // Actions step 2.8 does not change this pill: pinned so that it stays.
+    @Test func theIncompletePillHasNoButtonAndLastsSixSeconds() {
+        let state = MeetingHUDState.savedIncomplete
+        #expect(state.title == "Meeting saved – not complete")
+        #expect(state.detail == nil)
+        #expect(state.actions.isEmpty)
+        #expect(state.symbolName == "exclamationmark.circle")
+        #expect(state.hidesAfter == .seconds(6))
+    }
+
+    // Changes in actions step 2.8: the closing ring with hover lines, "Writing notes" and "Finding actions" among
+    // them, takes the place of these text lines.
+    @Test func thePillAfterEndSaysItsStepInTheTitleWithNoButtonAndNoTimer() {
+        let states: [(MeetingHUDState, String)] = [
+            (.finishing, "Finishing…"),
+            (.processing(.transcribing(remaining: 1)), "Processing: transcribing (1 left)"),
+            (.processing(.recognisingSpeakers), "Processing: recognising speakers…"),
+            (.processing(.closing), "Processing…"),
+        ]
+        for (state, title) in states {
+            #expect(state.title == title)
+            #expect(state.symbolName == "ellipsis")
+            #expect(state.actions.isEmpty)
+            #expect(state.hidesAfter == nil)
+        }
+    }
+
     @Test func theAccessibilityLabelCarriesStateTimeAndNotice() {
         let state = recording {
             $0.elapsedSeconds = 125
@@ -210,5 +249,49 @@ import Testing
         value.unavailable = []
         value.recordsMicrophone = false
         #expect(value.notice == nil)
+    }
+}
+
+/// The pill from "End recording" on, on the controller's injected clock. Its events come in the order
+/// `MeetingSession.finish()` sends them.
+@MainActor
+@Suite struct MeetingPillAfterEndTests {
+    // Changes in actions step 2.8: the ring stays through the notes and the detection, and "Ready" follows them.
+    // Today "saved" is the last pill and it is shown before the notes are asked for.
+    @Test func afterEndThePillGoesThroughProcessingToSavedBeforeTheNotesAreAskedFor() async throws {
+        let rig = try ControllerRig()
+        let release = Latch()
+        rig.behaviour.finishLatch = release
+        defer { release.open() }
+        let pillWhenNotesWereAskedFor = Shared<[MeetingHUDState?]>([])
+        rig.library.onMeetingReady = { _ in
+            let shown = rig.hud.last
+            pillWhenNotesWereAskedFor.update { $0.append(shown) }
+        }
+        await rig.startRecording()
+        await rig.drainEvents()
+        let shownWhileRecording = rig.hud.states.count
+
+        rig.controller.stop()
+        let session = try #require(rig.session)
+        session.send(.stateChanged(.finishing))
+        session.send(.stateChanged(.processing))
+        session.send(.replaying(remaining: 2))
+        session.send(.replaying(remaining: 1))
+        session.send(.finished(MeetingSessionOutcome(result: .ready, meetingID: 7)))
+        await eventually("saved and idle") { rig.hud.last == .saved && rig.controller.phase == .idle }
+
+        #expect(
+            Array(rig.hud.states.dropFirst(shownWhileRecording)) == [
+                // The controller on the press, then the session's own state.
+                .finishing, .finishing,
+                .processing(.recognisingSpeakers),
+                .processing(.transcribing(remaining: 2)),
+                .processing(.transcribing(remaining: 1)),
+                .saved,
+            ])
+        #expect(pillWhenNotesWereAskedFor.get() == [.saved])
+        // The controller does not take the pill away: the 3 s are the panel's (`hidesAfter`).
+        #expect(rig.hud.hides == 0)
     }
 }
