@@ -280,12 +280,11 @@ extension NotesFactGuard {
             var phraseTimes: Set<Int> = []
             for utterance in utterances {
                 let text = utterance.text
-                let spoken = NotesText.words(text)
-                all.append(contentsOf: spoken)
+                all.append(contentsOf: NotesText.words(text))
                 all.append(contentsOf: NotesText.words(utterance.speaker))
                 units.formUnion(NotesText.numberUnits(text))
                 links.formUnion(NotesText.linkUnits(text))
-                phraseTimes.formUnion(Self.clockPhraseTimes(spoken))
+                phraseTimes.formUnion(Self.clockPhraseTimes(in: text))
             }
             var set = Set(all)
             // A name the recognition split in two ("szybko pak") is still said as one.
@@ -308,15 +307,27 @@ extension NotesFactGuard {
 
         /// The clock times a text names as phrases, in minutes on a 12-hour clock: "half past ten" and "wpół do
         /// jedenastej" are both 10:30, "quarter to four" and "za kwadrans czwarta" both 3:45.
-        static func clockPhraseTimes(_ words: [String]) -> Set<Int> {
+        static func clockPhraseTimes(in text: String) -> Set<Int> {
+            let characters = Array(text)
+            let tokens = NotesText.tokens(text)
+            let words = tokens.map(\.word)
             var times: Set<Int> = []
             func add(hour: Int, minute: Int) {
                 // A 12-hour clock, where 0 is twelve: "quarter to one" names the 45 of 12:45.
                 guard (0...23).contains(hour) else { return }
                 times.insert((((hour % 12) + 12) % 12) * 60 + minute)
             }
+            /// Only white space lies between the word and the next one: a full stop or a comma ends the hour.
+            func runsOn(after index: Int) -> Bool {
+                guard index + 1 < tokens.count else { return false }
+                let gap = tokens[index].end..<max(tokens[index].end, tokens[index + 1].start)
+                return characters[gap].allSatisfy(\.isWhitespace)
+            }
             func hour(at index: Int) -> Int? {
-                index < words.count ? phraseHour(words[index]) : nil
+                guard index < words.count else { return nil }
+                // A compound hour is two words ("dwudziestej pierwszej" is 21), preferred over its first word.
+                let pair = Array(words[index...].prefix(runsOn(after: index) ? 2 : 1))
+                return NotesNumberForms.spokenHours(pair).first { $0 > 20 } ?? phraseHour(words[index])
             }
             for (index, word) in words.enumerated() {
                 switch word {
@@ -329,9 +340,11 @@ extension NotesFactGuard {
                     if next == "to" { add(hour: named - 1, minute: 60 - past) }
                 case "wpol", "pol":
                     // "wpół do jedenastej" ("w pół do" is the same phrase).
-                    guard index + 1 < words.count, words[index + 1] == "do", let named = hour(at: index + 2) else {
-                        continue
-                    }
+                    // Its hour is an ordinal or digits: a count ("pół do dwóch tygodni") names no hour.
+                    guard index + 2 < words.count, words[index + 1] == "do",
+                        Int(words[index + 2]) != nil || !NotesNumberForms.spokenHours([words[index + 2]]).isEmpty,
+                        let named = hour(at: index + 2)
+                    else { continue }
                     add(hour: named - 1, minute: 30)
                 case "kwadrans":
                     if index > 0, words[index - 1] == "za" {
@@ -360,12 +373,16 @@ extension NotesFactGuard {
             for unit in NotesText.numberUnits(text) {
                 if units.contains(unit) { continue }
                 if unit.contains(":") {
-                    let fields = unit.split(separator: ":").compactMap { Int($0.prefix { $0.isNumber }) }
-                    guard let hour = fields.first else { return false }
+                    let pieces = unit.split(separator: ":")
+                    let fields = pieces.compactMap { Int($0.prefix { $0.isNumber }) }
+                    // A field that does not fit in an `Int` is refused, never skipped over.
+                    guard fields.count == pieces.count, let hour = fields.first else { return false }
                     let minute = fields.count > 1 ? fields[1] : 0
                     // A clock phrase the meeting said ("half past ten") backs the hour it names and the minutes
                     // written for it, which the bare numbers of the phrase do not ("30" was never said).
-                    let byPhrase = fields.count <= 2 && phraseTimes.contains((hour % 12) * 60 + minute)
+                    // Only a minute of the clock is summed: a huge one would overflow and trap (R7).
+                    let isMinute = (0...59).contains(minute)
+                    let byPhrase = fields.count <= 2 && isMinute && phraseTimes.contains((hour % 12) * 60 + minute)
                     if !byPhrase, !(values.contains(hour) || hours.contains(hour) || hours.contains(hour % 12)) {
                         return false
                     }
@@ -391,7 +408,10 @@ extension NotesFactGuard {
                     if unit.contains("."), parts.count > 1, !unit.contains("/") {
                         // "1.5": a decimal, compared in tenths ("półtora" is 15); "15.03": a date. The halves said
                         // on their own ("jeden", "cztery") back no decimal: "1.4" needs fourteen or a date.
+                        // Both parts are bounded, so the sum cannot overflow: an unreadable part is missing from
+                        // `parts`, which can put a huge number in the second place.
                         if parts.count == 2, pieces.count == 2, pieces[1].count == 1, parts[0] <= 1_000_000,
+                            parts[1] <= 9,
                             values.contains(parts[0] * 10 + parts[1])
                         {
                             continue

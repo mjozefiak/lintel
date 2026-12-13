@@ -366,6 +366,28 @@ import Testing
         #expect(result(1, results)?.evidence.first?.source == .me)
     }
 
+    /// `NotesUtterance.make` shows `selfName` for an owner labelled "Ja" whatever that speaker refused, so the name
+    /// stays taken on both tracks.
+    @Test(arguments: [AudioChannel.mic, .system])
+    func theOwnersNameStaysTakenEvenWhenTheOwnerRefusedIt(channel: AudioChannel) {
+        let owner = cluster(1, label: SpeakerLabels.me, channel: channel, isSelf: true, rejected: ["Marek"])
+        let results = resolve(
+            [owner, cluster(2)], selfName: "Marek", evidence: [evidence("Marek", speaker: "Mówca 1")])
+        #expect(result(1, results)?.name == nil)
+        #expect(result(2, results)?.name == nil)
+        #expect(result(2, results)?.suggestedName == nil)
+    }
+
+    /// An owner with a typed name shows that name, not `selfName`, so `selfName` stays free for another speaker.
+    @Test func anOwnerWithATypedNameDoesNotReserveSelfName() {
+        let owner = cluster(1, label: "Bogdan", channel: .system, isSelf: true, source: .user, status: .confirmed)
+        let results = resolve(
+            [owner, cluster(2)], selfName: "Marek", evidence: [evidence("Marek", speaker: "Mówca 1")])
+        #expect(result(1, results)?.name == "Bogdan")
+        #expect(result(2, results)?.name == "Marek")
+        #expect(result(2, results)?.status == .applied)
+    }
+
     @Test func withoutSelfNameTheOwnersClusterGetsNoName() {
         let owner = cluster(1, label: SpeakerLabels.me, channel: .mic, isSelf: true, source: .me)
         let results = resolve([owner])

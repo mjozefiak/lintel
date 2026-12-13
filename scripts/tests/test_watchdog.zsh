@@ -37,11 +37,13 @@ print -r -- '◇ Test recordedIssueTest() started.'
 print -r -- '✔ Test finishedTest() passed after 0.001 seconds.'
 print -r -- '◇ Test hungTest() started.'
 print -r -- "Test Case '-[Suite stuck]' started."
+cat "$2" # real start/pass/fail/skip lines, see scripts/tests/fixtures/watchdog-test-lines.log
 "$1" 999 &
 "$1" 998
 SH
+cp "$FIXTURES/watchdog-test-lines.log" "$tmp/lines.log"
 start=$SECONDS
-out="$("$wd" --limit 4 --name hang -- zsh "$tmp/hang.sh" "$tmp/swiftpm-testing-helper" 2>/dev/null)"; rc=$?
+out="$("$wd" --limit 4 --name hang -- zsh "$tmp/hang.sh" "$tmp/swiftpm-testing-helper" "$tmp/lines.log" 2>/dev/null)"; rc=$?
 elapsed=$((SECONDS - start))
 assert_eq 124 $rc "hang exits 124"
 (( elapsed >= 4 && elapsed < 30 )) && _pass || _fail "the limit is in seconds (took ${elapsed}s for 4)"
@@ -54,6 +56,12 @@ assert_contains "$list" "hungTest()" "hung test is listed"
 assert_contains "$list" "-[Suite stuck]" "XCTest case is listed"
 assert_contains "$list" "parameterizedTest(x:)" "parameterized test is listed by name"
 assert_contains "$list" "recordedIssueTest()" "a test that recorded an issue but did not finish is listed"
+assert_contains "$list" "neverEndedTest()" "a test with a started line and no end line is listed"
+# Parameterized result lines carry " with N test case(s)"; the name must still match the started line.
+[[ "$list" != *theTilingCommandsAreHiddenFromTheMenuAndBoundPerQ10* ]] && _pass || _fail "a passed parameterized test (18 test cases) is not listed"
+[[ "$list" != *oneCasePass* ]] && _pass || _fail "a passed parameterized test (1 test case) is not listed"
+[[ "$list" != *paramFail* ]] && _pass || _fail "a failed parameterized test (2 test cases) is not listed"
+[[ "$list" != *theActionRowOfTheNarrowestWindowWrapsToTwoLines* ]] && _pass || _fail "a passed plain test is not listed"
 [[ "$list" != *secret* ]] && _pass || _fail "no argument values or issue text in the list"
 [[ "$list" != *finishedTest* || "$list" == *hungTest* && "${list//hungTest()/}" != *finishedTest* ]] && _pass || _fail "finished test is not listed"
 if (( $(ls "$dir"/hang-*-sample.txt 2>/dev/null | wc -l) >= 1 )); then _pass; else _fail "a sample file was written for the helper"; fi
