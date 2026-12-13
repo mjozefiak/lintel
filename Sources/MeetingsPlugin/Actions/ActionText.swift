@@ -301,6 +301,11 @@ enum ActionText {
         return result
     }()
 
+    /// A Polish masculine ordinal, the form of a day of the month ("piętnasty", "piętnastego").
+    static func polishOrdinal(_ word: String) -> Int? { plOrdinals[word] }
+
+    static func englishOrdinal(_ word: String) -> Int? { enOrdinals[word] }
+
     /// `dwudziestego pierwszego` / `twenty first` / `trzeciego` as a day number, else `nil`.
     static func ordinalValue(_ words: [String]) -> Int? {
         let words = words.filter { !$0.isEmpty }
