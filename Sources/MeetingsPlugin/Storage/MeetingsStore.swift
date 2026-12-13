@@ -6,7 +6,8 @@ import Synchronization
 enum MeetingsStoreError: Error {
     /// The store was closed (the plugin deactivated) while background work still used it.
     case closed
-    /// A newer Lintel migrated the database: actions are read, never written (`MeetingsStore+Actions`).
+    /// A newer Lintel migrated the database: actions are read, never written or inserted (`MeetingsStore+Actions`);
+    /// a permanent delete of a meeting still takes its action rows along through the foreign key.
     case schemaNewer
 }
 

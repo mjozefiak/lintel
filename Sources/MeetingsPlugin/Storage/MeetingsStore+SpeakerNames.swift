@@ -283,6 +283,8 @@ extension MeetingsStore {
     /// evidence of `sourceID` moves to `targetID`, the refused names of both are kept on the target, `sourceID`
     /// is deleted and the notes become `stale`. The target keeps its name; when either speaker was the user's own
     /// (`is_self`), the target is the user's own afterwards (one self speaker per meeting), with the label it had.
+    /// On a database a newer Lintel migrated the actions are left alone (no row is written); deleting the source
+    /// speaker still detaches them through their foreign key.
     func mergeSpeaker(_ sourceID: Int64, into targetID: Int64, meetingID: Int64) throws {
         try write { db in
             guard sourceID != targetID else { throw MergeRefusal.notFound }
@@ -312,13 +314,17 @@ extension MeetingsStore {
             try db.execute(
                 sql: "UPDATE meeting_name_evidence SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
                 arguments: [targetID, meetingID, sourceID])
-            // The actions too, or deleting the source below would leave them without a speaker.
-            try db.execute(
-                sql: "UPDATE meeting_action SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
-                arguments: [targetID, meetingID, sourceID])
-            try db.execute(
-                sql: "UPDATE meeting_action SET chosen_owner = ? WHERE meeting_id = ? AND chosen_owner = ?",
-                arguments: [String(targetID), meetingID, String(sourceID)])
+            // The actions too, or deleting the source below would leave them without a speaker. On a database a
+            // newer Lintel migrated no action row is written; deleting the source still detaches them through the
+            // foreign key.
+            if try Self.actionsAreWritable(in: db) {
+                try db.execute(
+                    sql: "UPDATE meeting_action SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
+                    arguments: [targetID, meetingID, sourceID])
+                try db.execute(
+                    sql: "UPDATE meeting_action SET chosen_owner = ? WHERE meeting_id = ? AND chosen_owner = ?",
+                    arguments: [String(targetID), meetingID, String(sourceID)])
+            }
             var rejected = Self.decodeNames(target["rejected_names"])
             for name in Self.decodeNames(source["rejected_names"])
             where !rejected.contains(where: { $0.lowercased() == name.lowercased() }) {

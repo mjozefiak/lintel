@@ -32,7 +32,8 @@ extension MeetingsStore {
     /// or `processing` and not in `protected` (a session or "Dokończ" holds it), so a "Dokończ" that claimed it a
     /// moment ago wins, exactly like `deleteMeeting`. A single trash never reuses another row's stamp (a bulk
     /// move's batch stamp): on a clash the stamp is moved on by 1 µs. A held action of the meeting is not sent:
-    /// its hold is cancelled in the same transaction (`trashAll` does the same).
+    /// its hold is cancelled in the same transaction (`trashAll` does the same), unless a newer Lintel migrated the
+    /// database — then no action row is written at all.
     func trash(uuid: String, at now: Date, protected: Set<Int64> = []) throws -> TrashOutcome {
         try write { db in
             guard
@@ -59,7 +60,8 @@ extension MeetingsStore {
                     """,
                 arguments: [TrashStamp.column(micros: micros), id])
             guard db.changesCount == 1 else { return .busy }
-            try Self.cancelHeldActions(meetingID: id, in: db)
+            // On a database a newer Lintel migrated no action row is written, not even to cancel a hold.
+            if try Self.actionsAreWritable(in: db) { try Self.cancelHeldActions(meetingID: id, in: db) }
             return .trashed(TrashStamp.date(micros: micros))
         }
     }
@@ -89,7 +91,7 @@ extension MeetingsStore {
                         """,
                     arguments: [value, id])
                 guard db.changesCount == 1 else { continue }
-                try Self.cancelHeldActions(meetingID: id, in: db)
+                if try Self.actionsAreWritable(in: db) { try Self.cancelHeldActions(meetingID: id, in: db) }
                 moved += 1
             }
             return TrashAllResult(moved: moved, stayed: rows.count - moved)

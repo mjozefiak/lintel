@@ -5,8 +5,10 @@ import LintelKit
 /// The post-meeting actions (migration `v6-actions`, spec `2026-12-09-post-meeting-actions`, Data Model). Every
 /// state transition is one `UPDATE` guarded by the states it may start from, like the notes in `+Notes`: a stale
 /// writer changes nothing and gets `false`. Whatever the user does to a card also needs its meeting to be live (not
-/// in Recently deleted); only what ends a call or a hold does not. On a database a newer Lintel migrated, every
-/// write here throws `schemaNewer`. Titles, quotes and field values never reach a log.
+/// in Recently deleted); only what ends a call or a hold does not. On a database a newer Lintel migrated nothing here
+/// writes: every method throws `schemaNewer`, and the two paths elsewhere that would move an action skip their update
+/// instead (`MeetingsStore+Trash.swift`, `MeetingsStore+SpeakerNames.swift`). A permanent delete of a meeting still
+/// takes its action rows along through the foreign key. Titles, quotes and field values never reach a log.
 extension MeetingsStore {
     // MARK: Detection
 
@@ -367,9 +369,15 @@ extension MeetingsStore {
         hold_until = NULL, decided_at = NULL
         """
 
+    /// Whether this build may write `meeting_action` rows: `false` on a database a newer Lintel migrated. The two
+    /// paths outside this file that would move an action (the trash, the speaker merge) ask before they touch one.
+    static func actionsAreWritable(in db: Database) throws -> Bool {
+        try !migrator.hasBeenSuperseded(db)
+    }
+
     private func writeActions<T>(_ updates: (Database) throws -> T) throws -> T {
         try write { db in
-            guard try !Self.migrator.hasBeenSuperseded(db) else { throw MeetingsStoreError.schemaNewer }
+            guard try Self.actionsAreWritable(in: db) else { throw MeetingsStoreError.schemaNewer }
             return try updates(db)
         }
     }
