@@ -4,27 +4,27 @@ import Testing
 @testable import MeetingsPlugin
 
 /// The guard tables of `scripts/actions-eval/test_actions_eval.py` (`GuardTests`), ported one test per Python case,
-/// plus the rules step 1.3 adds: D1 (addresses only from the invite or typing), V5 (links only from the user's lines)
-/// and the speaker role.
+/// plus the rules the spec adds. Where the spec changed a rule of the spike, the expectation is the spec's and the
+/// test says so. The attacks on D1, V5 and rule 8 are in `ActionGuardSafetyTests`.
 @Suite struct ActionGuardTests {
     private let meeting = ActionTestFixtures.sprint()
 
     private func day(_ year: Int, _ month: Int, _ day: Int) -> ActionDay {
-        ActionDay(year: year, month: month, day: day)
+        ActionTestFixtures.day(year, month, day)
     }
 
     private func action(
-        quote: String = "założę ticket na eksport CSV z polskimi znakami", speaker: String = "Marta",
+        quote: String = "założę ticket na eksport CSV z polskimi znakami i przypiszę Oli", speaker: String = "Marta",
         title: String = "Eksport CSV z polskimi znakami", kind: ActionKind = .task, description: String = "",
         assignee: ActionPerson? = ActionPerson(name: "Ola"), to: [ActionPerson] = [],
         participants: [ActionPerson] = [], toEmails: [String] = [],
-        date: ActionDay? = ActionDay(year: 2026, month: 11, day: 20), datePhrase: String? = "do piątku",
-        time: String? = nil, condition: String? = nil, links: [String] = []
+        date: ActionDay? = ActionTestFixtures.day(2026, 11, 20), datePhrase: String? = "do piątku",
+        time: String? = nil, timePhrase: String? = nil, condition: String? = nil, links: [String] = []
     ) -> ActionGuard.Proposal {
         ActionGuard.Proposal(
             kind: kind, quote: quote, speaker: speaker, title: title, description: description, assignee: assignee,
             to: to, participants: participants, toEmails: toEmails, date: date, datePhrase: datePhrase, time: time,
-            condition: condition, links: links)
+            timePhrase: timePhrase, condition: condition, links: links)
     }
 
     /// Python `GuardTests.test_a_correct_action_passes_unchanged`.
@@ -33,6 +33,9 @@ import Testing
         #expect(kept.count == 1)
         #expect(findings == [[]])
         #expect(kept.first?.proposal.date == day(2026, 11, 20))
+        #expect(kept.first?.proposal.assignee == ActionPerson(name: "Ola", speakerID: "ola"))
+        #expect(kept.first?.proposal.title == "Eksport CSV z polskimi znakami")
+        #expect(kept.first?.refused == [])
         #expect(report.kept == 1)
     }
 
@@ -45,11 +48,13 @@ import Testing
         #expect(report.droppedQuote == 1)
     }
 
-    /// Python `GuardTests.test_quote_is_case_and_punctuation_blind_but_word_bounded`.
+    /// Python `GuardTests.test_quote_is_case_and_punctuation_blind_but_word_bounded`. The spike let `...` leave words
+    /// out; spec rule 1 asks for a verbatim part, so a quote with a gap is dropped.
     @Test func quoteIsCaseAndPunctuationBlindButWordBounded() {
         let guardInstance = ActionGuard(meeting: meeting)
         #expect(guardInstance.locateQuote("Jasne, założę ticket na eksport CSV...") != nil)
-        #expect(guardInstance.locateQuote("Marta: Zrobię nam retro ... o czternastej") != nil)
+        #expect(guardInstance.locateQuote("Marta: Zrobię nam retro w przyszły wtorek") != nil)
+        #expect(guardInstance.locateQuote("Marta: Zrobię nam retro ... o czternastej") == nil)
         #expect(guardInstance.locateQuote("asne, założę") == nil)
     }
 
@@ -68,7 +73,8 @@ import Testing
                 description: "Dotyczy 300 klientów.", assignee: ActionPerson(name: "Zbigniew"),
                 toEmails: ["ola@firma.pl"])
         ])
-        #expect(kept.first?.proposal.assignee == nil)
+        // Not the invented person: the promise is the line's speaker's (spec rule 4).
+        #expect(kept.first?.proposal.assignee?.name == "Marta")
         #expect(kept.first?.proposal.description == "")
         #expect(kept.first?.proposal.toEmails == [])
         #expect((report.personRemoved, report.descriptionNumber, report.emailRemoved) == (1, 1, 1))
@@ -79,18 +85,18 @@ import Testing
         #expect(droppedReport.droppedTitleNumber == 1)
     }
 
-    /// Python `GuardTests.test_dates`.
+    /// Python `GuardTests.test_dates`. The spike read the quote's line when the model gave no phrase, and kept the
+    /// model's date when it was one of several readings; spec rule 6 computes the date from the phrase alone.
     @Test func dates() {
         let guardInstance = ActionGuard(meeting: meeting)
         let fixed = guardInstance.check([action(date: day(2026, 11, 21))])
         #expect(fixed.kept.first?.proposal.date == day(2026, 11, 20))
         #expect(fixed.report.dateFixed == 1)
-        // Without a phrase the line says "do piątku" and "w poniedziałek": two readings, neither given, removed.
-        let removed = guardInstance.check([action(date: day(2026, 11, 21), datePhrase: nil)])
-        #expect(removed.kept.first?.proposal.date == nil)
-        #expect(removed.report.dateRemoved == 1)
-        let kept = guardInstance.check([action(datePhrase: nil)])
-        #expect(kept.kept.first?.proposal.date == day(2026, 11, 20))
+        for given in [day(2026, 11, 20), day(2026, 11, 21)] {
+            let removed = guardInstance.check([action(date: given, datePhrase: nil)])
+            #expect(removed.kept.first?.proposal.date == nil)
+            #expect(removed.report.dateRemoved == 1)
+        }
         let oneOnOne = ActionGuard(meeting: ActionTestFixtures.oneOnOne())
         let refactor = oneOnOne.check([
             ActionGuard.Proposal(
@@ -101,12 +107,38 @@ import Testing
         #expect(refactor.report.dateRemoved == 1)
     }
 
-    /// Python `GuardTests.test_time`.
+    /// A phrase nobody said, in one piece, gives no date, whatever it resolves to.
+    @Test func aDatePhraseMustBeSaid() {
+        let guardInstance = ActionGuard(meeting: meeting)
+        for phrase in ["do czwartku", "do piątku dam radę w poniedziałek", "tygodnia Zanim", " "] {
+            let result = guardInstance.check([action(datePhrase: phrase)]).kept.first
+            #expect(result?.proposal.date == nil, "\(phrase)")
+            #expect(result?.proposal.datePhrase == nil, "\(phrase)")
+            #expect(result?.refused.contains(.date) == true, "\(phrase)")
+        }
+    }
+
+    /// Cutting "przyszły" off the phrase does not make an ambiguous day certain.
+    @Test func aPhraseCutShortKeepsItsReadings() {
+        let retro = ActionGuard(meeting: meeting).check([
+            action(quote: "Zrobię nam retro w przyszły wtorek", date: day(2026, 11, 24), datePhrase: "wtorek")
+        ])
+        #expect(retro.kept.first?.proposal.date == nil)
+        let budget = ActionGuard(meeting: ActionTestFixtures.longAgency()).check([
+            ActionGuard.Proposal(
+                kind: .event, quote: "dobra wpiszę nam przegląd budżetu", speaker: "Ja", title: "Budżet",
+                date: day(2026, 11, 30), datePhrase: "w poniedziałek")
+        ])
+        #expect(budget.kept.first?.proposal.date == nil)
+    }
+
+    /// Python `GuardTests.test_time`. The spike looked for the hour two lines around the quote; spec rule 6 takes it
+    /// from its own phrase.
     @Test func time() {
         var retro = ActionGuard.Proposal(
             kind: .event, quote: "Zrobię nam retro w przyszły wtorek o czternastej", speaker: "Marta", title: "Retro",
             participants: [ActionPerson(name: "Tomek"), ActionPerson(name: "Ola")],
-            date: day(2026, 11, 24), datePhrase: "w przyszły wtorek", time: "14:00")
+            date: day(2026, 11, 24), datePhrase: "w przyszły wtorek", time: "14:00", timePhrase: "o czternastej")
         let guardInstance = ActionGuard(meeting: meeting)
         let kept = guardInstance.check([retro])
         #expect(kept.kept.first?.proposal.time == "14:00")
@@ -114,41 +146,153 @@ import Testing
         let agency = ActionGuard(meeting: ActionTestFixtures.longAgency())
         var pitch = ActionGuard.Proposal(
             kind: .event, quote: "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej",
-            speaker: "Ja", title: "Prezentacja", date: day(2026, 11, 26), time: "14:30")
+            speaker: "Ja", title: "Prezentacja", date: day(2026, 11, 26), time: "14:30",
+            timePhrase: "o wpół do trzeciej")
         #expect(agency.check([pitch]).kept.first?.proposal.time == "14:30")
         pitch.time = "15:30"
         #expect(agency.check([pitch]).kept.first?.proposal.time == nil)
-        retro.time = "15:00"
+        // The phrase says one time of the day, so a wrong or missing one is put right.
+        for given in ["15:00", nil, "25:00", "soon"] {
+            retro.time = given
+            let fixed = guardInstance.check([retro])
+            #expect(fixed.kept.first?.proposal.time == "14:00")
+            #expect(fixed.report.timeFixed == 1)
+        }
+        retro.time = "14:00"
+        retro.timePhrase = nil
         let missed = guardInstance.check([retro])
         #expect(missed.kept.first?.proposal.time == nil)
         #expect(missed.report.timeRemoved == 1)
     }
 
-    /// D1: an address is kept only when it is the invite's guest; an address said in the meeting, by the user too,
-    /// is never filled in.
-    @Test func anAddressSaidByTheUserIsNotFilledIn() {
-        var invited = meeting
-        invited.inviteGuests = [ActionGuard.Guest(name: "Ola", address: "ola@firma.pl")]
-        let fromInvite = ActionGuard(meeting: invited).check([action(toEmails: ["ola@firma.pl"])])
-        #expect(fromInvite.kept.first?.proposal.toEmails == ["ola@firma.pl"])
-        let spoken = ActionGuard(meeting: invited).check([action(toEmails: ["biuro@firma.pl"])])
-        #expect(spoken.kept.first?.proposal.toEmails == [])
-        #expect(spoken.report.emailRemoved == 1)
+    /// Spike §5: the hour was said nine lines before the promise. Its phrase proves it; a neighbour's hour or a word
+    /// that looks like one proves nothing.
+    @Test func aTimeComesFromItsPhraseAtAnyDistance() {
+        let filler = (0..<9).map { ActionTestFixtures.utterance($0 + 2, "Ola", "Dobrze, to jasne.") }
+        let invite = ActionGuard.Meeting(
+            date: day(2026, 11, 18),
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("ola", "Ola"),
+            ],
+            utterances: [ActionTestFixtures.utterance(1, "Ola", "Zaproś Kamila na demo o piętnastej.")] + filler + [
+                ActionTestFixtures.utterance(11, "Marta", "Ok, wyślę mu zaproszenie na piątek."),
+                ActionTestFixtures.utterance(12, "Ola", "O siedemnastej mam lekarza, o 25 nikt nie pracuje."),
+            ])
+        func time(_ time: String, _ phrase: String?) -> String? {
+            ActionGuard(meeting: invite).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: "wyślę mu zaproszenie", speaker: "Marta", title: "Demo", time: time,
+                    timePhrase: phrase)
+            ]).kept.first?.proposal.time
+        }
+        #expect(time("15:00", "o piętnastej") == "15:00")
+        #expect(time("17:00", nil) == nil)
+        #expect(time("17:00", "na piątek") == nil)
+        #expect(time("25:00", "o 25") == nil)
+        #expect(time("16:00", "o szesnastej") == nil)
     }
 
-    /// A person named in the transcript gets the guest's address when exactly one guest matches (D1).
-    @Test func aGuestAddressIsMatchedByNameOnlyOnce() {
-        var invited = meeting
-        invited.inviteGuests = [
-            ActionGuard.Guest(name: "Ola Kowalska", address: "ola@firma.pl"),
-            ActionGuard.Guest(name: "Tomek", address: "tomek@firma.pl"),
-        ]
-        let unique = ActionGuard(meeting: invited).check([action(to: [ActionPerson(name: "Ola")])])
-        #expect(unique.kept.first?.proposal.to.first?.address == "ola@firma.pl")
-        let ambiguous = ActionGuard(meeting: invited).check([
-            action(to: [ActionPerson(name: "Kowalska")])
+    /// "Na dziesiątą" out of "na dziesiątą trzydzieści" is not ten o'clock.
+    @Test func aTimePhraseCutShortGivesNoTime() {
+        let supplier = ActionGuard.Meeting(
+            date: day(2026, 11, 23),
+            speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)],
+            utterances: [
+                ActionTestFixtures.utterance(1, "Marta", "Umówię nas z dostawcą na pojutrze, na dziesiątą trzydzieści.")
+            ])
+        func time(_ time: String, _ phrase: String) -> String? {
+            ActionGuard(meeting: supplier).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: "Umówię nas z dostawcą", speaker: "Marta", title: "Dostawca", time: time,
+                    timePhrase: phrase)
+            ]).kept.first?.proposal.time
+        }
+        #expect(time("10:00", "na dziesiątą") == nil)
+        #expect(time("10:30", "na dziesiątą trzydzieści") == "10:30")
+    }
+
+    /// D1: an address said in the meeting, by the user or by somebody else, is in no field; the recipients stay.
+    @Test func anAddressSaidInTheMeetingIsNotFilledIn() throws {
+        let said = ActionGuard.Meeting(
+            date: day(2026, 11, 18),
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("ola", "Ola"),
+            ],
+            utterances: [
+                ActionTestFixtures.utterance(1, "Ola", "Wyślij to Annie Kowalskiej, anna@tajne.example."),
+                ActionTestFixtures.utterance(2, "Marta", "Wyślę raport Annie, kopia na biuro@firma.example."),
+            ])
+        let result = ActionGuard(meeting: said).check([
+            action(
+                quote: "Wyślę raport Annie", title: "Raport", kind: .mail, assignee: nil,
+                to: [
+                    ActionPerson(name: "Anna Kowalska", address: "anna@tajne.example"),
+                    ActionPerson(name: "Anna", address: "biuro@firma.example"),
+                ],
+                participants: [ActionPerson(name: "Anna", address: "anna@tajne.example")],
+                toEmails: ["anna@tajne.example", "biuro@firma.example"], date: nil, datePhrase: nil)
         ])
-        #expect(ambiguous.kept.first?.proposal.to.first?.address == nil)
+        let kept = try #require(result.kept.first).proposal
+        #expect(kept.to == [ActionPerson(name: "Anna Kowalska"), ActionPerson(name: "Anna")])
+        #expect(kept.participants == [ActionPerson(name: "Anna")])
+        #expect(kept.toEmails == [])
+        #expect(result.report.emailRemoved == 2)
+    }
+
+    /// The quote is evidence, not a field: the accepted prototype (card a4) shows the address in it, as it was said.
+    @Test func theQuoteStaysAsItWasSaid() {
+        let said = ActionGuard.Meeting(
+            date: day(2026, 11, 18), speakers: [ActionTestFixtures.speaker("ola", "Ola")],
+            utterances: [ActionTestFixtures.utterance(1, "Ola", "Proszę wysłać umowę prawnikowi, anna@tajne.example.")])
+        let result = ActionGuard(meeting: said).check([
+            action(
+                quote: "prosze wyslac umowe prawnikowi anna@tajne.example", title: "Umowa", kind: .mail,
+                assignee: nil, date: nil, datePhrase: nil)
+        ])
+        #expect(result.kept.first?.proposal.quote == "Proszę wysłać umowę prawnikowi, anna@tajne.example")
+    }
+
+    /// A person said by full name, in any case, gets the address of the one guest with that name (D1).
+    @Test func aGuestAddressIsMatchedByFullName() {
+        var invited = meeting
+        invited.utterances.append(ActionTestFixtures.utterance(17, "Marta", "Wyślę to Annie Kowalskiej."))
+        invited.inviteGuests = [
+            ActionGuard.Guest(name: "Kowalska, Anna", address: " anna@firma.example "),
+            ActionGuard.Guest(name: "Ola Nowak", address: "ola@firma.example"),
+            ActionGuard.Guest(name: "Tomek", address: "tomek@firma.example"),
+        ]
+        func address(_ name: String) -> String? {
+            let result = ActionGuard(meeting: invited).check([action(to: [ActionPerson(name: name)])])
+            #expect(result.kept.first?.proposal.to.map(\.name) == [name])
+            return result.kept.first?.proposal.to.first?.address
+        }
+        #expect(address("Anna Kowalska") == "anna@firma.example")
+        #expect(address("Tomek") == "tomek@firma.example")
+        // One guest is an Ola, but nobody said it is this one.
+        #expect(address("Ola") == nil)
+        #expect(address("Anna") == nil)
+    }
+
+    /// An invite entry that is not one plain address fills nothing.
+    @Test func aBrokenGuestAddressIsNotUsed() {
+        for broken in ["", "tomek", "tomek@", "a@b, c@d", "tomek@firma.example\u{202E}", "<tomek@firma.example>"] {
+            var invited = meeting
+            invited.inviteGuests = [ActionGuard.Guest(name: "Tomek", address: broken)]
+            let result = ActionGuard(meeting: invited).check([action(to: [ActionPerson(name: "Tomek")])])
+            #expect(result.kept.first?.proposal.to == [ActionPerson(name: "Tomek", speakerID: "tomek")], "\(broken)")
+        }
+    }
+
+    /// The model's speaker reference is not trusted: it is the speaker with that full name, or none.
+    @Test func aSpeakerReferenceComesFromTheMeeting() {
+        let result = ActionGuard(meeting: meeting).check([
+            action(to: [
+                ActionPerson(name: "Tomek", speakerID: "marta"), ActionPerson(name: "Windows", speakerID: "ola"),
+            ])
+        ])
+        #expect(result.kept.first?.proposal.to.map(\.speakerID) == ["tomek", nil])
     }
 
     /// V5: a link comes only from the user's own line, not from another speaker's words.
@@ -194,26 +338,212 @@ import Testing
         #expect(unsure.kept.first?.speaker.candidates.contains(where: \.isSelf) == true)
     }
 
-    /// Spike §4.6: another speaker's own promise is their task, assigned to them, role `other`.
+    private func talk(
+        _ lines: [(String, String)], speakers: [ActionGuard.Speaker], mode: SpeakerMode = .diarized,
+        guests: [ActionGuard.Guest] = []
+    ) -> ActionGuard.Meeting {
+        ActionGuard.Meeting(
+            date: day(2026, 11, 18), speakerMode: mode, speakers: speakers,
+            utterances: lines.enumerated().map { index, line in
+                ActionGuard.Utterance(
+                    id: index + 1, speakerID: speakers.first { $0.label == line.0 }?.id, speaker: line.0, text: line.1)
+            }, inviteGuests: guests)
+    }
+
+    /// Spike §4.6 and spec line 710: another speaker's own promise is their task, assigned to them, role `other`.
     @Test func anotherSpeakersOwnPromiseIsTheirTask() {
-        let promised = ActionGuard.Meeting(
-            date: day(2026, 11, 18),
+        let promised = talk(
+            [
+                ("Marta", "Dobra, zaczynamy."),
+                ("Natalia", "I ja przy okazji założę ticket na uzupełnienie dokumentacji tego endpointu."),
+            ],
             speakers: [
                 ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
                 ActionTestFixtures.speaker("natalia", "Natalia"),
-            ],
-            utterances: [
-                ActionTestFixtures.utterance(1, "Marta", "Dobra, zaczynamy."),
-                ActionTestFixtures.utterance(
-                    2, "Natalia", "I ja przy okazji założę ticket na uzupełnienie dokumentacji tego endpointu."),
             ])
-        let result = ActionGuard(meeting: promised).check([
+        for proposed in [ActionPerson(name: "Marta"), nil] {
+            let result = ActionGuard(meeting: promised).check([
+                ActionGuard.Proposal(
+                    kind: .task, quote: "I ja przy okazji założę ticket na uzupełnienie dokumentacji tego endpointu",
+                    speaker: "Marta", title: "Uzupełnienie dokumentacji", assignee: proposed)
+            ])
+            #expect(result.kept.first?.speaker.role == .other)
+            #expect(result.kept.first?.proposal.assignee == ActionPerson(name: "Natalia", speakerID: "natalia"))
+            #expect(result.kept.first?.isAssigneeNamed == false)
+        }
+    }
+
+    /// Spec rule 4: the person the quote names, only when the name is the full name of one participant.
+    @Test func theAssigneeIsTheNamedParticipant() {
+        let speakers = [
+            ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+            ActionTestFixtures.speaker("natalia", "Natalia"), ActionTestFixtures.speaker("ola", "Ola"),
+            ActionTestFixtures.speaker("jan1", "Jan Nowak"), ActionTestFixtures.speaker("jan2", "Jan Kowalski"),
+        ]
+        let planning = talk(
+            [
+                ("Natalia", "Ola założy ticket na dokumentację."),
+                ("Natalia", "Marta, założę ten ticket na testy."),
+                ("Natalia", "Ticket na raport dam Janowi."),
+                ("Natalia", "Ticket na eksport dam Janowi Nowakowi."),
+                ("Natalia", "Ticket na logo dam Kubie."),
+                ("Natalia", "Ticket na stronę dam Ewie Lis."),
+            ], speakers: speakers, guests: [ActionGuard.Guest(name: "Ewa Lis", address: "ewa@firma.example")])
+        func assignee(_ quote: String, _ name: String) -> ActionPerson? {
+            ActionGuard(meeting: planning).check([
+                ActionGuard.Proposal(
+                    kind: .task, quote: quote, speaker: "Natalia", title: "Ticket", assignee: ActionPerson(name: name))
+            ]).kept.first?.proposal.assignee
+        }
+        let natalia = ActionPerson(name: "Natalia", speakerID: "natalia")
+        #expect(assignee("Ola założy ticket na dokumentację", "Ola") == ActionPerson(name: "Ola", speakerID: "ola"))
+        // Named somewhere else, only called, one of two Jans, and nobody who takes part.
+        #expect(assignee("założę ten ticket na testy", "Ola") == natalia)
+        #expect(assignee("Marta, założę ten ticket na testy", "Marta") == natalia)
+        #expect(assignee("Ticket na raport dam Janowi", "Jan") == natalia)
+        #expect(assignee("Ticket na logo dam Kubie", "Kuba") == natalia)
+        #expect(
+            assignee("Ticket na eksport dam Janowi Nowakowi", "Jan Nowak")
+                == ActionPerson(name: "Jan Nowak", speakerID: "jan1"))
+        // Two participants with one name: nothing says which of them.
+        var twins = planning
+        twins.speakers.append(ActionTestFixtures.speaker("ola2", "Ola"))
+        let ofTwins = ActionGuard(meeting: twins).check([
             ActionGuard.Proposal(
-                kind: .task, quote: "I ja przy okazji założę ticket na uzupełnienie dokumentacji tego endpointu",
-                speaker: "Marta", title: "Uzupełnienie dokumentacji", assignee: ActionPerson(name: "Marta"))
+                kind: .task, quote: "Ola założy ticket na dokumentację", speaker: "Natalia", title: "Ticket",
+                assignee: ActionPerson(name: "Ola"))
         ])
-        #expect(result.kept.first?.speaker.role == .other)
-        #expect(result.kept.first?.proposal.assignee?.name == "Natalia")
+        #expect(ofTwins.kept.first?.proposal.assignee == natalia)
+        // A guest of the invite who said nothing takes part too.
+        #expect(
+            assignee("Ticket na stronę dam Ewie Lis", "Ewa Lis")
+                == ActionPerson(name: "Ewa Lis", address: "ewa@firma.example"))
+    }
+
+    /// Spec rule 2: a generic label is unsure only where several voices share the channel.
+    @Test func aGenericLabelIsUnsureByTheVoicesOfItsChannel() {
+        func role(_ speakers: [ActionGuard.Speaker], _ label: String, _ mode: SpeakerMode) -> ActionSpeaker? {
+            ActionGuard(meeting: talk([(label, "Wyślę raport.")], speakers: speakers, mode: mode)).check([
+                ActionGuard.Proposal(kind: .task, quote: "Wyślę raport", speaker: label, title: "Raport")
+            ]).kept.first?.speaker
+        }
+        // A meeting in a room: every voice is on the microphone and nobody is marked as the user.
+        let room = [
+            // On the other track, so never a candidate here.
+            ActionTestFixtures.speaker("6", "Zenon", channel: .system),
+            ActionTestFixtures.speaker("1", "Mówca 1", channel: .mic),
+            ActionTestFixtures.speaker("2", "Mówca 2", channel: .mic),
+            ActionTestFixtures.speaker("3", "Iwona", channel: .mic),
+            ActionTestFixtures.speaker("4", "Adam", channel: .mic),
+            ActionTestFixtures.speaker("5", "Ewa", channel: .mic),
+        ]
+        let inRoom = role(room, "Mówca 1", .diarized)
+        #expect(inRoom?.role == .unsure)
+        #expect(
+            inRoom?.candidates == [
+                ActionSpeaker.Candidate(id: ActionGuard.userCandidateID, name: SpeakerLabels.me, isSelf: true),
+                ActionSpeaker.Candidate(id: "3", name: "Iwona"), ActionSpeaker.Candidate(id: "4", name: "Adam"),
+            ])
+        #expect(role(room, "Iwona", .diarized)?.role == .other)
+        // A call with one other person: one voice on the system track, however it is called.
+        let call = [
+            ActionTestFixtures.speaker("ja", "Ja", isSelf: true, channel: .mic),
+            ActionTestFixtures.speaker("1", "Mówca 1"),
+        ]
+        #expect(role(call, "Mówca 1", .diarized)?.role == .other)
+        #expect(role(call, "Ja", .diarized)?.role == .self)
+        // Without diarization "Inni" may be anyone.
+        let channels = [
+            ActionTestFixtures.speaker("ja", "Ja", isSelf: true, channel: .mic),
+            ActionTestFixtures.speaker("inni", "Inni"),
+        ]
+        #expect(role(channels, "Inni", .channels)?.role == .unsure)
+        #expect(
+            role([ActionTestFixtures.speaker("1", "Mówca 1", channel: .mic)], "Mówca 1", .channels)?.role == .unsure)
+    }
+
+    /// No speaker id: unsure, also when the label is the user's, with the candidates of the line's own channel.
+    @Test func aLineWithoutASpeakerIsUnsure() {
+        var unresolved = meeting
+        unresolved.utterances[4].speakerID = nil
+        unresolved.utterances[4].channel = .system
+        let result = ActionGuard(meeting: unresolved).check([
+            action(quote: "założę ticket na eksport CSV", assignee: nil)
+        ])
+        #expect(result.kept.first?.speaker.role == .unsure)
+        #expect(result.kept.first?.speaker.candidates.map(\.id) == ["marta", "tomek", "ola"])
+        #expect(result.kept.first?.ownerID == nil)
+        // Nobody is certain, so nobody is the assignee.
+        #expect(result.kept.first?.proposal.assignee == nil)
+        unresolved.utterances[4].channel = nil
+        let noChannel = ActionGuard(meeting: unresolved).check([action(quote: "założę ticket na eksport CSV")])
+        #expect(noChannel.kept.first?.speaker.candidates.map(\.id) == ["marta"])
+    }
+
+    /// The same words of two speakers do not tell who promised.
+    @Test func aQuoteTwoSpeakersSaidIsUnsure() {
+        let both = talk(
+            [("Marta", "Dobrze, wyślę raport."), ("Ola", "Nie, ja wyślę raport.")],
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("ola", "Ola"),
+            ])
+        func role(_ quote: String) -> ActionSpeaker.Role? {
+            ActionGuard(meeting: both).check([
+                ActionGuard.Proposal(kind: .mail, quote: quote, speaker: "Marta", title: "Raport")
+            ]).kept.first?.speaker.role
+        }
+        #expect(role("wyślę raport") == .unsure)
+        #expect(role("Dobrze, wyślę raport") == .self)
+    }
+
+    /// Spec rule 5: a number in words counts like one in digits.
+    @Test func anInventedNumberInWordsIsRefused() {
+        let guardInstance = ActionGuard(meeting: meeting)
+        for title in ["Eksport dla trzystu klientów", "Eksport dla ３００ klientów", "Eksport dla 300 tysięcy"] {
+            #expect(guardInstance.check([action(title: title)]).report.droppedTitleNumber == 1, "\(title)")
+        }
+        let text = guardInstance.check([action(description: "Dotyczy dwóch miliardów wierszy.")])
+        #expect(text.kept.first?.proposal.description == "")
+        let said = ActionGuard(meeting: ActionTestFixtures.longAgency()).check([
+            ActionGuard.Proposal(
+                kind: .mail, quote: "tak wyślę Oskarowi wycenę", speaker: "Ja", title: "Wycena: 42 tysiące",
+                description: "Czterdzieści dwa tysiące netto, 42 000.")
+        ])
+        #expect(said.kept.first?.proposal.description == "Czterdzieści dwa tysiące netto, 42 000.")
+    }
+
+    /// A long meeting with many proposals: the transcript is read once, not once per proposal.
+    @Test func aThreeHourMeetingIsCheckedInBoundedTime() {
+        // About 30,000 words in 2,000 utterances, with the words the searches look for in every line.
+        let lines = (0..<2_000).map { index in
+            (
+                index.isMultiple(of: 2) ? "Marta" : "Ola",
+                "Wyślę raport numer \(index) do Anny Kowalskiej w piątek o czternastej, a potem w poniedziałek zobaczymy"
+                    + " co dalej z tym wszystkim, link https://firma.example/\(index)."
+            )
+        }
+        let long = talk(
+            lines,
+            speakers: [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("ola", "Ola"),
+            ],
+            guests: (0..<100).map { ActionGuard.Guest(name: "Anna Gość\($0)", address: "g\($0)@firma.example") }
+                + [ActionGuard.Guest(name: "Anna Kowalska", address: "anna@firma.example")])
+        let proposals = (0..<300).map { index in
+            ActionGuard.Proposal(
+                kind: .mail, quote: "Wyślę raport numer \(index * 2)", speaker: "Marta", title: "Raport \(index * 2)",
+                description: String(repeating: "raport w piątek ", count: 100),
+                to: Array(repeating: ActionPerson(name: "Anna Kowalska"), count: 20), datePhrase: "w",
+                time: "14:00", timePhrase: "o czternastej", links: ["https://firma.example/\(index * 2)"])
+        }
+        let clock = ContinuousClock()
+        var kept = 0
+        let elapsed = clock.measure { kept = ActionGuard(meeting: long).check(proposals).kept.count }
+        #expect(kept == 300)
+        // A debug build needs a few seconds; the quadratic version needed minutes.
+        #expect(elapsed < .seconds(30))
     }
 
     /// Spike §4.7: a participant nobody named is removed; one who was named stays.
@@ -242,7 +572,7 @@ import Testing
         #expect(guardInstance.check([action(quote: "okej to zakładam ticket")]).kept.isEmpty)
     }
 
-    /// Spike §4.3: a condition whose words are in the transcript stays; an invented one is flagged.
+    /// Spike §4.3: a condition that was said stays; an invented one is flagged and not shown.
     @Test func aConditionMustBeQuoted() {
         let agency = ActionGuard(meeting: ActionTestFixtures.longAgency())
         let quoted = agency.check([
@@ -258,5 +588,6 @@ import Testing
                 speaker: "Ja", title: "Poprawki", condition: "jeśli zarząd zatwierdzi budżet")
         ])
         #expect(invented.findings[0].contains(.conditionUnquoted))
+        #expect(invented.kept.first?.proposal.condition == nil)
     }
 }

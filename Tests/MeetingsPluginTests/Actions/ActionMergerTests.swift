@@ -7,7 +7,7 @@ import Testing
 /// (kind, owner, normalised title), the latest phrase wins, and a later withdrawal removes it.
 @Suite struct ActionMergerTests {
     private func day(_ year: Int, _ month: Int, _ day: Int) -> ActionDay {
-        ActionDay(year: year, month: month, day: day)
+        ActionTestFixtures.day(year, month, day)
     }
 
     private func guarded(

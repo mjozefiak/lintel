@@ -7,7 +7,7 @@ import Testing
 /// fixtures: each one is the synthetic meeting, the model's wrong answer and the outcome the guard or merger owes.
 @Suite struct ActionSpikeFixturesTests {
     private func day(_ year: Int, _ month: Int, _ day: Int) -> ActionDay {
-        ActionDay(year: year, month: month, day: day)
+        ActionTestFixtures.day(year, month, day)
     }
 
     private func meeting(
@@ -43,6 +43,15 @@ import Testing
         ])
         #expect(ambiguous.kept.first?.proposal.date == nil)
         #expect(ambiguous.report.dateRemoved == 1)
+        // Spec rule 6: one of the two readings is no better, also when the model picked it.
+        for picked in [day(2026, 11, 24), day(2026, 12, 1)] {
+            let guessed = ActionGuard(meeting: retro).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: "Zrobię nam retro w przyszły wtorek o czternastej", speaker: "Marta",
+                    title: "Retro", date: picked, datePhrase: "w przyszły wtorek")
+            ])
+            #expect(guessed.kept.first?.proposal.date == nil)
+        }
 
         let report = meeting(
             day: day(2026, 11, 25),
@@ -88,6 +97,16 @@ import Testing
         #expect(!result.findings[0].contains(.conditionUnquoted))
     }
 
+    private func guarded(
+        _ quote: String, speaker: String = "Marta", title: String, line: Int, kind: ActionKind = .mail,
+        date: ActionDay? = nil
+    ) -> ActionGuard.Guarded {
+        ActionGuard.Guarded(
+            proposal: ActionGuard.Proposal(
+                kind: kind, quote: quote, speaker: speaker, title: title, date: date, sourceIndex: line),
+            speaker: ActionSpeaker(name: speaker, role: .self), utterance: line)
+    }
+
     /// §4.4: a promise taken back later is removed.
     @Test func aWithdrawnPromise() {
         let promise = guarded("ankietę wyślę do wszystkich klientów w przyszłym tygodniu", title: "Ankieta", line: 8)
@@ -125,41 +144,42 @@ import Testing
         #expect(result.kept.first?.proposal.assignee?.name == "Natalia")
     }
 
-    /// §4.7: a participant nobody named is removed.
+    /// §4.7: the model invited only the colleague and left the candidate out. Code cannot know who is missing: it keeps
+    /// the named people, removes the ones nobody named, and adds nobody.
     @Test func participants() {
         let interview = meeting(
-            day: day(2026, 11, 18), others: ["Piotr"],
+            day: day(2026, 11, 17), selfLabel: "Ewa", others: ["Piotr"],
             utterances: [
-                ("Marta", "Umówię spotkanie z Piotrem."),
-                ("Piotr", "Dobrze, do zobaczenia."),
+                ("Ewa", "To umówię rozmowę z panem Kowalem na piątek o jedenastej. Ty też będziesz, prawda?"),
+                ("Piotr", "Tak, wpisz mnie. Jego mail to adam.kowal@przyklad.example, jakbyś potrzebowała."),
             ])
-        let result = ActionGuard(meeting: interview).check([
-            ActionGuard.Proposal(
-                kind: .event, quote: "Umówię spotkanie z Piotrem.", speaker: "Marta", title: "Spotkanie",
-                participants: [ActionPerson(name: "Piotr"), ActionPerson(name: "Adam Kowal")])
-        ])
-        #expect(result.kept.first?.proposal.participants.map(\.name) == ["Piotr"])
+        func names(_ proposed: [String]) -> [String]? {
+            ActionGuard(meeting: interview).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: "umówię rozmowę z panem Kowalem na piątek", speaker: "Ewa", title: "Rozmowa",
+                    participants: proposed.map { ActionPerson(name: $0) })
+            ]).kept.first?.proposal.participants.map(\.name)
+        }
+        #expect(names(["Piotr"]) == ["Piotr"])
+        #expect(names(["Kowal", "Piotr", "Zbigniew"]) == ["Kowal", "Piotr"])
     }
 
-    /// §4.8: a paraphrased quote, or one merged from two lines, is dropped rather than repaired.
+    /// §4.8: in the padded meeting a paraphrased quote, or one merged from two lines, is dropped rather than repaired,
+    /// and the words as they were said are found among the neutral lines.
     @Test func lengthAndParaphrase() {
-        let sprint = ActionTestFixtures.sprint()
-        let guardInstance = ActionGuard(meeting: sprint)
-        #expect(guardInstance.locateQuote("za zakładam ticket") == nil)
-        #expect(guardInstance.locateQuote("okej to zakładam ticket") == nil)
-        // A sentence merged from two lines is not a quote of either.
-        #expect(
-            guardInstance.locateQuote(
-                "Marta, możesz założyć na to ticket? Jasne, założę ticket na eksport CSV z polskimi znakami") == nil)
-    }
-
-    private func guarded(
-        _ quote: String, speaker: String = "Marta", title: String, line: Int, kind: ActionKind = .mail,
-        date: ActionDay? = nil
-    ) -> ActionGuard.Guarded {
-        ActionGuard.Guarded(
-            proposal: ActionGuard.Proposal(
-                kind: kind, quote: quote, speaker: speaker, title: title, date: date, sourceIndex: line),
-            speaker: ActionSpeaker(name: speaker, role: .self), utterance: line)
+        let filler = [
+            ("Natalia", "Ja bym tylko zwrócił uwagę, że część osób jest przeciążona."), ("Igor", "No tak, to prawda."),
+        ]
+        let padding = Array(repeating: filler, count: 4).flatMap { $0 }
+        let padded = meeting(
+            day: day(2026, 11, 20), selfLabel: "Marek", others: ["Natalia", "Igor"],
+            utterances: padding + [("Natalia", "możesz założyć na to ticket")] + padding + [
+                ("Marek", "okej to zakładam ticket na podniesienie limitu eksportu")
+            ] + padding)
+        let guardInstance = ActionGuard(meeting: padded)
+        #expect(guardInstance.locateQuote("okej to zakładam ticket na podniesienie limitu")?.id == 18)
+        #expect(guardInstance.locateQuote("za zakładam ticket na podniesienie limitu") == nil)
+        #expect(guardInstance.locateQuote("możesz założyć na to ticket okej to zakładam ticket") == nil)
+        #expect(guardInstance.locateQuote("okej to zakładam ... limitu eksportu") == nil)
     }
 }

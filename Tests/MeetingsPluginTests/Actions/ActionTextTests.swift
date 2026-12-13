@@ -13,11 +13,12 @@ import Testing
 
     /// Python `TextTests.test_names_in_other_cases`.
     @Test func namesInOtherCases() {
-        let heard = ActionText.tokens("przypiszę Oli i Tomkowi, wyślij Halinie, pana Kowala")
+        let heard = ActionText.Vocabulary(
+            ActionText.tokens("przypiszę Oli i Tomkowi, wyślij Halinie, pana Kowala"))
         for name in ["Ola", "Tomek", "Halina", "Kowal"] {
-            #expect(ActionText.nameSupported(name, haystack: heard), "\(name)")
+            #expect(ActionText.nameSupported(name, in: heard), "\(name)")
         }
-        #expect(!ActionText.nameSupported("Zbigniew", haystack: heard))
+        #expect(!ActionText.nameSupported("Zbigniew", in: heard))
         #expect(ActionText.namesMatch("Natalii", "Natalia"))
         #expect(!ActionText.namesMatch("Robert", "Zosia"))
     }
@@ -35,5 +36,95 @@ import Testing
         #expect(ActionText.digitNumbers("od 9:00 do 10:30") == [9, 10, 30])
         #expect(ActionText.spokenNumbers("na piątek o jedenastej").contains(11))
         #expect(ActionText.spokenNumbers("od dziewiątej do dwunastej").contains(9))
+    }
+
+    /// Reference values computed with Python's `textnorm.fold` (compatibility forms, case folding, marks, digits).
+    static let pythonFolds: [(String, String)] = [
+        ("Straße ﬁ Ａ", "strasse fi a"), ("STRASSE ẞ", "strasse ss"), ("Ł\u{0301}ukasz", "lukasz"),
+        ("z\u{0307}o\u{0301}ł\u{0323}ć", "zolc"), ("ΟΔΟΣ ὁδός", "οδοσ οδοσ"), ("İstanbul ısı", "istanbul ısı"),
+        ("①② Ⅷ ½", "12 viii 1 2"), ("ＡＢＣ．ｐｌ", "abc pl"), ("１０：３０ １７．４", "10:30 17.4"), ("3…5 a_b", "3 5 a_b"),
+        ("e\u{0301}te\u{0301} café", "ete cafe"), ("ola@firma.pl", "ola@firma pl"), ("\u{FB03}x ǅ", "ffix dz"),
+        ("한글 ไทย", "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF} ไทย"), ("1.\n2:", "1 2"),
+    ]
+
+    @Test(arguments: pythonFolds)
+    func foldIsPythons(_ text: String, _ expected: String) {
+        #expect(Array(ActionText.fold(text).unicodeScalars) == Array(expected.unicodeScalars))
+    }
+
+    /// The deliberate differences from Python: digits of every script, and `Đ`/`Ø` like `đ`/`ø`.
+    @Test func foldGoesBeyondPythonForDigitsAndStrokes() {
+        #expect(ActionText.fold("٣٠٠ ३००") == "300 300")
+        #expect(ActionText.fold("Øre Đorđe") == "ore dorde")
+    }
+
+    @Test func aFoldedWordKnowsItsPlaceInTheText() {
+        let text = "„Z\u{0307}ółw” — o 10:30."
+        let folded = ActionText.folded(text)
+        #expect(folded.tokens == ["zolw", "o", "10:30"])
+        #expect(folded.ranges.map { String(text[$0]) } == ["Z\u{0307}ółw", "o", "10:30"])
+    }
+
+    /// A name's other cases, and not another name that begins the same way.
+    @Test func formsOfAName() {
+        for (heard, name) in [
+            ("oli", "ola"), ("tomkowi", "tomek"), ("kowalskiej", "kowalska"), ("kowalskiemu", "kowalski"),
+            ("marcie", "marta"), ("agnieszce", "agnieszka"), ("oldze", "olga"), ("magdzie", "magda"),
+            ("nowaka", "nowak"),
+            ("michalowi", "michal"), ("barbarze", "barbara"),
+        ] {
+            #expect(ActionText.isForm(heard, of: name), "\(heard) \(name)")
+        }
+        for (heard, name) in [
+            ("kowalski", "kowalska"), ("kowalskiego", "kowalska"), ("kowalska", "kowalski"), ("adam", "ada"),
+            ("marek", "marta"), ("markowi", "marta"), ("olek", "ola"), ("ala", "ola"),
+        ] {
+            #expect(!ActionText.isForm(heard, of: name), "\(heard) \(name)")
+        }
+    }
+
+    /// The speech recognition can repeat a word without end; the sum is left out, the app does not stop.
+    @Test func aRepeatedNumberWordDoesNotOverflow() {
+        for word in ["hundred", "thousand", "million", "dziewięćset", "tysięcy", "one", "point"] {
+            let text = "one " + String(repeating: word + " ", count: 2_000)
+            #expect(ActionText.spokenNumbers(text).allSatisfy { $0 <= 9_007_199_254_740_992 })
+            #expect(ActionText.saidNumbers(text, isEnglish: true).allSatisfy { $0 <= 9_007_199_254_740_992 })
+        }
+        #expect(
+            ActionText.spokenNumbers("one hundred hundred hundred hundred hundred hundred hundred hundred").count == 1)
+        #expect(ActionText.spokenNumbers("one point " + String(repeating: "two ", count: 500)).contains(1))
+        let digits = String(repeating: "9", count: 400)
+        #expect(ActionText.spokenNumbers(digits).isEmpty)
+        #expect(
+            ActionText.saidNumbers("\(digits) tysięcy 9223372036854775807 thousand inf thousand", isEnglish: false)
+                .allSatisfy { $0 <= 9_007_199_254_740_992 })
+        #expect(ActionText.digitNumbers(digits) == [.infinity])
+    }
+
+    @Test func digitsOfEveryScriptAreNumbers() {
+        #expect(ActionText.digitNumbers("３００ klientów") == [300])
+        #expect(ActionText.digitNumbers("٣٠٠") == [300])
+        #expect(ActionText.digitNumbers("³⁰⁰ i 40 m²") == [300, 40])
+        #expect(ActionText.digitNumbers("18\u{202F}400") == [18_400])
+        #expect(ActionText.spokenNumbers("３００").contains(300))
+        #expect(ActionText.digitNumbers("5\u{0301}0") == [5, 0])
+    }
+
+    @Test func numbersInWordsAreClaimsToo() {
+        #expect(ActionText.claimedNumbers("three hundred customers", isEnglish: true).contains(300))
+        #expect(ActionText.claimedNumbers("trzystu klientów", isEnglish: false).contains(300))
+        #expect(ActionText.claimedNumbers("28 tysięcy", isEnglish: false).contains(28_000))
+        #expect(ActionText.claimedNumbers("ten ticket", isEnglish: false) == [])
+        #expect(ActionText.claimedNumbers("one more ticket", isEnglish: true) == [])
+        #expect(!ActionText.saidNumbers("ten ticket one zrobią", isEnglish: false).contains(10))
+        #expect(ActionText.saidNumbers("dwadzieścia osiem tysięcy", isEnglish: false).isSuperset(of: [28, 28_000]))
+    }
+
+    @Test func aWholeMatchEndsAtTheVeryEnd() {
+        #expect(ActionRegex.fullMatch("\\d{2}", "12") != nil)
+        #expect(ActionRegex.fullMatch("\\d{2}", "12\n") == nil)
+        #expect(ActionDateResolver.minutes("14:30") == 870)
+        #expect(ActionDateResolver.minutes("25:00") == nil)
+        #expect(ActionDateResolver.minutes("14:60") == nil)
     }
 }

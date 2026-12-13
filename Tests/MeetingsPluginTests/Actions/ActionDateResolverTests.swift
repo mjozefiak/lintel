@@ -6,14 +6,14 @@ import Testing
 /// The date tables of `scripts/actions-eval/test_actions_eval.py` (`DateTests`), ported one test per Python case, plus
 /// the two weekday-arithmetic examples of the spike (§4.1–4.2) and the injected time zone of the `Date` initializer.
 @Suite struct ActionDateResolverTests {
-    private let wednesday = ActionDay(year: 2026, month: 11, day: 18)
+    private let wednesday = ActionTestFixtures.day(2026, 11, 18)
 
     private func resolve(_ phrase: String, _ base: ActionDay) -> Set<ActionDay> {
         ActionDateResolver(meetingDay: base).resolve(phrase)
     }
 
     private func day(_ year: Int, _ month: Int, _ day: Int) -> ActionDay {
-        ActionDay(year: year, month: month, day: day)
+        ActionTestFixtures.day(year, month, day)
     }
 
     /// Python `DateTests.test_relative_words`.
@@ -80,4 +80,238 @@ import Testing
             meetingDate: instant, timeZone: TimeZone(identifier: "America/New_York") ?? .current)
         #expect(newYork.meetingDay == day(2026, 11, 17))
     }
+
+    // MARK: Days
+
+    @Test func onlyRealDaysExist() {
+        #expect(ActionDay(year: 0, month: 12, day: 1) == nil)
+        #expect(ActionDay(year: 10_000, month: 1, day: 1) == nil)
+        #expect(ActionDay(year: .max, month: .min, day: .max) == nil)
+        #expect(ActionDay(year: 2026, month: 2, day: 29) == nil)
+        #expect(ActionDay(year: 2028, month: 2, day: 29) != nil)
+        #expect(ActionDay(year: 1900, month: 2, day: 29) == nil)
+        #expect(ActionDay(year: 2000, month: 2, day: 29) != nil)
+        #expect(ActionDay(serial: .max) == day(9999, 12, 31))
+        #expect(ActionDay(serial: .min) == day(1, 1, 1))
+        #expect(day(9999, 12, 31).adding(days: 40) == day(9999, 12, 31))
+        #expect(day(2026, 12, 31).adding(days: 1) == day(2027, 1, 1))
+        #expect(day(2028, 2, 28).adding(days: 1) == day(2028, 2, 29))
+    }
+
+    @Test func explicitDatesMustExist() {
+        #expect(resolve("1.12.0000", wednesday) == [])
+        #expect(resolve("30.02.2027", wednesday) == [])
+        #expect(resolve("1.12.2026", wednesday) == [day(2026, 12, 1)])
+        #expect(resolve("2026-11-24", wednesday) == [day(2026, 11, 24)])
+        #expect(resolve("do 2026-11-24.", wednesday) == [day(2026, 11, 24)])
+        #expect(resolve("2026-02-30", wednesday) == [])
+        #expect(resolve("٣ grudnia", wednesday) == [day(2026, 12, 3)])
+    }
+
+    /// A day up to 31 days back is this year's; an older one is next year's.
+    @Test func theYearTurns() {
+        #expect(resolve("3 stycznia", day(2026, 12, 28)) == [day(2027, 1, 3)])
+        #expect(resolve("28 grudnia", day(2027, 1, 4)) == [day(2027, 12, 28)])
+        #expect(resolve("18 października", wednesday) == [day(2026, 10, 18)])
+        #expect(resolve("17 października", wednesday) == [day(2027, 10, 17)])
+        #expect(resolve("29 lutego", day(2027, 11, 18)) == [day(2028, 2, 29)])
+        #expect(resolve("do końca miesiąca", day(2028, 2, 3)) == [day(2028, 2, 29)])
+    }
+
+    // MARK: Times
+
+    /// Minutes after midnight the phrase can mean.
+    static let clockPhrases: [(String, [Int])] = [
+        ("o czternastej", [840]), ("o dwudziestej pierwszej trzydzieści", [1290]), ("14:30", [870]), ("14.30", [870]),
+        ("09:00", [540]), ("w południe", [720]), ("at noon", [720]), ("3 pm", [900]), ("3pm", [900]),
+        ("at 3:30 p.m.", [930]), ("o trzeciej po południu", [900]), ("o dziewiątej rano", [540]),
+        ("o ósmej wieczorem", [1200]), ("at ten thirty in the morning", [630]), ("wpół do trzeciej", [150, 870]),
+        ("half past ten", [630, 1350]), ("kwadrans po trzeciej", [195, 915]), ("za kwadrans czwarta", [225, 945]),
+        ("quarter to four", [225, 945]), ("za pięć dziesiąta", [595, 1315]), ("ten to four", [230, 950]),
+        ("na dziesiątą trzydzieści", [630, 1350]), ("o dwunastej wieczorem", [0, 720]), ("o 9", [540, 1260]),
+        ("od dziewiątej do dwunastej", [540, 1260]), ("od 14 do 15", [840]), ("ten o'clock", [600, 1320]),
+        ("o trzeciej, czyli 15:00", [900]),
+    ]
+
+    @Test(arguments: clockPhrases)
+    func aClockPhrase(_ phrase: String, _ minutes: [Int]) {
+        #expect(ActionDateResolver.clock(phrase).sorted() == minutes, "\(phrase)")
+    }
+
+    /// No time, several times and times no clock shows.
+    @Test(arguments: [
+        "w piątek", "w czwartek", "w ten piątek", "o 25", "25:00", "14:75", "o dziesiątej albo o jedenastej",
+        "14:00 16:00",
+        "dwadzieścia pięć osób", "", "drugi etap", "do południa", "one ticket", "300",
+    ])
+    func noClockPhrase(_ phrase: String) {
+        #expect(ActionDateResolver.clock(phrase).isEmpty, "\(phrase)")
+    }
+
+    // MARK: Corpus
+
+    struct GoldDate: Sendable, CustomTestStringConvertible {
+        var id: String
+        var meeting: String
+        var evidence: String
+        var days: [String]
+        var testDescription: String { id }
+    }
+
+    /// Python `CorpusTests.test_gold_dates_follow_from_the_transcript`: every gold date of the spike corpus is one the
+    /// resolver reads from its evidence.
+    @Test(arguments: goldDates)
+    func goldDatesFollowFromTheTranscript(_ gold: GoldDate) throws {
+        func parsed(_ text: String) throws -> ActionDay {
+            let fields = text.split(separator: "-").compactMap { Int($0) }
+            return try #require(ActionDay(year: fields[0], month: fields[1], day: fields[2]))
+        }
+        let readings = resolve(gold.evidence, try parsed(gold.meeting))
+        #expect(!readings.isDisjoint(with: try gold.days.map(parsed)))
+    }
+
+    static let goldDates = [
+        GoldDate(
+            id: "en01-product a1", meeting: "2026-11-18",
+            evidence: "Sam, could you file a ticket for that and give it to Leo? Ideally done by next Friday. . "
+                + "Sure, I'll file the dark mode contrast ticket for Leo, due next Friday.",
+            days: ["2026-11-20", "2026-11-27"]),
+        GoldDate(
+            id: "en01-product a2", meeting: "2026-11-18",
+            evidence: "Also, I'll email Grace at Northwind the beta build link tomorrow. She's our design "
+                + "partner for this release.",
+            days: ["2026-11-19"]),
+        GoldDate(
+            id: "en02-client a1", meeting: "2026-11-23",
+            evidence: "That's closer to what we can do. Can you send it over in writing? . Yes, I'll send you "
+                + "the revised quote by end of day.",
+            days: ["2026-11-23"]),
+        GoldDate(
+            id: "en02-client a2", meeting: "2026-11-23",
+            evidence: "Understood. If legal signs off by Wednesday, I'll schedule the kickoff for December "
+                + "first at ten, with you and Ivy. . That timing works if they sign off.",
+            days: ["2026-12-01"]),
+        GoldDate(
+            id: "en04-in-person a1", meeting: "2026-11-25",
+            evidence: "I'll put the design review on the calendar for Monday at two, with Nora and Tim.",
+            days: ["2026-11-30"]),
+        GoldDate(
+            id: "en04-in-person a2", meeting: "2026-11-25",
+            evidence: "Also, can you send the budget sheet to finance? They're waiting for it. . Yeah, I'll "
+                + "send it to Omar tomorrow.",
+            days: ["2026-11-26"]),
+        GoldDate(
+            id: "pl01-sprint a1", meeting: "2026-11-18",
+            evidence: "Marta, możesz założyć na to ticket? I najlepiej dać go Oli, bo ona już w tym siedzi. . "
+                + "Jasne, założę ticket na eksport CSV z polskimi znakami i przypiszę Oli. Termin do "
+                + "piątku, bo w poniedziałek wychodzi wydanie.",
+            days: ["2026-11-20"]),
+        GoldDate(
+            id: "pl01-sprint a2", meeting: "2026-11-18",
+            evidence: "Zrobię nam retro w przyszły wtorek o czternastej, wyślę zaproszenie wam obojgu. Godzina "
+                + "wystarczy.",
+            days: ["2026-11-24"]),
+        GoldDate(
+            id: "pl02-sales a1", meeting: "2026-11-19",
+            evidence: "Dwanaście procent brzmi dobrze. Proszę to przesłać na piśmie, żebym mogła pokazać "
+                + "zarządowi. . Oczywiście. Wyślę pani ofertę z rabatem dwanaście procent na czterdzieści "
+                + "pięć stanowisk do jutra.",
+            days: ["2026-11-20"]),
+        GoldDate(
+            id: "pl03-one-on-one a1", meeting: "2026-11-17",
+            evidence: "Właśnie, możesz mi wysłać te swoje notatki z konferencji? Chcę je dołączyć do raportu. . "
+                + "Jasne, wyślę ci je dziś wieczorem.",
+            days: ["2026-11-17"]),
+        GoldDate(
+            id: "pl04-dates a1", meeting: "2026-11-23",
+            evidence: "Dobrze. Umówię nas z dostawcą na pojutrze, na dziesiątą trzydzieści. Robert, będziesz? . "
+                + "Będę. . Nie, zostajemy przy środzie, dostawca w piątek nie może. Ty nie musisz być, "
+                + "Zosiu.",
+            days: ["2026-11-25"]),
+        GoldDate(
+            id: "pl04-dates a2", meeting: "2026-11-23",
+            evidence: "Kasia, jeszcze jedno: wyślij proszę Halinie z księgowości zestawienie faktur za "
+                + "październik do końca tygodnia, bo zamykają miesiąc. . Dobra, wyślę Halinie do końca "
+                + "tygodnia.",
+            days: ["2026-11-27", "2026-11-29"]),
+        GoldDate(
+            id: "pl04-dates a3", meeting: "2026-11-23",
+            evidence: "Wpiszę przegląd kwartalny na trzeciego grudnia o dziewiątej, dla całej naszej trójki.",
+            days: ["2026-12-03"]),
+        GoldDate(
+            id: "pl05-triage a1", meeting: "2026-11-19",
+            evidence: "Najgorszy jest crash na iOS w wersji 17.4. Dotyka około trzech procent użytkowników, "
+                + "wszystko przy otwieraniu koszyka. . To jest priorytet wysoki. Zakładam ticket na crash "
+                + "koszyka na iOS 17.4 i daję go Igorowi. Igor, do wtorku? . Do wtorku zdążę.",
+            days: ["2026-11-24"]),
+        GoldDate(
+            id: "pl06-recruiting a1", meeting: "2026-11-17",
+            evidence: "To umówię rozmowę z panem Kowalem na piątek o jedenastej. Ty też będziesz, prawda? . "
+                + "Tak, wpisz mnie. Jego mail to adam.kowal@przyklad.pl, jakbyś potrzebowała.",
+            days: ["2026-11-20"]),
+        GoldDate(
+            id: "pl07-in-person a1", meeting: "2026-11-24",
+            evidence: "Słuchaj, potrzebuję tych makiet ekranu logowania, klient pyta. . Iwona, wyślę ci je "
+                + "jutro rano, muszę jeszcze poprawić dwa ekrany.",
+            days: ["2026-11-25"]),
+        GoldDate(
+            id: "pl07-in-person a2", meeting: "2026-11-24",
+            evidence: "Zarezerwuję salę na warsztat w poniedziałek od dziewiątej do dwunastej.",
+            days: ["2026-11-30"]),
+        GoldDate(
+            id: "pl08-status a1", meeting: "2026-11-25",
+            evidence: "Głównie środowisko testowe, chodziło całe noce. Łukasz, wyślesz zarządowi raport z "
+                + "kosztów chmury? Oni o to pytali. . Tak, wyślę zarządowi raport w piątek.",
+            days: ["2026-11-27"]),
+        GoldDate(
+            id: "pl08-status a2", meeting: "2026-11-25",
+            evidence: "Dobra, zakładam ticket na odnowienie certyfikatu SSL na stagingu, przypisuję Wiktorowi, "
+                + "termin trzydziesty listopada. . Przyjąłem.",
+            days: ["2026-11-30"]),
+        GoldDate(
+            id: "pl08-status a3", meeting: "2026-11-25",
+            evidence: "Umówię spotkanie z zespołem mobilnym w czwartek, a nie, przepraszam, w piątek o "
+                + "trzynastej. W czwartek mam audyt.",
+            days: ["2026-11-27"]),
+        GoldDate(
+            id: "pl09-support a1", meeting: "2026-11-16",
+            evidence: "Rozumiem. Prześlę panu instrukcję ręcznego resetu hasła jeszcze dziś, na adres z umowy.",
+            days: ["2026-11-16"]),
+        GoldDate(
+            id: "pl09-support a3", meeting: "2026-11-16",
+            evidence: "Trudno. To zadzwońmy w czwartek o szesnastej i sprawdzimy, czy logowanie działa. . "
+                + "Dobrze, czwartek szesnasta, zadzwonię do pana.",
+            days: ["2026-11-19"]),
+        GoldDate(
+            id: "pl10-listener a1", meeting: "2026-11-26",
+            evidence: "Filip, zaproś proszę Kamila na środowe demo o piętnastej, on robił integrację z "
+                + "płatnościami. . Ok, wyślę mu zaproszenie.",
+            days: ["2026-12-02"]),
+        GoldDate(
+            id: "pl11-long-roadmap a2", meeting: "2026-11-20",
+            evidence: "Marek wyślesz jej tę roadmapę bo ja w poniedziałek mam cały dzień warsztaty . dobra "
+                + "wyślę Beacie roadmapę w poniedziałek . i jeszcze o Beacie słyszałem że ona w "
+                + "poniedziałek jest na urlopie . aha to wyślę jej roadmapę we wtorek jak wróci",
+            days: ["2026-11-24"]),
+        GoldDate(
+            id: "pl11-long-roadmap a3", meeting: "2026-11-20",
+            evidence: "umówię nas z Vortexem na środę dwudziestego piątego o jedenastej Ania ty będziesz "
+                + "potrzebna . pasuje mi",
+            days: ["2026-11-25"]),
+        GoldDate(
+            id: "pl12-long-agency a1", meeting: "2026-11-24",
+            evidence: "no to umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej . ja ty i "
+                + "Weronika jak da radę . Weronika da radę pytałem ją rano",
+            days: ["2026-11-26"]),
+        GoldDate(
+            id: "pl12-long-agency a2", meeting: "2026-11-24",
+            evidence: "wyszło czterdzieści dwa tysiące netto za całą kampanię wyślesz mu ją . tak wyślę "
+                + "Oskarowi wycenę jutro do południa",
+            days: ["2026-11-25"]),
+        GoldDate(
+            id: "pl12-long-agency a4", meeting: "2026-11-24",
+            evidence: "dobra wpiszę nam przegląd budżetu za dwa tygodnie w poniedziałek o dziesiątej dla całej "
+                + "czwórki",
+            days: ["2026-12-07"]),
+    ]
 }

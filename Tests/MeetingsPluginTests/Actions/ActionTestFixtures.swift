@@ -1,11 +1,16 @@
 import Foundation
+import Testing
 
 @testable import MeetingsPlugin
 
 /// Synthetic meetings of `scripts/actions-eval/corpus/` used by the ported tables. Every meeting is fictional.
 enum ActionTestFixtures {
     static func day(_ year: Int, _ month: Int, _ day: Int) -> ActionDay {
-        ActionDay(year: year, month: month, day: day)
+        guard let result = ActionDay(year: year, month: month, day: day) else {
+            Issue.record("\(year)-\(month)-\(day) is not a day")
+            return ActionDay(serial: 0)
+        }
+        return result
     }
 
     static func utterance(_ id: Int, _ speaker: String, _ text: String) -> ActionGuard.Utterance {

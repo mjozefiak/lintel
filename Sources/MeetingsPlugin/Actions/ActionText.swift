@@ -1,58 +1,144 @@
 import Foundation
+import Synchronization
 
 /// Text helpers of the actions guard and the date resolver: folding, names in other grammatical cases and numbers
-/// said in words or digits (Polish and English). A direct port of `scripts/actions-eval/textnorm.py`, so the spike's
-/// measured behaviour holds in the app. Pure: no I/O, no locale, no clock.
+/// said in words or digits (Polish and English). A port of `scripts/actions-eval/textnorm.py`. Pure: no I/O, no
+/// locale, no clock. Nothing here logs or stores its input.
 ///
-/// The folded form lower-cases, drops diacritics (including `ł`), turns punctuation into spaces and keeps `.` and `:`
-/// only between digits, so `17.4` and `10:30` stay whole. Nothing here logs or stores its input.
+/// The folded form is Python's: compatibility decomposition (NFKD), combining marks dropped, case folded, `ł` as `l`,
+/// punctuation turned into spaces, `.` and `:` kept only between digits (`17.4`, `10:30`). Two deliberate
+/// differences: a decimal digit of any script becomes its ASCII digit, so every later number check can read it, and
+/// `Đ`/`Ø` fold like `đ`/`ø`.
 enum ActionText {
     // MARK: Folding
 
+    /// The words of a folded text and where each one stands in the original.
+    struct Folded: Sendable {
+        var tokens: [String] = []
+        var ranges: [Range<String.Index>] = []
+    }
+
     /// Lower case without diacritics; punctuation becomes a space (`.` and `:` survive between digits).
     static func fold(_ text: String?) -> String {
-        guard let text else { return "" }
-        // `ł`, `đ` and `ø` do not decompose into a base letter plus a combining mark.
-        let extra: [Character: Character] = ["ł": "l", "Ł": "l", "đ": "d", "ø": "o"]
-        var scalars = String.UnicodeScalarView()
-        for scalar in String(text.map { extra[$0] ?? $0 }).decomposedStringWithCanonicalMapping.unicodeScalars {
-            switch scalar.properties.generalCategory {
-            case .nonspacingMark, .spacingMark, .enclosingMark:
-                continue
-            default:
-                scalars.append(scalar)
-            }
-        }
-        let kept = String(scalars).lowercased()
-        var word = ""
-        word.reserveCapacity(kept.utf8.count)
-        for character in kept {
-            if character.isLetter || character.isNumber || character == "_" || character == "@" || character == "."
-                || character == ":"
-            {
-                word.append(character)
-            } else {
-                word.append(" ")
-            }
-        }
-        let characters = Array(word)
-        // A `.` or `:` between digits is part of a number ("17.4", "10:30"); anywhere else it separates words.
-        var result = ""
-        result.reserveCapacity(characters.count)
-        for (index, character) in characters.enumerated() {
-            if character == "." || character == ":" {
-                let afterDigit = index > 0 && characters[index - 1].isNumber
-                let beforeDigit = index + 1 < characters.count && characters[index + 1].isNumber
-                result.append(afterDigit && beforeDigit ? character : " ")
-            } else {
-                result.append(character)
-            }
-        }
-        return result.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        tokens(text).joined(separator: " ")
     }
 
     static func tokens(_ text: String?) -> [String] {
-        fold(text).split(separator: " ").map(String.init)
+        folded(text ?? "").tokens
+    }
+
+    static func folded(_ text: String) -> Folded {
+        // The folded scalars with the original scalar each came from.
+        var scalars: [Unicode.Scalar] = []
+        var sources: [String.Index] = []
+        let original = text.unicodeScalars
+        for index in original.indices {
+            let scalar = original[index]
+            if scalar.isASCII {
+                scalars.append(
+                    scalar.value >= 65 && scalar.value <= 90 ? Unicode.Scalar(UInt8(scalar.value + 32)) : scalar)
+                sources.append(index)
+            } else {
+                for part in folding(scalar) {
+                    scalars.append(part)
+                    sources.append(index)
+                }
+            }
+        }
+
+        var result = Folded()
+        var word = String.UnicodeScalarView()
+        var first: String.Index?
+        var last: String.Index?
+        func close() {
+            if let first, let last {
+                var end = original.index(after: last)
+                // The marks of the last letter belong to it.
+                while end < original.endIndex, isMark(original[end]) { end = original.index(after: end) }
+                result.tokens.append(String(word))
+                result.ranges.append(first..<end)
+            }
+            word = String.UnicodeScalarView()
+            first = nil
+            last = nil
+        }
+        for position in scalars.indices {
+            let scalar = scalars[position]
+            let kept: Bool
+            if scalar == "." || scalar == ":" {
+                kept =
+                    position > 0 && isDigit(scalars[position - 1]) && position + 1 < scalars.count
+                    && isDigit(scalars[position + 1])
+            } else {
+                kept = scalar == "@" || isWord(scalar)
+            }
+            if kept {
+                word.append(scalar)
+                if first == nil { first = sources[position] }
+                last = sources[position]
+            } else {
+                close()
+            }
+        }
+        close()
+        return result
+    }
+
+    /// One non-ASCII scalar as Python folds it: NFKD, no combining marks, `casefold`.
+    private static func folding(_ scalar: Unicode.Scalar) -> [Unicode.Scalar] {
+        switch scalar {
+        // These do not decompose into a base letter and a mark.
+        case "ł", "Ł": return ["l"]
+        case "đ", "Đ": return ["d"]
+        case "ø", "Ø": return ["o"]
+        default: break
+        }
+        var result: [Unicode.Scalar] = []
+        for part in String(scalar).decomposedStringWithCompatibilityMapping.unicodeScalars
+        where part.properties.canonicalCombiningClass == .notReordered {
+            if let digit = decimalDigit(part) {
+                result.append(digit)
+            } else if part == "ı" {
+                result.append(part)
+            } else {
+                // Lower, upper and lower case again is the case folding: "ẞ" → "ß" → "SS" → "ss", "ς" → "Σ" → "σ".
+                for lower in part.properties.lowercaseMapping.unicodeScalars {
+                    for upper in lower.properties.uppercaseMapping.unicodeScalars {
+                        result.append(contentsOf: upper.properties.lowercaseMapping.unicodeScalars)
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /// The ASCII digit of a decimal digit of any script, else `nil`.
+    private static func decimalDigit(_ scalar: Unicode.Scalar) -> Unicode.Scalar? {
+        guard scalar.properties.generalCategory == .decimalNumber, let value = scalar.properties.numericValue,
+            value >= 0, value <= 9
+        else { return nil }
+        return Unicode.Scalar(UInt8(48 + Int(value)))
+    }
+
+    private static func isDigit(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.generalCategory == .decimalNumber
+    }
+
+    static func isMark(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: true
+        default: false
+        }
+    }
+
+    /// Python's `\w`.
+    static func isWord(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber,
+            .letterNumber, .otherNumber:
+            true
+        default: scalar == "_"
+        }
     }
 
     // MARK: Names
@@ -65,28 +151,76 @@ enum ActionText {
 
     /// A name in another case (`Ola`/`Oli`, `Tomek`/`Tomka`, `Halina`/`Halinie`) shares a long prefix.
     static func nameTokenMatches(_ nameToken: String, _ textToken: String) -> Bool {
-        if nameToken == textToken { return true }
-        let name = Array(nameToken)
-        let text = Array(textToken)
-        let need = name.count <= 4 ? max(2, name.count - 1) : max(3, name.count - 2)
-        return text.count >= need && Array(text.prefix(need)) == Array(name.prefix(need))
+        nameToken == textToken || textToken.hasPrefix(nameStem(nameToken))
     }
 
-    /// Every content token of the name appears (in some case) among the transcript's tokens.
-    static func nameSupported(_ name: String, haystack: [String]) -> Bool {
+    private static func nameStem(_ token: String) -> String {
+        let count = token.count
+        return String(token.prefix(count <= 4 ? max(2, count - 1) : max(3, count - 2)))
+    }
+
+    /// Every content token of the name appears (in some case) among the words. A name is kept on this evidence; an
+    /// address and an assignee need `isForm`.
+    static func nameSupported(_ name: String, in words: Vocabulary) -> Bool {
         let parts = tokens(name).filter { !stopWords.contains($0) && !$0.allSatisfy(\.isNumber) }
         guard !parts.isEmpty else { return false }
-        return parts.allSatisfy { part in
-            haystack.contains { nameTokenMatches(part, $0) }
-        }
+        return parts.allSatisfy { words.contains($0) || words.containsPrefix(nameStem($0)) }
     }
 
-    /// Two person strings name the same person: some content token of one matches one of the other.
+    /// Two person strings name the same person: some content token of one matches one of the other. The scorer's
+    /// permissive rule ("Anna Nowak" matches "Anna Kowalska"): never a reason to fill an address.
     static func namesMatch(_ first: String, _ second: String) -> Bool {
         let left = tokens(first).filter { !stopWords.contains($0) }
         let right = tokens(second).filter { !stopWords.contains($0) }
         return left.contains { a in
             right.contains { b in nameTokenMatches(a, b) || nameTokenMatches(b, a) }
+        }
+    }
+
+    /// The words that identify a person, for an exact comparison of full names.
+    static func fullName(_ name: String) -> [String] {
+        tokens(name).filter { !stopWords.contains($0) }
+    }
+
+    /// `heard` is the name word `name` in some grammatical case, and not another name with the same beginning
+    /// (`Kowalska`/`Kowalski`, `Ada`/`Adam`, `Marta`/`Marek`).
+    static func isForm(_ heard: String, of name: String) -> Bool {
+        if heard == name { return true }
+        guard heard.first == name.first else { return false }
+        // Adjectival surnames: the ending tells a woman from a man.
+        for (ending, forms) in [("a", ["iej"]), ("i", ["iego", "iemu", "im"])] {
+            for stem in ["sk", "ck", "dzk"] where name.hasSuffix(stem + ending) {
+                return forms.contains { heard == name.dropLast() + $0 }
+            }
+        }
+        // "Agnieszka" → "Agnieszce", "Olga" → "Oldze", "Marta" → "Marcie", "Magda" → "Magdzie", "Barbara" → "Barbarze".
+        for (ending, changed) in [("ka", "ce"), ("ga", "dze"), ("ta", "cie"), ("da", "dzie"), ("ra", "rze")]
+        where name.hasSuffix(ending) && heard == name.dropLast(2) + changed {
+            return true
+        }
+        return NotesText.namesMatch(name, heard)
+    }
+
+    /// Distinct words that can be asked for a prefix without scanning them all.
+    struct Vocabulary: Sendable {
+        private let words: Set<String>
+        private let sorted: [String]
+
+        init(_ tokens: some Sequence<String>) {
+            words = Set(tokens)
+            sorted = words.sorted()
+        }
+
+        func contains(_ word: String) -> Bool { words.contains(word) }
+
+        func containsPrefix(_ prefix: String) -> Bool {
+            var low = 0
+            var high = sorted.count
+            while low < high {
+                let middle = (low + high) / 2
+                if sorted[middle] < prefix { low = middle + 1 } else { high = middle }
+            }
+            return low < sorted.count && sorted[low].hasPrefix(prefix)
         }
     }
 
@@ -169,41 +303,69 @@ enum ActionText {
         return nil
     }
 
-    private static func wordValue(_ token: String) -> Int? {
+    /// The value of one cardinal number word ("trzydzieści" is 30).
+    static func cardinal(_ token: String) -> Int? {
         for table in [plUnits, plTens, plHundreds, enUnits, enTens] {
             if let value = table[token] { return value }
         }
         return nil
     }
 
-    /// Every number written in words or digits in the text (`osiemnaście tysięcy czterysta` -> 18400).
+    /// Above this a `Double` no longer holds every whole number, so two different numbers could compare equal. A
+    /// larger one is never known, and a field that has one is refused.
+    private static let largestExact = 9_007_199_254_740_992.0
+
+    /// Digits of other scripts and typographic spaces as ASCII, and superscript or circled digits as plain ones
+    /// (but not after a letter: "m²" is a unit, not the number 2).
+    private static func numberText(_ text: String?) -> String {
+        var result = String.UnicodeScalarView()
+        for scalar in (text ?? "").unicodeScalars {
+            if scalar.isASCII {
+                result.append(scalar)
+            } else if let digit = decimalDigit(scalar) {
+                result.append(digit)
+            } else if scalar.properties.generalCategory == .otherNumber,
+                !(result.last?.properties.isAlphabetic ?? false)
+            {
+                result.append(contentsOf: String(scalar).decomposedStringWithCompatibilityMapping.unicodeScalars)
+            } else {
+                result.append(scalar.properties.isWhitespace ? " " : scalar)
+            }
+        }
+        return String(result)
+    }
+
+    /// Every number written in words or digits in the text (`osiemnaście tysięcy czterysta` -> 18400). The arithmetic
+    /// is in `Double`, so a repeated "hundred" grows past `largestExact` and is left out instead of trapping.
     static func spokenNumbers(_ text: String?) -> Set<Double> {
         var found: Set<Double> = []
-        let raw = (text ?? "").replacingOccurrences(of: "\u{a0}", with: " ")
+        func add(_ value: Double) {
+            if value <= largestExact { found.insert(value) }
+        }
+        let raw = numberText(text)
         let pattern = "\\d+(?:[ ,.]\\d{3})+(?!\\d)|\\d+(?:[.,]\\d+)?"
         for match in ActionRegex.allMatches(pattern, in: raw) {
             guard let scalar = match.first ?? nil else { continue }
             if ActionRegex.fullMatch("\\d+(?:[ ,.]\\d{3})+", scalar) != nil {
-                let digits = scalar.filter(\.isNumber)
-                if let value = Double(digits) { found.insert(value) }
+                if let value = Double(scalar.filter(\.isNumber)) { add(value) }
             }
-            if let value = Double(scalar.replacingOccurrences(of: ",", with: ".")) { found.insert(value) }
-            for part in scalar.split(whereSeparator: { " ,.".contains($0) }) where part.allSatisfy(\.isNumber) {
-                if let value = Double(part) { found.insert(value) }
+            if let value = Double(scalar.replacingOccurrences(of: ",", with: ".")) { add(value) }
+            for part in scalar.split(whereSeparator: { " ,.".contains($0) }) {
+                if let value = Double(part) { add(value) }
             }
         }
 
         let words = tokens(raw)
         var index = 0
         while index < words.count {
-            var total = 0
-            var current = 0
+            var total = 0.0
+            var current = 0.0
             var used = false
             var cursor = index
             while cursor < words.count {
                 let word = words[cursor]
-                if let value = wordValue(word) {
-                    current += value
+                if let value = cardinal(word) {
+                    current += Double(value)
                     used = true
                 } else if plThousand.contains(word) || word == "thousand" {
                     total += max(current, 1) * 1000
@@ -214,38 +376,40 @@ enum ActionText {
                 } else if word == "and", used {
                     // A filler inside a number ("one hundred and five").
                 } else if word == "point" || word == "przecinek", used, cursor + 1 < words.count,
-                    wordValue(words[cursor + 1]) != nil
+                    cardinal(words[cursor + 1]) != nil
                 {
                     var decimals = ""
                     var scan = cursor + 1
-                    while scan < words.count, let value = wordValue(words[scan]), value < 10 {
+                    while scan < words.count, let value = cardinal(words[scan]), value < 10 {
                         decimals += String(value)
                         scan += 1
                     }
-                    if !decimals.isEmpty, let value = Double("\(total + current).\(decimals)") {
-                        found.insert(value)
+                    if !decimals.isEmpty, total + current <= largestExact,
+                        let value = Double("\(Int(total + current)).\(decimals)")
+                    {
+                        add(value)
                     }
-                    cursor = scan - 1
+                    cursor = max(scan - 1, cursor)
                 } else {
                     break
                 }
                 cursor += 1
             }
             if used {
-                found.insert(Double(total + current))
+                add(total + current)
                 // Every prefix value too, so "dwadzieścia procent" and "czterdzieści pięć" both count.
-                var prefix = 0
+                var prefix = 0.0
                 for word in words[index..<cursor] {
-                    if let value = wordValue(word) {
-                        prefix += value
-                        found.insert(Double(prefix))
+                    if let value = cardinal(word) {
+                        prefix += Double(value)
+                        add(prefix)
                     }
                 }
                 index = cursor
             } else {
                 let first = Array(words[index..<min(index + 2, words.count)])
                 if let value = ordinalValue(first) ?? ordinalValue([words[index]]) {
-                    found.insert(Double(value))
+                    add(Double(value))
                 }
                 index += 1
             }
@@ -256,58 +420,580 @@ enum ActionText {
     /// Numbers written with digits in a model's field, as doubles (`18 400` -> 18400, `17.4` -> 17.4).
     static func digitNumbers(_ text: String?) -> [Double] {
         var result: [Double] = []
-        let raw = (text ?? "").replacingOccurrences(of: "\u{a0}", with: " ")
-        for match in ActionRegex.allMatches("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)", in: raw) {
-            guard match.count > 2, let hourText = match[1], let hour = Int(hourText), let minute = match[2] else {
-                continue
-            }
-            result.append(Double(hour))
-            if minute != "00", let minuteValue = Int(minute) { result.append(Double(minuteValue)) }
+        let raw = numberText(text)
+        let clock = "(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)"
+        for match in ActionRegex.allMatches(clock, in: raw) {
+            guard match.count > 2, let hour = match[1].flatMap(Double.init), let minute = match[2].flatMap(Double.init)
+            else { continue }
+            result.append(hour)
+            if minute != 0 { result.append(minute) }
         }
-        let withoutClock = raw.replacingOccurrences(
-            of: "(?<!\\d)\\d{1,2}:\\d{2}(?!\\d)", with: " ", options: .regularExpression)
+        let withoutClock = ActionRegex.replacing(clock, in: raw, with: " ")
         for match in ActionRegex.allMatches("\\d{1,3}(?:[ ,]\\d{3})+(?!\\d)|\\d+(?:[.,]\\d+)?", in: withoutClock) {
             guard let scalar = match.first ?? nil else { continue }
-            if ActionRegex.fullMatch("\\d{1,3}(?:[ ,]\\d{3})+", scalar) != nil {
-                let digits = scalar.filter { $0.isNumber }
-                if let value = Double(digits) { result.append(value) }
-            } else if let value = Double(scalar.replacingOccurrences(of: ",", with: ".")) {
-                result.append(value)
-            }
+            let isGrouped = ActionRegex.fullMatch("\\d{1,3}(?:[ ,]\\d{3})+", scalar) != nil
+            let plain = isGrouped ? scalar.filter(\.isNumber) : scalar.replacingOccurrences(of: ",", with: ".")
+            // What does not read as an exact number is still a number: infinity is never among the said ones.
+            let value = Double(plain) ?? .infinity
+            result.append(value <= largestExact ? value : .infinity)
         }
         return result
     }
+
+    /// "ten" and "one" are numbers only in an English meeting; in a Polish one they are "this" and "they".
+    private static let pronouns: Set<String> = ["ten", "one"]
+    /// Words for a number that mostly mean something else in an English text ("a second", "Stu").
+    private static let englishOtherMeanings: Set<String> = ["second", "sto", "stu"]
+    private static let magnitudes: [String: Double] = [
+        "tys": 1e3, "k": 1e3, "tysiac": 1e3, "tysiace": 1e3, "tysiecy": 1e3, "tysiaca": 1e3, "thousand": 1e3,
+        "mln": 1e6, "milion": 1e6, "miliony": 1e6, "milionow": 1e6, "miliona": 1e6, "million": 1e6, "mld": 1e9,
+        "miliard": 1e9, "miliardy": 1e9, "miliardow": 1e9, "miliarda": 1e9, "billion": 1e9,
+    ]
+
+    /// The numbers one utterance says, in every reading a field may use them in.
+    static func saidNumbers(_ text: String, isEnglish: Bool) -> Set<Double> {
+        let words = tokens(text).map { !isEnglish && pronouns.contains($0) ? "_" : $0 }
+        var result = spokenNumbers(
+            isEnglish ? text : ActionRegex.replacing("(?i)\\b(?:ten|one)\\b", in: text, with: "_"))
+        result.formUnion(wordNumbers(words, skipOne: false))
+        result.formUnion(NotesNumberForms.spokenHours(words).map(Double.init))
+        return result.filter { $0 <= largestExact }
+    }
+
+    /// The numbers a model's field claims, in digits and in words (spec rule 5).
+    static func claimedNumbers(_ text: String, isEnglish: Bool) -> [Double] {
+        let ignored = isEnglish ? englishOtherMeanings : pronouns.union(["second"])
+        let words = tokens(text).map { ignored.contains($0) ? "_" : $0 }
+        return digitNumbers(text) + wordNumbers(words, skipOne: true)
+    }
+
+    /// Numbers in words (`NotesNumberForms`), and a number in digits with its magnitude word ("28 tysięcy"). The
+    /// digits themselves are read by `digitNumbers`; they never reach `NotesNumberForms`, whose product is unchecked.
+    private static func wordNumbers(_ words: [String], skipOne: Bool) -> [Double] {
+        var result: [Double] = []
+        var masked: [String] = []
+        for (index, word) in words.enumerated() {
+            let previous = index > 0 ? words[index - 1] : ""
+            if word.contains(where: \.isNumber) {
+                masked.append("_")
+            } else if let magnitude = magnitudes[word], previous.allSatisfy({ $0.isNumber || $0 == "." }),
+                let digits = Double(previous)
+            {
+                result.append(digits * magnitude)
+                masked.append("_")
+            } else {
+                // `NotesNumberForms` does not know this magnitude, so the word itself must have been said.
+                if magnitudes[word] == 1e9 { result.append(1e9) }
+                masked.append(word)
+            }
+        }
+        return result + NotesNumberForms.spokenValues(masked, skipOne: skipOne).map(Double.init)
+    }
 }
 
-/// Regular expressions over `String`, built on demand. The patterns are constants; a pattern that does not compile
-/// (never in the tables below) reads as no match rather than trapping, because plugin code never traps.
+/// Finds email addresses and links in a text a model wrote, however they are written, and takes them out (spec
+/// "Detection guard" rule 3, D1 and V5): literal, with spaces or brackets around the sign, percent or HTML encoded,
+/// spoken ("ola małpa firma kropka pl"), spelled letter by letter, with hidden or lookalike characters.
+///
+/// It errs on the side of taking out too much: a removed word is typed back on the card, a leaked address is not
+/// taken back. What it cannot see: an address with neither its sign nor its dot ("ola firma pl").
+enum ActionContacts {
+    struct Scrubbed: Equatable, Sendable {
+        var text: String
+        var addresses = 0
+        var links = 0
+    }
+
+    /// The text without any address, and without any link that is not, whole and letter for letter, one of `links`
+    /// (`canonical` forms).
+    static func scrubbed(_ text: String, keeping links: Set<String> = []) -> Scrubbed {
+        var result = Scrubbed(text: text)
+        // Removing one can bring the pieces of another together, so the text is read again until nothing is found.
+        for _ in 0..<8 {
+            let reading = Reading(result.text)
+            var found = reading.addresses()
+            if found.isEmpty {
+                found = reading.links().filter { !links.contains(canonical($0.text)) }.map(\.range)
+                if found.isEmpty { return result }
+                result.links += found.count
+            } else {
+                result.addresses += found.count
+            }
+            result.text = reading.removing(found)
+        }
+        result.text = ""
+        return result
+    }
+
+    /// Any address or link at all, the user's own included: a person's name or a source phrase holds neither.
+    static func isPresent(in text: String) -> Bool {
+        let reading = Reading(text)
+        return !reading.addresses().isEmpty || !reading.links().isEmpty
+    }
+
+    /// The web links a transcript line says literally, as written there. One that carries an address is not a link.
+    static func webLinks(in text: String) -> [String] {
+        let reading = Reading(text)
+        let rest = reading.addresses().isEmpty ? reading : Reading(reading.removing(reading.addresses()))
+        return rest.links().compactMap { link in
+            guard !link.isSpoken else { return nil }
+            let lower = link.text.lowercased()
+            let hasOtherScheme = lower.contains(":") && !lower.hasPrefix("http://") && !lower.hasPrefix("https://")
+            // "firma.pl:8080/x" has a colon and no scheme.
+            if hasOtherScheme, lower.contains("://") || !lower.prefix(while: { $0 != ":" }).contains(".") { return nil }
+            return link.text
+        }
+    }
+
+    /// The form two links are compared in: the scheme and the host ignore case, everything after them does not.
+    static func canonical(_ link: String) -> String {
+        let scheme = link.range(of: "://").map { link[..<$0.upperBound] } ?? ""
+        let rest = link.dropFirst(scheme.count)
+        let host = rest.prefix { !"/?#\\".contains($0) }
+        return scheme.lowercased() + host.lowercased() + rest.dropFirst(host.count)
+    }
+
+    // MARK: Words
+
+    /// The top-level domains a spoken or spaced-out domain may end with. A literal `name.xx` needs no list.
+    private static let spokenDomains: Set<String> = [
+        "pl", "com", "org", "net", "eu", "io", "de", "uk", "co", "ai", "dev", "info", "app", "gov", "edu", "biz", "cz",
+        "sk", "fr", "es", "it", "us", "ua", "ch", "at", "nl", "be", "se", "no", "example", "online", "cloud", "shop",
+        "store", "tech", "xyz", "site",
+    ]
+    /// The ones that end an address even when nobody said the dot.
+    private static let bareDomains: Set<String> = ["pl", "com", "org", "net", "eu", "io"]
+    /// After a bare "at" only these: "at the net" is ordinary English.
+    private static let certainDomains: Set<String> = ["pl", "com"]
+    /// Longer endings written with a capital after a missing space would be one ("firma.Online").
+    private static let longDomains: Set<String> = [
+        "com", "org", "net", "info", "app", "dev", "gov", "edu", "biz", "example", "online", "cloud", "shop", "store",
+        "tech", "xyz", "site", "page", "link", "click", "live", "email", "zip", "mov",
+    ]
+    /// File names and products that look like a domain and are not one (none of these is a top-level domain).
+    private static let fileEndings: Set<String> = [
+        "js", "ts", "jsx", "tsx", "css", "htm", "html", "sql", "swift", "log", "pdf", "doc", "docx", "xls", "xlsx",
+        "ppt", "pptx", "csv", "txt", "json", "xml", "yml", "yaml", "png", "jpg", "jpeg", "gif",
+    ]
+    /// Letters of other scripts drawn like Latin ones, for recognising "at" and "dot" only.
+    private static let lookalikes: [Character: Character] = [
+        "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "т": "t", "к": "k", "м": "m", "ԁ": "d",
+        "ο": "o", "α": "a", "τ": "t", "ı": "i", "і": "i", "ј": "j", "ѕ": "s", "ρ": "p", "κ": "k",
+    ]
+
+    /// `name.ending` in literal text is a domain, not a file, an abbreviation or a missing space after a full stop.
+    private static func isDomain(_ labels: [Substring], hasPath: Bool) -> Bool {
+        guard let last = labels.last, labels.count > 1 else { return false }
+        if last.allSatisfy(\.isNumber) {
+            return labels.count == 4 && labels.allSatisfy { Int($0).map { $0 < 256 } ?? false }
+        }
+        guard last.count > 1, last.contains(where: \.isLetter) else { return false }
+        if hasPath { return true }
+        let ending = last.lowercased()
+        if fileEndings.contains(ending) { return false }
+        if labels.count == 2, labels[0].lowercased() == "m", ending == "in" { return false }
+        let isNextSentence =
+            last.first?.isUppercase == true && last.dropFirst().first?.isLowercase == true
+            && labels[labels.count - 2].last?.isLowercase == true
+        return !isNextSentence || longDomains.contains(ending)
+    }
+
+    // MARK: Reading
+
+    private struct Link {
+        var text: String
+        var range: Range<Int>
+        var isSpoken = false
+    }
+
+    /// One text prepared for the search: hidden characters left out, lookalike signs as ASCII, encoded signs
+    /// decoded, each with its place in the original.
+    private struct Reading {
+        private enum Kind: Equatable {
+            case word(String)
+            case at
+            case dot
+        }
+        private struct Token {
+            var kind: Kind
+            var start: Int
+            var end: Int
+            /// Brackets stand right around it: "(at)", "[.]", "{ dot }".
+            var isBracketed = false
+        }
+
+        private let original: [Unicode.Scalar]
+        private let scalars: [Unicode.Scalar]
+        /// The original scalars each scalar stands for.
+        private let sources: [Range<Int>]
+        private let tokens: [Token]
+
+        init(_ text: String) {
+            original = Array(text.unicodeScalars)
+            var scalars: [Unicode.Scalar] = []
+            var sources: [Range<Int>] = []
+            var index = 0
+            while index < original.count {
+                let scalar = original[index]
+                if scalar == "%" || scalar == "&", let (sign, length) = Self.encodedSign(original, at: index) {
+                    scalars.append(sign)
+                    sources.append(index..<index + length)
+                    index += length
+                    continue
+                }
+                if scalar.isASCII {
+                    scalars.append(scalar)
+                    sources.append(index..<index + 1)
+                } else if !(scalar.properties.isDefaultIgnorableCodePoint
+                    || scalar.properties.generalCategory == .format)
+                {
+                    for part in String(scalar).precomposedStringWithCompatibilityMapping.unicodeScalars {
+                        scalars.append(Self.sign(part))
+                        sources.append(index..<index + 1)
+                    }
+                }
+                index += 1
+            }
+            self.scalars = scalars
+            self.sources = sources
+            tokens = Self.tokens(scalars)
+        }
+
+        private static let encodedSigns: [(String, Unicode.Scalar)] = [
+            ("%40", "@"), ("&#64;", "@"), ("&#064;", "@"), ("&#x40;", "@"), ("&commat;", "@"), ("%2e", "."),
+            ("&#46;", "."), ("&#046;", "."), ("&#x2e;", "."), ("&period;", "."),
+        ]
+
+        private static func encodedSign(_ text: [Unicode.Scalar], at index: Int) -> (Unicode.Scalar, Int)? {
+            for (code, sign) in encodedSigns {
+                let length = code.unicodeScalars.count
+                guard index + length <= text.count else { continue }
+                let same = zip(text[index..<index + length], code.unicodeScalars).allSatisfy {
+                    $0.properties.lowercaseMapping == String($1)
+                }
+                if same { return (sign, length) }
+            }
+            return nil
+        }
+
+        private static func sign(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
+            switch scalar.value {
+            case 0x3002, 0x00B7, 0x2027, 0x2219, 0x22C5, 0x06D4, 0xA4F8, 0x2022: "."
+            case 0x2236, 0xA789, 0x02D0: ":"
+            case 0x2215, 0x2044, 0x29F8, 0x2571: "/"
+            default: scalar
+            }
+        }
+
+        private static func isWordPart(_ scalar: Unicode.Scalar) -> Bool {
+            scalar != "_" && (ActionText.isWord(scalar) || ActionText.isMark(scalar))
+        }
+
+        private static func tokens(_ scalars: [Unicode.Scalar]) -> [Token] {
+            var result: [Token] = []
+            var index = 0
+            while index < scalars.count {
+                let start = index
+                if isWordPart(scalars[index]) {
+                    while index < scalars.count, isWordPart(scalars[index]) { index += 1 }
+                    let folded = ActionText.fold(String(String.UnicodeScalarView(scalars[start..<index])))
+                    let word = String(folded.map { lookalikes[$0] ?? $0 })
+                    result.append(Token(kind: .word(word), start: start, end: index))
+                    continue
+                }
+                index += 1
+                if scalars[start] == "@" { result.append(Token(kind: .at, start: start, end: index)) }
+                if scalars[start] == "." { result.append(Token(kind: .dot, start: start, end: index)) }
+            }
+            for position in result.indices {
+                var before = result[position].start - 1
+                while before >= 0, scalars[before] == " " { before -= 1 }
+                var after = result[position].end
+                while after < scalars.count, scalars[after] == " " { after += 1 }
+                result[position].isBracketed =
+                    before >= 0 && after < scalars.count && "([{<".unicodeScalars.contains(scalars[before])
+                    && ")]}>".unicodeScalars.contains(scalars[after])
+            }
+            return result
+        }
+
+        // MARK: Tokens
+
+        private func word(_ index: Int) -> String? {
+            guard tokens.indices.contains(index), case .word(let word) = tokens[index].kind else { return nil }
+            return word
+        }
+
+        private func isLetter(_ index: Int) -> Bool { word(index)?.count == 1 }
+
+        private func isSpaced(_ index: Int) -> Bool {
+            index < 0 || index >= scalars.count || scalars[index].properties.isWhitespace
+        }
+
+        /// A dot said as a word or bracketed, or a full stop with no space at either side.
+        private func isDot(_ index: Int) -> Bool {
+            guard tokens.indices.contains(index) else { return false }
+            let token = tokens[index]
+            switch token.kind {
+            case .dot: return token.isBracketed || !(isSpaced(token.start - 1) || isSpaced(token.end))
+            case .word(let word): return word == "dot" || word.hasPrefix("kropk")
+            case .at: return false
+            }
+        }
+
+        /// The words from `index` that spell a domain ending of `known`, letter by letter or whole: the index after it.
+        private func ending(at index: Int, in known: Set<String>) -> Int? {
+            guard let first = word(index) else { return nil }
+            if known.contains(first) { return index + 1 }
+            var letters = ""
+            var next = index
+            while let letter = word(next), letter.count == 1, letters.count < 7 {
+                letters += letter
+                next += 1
+                if letters.count > 1, known.contains(letters), !isLetter(next) { return next }
+            }
+            return nil
+        }
+
+        // MARK: Addresses
+
+        /// The places of every address, in original scalars.
+        func addresses() -> [Range<Int>] {
+            var found: [Range<Int>] = []
+            // The sign with something at both sides and no space: whatever is written there is an address.
+            var chunk = 0
+            while chunk < scalars.count {
+                var end = chunk
+                while end < scalars.count, !scalars[end].properties.isWhitespace { end += 1 }
+                if let sign = scalars[chunk..<end].firstIndex(of: "@"),
+                    scalars[chunk..<sign].contains(where: Self.isWordPart),
+                    scalars[sign..<end].contains(where: Self.isWordPart)
+                {
+                    found.append(place(chunk..<end))
+                }
+                chunk = end + 1
+            }
+            for index in tokens.indices {
+                guard let isCertain = atSign(index), let end = domainEnd(after: index, isCertain: isCertain) else {
+                    continue
+                }
+                let start = isCertain ? localStart(before: index) : index
+                found.append(place(tokens[start].start..<tokens[end - 1].end))
+            }
+            return found
+        }
+
+        /// `true` for the sign, "małpa" and a bracketed "at"; `false` for a bare "at", which is mostly a preposition.
+        private func atSign(_ index: Int) -> Bool? {
+            switch tokens[index].kind {
+            case .at: return true
+            case .dot: return nil
+            case .word(let word):
+                if word.hasPrefix("malp"), word.count <= 7 { return true }
+                if tokens[index].isBracketed, ["at", "a", "et"].contains(word) { return true }
+                return ["at", "et"].contains(word) ? false : nil
+            }
+        }
+
+        /// The end of the domain that follows an "at": its words, a dot, and what comes after the dot.
+        private func domainEnd(after at: Int, isCertain: Bool) -> Int? {
+            var next = at + 1
+            var words = 0
+            while next < tokens.count {
+                if words > 0, words <= (isCertain ? 4 : 2),
+                    let end = ending(at: next, in: isCertain ? bareDomains : certainDomains)
+                {
+                    return end
+                }
+                if words > 0, isDot(next) || (isCertain && tokens[next].kind == .dot) {
+                    let isLiteral = tokens[next].kind == .dot
+                    if let end = ending(at: next + 1, in: spokenDomains) { return chain(from: end) }
+                    let isLoose = isLiteral && !isDot(next)
+                    guard !isLoose, isCertain || !isLiteral, let last = word(next + 1),
+                        last.contains(where: \.isLetter)
+                    else { return nil }
+                    return chain(from: isLetter(next + 1) ? lettersEnd(next + 1) : next + 2)
+                }
+                guard word(next) != nil else { return nil }
+                words += 1
+                let isSpelled = (at + 1...next).allSatisfy(isLetter)
+                if words > (isCertain ? 12 : (isSpelled ? 12 : 3)) { return nil }
+                next += 1
+            }
+            return nil
+        }
+
+        private func lettersEnd(_ start: Int) -> Int {
+            var end = start
+            while isLetter(end), end - start < 7 { end += 1 }
+            return end
+        }
+
+        /// Further ".pl" after the first ending ("com kropka pl").
+        private func chain(from end: Int) -> Int {
+            var end = end
+            while isDot(end), word(end + 1) != nil { end = isLetter(end + 1) ? lettersEnd(end + 1) : end + 2 }
+            return end
+        }
+
+        /// The first word of "jan kropka nowak małpa …" or of a name spelled in letters.
+        private func localStart(before at: Int) -> Int {
+            let connectors: Set<String> = ["myslnik", "podkreslnik", "podkreslenie", "minus", "dash", "underscore"]
+            var start = at
+            if word(at - 1) != nil { start = at - 1 }
+            while start > 0, start < at {
+                if isLetter(start), isLetter(start - 1) {
+                    start -= 1
+                } else if start > 1, word(start - 2) != nil,
+                    isDot(start - 1) || word(start - 1).map(connectors.contains) == true
+                {
+                    start -= 2
+                } else {
+                    break
+                }
+            }
+            return start
+        }
+
+        // MARK: Links
+
+        private static let label = "[\\p{L}\\p{N}\\p{M}_\\-]++"
+        private static let literalLink =
+            "(?i)[a-z][a-z0-9+.\\-]{0,20}://\\S*"
+            + "|(?<![\\p{L}\\p{N}])(?:mailto|tel|sms|callto|skype|facetime|webcal|javascript|file|zoommtg|msteams):\\S+"
+            + "|(?<![\\p{L}\\p{N}])www\\.\\S+"
+        private static let literalDomain =
+            "(?<![\\p{L}\\p{N}\\p{M}_.\\-])(\(label)(?:\\.\(label))++)(:\\d{1,5})?([/?#\\\\]\\S*)?"
+
+        func links() -> [Link] {
+            var found: [Link] = []
+            let text = String(String.UnicodeScalarView(scalars))
+            // UTF-16 offsets of the matches to scalars.
+            var offsets: [Int] = []
+            for (index, scalar) in scalars.enumerated() {
+                offsets.append(index)
+                if scalar.value > 0xFFFF { offsets.append(index) }
+            }
+            offsets.append(scalars.count)
+            var covered = 0
+            func add(_ range: NSRange) {
+                let start = offsets[range.location]
+                let end = trimmed(start..<offsets[range.location + range.length])
+                guard start >= covered, end > start else { return }
+                covered = end
+                let origin = place(start..<end)
+                found.append(Link(text: String(String.UnicodeScalarView(original[origin])), range: origin))
+            }
+            var matches = ActionRegex.ranges(Self.literalLink, in: text).map(\.range)
+            for match in ActionRegex.ranges(Self.literalDomain, in: text) {
+                let labels = (text as NSString).substring(with: match.range(at: 1)).split(separator: ".")
+                let hasPath = match.range(at: 2).length > 0 || match.range(at: 3).length > 1
+                if isDomain(labels, hasPath: hasPath) { matches.append(match.range) }
+            }
+            for range in matches.sorted(by: { ($0.location, -$0.length) < ($1.location, -$1.length) }) { add(range) }
+
+            for index in tokens.indices where word(index) != nil {
+                let dot = index + 1
+                guard tokens.indices.contains(dot) else { break }
+                // A dot that is not simply written: said, bracketed, or with a space before it.
+                let token = tokens[dot]
+                let isSpoken = token.kind == .dot ? token.isBracketed || isSpaced(token.start - 1) : isDot(dot)
+                guard isSpoken, let end = ending(at: dot + 1, in: spokenDomains) else { continue }
+                var start = index
+                while start > 1, isDot(start - 1), word(start - 2) != nil { start -= 2 }
+                while isLetter(start), isLetter(start - 1) { start -= 1 }
+                let range = place(tokens[start].start..<tokens[chain(from: end) - 1].end)
+                found.append(Link(text: "", range: range, isSpoken: true))
+            }
+            return found
+        }
+
+        /// Without the punctuation of the sentence around it; a closing bracket stays when the link opened it.
+        private func trimmed(_ range: Range<Int>) -> Int {
+            var end = range.upperBound
+            let opened = scalars[range].contains("(")
+            while end > range.lowerBound {
+                let last = scalars[end - 1]
+                guard ".,;:!?]}>\"'”’»…*_".unicodeScalars.contains(last) || (last == ")" && !opened) else { break }
+                end -= 1
+            }
+            return end
+        }
+
+        // MARK: Places
+
+        private func place(_ range: Range<Int>) -> Range<Int> {
+            sources[range.lowerBound].lowerBound..<sources[range.upperBound - 1].upperBound
+        }
+
+        /// The original text without these places, each replaced by a space so that its neighbours do not join.
+        func removing(_ places: [Range<Int>]) -> String {
+            var isRemoved = [Bool](repeating: false, count: original.count)
+            for place in places {
+                for index in place { isRemoved[index] = true }
+            }
+            var result = String.UnicodeScalarView()
+            for (index, scalar) in original.enumerated() {
+                if isRemoved[index] {
+                    if result.last != " " { result.append(" ") }
+                } else if scalar != " " || result.last != " " {
+                    result.append(scalar)
+                }
+            }
+            return String(result).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+}
+
+/// Regular expressions over `String`. The patterns are constants, compiled once; a pattern that does not compile
+/// (never in the tables of these files) reads as no match rather than trapping, because plugin code never traps.
 enum ActionRegex {
+    private static let compiled = Mutex<[String: NSRegularExpression]>([:])
+
+    private static func regex(_ pattern: String) -> NSRegularExpression? {
+        compiled.withLock { cache in
+            if let known = cache[pattern] { return known }
+            let regex = try? NSRegularExpression(pattern: pattern)
+            cache[pattern] = regex
+            return regex
+        }
+    }
+
     static func contains(_ pattern: String, in text: String) -> Bool {
-        firstMatch(pattern, in: text) != nil
+        regex(pattern)?.firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
     }
 
     static func firstMatch(_ pattern: String, in text: String) -> [String?]? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        guard let match = regex.firstMatch(in: text, options: [], range: range) else { return nil }
-        return groups(match, in: text)
+        let source = text as NSString
+        return regex(pattern)?.firstMatch(in: text, range: NSRange(location: 0, length: source.length))
+            .map { groups($0, in: source) }
     }
 
     static func allMatches(_ pattern: String, in text: String) -> [[String?]] {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
-        let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return regex.matches(in: text, options: [], range: range).map { groups($0, in: text) }
+        let source = text as NSString
+        return ranges(pattern, in: text).map { groups($0, in: source) }
     }
 
+    /// The matches with their UTF-16 ranges.
+    static func ranges(_ pattern: String, in text: String) -> [NSTextCheckingResult] {
+        regex(pattern)?.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)) ?? []
+    }
+
+    /// The whole text matches, to its very end (`$` would accept a trailing line break).
     static func fullMatch(_ pattern: String, _ text: String) -> [String?]? {
-        firstMatch("^(?:\(pattern))$", in: text)
+        firstMatch("\\A(?:\(pattern))\\z", in: text)
     }
 
-    private static func groups(_ match: NSTextCheckingResult, in text: String) -> [String?] {
+    static func replacing(_ pattern: String, in text: String, with template: String) -> String {
+        regex(pattern)?.stringByReplacingMatches(
+            in: text, range: NSRange(location: 0, length: text.utf16.count), withTemplate: template) ?? text
+    }
+
+    /// Cut by UTF-16 offsets, so a capture that ends inside a grapheme (a digit with a combining mark) is not lost.
+    private static func groups(_ match: NSTextCheckingResult, in text: NSString) -> [String?] {
         (0..<match.numberOfRanges).map { index in
             let range = match.range(at: index)
-            guard range.location != NSNotFound, let swiftRange = Range(range, in: text) else { return nil }
-            return String(text[swiftRange])
+            return range.location == NSNotFound ? nil : text.substring(with: range)
         }
     }
 }
