@@ -12,8 +12,10 @@ import LintelKit
 ///   dropped. The quote that is kept is the transcript's own text, and the speaker is that line's, never the model's
 ///   claim.
 /// - persons must be named in the transcript, in any grammatical case. An address comes only from the meeting's invite
-///   (D1): the one guest whose full name is the person's, said in the meeting as one name. The model's own addresses
-///   are never used, and no text field keeps one, however it is written (`ActionContacts`).
+///   (D1): the one guest whose full name is the person's, said in the meeting as one name; or the one guest with that
+///   first name, when only the first name was said and nobody else in the meeting has it (owner's decision of
+///   2026-12-13). The model's own addresses are never used, and no text field keeps one, however it is written
+///   (`ActionContacts`).
 /// - the assignee is the line's speaker, unless the quote itself gives the task to somebody (`ActionAssignment`).
 /// - a link is kept only when it is, whole and character for character, a link of one line whose resolved speaker is the
 ///   user (V5). It is never shortened or rewritten.
@@ -634,7 +636,7 @@ struct ActionGuard: Sendable {
     private func person(named name: String) -> ActionPerson {
         let words = ActionText.fullName(name)
         return ActionPerson(
-            name: name, address: material.guestAddresses[words.sorted()],
+            name: name, address: material.guestAddresses[words.sorted()] ?? material.address(ofFirstName: words),
             speakerID: Self.onlyMatch(words, in: material.namedSpeakers) { $0.label }?.id)
     }
 
@@ -797,6 +799,27 @@ extension ActionGuard {
             var speaker: Speaker?
             /// Tells voices apart; a line without a speaker is its own.
             var voice: String
+
+            func isCapitalised(_ word: Int) -> Bool {
+                text.unicodeScalars[folded.ranges[word]].first?.properties.isUppercase == true
+            }
+
+            /// The word at `index` is written as one name with the word beside it: with a capital letter and only a
+            /// space or a hyphen between them. The first word of a sentence has its capital letter from that.
+            func isPartOfName(_ index: Int, beside word: Int) -> Bool {
+                let ranges = folded.ranges
+                guard ranges.indices.contains(index), isCapitalised(index), folded.tokens[index] != "i" else {
+                    return false
+                }
+                let scalars = text.unicodeScalars
+                let (left, right) = (min(index, word), max(index, word))
+                let gap = scalars[ranges[left].upperBound..<ranges[right].lowerBound]
+                guard gap.allSatisfy({ $0.properties.isWhitespace && $0 != "\n" || $0 == "-" }) else { return false }
+                if index > word || gap.contains("-") { return true }
+                let before = scalars[
+                    (index > 0 ? ranges[index - 1].upperBound : text.startIndex)..<ranges[index].lowerBound]
+                return index > 0 && !before.contains { ".!?…\n:".unicodeScalars.contains($0) }
+            }
         }
 
         let lines: [Line]
@@ -811,6 +834,8 @@ extension ActionGuard {
         let namedSpeakers: [Speaker]
         /// The address of a guest by the sorted words of the full name.
         let guestAddresses: [[String]: String]
+        /// The guests who can be meant by their first name alone, with the address of each.
+        let firstNameAddresses: [(firstName: String, address: String)]
         private let wordIDs: [String: Int]
         private let occurrences: [[Place]]
 
@@ -867,6 +892,48 @@ extension ActionGuard {
             let spoken = SpokenNames(wordIDs: wordIDs, occurrences: occurrences, lines: lines, labels: labelWords)
             guestAddresses = Self.addresses(
                 of: meeting.inviteGuests, speakers: namedSpeakers.map { ActionText.fullName($0.label) }, spoken: spoken)
+            let speakerLabels = namedSpeakers.map(\.label) + labels.filter { !NotesGuard.isGenericLabel($0) }
+            firstNameAddresses = Self.firstNameAddresses(
+                of: meeting.inviteGuests, speakers: speakerLabels.map(ActionText.fullName), spoken: spoken)
+        }
+
+        /// The address of the one guest this first name, in any case, can mean.
+        func address(ofFirstName words: [String]) -> String? {
+            guard words.count == 1, let name = words.first else { return nil }
+            let possible = firstNameAddresses.filter { ActionText.isForm(name, of: $0.firstName) }
+            return possible.count == 1 ? possible.first?.address : nil
+        }
+
+        /// "Wyślę to Annie": the guests whose first name was said and is nobody else's, neither of another guest nor of
+        /// a speaker. A speaker labelled with the bare first name may be somebody else, so it is one.
+        private static func firstNameAddresses(
+            of guests: [Guest], speakers: [[String]], spoken: SpokenNames
+        ) -> [(firstName: String, address: String)] {
+            let names = guests.map { ActionText.fullName($0.name) }
+            var result: [(firstName: String, address: String)] = []
+            var seen: Set<[String]> = []
+            for (guest, words) in zip(guests, names) where words.count > 1 && seen.insert(words.sorted()).inserted {
+                let address = guest.address.trimmingCharacters(in: .whitespaces)
+                // "Kowalska, Anna".
+                let parts = guest.name.split(separator: ",", maxSplits: 1).map { ActionText.fullName(String($0)) }
+                guard isPlainAddress(address), let first = parts.count == 2 ? parts[1].first : words.first,
+                    // The same guest listed with two addresses.
+                    !zip(guests, names).contains(where: { other, name in
+                        name.sorted() == words.sorted()
+                            && other.address.trimmingCharacters(in: .whitespaces).lowercased() != address.lowercased()
+                    }),
+                    let heard = spoken.forms(ofFirstName: first, of: words), !heard.isEmpty
+                else { continue }
+                let others = (names + speakers).filter { $0.sorted() != words.sorted() }
+                let isShared = others.contains { name in
+                    name.contains { word in
+                        ActionText.isForm(first, of: word) || ActionText.isForm(word, of: first)
+                            || heard.contains { ActionText.isForm($0, of: word) }
+                    }
+                }
+                if !isShared { result.append((first, address)) }
+            }
+            return result
         }
 
         /// D1: the address of each guest who can be meant by exactly one full name that was said. Every way the name was
@@ -892,6 +959,10 @@ extension ActionGuard {
                 guard entries.count(where: { wanted.isSubset(of: $0.words) }) == 1 else { continue }
                 let heard = spoken.forms(of: entry.words)
                 guard !heard.isEmpty || spoken.isLabel(entry.words) else { continue }
+                // A guest listed as "Anna" is not the "Anna Nowak" who was spoken of.
+                if entry.words.count == 1, spoken.forms(ofFirstName: entry.words[0], of: entry.words) == nil {
+                    continue
+                }
                 let others = names.filter { $0.sorted() != entry.words.sorted() }
                 if heard.contains(where: { words in others.contains { ActionText.couldName(words, $0) } }) { continue }
                 result[entry.words.sorted()] = entry.address
@@ -992,6 +1063,27 @@ extension ActionGuard {
                 let words = ActionText.fullName(label.joined(separator: " "))
                 return words == name || words == name.reversed()
             }
+        }
+
+        /// The different ways this guest's first name was said, or `nil` when it was said at least once as somebody
+        /// else's: with another surname ("Annie Nowak") or as a part of a longer name ("Anna-Maria"). Only words with a
+        /// capital letter count, because some first names are ordinary words too ("Will").
+        func forms(ofFirstName first: String, of name: [String]) -> Set<String>? {
+            let surnames = name.filter { $0 != first }
+            var result: Set<String> = []
+            for form in first.first.flatMap({ byInitial[$0] }) ?? [] where ActionText.isForm(form, of: first) {
+                for place in wordIDs[form].map({ occurrences[$0] }) ?? [] {
+                    let line = lines[place.line]
+                    guard line.isCapitalised(place.position) else { continue }
+                    for neighbour in [place.position - 1, place.position + 1] {
+                        guard line.isPartOfName(neighbour, beside: place.position) else { continue }
+                        let word = line.folded.tokens[neighbour]
+                        if !surnames.contains(where: { ActionText.isForm(word, of: $0) }) { return nil }
+                    }
+                    result.insert(form)
+                }
+            }
+            return result
         }
 
         /// The different ways "Anna Kowalska" was said as one name: "Annie Kowalskiej", "Kowalska Anna".

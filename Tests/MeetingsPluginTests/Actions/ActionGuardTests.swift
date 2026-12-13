@@ -428,9 +428,10 @@ import Testing
         }
         #expect(address("Anna Kowalska") == "anna@firma.example")
         #expect(address("Tomek") == "tomek@firma.example")
-        // One guest is an Ola, but nobody said it is this one.
+        // A speaker is called Ola, and nobody said she is this guest.
         #expect(address("Ola") == nil)
-        #expect(address("Anna") == nil)
+        // The only Anna of the meeting, by her first name alone (owner's decision of 2026-12-13).
+        #expect(address("Anna") == "anna@firma.example")
     }
 
     /// An invite entry that is not one plain address fills nothing.

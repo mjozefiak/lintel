@@ -67,14 +67,14 @@ import Testing
         #expect(invited.to == [ActionPerson(name: "Anna Kowalska", address: "anna@firma.example")])
     }
 
-    @Test func aGuestIsMatchedOnTheFullNameOnly() throws {
+    @Test func anotherPersonsNameIsNotTheGuests() throws {
         // "Jan Nowak" was said; the only Nowak and the only Anna of the invite are other people.
         let jan = ActionGuard.Guest(name: "Anna Nowak", address: "inna@firma.example")
         #expect(try checked(proposal(to: [ActionPerson(name: "Jan Nowak")]), guests: [jan]).to.first?.address == nil)
         #expect(
             try checked(proposal(to: [ActionPerson(name: "Anna Kowalska")]), guests: [jan]).to.first?.address == nil)
-        // A first name is not a full name.
-        #expect(try checked(proposal(to: [ActionPerson(name: "Anna")]), guests: [anna]).to.first?.address == nil)
+        // Nor is "Anna" this Anna Nowak, when the one who was said is Anna Kowalska.
+        #expect(try checked(proposal(to: [ActionPerson(name: "Anna")]), guests: [jan]).to.first?.address == nil)
         // Both words were said, but never as one name.
         let mixed = ActionGuard.Guest(name: "Jan Kowalski", address: "jan@firma.example")
         #expect(
@@ -85,6 +85,83 @@ import Testing
         let twin = ActionGuard.Guest(name: "Anna Kowalska", address: "anna.kowalska2@firma.example")
         let result = try checked(proposal(to: [ActionPerson(name: "Anna Kowalska")]), guests: [anna, twin])
         #expect(result.to == [ActionPerson(name: "Anna Kowalska")])
+    }
+
+    /// Owner's decision of 2026-12-13: a first name alone, in any case, is the guest who is the only one with it among
+    /// the guests and the speakers. Otherwise there is no address.
+    @Test func aFirstNameIsTheOnlyGuestWhoHasIt() throws {
+        func address(
+            _ line: String, _ name: String = "Anna", guests: [ActionGuard.Guest], speaker: String? = nil,
+            label: String? = nil
+        ) throws -> String? {
+            var speakers = [
+                ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                ActionTestFixtures.speaker("ola", "Ola"),
+            ]
+            if let speaker { speakers.append(ActionTestFixtures.speaker("third", speaker)) }
+            var lines = [
+                ActionTestFixtures.utterance(1, "Marta", line), ActionTestFixtures.utterance(2, "Ola", "Dobrze."),
+            ]
+            if let label { lines.append(ActionGuard.Utterance(id: 3, speaker: label, text: "Tak.", channel: .system)) }
+            let checker = ActionGuard(
+                meeting: ActionGuard.Meeting(
+                    date: ActionTestFixtures.day(2026, 11, 18), speakers: speakers, utterances: lines,
+                    inviteGuests: guests))
+            let kept = try #require(
+                checker.check([
+                    ActionGuard.Proposal(
+                        kind: .mail, quote: line, speaker: "Marta", title: "Raport", to: [ActionPerson(name: name)],
+                        toEmails: guests.map(\.address))
+                ]).kept.first)
+            let person = try #require(kept.proposal.to.first)
+            #expect(kept.proposal.toEmails == [person.address].compactMap { $0 })
+            return person.address
+        }
+        let nowak = ActionGuard.Guest(name: "Anna Nowak", address: "nowak@firma.example")
+        let tomek = ActionGuard.Guest(name: "Tomek Lis", address: "tomek@firma.example")
+
+        // The only Anna, in every case of her name, however the model and the calendar write it.
+        for line in [
+            "Wyślę to Annie", "Wyślę to do Anny jutro", "Napiszę z Anną raport", "Anna dostanie raport",
+            "I'll send it to Anna",
+            "Wyślę to Annie Kowalskiej", "Ola, Annie wyślę raport", "Wyślę to Annie, Tomek też dostanie",
+        ] {
+            #expect(try address(line, guests: [anna, tomek]) == "anna@firma.example", "\(line)")
+        }
+        #expect(try address("Wyślę to Annie", "Annie", guests: [anna, tomek]) == "anna@firma.example")
+        let listed = ActionGuard.Guest(name: "Kowalska, Anna", address: "anna@firma.example")
+        #expect(try address("Wyślę to Annie", guests: [listed, listed]) == "anna@firma.example")
+        // She speaks in the meeting herself, under her full name.
+        #expect(try address("Wyślę to Annie", guests: [anna], speaker: "Anna Kowalska") == "anna@firma.example")
+
+        // Two guests called Anna, in any order; also when the calendar has only the first name of one.
+        #expect(try address("Wyślę to Annie", guests: [anna, nowak]) == nil)
+        #expect(try address("Wyślę to Annie", guests: [nowak, anna]) == nil)
+        #expect(
+            try address("Wyślę to Annie", guests: [anna, ActionGuard.Guest(name: "Anna", address: "a@firma.example")])
+                == nil)
+        // The same guest with two addresses.
+        let twin = ActionGuard.Guest(name: "Anna Kowalska", address: "nowak@firma.example")
+        #expect(try address("Wyślę to Annie", guests: [anna, twin]) == nil)
+        // A speaker who is not on the invite is called Anna, with or without a surname, or only a line's label is.
+        for speaker in ["Anna", "Anna Nowak", "Ann Lee"] {
+            #expect(try address("Wyślę to Annie", guests: [anna], speaker: speaker) == nil, "\(speaker)")
+            #expect(try address("Wyślę to Annie", guests: [anna], label: speaker) == nil, "\(speaker)")
+        }
+        // Another Anna, who is not in the meeting, was the one spoken of.
+        for line in [
+            "Wyślę to Annie Nowak", "Wyślę to Annie, czyli Annie Nowak", "Wyślę to Annie-Marii",
+            "Wyślę to dla Nowak Anny",
+        ] {
+            #expect(try address(line, guests: [anna]) == nil, "\(line)")
+            let bare = ActionGuard.Guest(name: "Anna", address: "a@firma.example")
+            #expect(try address(line, guests: [bare]) == nil, "\(line)")
+        }
+        // An ordinary word is no name, and a surname alone is no first name.
+        let will = ActionGuard.Guest(name: "Will Smith", address: "will@firma.example")
+        #expect(try address("I will send the report", "Will", guests: [will]) == nil)
+        #expect(try address("I will send it to Will", "Will", guests: [will]) == "will@firma.example")
+        #expect(try address("Wyślę to Kowalskiej", "Kowalska", guests: [anna]) == nil)
     }
 
     /// "Anna" is a form of "Ann" as well as a name of its own, so "Anna Lee" names one of two guests and neither gets an
