@@ -102,7 +102,8 @@ import Testing
                 "speaker_id INTEGER 0", "speaker_role TEXT 0", "speaker_name TEXT 0", "chosen_owner TEXT 0",
                 "task_ordinal INTEGER 0",
                 "task_hash TEXT 0", "proposed_json TEXT 1", "edited_json TEXT 0", "flags_json TEXT 1",
-                "receipt_json TEXT 0", "hold_until REAL 0", "started_at REAL 0", "decided_at REAL 0", "done_at REAL 0",
+                "receipt_json TEXT 0", "hold_until REAL 0", "hold_token TEXT 0",
+                "started_at REAL 0", "decided_at REAL 0", "done_at REAL 0",
                 "created_at REAL 1",
             ])
         let defaults = Dictionary(
@@ -239,7 +240,7 @@ import Testing
             ("holdAction", { _ = try store.holdAction(uuid, until: .now, at: .now) }),
             ("cancelHeldAction", { _ = try store.cancelHeldAction(uuid) }),
             ("startAction", { _ = try store.startAction(uuid, at: .now) }),
-            ("startHeldAction", { _ = try store.startHeldAction(uuid, approvedAt: .now, at: .now) }),
+            ("startHeldAction", { _ = try store.startHeldAction(uuid, token: UUID(), at: .now) }),
             ("completeAction", { _ = try store.completeAction(uuid, receipt: ActionReceipt(completedAt: .now)) }),
             ("failAction", { _ = try store.failAction(uuid, failure: .offline) }),
             ("finishActionAsDraft", { _ = try store.finishActionAsDraft(uuid, at: .now) }),

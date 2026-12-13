@@ -272,12 +272,16 @@ extension MeetingsStore {
     // MARK: Approving
 
     /// `ready` / `failed` / `unknownOutcome` → `holding`: approved, nothing has been sent yet. The failure of an
-    /// earlier try stays until the call starts, so a cancelled hold knows where the card was.
+    /// earlier try stays until the call starts, so a cancelled hold knows where the card was. Returns the token of
+    /// this hold, new for every approval, which `startHeldAction` asks for; `nil` when nothing changed.
     @discardableResult
-    func holdAction(_ uuid: String, until: Date, at date: Date) throws -> Bool {
-        try transition(
-            uuid, from: [.ready, .failed, .unknownOutcome], set: "state = 'holding', hold_until = ?, decided_at = ?",
-            [until.timeIntervalSince1970, date.timeIntervalSince1970])
+    func holdAction(_ uuid: String, until: Date, at date: Date) throws -> UUID? {
+        let token = UUID()
+        let held = try transition(
+            uuid, from: [.ready, .failed, .unknownOutcome],
+            set: "state = 'holding', hold_until = ?, hold_token = ?, decided_at = ?",
+            [until.timeIntervalSince1970, token.uuidString, date.timeIntervalSince1970])
+        return held ? token : nil
     }
 
     /// `holding` → `ready` (Undo, quit, trash); a retry of an unknown outcome goes back to `unknownOutcome`, because
@@ -302,19 +306,20 @@ extension MeetingsStore {
     }
 
     /// `holding` → `running` when the hold ends, stored before the call is made. Only the hold that is still
-    /// current starts: the card must be `holding`, its deadline reached, and `approvedAt` (the hold's `decided_at`)
-    /// must still be the approval on the row. A timer that outlived an Undo, or one from an earlier approval, finds
-    /// the state or the approval changed and changes nothing.
+    /// current starts: the card must be `holding`, its deadline reached, and `token` (what `holdAction` returned)
+    /// must still be the hold on the row. A timer that outlived an Undo, or one from an earlier approval, finds the
+    /// state or the token changed and changes nothing, even when both approvals carry the same time.
     @discardableResult
-    func startHeldAction(_ uuid: String, approvedAt: Date, at date: Date) throws -> Bool {
+    func startHeldAction(_ uuid: String, token: UUID, at date: Date) throws -> Bool {
         try transition(
             uuid, from: [.holding],
             set: """
-                state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, started_at = ?
+                state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, hold_token = NULL,
+                started_at = ?
                 """,
             [date.timeIntervalSince1970],
-            and: "decided_at = ? AND hold_until IS NOT NULL AND hold_until <= ?",
-            [approvedAt.timeIntervalSince1970, date.timeIntervalSince1970])
+            and: "hold_token = ? AND hold_until IS NOT NULL AND hold_until <= ?",
+            [token.uuidString, date.timeIntervalSince1970])
     }
 
     /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook. `localEvent` is
@@ -457,7 +462,7 @@ extension MeetingsStore {
     private static let cancelledHold = """
         state = CASE WHEN failure = 'unknownOutcome' THEN 'unknownOutcome' ELSE 'ready' END,
         failure = CASE WHEN failure = 'unknownOutcome' THEN failure END,
-        hold_until = NULL, decided_at = NULL
+        hold_until = NULL, hold_token = NULL, decided_at = NULL
         """
 
     /// Whether this build may write `meeting_action` rows: `false` on a database a newer Lintel migrated. The two

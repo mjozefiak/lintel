@@ -86,6 +86,9 @@ private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: s
 
 private let subject = ActionFieldID(rawValue: "subject")
 
+/// The token of a hold a test writes into the row itself.
+private let forcedToken = UUID()
+
 /// One state transition: the states it may start from and the state it leaves (`nil`: the same one).
 struct ActionTransition: Sendable, CustomTestStringConvertible {
     let name: String
@@ -93,7 +96,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     var target: StoredActionState?
     var needsLiveMeeting = true
     var kind = ActionKind.mail
-    /// The transition needs a current hold on the row (`decided_at`, `hold_until`), not only its state.
+    /// The transition needs a current hold on the row (`hold_token`, `hold_until`), not only its state.
     var needsHold = false
     /// The transition needs the receipt of a locally created event (`StoredActionReceipt.localEvent`).
     var needsLocalEvent = false
@@ -106,7 +109,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         var assignments: [String] = []
         var values: [(any DatabaseValueConvertible)?] = []
         if needsHold {
-            assignments += ["decided_at = 3000", "hold_until = 3010"]
+            assignments += ["decided_at = 3000", "hold_until = 3010", "hold_token = ?"]
+            values.append(forcedToken.uuidString)
         }
         if needsLocalEvent {
             assignments.append("receipt_json = ?")
@@ -135,7 +139,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             try $0.setActionReadiness($1, .needsYou)
         },
         ActionTransition(name: "holdAction", sources: [.ready, .failed, .unknownOutcome], target: .holding) {
-            try $0.holdAction($1, until: at(3010), at: at(3000))
+            try $0.holdAction($1, until: at(3010), at: at(3000)) != nil
         },
         ActionTransition(name: "cancelHeldAction", sources: [.holding], target: .ready, needsLiveMeeting: false) {
             try $0.cancelHeldAction($1)
@@ -146,7 +150,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         ActionTransition(
             name: "startHeldAction", sources: [.holding], target: .running, needsHold: true
         ) {
-            try $0.startHeldAction($1, approvedAt: at(3000), at: at(3010))
+            try $0.startHeldAction($1, token: forcedToken, at: at(3010))
         },
         ActionTransition(name: "completeAction", sources: [.running], target: .done, needsLiveMeeting: false) {
             try $0.completeAction($1, receipt: ActionReceipt(completedAt: at(3000)))
@@ -214,11 +218,11 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     @Test func aHoldStoresItsEndAndTheCallKeepsTheApprovalTime() throws {
         let library = try Library()
         let uuid = try library.add()
-        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        let token = try #require(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
         var action = try library.read(uuid)
         #expect(action.holdUntil == at(3010))
         #expect(action.decidedAt == at(3000))
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(3000), at: at(3010)))
+        #expect(try library.store.startHeldAction(uuid, token: token, at: at(3010)))
         action = try library.read(uuid)
         #expect(action.holdUntil == nil)
         #expect(action.startedAt == at(3010))
@@ -241,16 +245,16 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     @Test func aHeldActionStartsOnlyThroughItsOwnHoldOnceTheDeadlineHasPassed() throws {
         let library = try Library()
         let uuid = try library.add()
-        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        let token = try #require(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
         // An immediate start never consumes a hold.
         #expect(try library.store.startAction(uuid, at: at(3010)) == false)
         // Early: the deadline has not passed yet.
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(3000), at: at(3009)) == false)
-        // A different approval is not this hold.
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(2999), at: at(3010)) == false)
+        #expect(try library.store.startHeldAction(uuid, token: token, at: at(3009)) == false)
+        // Another token is not this hold.
+        #expect(try library.store.startHeldAction(uuid, token: UUID(), at: at(3010)) == false)
         #expect(try library.read(uuid).state == .holding)
 
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(3000), at: at(3010)))
+        #expect(try library.store.startHeldAction(uuid, token: token, at: at(3010)))
         let action = try library.read(uuid)
         #expect(action.state == .running)
         #expect(action.startedAt == at(3010))
@@ -261,10 +265,10 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     @Test func anUndoneHoldCannotBeStartedByAStaleTimer() throws {
         let library = try Library()
         let uuid = try library.add()
-        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        let token = try #require(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
         #expect(try library.store.cancelHeldAction(uuid))
         // Undo put the card back to `ready`; the timer of the cancelled hold must not start it.
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(3000), at: at(3010)) == false)
+        #expect(try library.store.startHeldAction(uuid, token: token, at: at(3010)) == false)
         let action = try library.read(uuid)
         #expect(action.state == .ready)
         #expect(action.startedAt == nil)
@@ -273,21 +277,36 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     @Test func aStaleTimerCannotConsumeALaterHold() throws {
         let library = try Library()
         let uuid = try library.add()
-        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        let first = try #require(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
         #expect(try library.store.cancelHeldAction(uuid))
-        #expect(try library.store.holdAction(uuid, until: at(3030), at: at(3020)))
+        let second = try #require(try library.store.holdAction(uuid, until: at(3030), at: at(3020)))
         // The first approval's timer fires while the second hold is on: it must not start this approval.
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(3000), at: at(3030)) == false)
+        #expect(try library.store.startHeldAction(uuid, token: first, at: at(3030)) == false)
         #expect(try library.read(uuid).state == .holding)
-        #expect(try library.store.startHeldAction(uuid, approvedAt: at(3020), at: at(3030)))
+        #expect(try library.store.startHeldAction(uuid, token: second, at: at(3030)))
         #expect(try library.read(uuid).state == .running)
+    }
+
+    @Test func anUndoneApprovalCannotStartAnApprovalOfTheSameInstant() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        let first = try #require(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        #expect(try library.store.cancelHeldAction(uuid))
+        #expect(try library.row(uuid)["hold_token"] == .null)
+        let second = try #require(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        #expect(first != second)
+        #expect(try library.row(uuid)["hold_token"] == second.uuidString.databaseValue)
+        #expect(try library.store.startHeldAction(uuid, token: first, at: at(3010)) == false)
+        #expect(try library.read(uuid).state == .holding)
+        #expect(try library.store.startHeldAction(uuid, token: second, at: at(3010)))
+        #expect(try library.row(uuid)["hold_token"] == .null)
     }
 
     @Test func aCancelledHoldGoesBackToReadyAndARetryOfAnUnknownOutcomeStaysUnknown() throws {
         let library = try Library()
         let uuid = try library.add()
         try library.force(uuid, state: .failed, failure: "offline")
-        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)) != nil)
         #expect(try library.store.cancelHeldAction(uuid))
         var action = try library.read(uuid)
         #expect(action.state == .ready)
@@ -296,7 +315,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(action.decidedAt == nil)
 
         try library.force(uuid, state: .unknownOutcome, failure: "unknownOutcome")
-        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)))
+        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)) != nil)
         #expect(try library.store.cancelHeldAction(uuid))
         action = try library.read(uuid)
         #expect(action.state == .unknownOutcome)
@@ -899,7 +918,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     func trashHidesTheActionsAndCancelsHoldsAndRestoreShowsThem(all: Bool) throws {
         let library = try Library()
         let uuids = try library.detect([library.detected(), library.detected(), library.detected()])
-        #expect(try library.store.holdAction(uuids[0], until: at(3010), at: at(3000)))
+        #expect(try library.store.holdAction(uuids[0], until: at(3010), at: at(3000)) != nil)
         try library.force(uuids[1], state: .holding, failure: "unknownOutcome")
         try library.force(uuids[2], state: .running)
         if all {

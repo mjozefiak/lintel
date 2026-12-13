@@ -326,8 +326,9 @@ final class MeetingsStore: Sendable {
         // Post-meeting actions (spec `2026-12-09-post-meeting-actions`, Data Model, step 1.2): where the detection
         // of a meeting's actions stands and the actions themselves. A detected action always has its quote and
         // speaker role; only a card the user made (`origin = 'manual'`) has neither. `speaker_name` is the name at
-        // detection, kept apart from `proposed_json` so the proposal holds only its fields. Actions go with their
-        // meeting. Additive only: an older build never names the columns or the table and loses nothing.
+        // detection, kept apart from `proposed_json` so the proposal holds only its fields. `hold_token` is a new UUID
+        // for every approval that waits on a hold and NULL otherwise: only its holder may start the call. Actions go
+        // with their meeting. Additive only: an older build never names the columns or the table and loses nothing.
         migrator.registerMigration("v6-actions") { db in
             try db.execute(
                 sql: """
@@ -361,6 +362,7 @@ final class MeetingsStore: Sendable {
                         flags_json TEXT NOT NULL DEFAULT '{}',
                         receipt_json TEXT,
                         hold_until REAL,
+                        hold_token TEXT,
                         started_at REAL,
                         decided_at REAL,
                         done_at REAL,
