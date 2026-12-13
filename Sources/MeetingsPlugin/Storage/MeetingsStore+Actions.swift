@@ -434,7 +434,8 @@ extension MeetingsStore {
                 content.schemaFingerprint, origin.rawValue, content.readiness.state.rawValue, content.title,
                 evidence?.quote, evidence?.segmentID, evidence?.speakerID, evidence?.speakerRole.rawValue,
                 taskRef?.ordinal, taskRef?.textHash,
-                try ActionJSON.encode(ProposedActionFields(fields: content.fields)),
+                try ActionJSON.encode(
+                    ProposedActionFields(fields: content.fields, speakerName: evidence?.speakerName)),
                 try ActionJSON.encode(content.flags), date.timeIntervalSince1970,
             ])
         return uuid
@@ -475,7 +476,8 @@ extension MeetingsStore {
             schemaFingerprint: row["schema_fingerprint"], origin: origin, state: state,
             failure: (row["failure"] as String?).flatMap(ActionFailure.init(storedCode:)), title: row["title"],
             quote: row["quote"], quoteSegmentID: row["quote_segment_id"], quoteStartMs: row["quote_start_ms"],
-            speakerID: row["speaker_id"], speakerLabel: row["speaker_label"],
+            speakerID: row["speaker_id"],
+            speakerName: (row["speaker_label"] as String?) ?? proposed.speakerName,
             speakerRole: (row["speaker_role"] as String?).flatMap(ActionSpeaker.Role.init(rawValue:)),
             chosenOwner: row["chosen_owner"], taskRef: taskRef, proposed: proposed.fields, edits: edits,
             flags: flags ?? ActionFlags(),

@@ -69,6 +69,9 @@ struct ActionEvidence: Equatable, Sendable {
     var quote: String
     var segmentID: Int64?
     var speakerID: Int64?
+    /// The name the card shows for the speaker when there is no speaker row to read it from: an unsure speaker
+    /// without a `speakerID`, or one whose row is deleted later.
+    var speakerName: String
     var speakerRole: ActionSpeaker.Role
 }
 
@@ -102,8 +105,8 @@ struct StoredAction: Equatable, Sendable {
     /// Where the quoted sentence is now; `nil` when the transcript no longer has it.
     var quoteStartMs: Int?
     var speakerID: Int64?
-    /// The speaker's name now.
-    var speakerLabel: String?
+    /// The speaker's name now, or the name at detection when there is no speaker row; `nil` for a manual card.
+    var speakerName: String?
     var speakerRole: ActionSpeaker.Role?
     /// The answer to "Who will do it?": a speaker id, or `self`.
     var chosenOwner: String?
@@ -158,6 +161,8 @@ enum ActionJSON {
 struct ProposedActionFields: VersionedActionJSON, Equatable {
     var v = ActionJSON.version
     var fields: [StoredActionField]
+    /// `ActionEvidence.speakerName`; absent on a manual card.
+    var speakerName: String?
 }
 
 /// `edited_json`: what the user changed on the card. `NULL` when nothing was.

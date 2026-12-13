@@ -35,7 +35,8 @@ private struct Library {
                 kind: kind, connector: ConnectorID(rawValue: "google"), title: title,
                 fields: [StoredActionField(id: subject, type: .text, value: .text("Offer"))]),
             evidence: ActionEvidence(
-                quote: "I will send it", segmentID: segment, speakerID: speaker, speakerRole: .unsure),
+                quote: "I will send it", segmentID: segment, speakerID: speaker, speakerName: "Speaker 1",
+                speakerRole: .unsure),
             taskRef: ActionTaskRef(ordinal: 1, textHash: "hash"))
     }
 
@@ -355,7 +356,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(first.origin == .detected && first.state == .ready)
         #expect(first.quote == "I will send it" && first.quoteSegmentID == library.segment)
         #expect(first.quoteStartMs == 4200)
-        #expect(first.speakerID == library.speaker && first.speakerLabel == "Anna Testowa")
+        #expect(first.speakerID == library.speaker && first.speakerName == "Anna Testowa")
         #expect(first.speakerRole == .unsure)
         #expect(first.taskRef == ActionTaskRef(ordinal: 1, textHash: "hash"))
         #expect(first.createdAt == at(2000))
@@ -426,6 +427,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let action = try library.read(uuid)
         #expect(action.origin == .manual && action.ordinal == 2)
         #expect(action.quote == nil && action.speakerRole == nil && action.speakerID == nil)
+        #expect(action.speakerName == nil)
         #expect(action.taskRef == nil)
 
         try library.trash()
@@ -520,7 +522,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             #"{"fields":[{"id":"subject","type":"text","value":{"text":"Hi","type":"text"}},"#
             + #"{"id":"due","type":"date","value":{"day":{"day":14,"month":12,"year":2026},"type":"day"}},"#
             + #"{"id":"priority","type":"choice","value":{"choices":[{"id":"p","number":"2","title":"P"}],"#
-            + #""type":"choice"}}],"v":1}"#
+            + #""type":"choice"}}],"speakerName":"Speaker 1","v":1}"#
         #expect(try library.row(uuid)["proposed_json"] == proposed.databaseValue)
         let flags =
             #"{"ambiguousDate":true,"conditional":false,"enabledInZapier":false,"fallbackLayout":false,"#
@@ -531,6 +533,83 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.store.chooseActionAccount(uuid, accountID: "work"))
         let edits = #"{"account":"work","v":1,"values":[{"id":"subject","value":{"toggle":true,"type":"toggle"}}]}"#
         #expect(try library.row(uuid)["edited_json"] == edits.databaseValue)
+
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        let link = try #require(URL(string: "https://example.com/browse/SALES-1"))
+        #expect(
+            try library.store.completeAction(
+                uuid,
+                receipt: ActionReceipt(
+                    remoteID: "SALES-1", link: link, completedAt: Date(timeIntervalSinceReferenceDate: 100)),
+                webhookID: "hook-1"))
+        let receipt =
+            #"{"completedAt":100,"link":"https://example.com/browse/SALES-1","remoteID":"SALES-1","v":1,"#
+            + #""webhookID":"hook-1"}"#
+        #expect(try library.row(uuid)["receipt_json"] == receipt.databaseValue)
+    }
+
+    /// The other direction: these texts, written out here and not by the code under test, keep reading as this.
+    @Test func theStoredTextsReadBack() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        let proposed = #"""
+            {"v":1,"speakerName":"Speaker 2","fields":[
+            {"id":"a","type":"text","value":{"type":"text","text":"Hi"}},
+            {"id":"b","type":"longText","value":{"type":"longText","text":"Long"}},
+            {"id":"c","type":"people","value":{"type":"people","people":[
+                {"name":"Anna Testowa","address":"anna@example.com","speakerID":"3"},{"name":"Marek"}]}},
+            {"id":"d","type":"date","value":{"type":"day","day":{"year":2026,"month":12,"day":14}}},
+            {"id":"e","type":"dateTime","value":{"type":"dateTime","date":100.25}},
+            {"id":"f","type":"timeRange","value":{"type":"timeRange","start":100,"end":200}},
+            {"id":"g","type":"choice","value":{"type":"choice","choices":[{"id":"p","title":"P","number":"1.5"}]}},
+            {"id":"h","type":"choices","value":{"type":"choices","choices":[{"id":"a","title":"A","text":"x"}]}},
+            {"id":"i","type":"number","value":{"type":"number","number":"-2.5"}},
+            {"id":"j","type":"toggle","value":{"type":"toggle","toggle":true}},
+            {"id":"k","type":"textList","value":{"type":"textList","list":["x","y"]}},
+            {"id":"l","type":"unsupported","value":{"type":"unsupported","text":"object"}},
+            {"id":"m","type":"text","value":{"type":"empty"}}]}
+            """#
+        let edited = #"{"v":1,"account":"work","values":[{"id":"a","value":{"type":"text","text":"Hello"}}]}"#
+        let receipt = #"""
+            {"v":1,"remoteID":"SALES-1","link":"https://example.com/browse/SALES-1","completedAt":100,
+            "webhookID":"hook-1","executionID":"run-1","openedAsDraft":true}
+            """#
+        let flags = #"{"otherSpeakerAddress":true,"vendorAIFields":["a"]}"#
+        try library.queue.write {
+            try $0.execute(
+                sql: """
+                    UPDATE meeting_action SET speaker_id = NULL, proposed_json = ?, edited_json = ?, receipt_json = ?,
+                        flags_json = ?
+                    """,
+                arguments: [proposed, edited, receipt, flags])
+        }
+        let action = try library.read(uuid)
+        let start = Date(timeIntervalSinceReferenceDate: 100)
+        let values: [ActionValue] = [
+            .text("Hi"), .longText("Long"),
+            .people([
+                ActionPerson(name: "Anna Testowa", address: "anna@example.com", speakerID: "3"),
+                ActionPerson(name: "Marek"),
+            ]),
+            .date(.day(year: 2026, month: 12, day: 14)),
+            .date(.dateTime(Date(timeIntervalSinceReferenceDate: 100.25))),
+            .timeRange(ActionTimeRange(start: start, end: Date(timeIntervalSinceReferenceDate: 200))),
+            .choice(ActionChoice(id: "p", title: "P", value: .number(Decimal(string: "1.5")!))),
+            .choices([ActionChoice(id: "a", title: "A", value: .text("x"))]),
+            .number(Decimal(string: "-2.5")!), .toggle(true), .textList(["x", "y"]), .unsupported(reason: "object"),
+            .empty,
+        ]
+        #expect(action.proposed.map(\.value) == values)
+        #expect(action.proposed.map(\.id.rawValue).joined() == "abcdefghijklm")
+        #expect(action.speakerName == "Speaker 2")
+        let greeting = ActionEdits.Value(id: ActionFieldID(rawValue: "a"), value: .text("Hello"))
+        #expect(action.edits == ActionEdits(values: [greeting], account: "work"))
+        #expect(
+            action.receipt
+                == StoredActionReceipt(
+                    remoteID: "SALES-1", link: URL(string: "https://example.com/browse/SALES-1"), completedAt: start,
+                    webhookID: "hook-1", executionID: "run-1", openedAsDraft: true))
+        #expect(action.flags == ActionFlags(otherSpeakerAddress: true, vendorAIFields: [.init(rawValue: "a")]))
     }
 
     @Test func anEditReplacesTheEarlierOneAndAFieldTheCardLacksIsRefused() throws {
@@ -671,7 +750,17 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let action = try library.read(uuid)
         #expect(action.quote == "I will send it" && action.speakerRole == .unsure)
         #expect(action.quoteSegmentID == nil && action.quoteStartMs == nil)
-        #expect(action.speakerID == nil && action.speakerLabel == nil)
+        #expect(action.speakerID == nil && action.speakerName == "Speaker 1")
+    }
+
+    @Test func anUnsureSpeakerWithoutASpeakerRowStillHasAName() throws {
+        let library = try Library()
+        var action = library.detected()
+        action.evidence.speakerID = nil
+        action.evidence.segmentID = nil
+        let uuid = try library.add(action)
+        #expect(try library.read(uuid).speakerName == "Speaker 1")
+        #expect(try library.read(uuid).speakerID == nil)
     }
 
     @Test func aRenameAndAMergeKeepTheActionOnItsSpeaker() throws {
@@ -681,10 +770,10 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let uuid = try library.add()
         #expect(try library.store.chooseActionOwner(uuid, owner: String(library.speaker)))
         try library.store.renameSpeaker(library.speaker, label: "Anna Nowak")
-        #expect(try library.read(uuid).speakerLabel == "Anna Nowak")
+        #expect(try library.read(uuid).speakerName == "Anna Nowak")
         try library.store.mergeSpeaker(library.speaker, into: target, meetingID: library.meeting)
         let action = try library.read(uuid)
-        #expect(action.speakerID == target && action.speakerLabel == "Marek")
+        #expect(action.speakerID == target && action.speakerName == "Marek")
         #expect(action.chosenOwner == String(target))
     }
 
