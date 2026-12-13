@@ -18,7 +18,9 @@ import LintelKit
 /// - a link is kept only when it is, whole and character for character, a link of one line whose resolved speaker is the
 ///   user (V5). It is never shortened or rewritten.
 /// - the date and the time are computed from `datePhrase` and `timePhrase`, which must stand in the transcript. The
-///   model's date and time are never used: a phrase with two readings ("w przyszły wtorek", "o trzeciej") gives none.
+///   model's date is never used: a phrase with two readings ("w przyszły wtorek") gives none. The model's time only
+///   chooses between the readings of its phrase ("o trzeciej" is 3:00 or 15:00); any other time, or none, leaves the
+///   field empty (owner's decision of 2026-12-13).
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
 ///   the action, a description with one is emptied.
 /// - hidden and direction-changing characters are stripped and every field is capped (rule 8). An address or a link over
@@ -94,7 +96,7 @@ struct ActionGuard: Sendable {
         var date: ActionDay?
         /// The words of the transcript that give the day.
         var datePhrase: String?
-        /// The model's `HH:MM`; the guard computes its own from `timePhrase`.
+        /// The model's `HH:MM`; it counts only as one of the readings of `timePhrase`.
         var time: String?
         /// The words of the transcript that give the time.
         var timePhrase: String?
@@ -561,10 +563,14 @@ struct ActionGuard: Sendable {
         {
             action.timePhrase = said.text
             let around = contexts(of: said, belongs: ActionDateResolver.belongsToClock).map(ActionDateResolver.clock)
-            // "O trzeciej" is 3:00 or 15:00, and the model's choice between them is a guess: it stays open.
             if !around.isEmpty {
                 let readings = around.reduce(ActionDateResolver.clock(said.text)) { $0.intersection($1) }
-                if readings.count == 1 { action.time = readings.first.map(ActionDateResolver.time) }
+                if readings.count == 1 {
+                    action.time = readings.first.map(ActionDateResolver.time)
+                } else if let given, readings.contains(given) {
+                    // "O trzeciej" is 3:00 or 15:00: the model may say which of them, and nothing else.
+                    action.time = ActionDateResolver.time(given)
+                }
             }
         }
         if action.time == nil {

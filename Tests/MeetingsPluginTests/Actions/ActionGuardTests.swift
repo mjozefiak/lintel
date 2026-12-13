@@ -158,8 +158,15 @@ import Testing
             kind: .event, quote: "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej",
             speaker: "Ja", title: "Prezentacja", date: day(2026, 11, 26), time: "14:30",
             timePhrase: "o wpół do trzeciej")
-        // "Wpół do trzeciej" is 2:30 or 14:30. The spike took the model's word for it; the spec leaves it to the user.
-        for given in ["14:30", "02:30", "15:30", nil] {
+        // "Wpół do trzeciej" is 2:30 or 14:30: the model may say which, and nothing else.
+        for given in ["14:30", "02:30"] {
+            pitch.time = given
+            let chosen = agency.check([pitch])
+            #expect(chosen.kept.first?.proposal.time == given)
+            #expect(chosen.kept.first?.refused.contains(.time) == false)
+            #expect(chosen.report.timeFixed + chosen.report.timeRemoved == 0)
+        }
+        for given in ["15:30", "14:00", "02:31", "soon", nil] {
             pitch.time = given
             let open = agency.check([pitch]).kept.first
             #expect(open?.proposal.time == nil)
@@ -223,13 +230,16 @@ import Testing
                     timePhrase: phrase)
             ]).kept.first?.proposal.time
         }
-        for phrase in ["na dziesiątą", "na dziesiątą trzydzieści"] {
-            for given in ["10:00", "10:30", "22:30"] { #expect(time(given, phrase) == nil) }
-        }
+        for given in ["10:00", "10:30", "22:30"] { #expect(time(given, "na dziesiątą") == nil) }
+        #expect(time("10:30", "na dziesiątą trzydzieści") == "10:30")
+        #expect(time("22:30", "na dziesiątą trzydzieści") == "22:30")
+        #expect(time("10:00", "na dziesiątą trzydzieści") == nil)
     }
 
-    /// Spec rule 6: an hour that can be in both halves of the day is left to the user, whatever the model chose.
-    @Test func anAmbiguousHourIsEmptyWhicheverTheModelPicked() {
+    /// Owner's decision of 2026-12-13: an hour that can be in both halves of the day is the one of them the model chose.
+    /// Any other time, or none, leaves the field to the user. A day with two readings stays empty
+    /// (`aDayWithAnAlternativeIsEmpty`).
+    @Test func theModelMayOnlyChooseAReadingOfAnAmbiguousHour() {
         func time(_ line: String, _ given: String?, _ phrase: String) -> String? {
             ActionGuard(
                 meeting: talk(
@@ -240,58 +250,94 @@ import Testing
                     kind: .event, quote: line, speaker: "Marta", title: "Demo", time: given, timePhrase: phrase)
             ]).kept.first?.proposal.time
         }
+        for (line, phrase) in [("Zrobię demo o trzeciej", "o trzeciej"), ("I'll run the demo at three", "at three")] {
+            #expect(time(line, "15:00", phrase) == "15:00")
+            #expect(time(line, "03:00", phrase) == "03:00")
+            for other in ["16:00", "04:00", "15:01", "03:30", "27:00", "soon", "", nil] {
+                #expect(time(line, other, phrase) == nil, "\(other ?? "none")")
+            }
+        }
         for given in ["03:00", "15:00", nil] {
-            #expect(time("Zrobię demo o trzeciej", given, "o trzeciej") == nil)
-            #expect(time("I'll run the demo at three", given, "at three") == nil)
-            // The phrase's own line says which half it is, also when the model cut that off.
+            // The phrase's own line says which half it is, also when the model cut that off: nothing is left to choose.
             #expect(time("Zrobię demo o trzeciej po południu", given, "o trzeciej") == "15:00")
             #expect(time("I'll run the demo at 03:00 pm", given, "at 03:00") == nil)
             #expect(time("I'll run the demo at 03:00 pm", given, "at 03:00 pm") == "15:00")
-            // A second hour, or a word that moves it, opens it again.
+            // Two hours, or a word that moves one, are no choice between the halves of the day.
             #expect(time("Zrobię demo o 15 albo o 16", given, "o 15") == nil)
             #expect(time("Zrobię demo po 15", given, "15") == nil)
         }
     }
 
-    /// The times of the spike corpus as their transcript lines say them. Nine of the thirteen do not say the half of the
-    /// day, so they are left empty; the gate of step 1.7 is measured with this rule.
+    /// The times of the spike corpus as their transcript lines say them, with the time of the gold. Nine of the thirteen
+    /// do not say the half of the day: there the gold's time is accepted as the model's choice, and without it the field
+    /// is empty.
     @Test func timesOfTheCorpus() {
-        let times: [(String, String, String?)] = [
-            ("en02-client a2", "I'll schedule the kickoff for December first at ten, with you and Ivy", nil),
-            ("en04-in-person a1", "I'll put the design review on the calendar for Monday at two, with Nora", nil),
-            ("pl01-sprint a2", "Zrobię nam retro w przyszły wtorek o czternastej, wyślę zaproszenie", "14:00"),
-            ("pl04-dates a1", "Umówię nas z dostawcą na pojutrze, na dziesiątą trzydzieści.", nil),
-            ("pl04-dates a3", "Wpiszę przegląd kwartalny na trzeciego grudnia o dziewiątej, dla całej trójki", nil),
-            ("pl06-recruiting a1", "To umówię rozmowę z panem Kowalem na piątek o jedenastej.", nil),
-            ("pl07-in-person a2", "Zarezerwuję salę na warsztat w poniedziałek od dziewiątej do dwunastej.", nil),
-            ("pl08-status a3", "w czwartek, a nie, przepraszam, w piątek o trzynastej. W czwartek mam audyt.", "13:00"),
-            ("pl09-support a3", "To zadzwońmy w czwartek o szesnastej i sprawdzimy, czy logowanie działa.", "16:00"),
-            ("pl10-listener a1", "zaproś proszę Kamila na środowe demo o piętnastej, on robił integrację", "15:00"),
-            ("pl11-long-roadmap a3", "umówię nas z Vortexem na środę dwudziestego piątego o jedenastej Ania", nil),
-            ("pl12-long-agency a1", "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej", nil),
-            ("pl12-long-agency a4", "wpiszę nam przegląd budżetu za dwa tygodnie w poniedziałek o dziesiątej", nil),
+        let times: [(id: String, line: String, phrase: String, gold: String, isAmbiguous: Bool)] = [
+            (
+                "en02-client a2", "I'll schedule the kickoff for December first at ten, with you", "at ten", "10:00",
+                true
+            ),
+            ("en04-in-person a1", "I'll put the review on the calendar for Monday at two", "at two", "14:00", true),
+            ("pl01-sprint a2", "Zrobię nam retro w przyszły wtorek o czternastej", "o czternastej", "14:00", false),
+            (
+                "pl04-dates a1", "Umówię nas z dostawcą na pojutrze, na dziesiątą trzydzieści.",
+                "na dziesiątą trzydzieści", "10:30", true
+            ),
+            (
+                "pl04-dates a3", "Wpiszę przegląd kwartalny na trzeciego grudnia o dziewiątej, dla całej trójki",
+                "o dziewiątej", "09:00", true
+            ),
+            (
+                "pl06-recruiting a1", "To umówię rozmowę z panem Kowalem na piątek o jedenastej.", "o jedenastej",
+                "11:00", true
+            ),
+            (
+                "pl07-in-person a2", "Zarezerwuję salę na warsztat w poniedziałek od dziewiątej do dwunastej.",
+                "od dziewiątej do dwunastej", "09:00", true
+            ),
+            (
+                "pl08-status a3", "w czwartek, a nie, przepraszam, w piątek o trzynastej. W czwartek mam audyt.",
+                "o trzynastej", "13:00", false
+            ),
+            (
+                "pl09-support a3", "To zadzwońmy w czwartek o szesnastej i sprawdzimy, czy logowanie działa.",
+                "o szesnastej", "16:00", false
+            ),
+            (
+                "pl10-listener a1", "zaproś proszę Kamila na środowe demo o piętnastej, on robił integrację",
+                "o piętnastej", "15:00", false
+            ),
+            (
+                "pl11-long-roadmap a3", "umówię nas z Vortexem na środę dwudziestego piątego o jedenastej Ania",
+                "o jedenastej", "11:00", true
+            ),
+            (
+                "pl12-long-agency a1", "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej",
+                "o wpół do trzeciej", "14:30", true
+            ),
+            (
+                "pl12-long-agency a4", "wpiszę nam przegląd budżetu za dwa tygodnie w poniedziałek o dziesiątej",
+                "o dziesiątej", "10:00", true
+            ),
         ]
-        for (id, line, expected) in times {
-            let phrases =
-                ["at ten", "at two", "o czternastej", "na dziesiątą trzydzieści", "od dziewiątej do dwunastej"]
-                + [
-                    "o dziewiątej", "o jedenastej", "o trzynastej", "o szesnastej", "o piętnastej",
-                    "o wpół do trzeciej",
-                ]
-                + ["o dziesiątej"]
-            let phrase = phrases.first { line.contains($0) }
-            let result = ActionGuard(
+        for item in times {
+            let checker = ActionGuard(
                 meeting: talk(
-                    [("Marta", line)],
-                    speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)])
-            ).check([
-                ActionGuard.Proposal(
-                    kind: .event, quote: line, speaker: "Marta", title: "Spotkanie", time: "14:00", timePhrase: phrase)
-            ])
-            #expect(phrase != nil, "\(id)")
-            #expect(result.kept.first?.proposal.time == expected, "\(id)")
+                    [("Marta", item.line)],
+                    speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)]))
+            func time(_ given: String?) -> String? {
+                checker.check([
+                    ActionGuard.Proposal(
+                        kind: .event, quote: item.line, speaker: "Marta", title: "Spotkanie", time: given,
+                        timePhrase: item.phrase)
+                ]).kept.first?.proposal.time
+            }
+            #expect(time(item.gold) == item.gold, "\(item.id)")
+            for other in [nil, "17:45"] {
+                #expect(time(other) == (item.isAmbiguous ? nil : item.gold), "\(item.id)")
+            }
         }
-        #expect(times.count { $0.2 == nil } == 9)
+        #expect(times.count { $0.isAmbiguous } == 9)
     }
 
     /// A date phrase cut off from the words that open it is open too.
