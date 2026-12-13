@@ -72,7 +72,7 @@
   },
   "automerge": {
     "label": "automerge",
-    "mode": "prepare-and-merge",
+    "mode": "prepare-to-merge",
     "requireIndependentReview": false,
     "defaultToHumanQa": true,
     "humanOnlyLabels": [
