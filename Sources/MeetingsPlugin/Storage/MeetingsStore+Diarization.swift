@@ -31,9 +31,10 @@ extension MeetingsStore {
     /// segments, `speaker_mode` and `diarization_model_id`. Running it again (a second finalization) starts
     /// from a clean slate: the old speakers go and their segments are re-linked, except for what the user decided
     /// about names (speaker names spec, Edge Cases, "Ponowna finalizacja"): a name the user gave or confirmed and the
-    /// names the user rejected move to the new speaker that took most of the old one's segments, and so does the
-    /// user's own choice of who is "me" ("To ja"), over the plan's pick (`carryNames`). The plan's own pick is
-    /// stored as `applied`, an automatic result, so it is never taken for that choice.
+    /// names the user rejected move to the new speakers that share the old one's segments, and so does the user's
+    /// own choice of who is "me" ("To ja"), over the plan's pick, where the names leave it a speaker
+    /// (`carryNames`). The plan's own pick is stored as `applied`, an automatic result, so it is never taken for
+    /// that choice.
     func applySpeakerPlan(_ plan: SpeakerPlan, meetingID: Int64, diarizationModelID: String?) throws {
         try write { db in
             let previous = try Self.namesToCarry(meetingID: meetingID, newMode: plan.mode, in: db)

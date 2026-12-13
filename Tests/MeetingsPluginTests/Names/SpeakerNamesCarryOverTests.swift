@@ -20,14 +20,15 @@ import Testing
     }
 
     /// Six segments: 0–1 the owner, 2–3 the first caller, 4–5 the second. `texts` gives the transcript said in
-    /// them, by segment index; a segment it does not cover says nothing nameable.
-    private func fixture(texts: [String] = []) throws -> Fixture {
+    /// them, by segment index; a segment it does not cover says nothing nameable. `count` adds further callers'
+    /// segments after those six.
+    private func fixture(texts: [String] = [], count: Int = 6) throws -> Fixture {
         let directory = try TemporaryDirectory()
         let store = try MeetingsStore.open(in: directory.url, keys: testKeys())
         let meeting = try store.insertMeeting(
             uuid: "m", startedAt: Date(timeIntervalSince1970: 1_000), speechModelID: "m", status: .ready)
         var segments: [Int64] = []
-        for index in 0..<6 {
+        for index in 0..<count {
             let text = texts.indices.contains(index) ? texts[index] : "Synthetic \(index)"
             segments.append(
                 try store.insertSegment(
@@ -236,6 +237,103 @@ import Testing
         #expect(named.isSelf && named.label == "Zofia Wysocka" && named.source == .user)
         #expect(try owners(f) == [named.speakerID])
         #expect(try state(f, segment: 2).label == "Mówca 3")
+    }
+
+    /// A plan without an owner of its own that puts each segment, in order, at the speaker with that number.
+    private func room(_ f: Fixture, _ speakers: [Int]) -> SpeakerPlan {
+        SpeakerPlan(
+            mode: .diarized,
+            speakers: (0...(speakers.max() ?? 0)).map {
+                .init(label: "Mówca \($0 + 1)", isSelf: false, channel: .mic)
+            },
+            assignments: Dictionary(uniqueKeysWithValues: zip(f.segments, speakers)))
+    }
+
+    private func reject(_ f: Fixture, _ name: String, speaker: Int64) throws {
+        try f.store.saveSpeakerNames(
+            [
+                .init(
+                    speakerID: speaker, label: "Mówca", source: .transcript, status: .suggested, suggestedName: name)
+            ], evidence: [], meetingID: f.meeting)
+        #expect(try f.store.rejectSuggestedName(speakerID: speaker, name: name))
+    }
+
+    /// "To ja" at one speaker and a name or only a refused name at another, both heard most in the same new
+    /// speaker: the other one takes it, and "To ja" goes to the next speaker that has the user's segments.
+    @Test func toJaNeverPushesOutANameOrARejection() throws {
+        for isNamed in [true, false] {
+            let f = try fixture(count: 7)
+            defer { withExtendedLifetime(f.directory) {} }
+            try f.store.applySpeakerPlan(
+                room(f, [0, 0, 0, 0, 0, 1, 1]), meetingID: f.meeting, diarizationModelID: nil)
+            #expect(try f.store.markSelf(speakerID: try state(f, segment: 0).speakerID))
+            let other = try state(f, segment: 5).speakerID
+            try reject(f, "Bogdan", speaker: other)
+            if isNamed { try f.store.renameSpeaker(other, label: "Zofia Wysocka") }
+
+            // Three of the user's segments and both of the other speaker's end up in one new speaker, two elsewhere.
+            try f.store.applySpeakerPlan(
+                room(f, [0, 0, 0, 1, 1, 0, 0]), meetingID: f.meeting, diarizationModelID: nil)
+
+            let kept = try state(f, segment: 5)
+            #expect(kept.label == (isNamed ? "Zofia Wysocka" : "Mówca 1"), "named: \(isNamed)")
+            #expect(kept.rejectedNames == ["Bogdan"], "named: \(isNamed)")
+            let chosen = try state(f, segment: 3)
+            #expect(chosen.isSelf && chosen.label == "Ja" && chosen.status == .confirmed, "named: \(isNamed)")
+            #expect(try owners(f) == [chosen.speakerID], "named: \(isNamed)")
+        }
+    }
+
+    /// With one new speaker for both, the name stays and "To ja" is dropped: the plan's own pick stands.
+    @Test func toJaWithNoSpeakerLeftGivesWayToTheName() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(room(f, [0, 0, 0, 0, 1, 1]), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 0).speakerID))
+        try f.store.renameSpeaker(try state(f, segment: 4).speakerID, label: "Zofia Wysocka")
+
+        var again = room(f, [0, 0, 0, 0, 0, 0])
+        again.speakers.append(.init(label: "Ja", isSelf: true, channel: .mic))
+        try f.store.applySpeakerPlan(again, meetingID: f.meeting, diarizationModelID: nil)
+
+        let named = try state(f, segment: 0)
+        #expect(named.label == "Zofia Wysocka" && !named.isSelf)
+        let pick = try #require(try f.store.speakerNameStates(meetingID: f.meeting).first { $0.isSelf })
+        #expect(pick.label == "Ja" && pick.status == .applied)
+    }
+
+    /// Two names heard most in the same new speaker both stay when one of them has another speaker to go to.
+    @Test func twoNamesBothStayWhenOneCanMove() throws {
+        let f = try fixture(count: 7)
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(room(f, [0, 0, 0, 0, 0, 1, 1]), meetingID: f.meeting, diarizationModelID: nil)
+        try f.store.renameSpeaker(try state(f, segment: 0).speakerID, label: "Zofia Wysocka")
+        try f.store.renameSpeaker(try state(f, segment: 5).speakerID, label: "Bogdan Lis")
+
+        try f.store.applySpeakerPlan(room(f, [0, 0, 0, 1, 1, 0, 0]), meetingID: f.meeting, diarizationModelID: nil)
+
+        #expect(try state(f, segment: 3).label == "Zofia Wysocka")
+        #expect(try state(f, segment: 5).label == "Bogdan Lis")
+    }
+
+    /// A new plan that hears two people as one keeps the name, even of the one with fewer segments, and what the
+    /// user refused for either of them.
+    @Test func rejectionsOfSpeakersHeardAsOneAreAllKept() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(room(f, [0, 0, 1, 1, 1, 1]), meetingID: f.meeting, diarizationModelID: nil)
+        let first = try state(f, segment: 0).speakerID
+        try reject(f, "Bogdan", speaker: first)
+        try f.store.renameSpeaker(first, label: "Zofia Wysocka")
+        let second = try state(f, segment: 2).speakerID
+        try reject(f, "bogdan", speaker: second)
+        try reject(f, "Celina", speaker: second)
+
+        try f.store.applySpeakerPlan(room(f, [0, 0, 0, 0, 0, 0]), meetingID: f.meeting, diarizationModelID: nil)
+
+        let one = try state(f, segment: 0)
+        #expect(one.label == "Zofia Wysocka")
+        #expect(one.rejectedNames == ["Bogdan", "Celina"])
     }
 
     /// Tracks are not people: "To ja" is refused in `channels` mode, so a plan of that mode keeps its own "Ja", and

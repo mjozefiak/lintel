@@ -312,11 +312,8 @@ extension MeetingsStore {
             try db.execute(
                 sql: "UPDATE meeting_name_evidence SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
                 arguments: [targetID, meetingID, sourceID])
-            var rejected = Self.decodeNames(target["rejected_names"])
-            for name in Self.decodeNames(source["rejected_names"])
-            where !rejected.contains(where: { $0.lowercased() == name.lowercased() }) {
-                rejected.append(name)
-            }
+            let rejected = Self.addingNames(
+                Self.decodeNames(source["rejected_names"]), to: Self.decodeNames(target["rejected_names"]))
             try db.execute(
                 sql: "UPDATE meeting_speaker SET rejected_names = ? WHERE id = ?",
                 arguments: [rejected.isEmpty ? nil : Self.encodeNames(rejected), targetID])
@@ -347,7 +344,7 @@ extension MeetingsStore {
         /// The raw stored values, written back as they are (a value of a newer build included).
         let source: String
         let status: String
-        let rejectedNames: String?
+        let rejectedNames: [String]
         /// The user named the speaker (`user`) or confirmed an automatic name, or said a speaker with a name is
         /// "me": the name moves.
         let keepsName: Bool
@@ -394,62 +391,97 @@ extension MeetingsStore {
                 source == NameSource.user.rawValue
                 || (automatic && status == SpeakerNameStatus.confirmed.rawValue)
                 || isNamedSelf
-            let hasRejections = !decodeNames(rejected).isEmpty
-            guard keepsName || keepsSelf || hasRejections else { return nil }
+            let rejectedNames = decodeNames(rejected)
+            guard keepsName || keepsSelf || !rejectedNames.isEmpty else { return nil }
             let id: Int64 = row["id"]
             return CarriedName(
-                speakerID: id, label: label, source: source, status: status,
-                rejectedNames: hasRejections ? rejected : nil, keepsName: keepsName, keepsSelf: keepsSelf,
-                segments: segments[id] ?? [])
+                speakerID: id, label: label, source: source, status: status, rejectedNames: rejectedNames,
+                keepsName: keepsName, keepsSelf: keepsSelf, segments: segments[id] ?? [])
         }
     }
 
-    /// Gives each carried speaker's decisions to at most one new speaker: the pair that shares the most segments
-    /// goes first (the segments survive a new plan, the speaker rows do not), then the next, one to one. A carried
-    /// speaker that shares no segment with any new one is dropped with its row. The plan decides who the
-    /// microphone's owner is unless the user did: the speaker matched to the user's choice is made "me" like
-    /// "To ja" does it (`makeSelf`).
+    /// Moves the carried decisions to the new speakers, matched by shared segments (the segments survive a new plan,
+    /// the speaker rows do not). A carried speaker that shares no segment with any new one is dropped with its row.
+    /// The plan decides who the microphone's owner is unless the user did: the speaker matched to the user's choice
+    /// is made "me" like "To ja" does it (`makeSelf`).
     static func carryNames(
         _ carried: [CarriedName], to newIDs: [Int64], assignments: [Int64: Int], meetingID: Int64, in db: Database
     ) throws {
         guard !carried.isEmpty else { return }
-        var pairs: [(count: Int, new: Int, old: Int)] = []
-        for (oldIndex, old) in carried.enumerated() {
+        let candidates = carried.map { old in
             var shared: [Int: Int] = [:]
             for segment in old.segments {
                 guard let index = assignments[segment], newIDs.indices.contains(index) else { continue }
                 shared[index, default: 0] += 1
             }
-            for (newIndex, count) in shared { pairs.append((count, newIndex, oldIndex)) }
+            return shared.map { (new: $0.key, count: $0.value) }.sorted { ($0.count, -$0.new) > ($1.count, -$1.new) }
         }
-        pairs.sort { ($0.count, -$0.new, -$0.old) > ($1.count, -$1.new, -$1.old) }
-        var takenNew: Set<Int> = []
-        var takenOld: Set<Int> = []
-        var matches: [(old: CarriedName, id: Int64)] = []
-        for pair in pairs where !takenNew.contains(pair.new) && !takenOld.contains(pair.old) {
-            takenNew.insert(pair.new)
-            takenOld.insert(pair.old)
-            matches.append((carried[pair.old], newIDs[pair.new]))
-        }
+        let matched = matchCarried(carried, candidates: candidates)
         // "To ja" first: the names are written over the labels it gives.
-        for (old, id) in matches where old.keepsSelf {
-            guard
-                let label = try String.fetchOne(
-                    db, sql: "SELECT label FROM meeting_speaker WHERE id = ?", arguments: [id])
+        if let index = matched.owner {
+            let id = newIDs[index]
+            if let label = try String.fetchOne(
+                db, sql: "SELECT label FROM meeting_speaker WHERE id = ?", arguments: [id])
+            {
+                try makeSelf(speakerID: id, label: label, meetingID: meetingID, in: db)
+            }
+        }
+        for (index, carriedIndex) in matched.names where carried[carriedIndex].keepsName {
+            let old = carried[carriedIndex]
+            try db.execute(
+                sql: "UPDATE meeting_speaker SET label = ?, name_source = ?, name_status = ? WHERE id = ?",
+                arguments: [old.label, old.source, old.status, newIDs[index]])
+        }
+        // A speaker left without a match still gives its refused names to the new one that took most of it.
+        var rejected: [Int: [String]] = [:]
+        for (old, speaker) in carried.enumerated() where !speaker.rejectedNames.isEmpty {
+            guard let index = matched.names.first(where: { $0.value == old })?.key ?? candidates[old].first?.new
             else { continue }
-            try makeSelf(speakerID: id, label: label, meetingID: meetingID, in: db)
+            rejected[index] = addingNames(speaker.rejectedNames, to: rejected[index] ?? [])
         }
-        for (old, id) in matches {
-            if old.keepsName {
-                try db.execute(
-                    sql: "UPDATE meeting_speaker SET label = ?, name_source = ?, name_status = ? WHERE id = ?",
-                    arguments: [old.label, old.source, old.status, id])
-            }
-            if let rejected = old.rejectedNames {
-                try db.execute(
-                    sql: "UPDATE meeting_speaker SET rejected_names = ? WHERE id = ?", arguments: [rejected, id])
+        for (index, names) in rejected {
+            try db.execute(
+                sql: "UPDATE meeting_speaker SET rejected_names = ? WHERE id = ?",
+                arguments: [encodeNames(names), newIDs[index]])
+        }
+    }
+
+    /// Which carried speaker each new one stands for (`names`: new index to carried index, one to one) and the new
+    /// speaker that gets "To ja" (`owner`). Names come first, the most shared segments first, and a name moves to
+    /// another of its speaker's matches rather than leave a second name without a speaker. Refused names come
+    /// next, "To ja" last: it takes what is left and never moves or pushes out another decision.
+    private static func matchCarried(_ carried: [CarriedName], candidates: [[(new: Int, count: Int)]])
+        -> (names: [Int: Int], owner: Int?)
+    {
+        var seats: [Int: Int] = [:]
+        func takeFree(_ olds: [Int]) {
+            let pairs = olds.flatMap { old in candidates[old].map { (old: old, new: $0.new, count: $0.count) } }
+                .sorted { ($0.count, -$0.new, -$0.old) > ($1.count, -$1.new, -$1.old) }
+            for pair in pairs where seats[pair.new] == nil && !seats.values.contains(pair.old) {
+                seats[pair.new] = pair.old
             }
         }
+        func seat(_ old: Int, visited: inout Set<Int>) -> Bool {
+            for (new, _) in candidates[old] where visited.insert(new).inserted {
+                if let holder = seats[new], !seat(holder, visited: &visited) { continue }
+                seats[new] = old
+                return true
+            }
+            return false
+        }
+        let named = carried.indices.filter { carried[$0].keepsName }
+        takeFree(named)
+        for old in named where !seats.values.contains(old) {
+            var visited: Set<Int> = []
+            _ = seat(old, visited: &visited)
+        }
+        takeFree(carried.indices.filter { !carried[$0].keepsName && !carried[$0].rejectedNames.isEmpty })
+        var owner: Int?
+        if let old = carried.indices.first(where: { carried[$0].keepsSelf }) {
+            if !seats.values.contains(old) { takeFree([old]) }
+            owner = seats.first { $0.value == old }?.key
+        }
+        return (seats, owner)
     }
 
     // MARK: Helpers
@@ -461,6 +493,13 @@ extension MeetingsStore {
                 WHERE id = ? AND (notes_markdown IS NOT NULL OR notes_status = 'running')
                 """,
             arguments: [meetingID])
+    }
+
+    /// `names` with those of `more` it does not have yet, whatever their case.
+    private static func addingNames(_ more: [String], to names: [String]) -> [String] {
+        more.reduce(into: names) { result, name in
+            if !result.contains(where: { $0.lowercased() == name.lowercased() }) { result.append(name) }
+        }
     }
 
     /// `rejected_names` is a JSON array of strings; NULL or anything else reads as no names.
