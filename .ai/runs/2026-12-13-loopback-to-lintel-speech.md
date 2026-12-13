@@ -34,7 +34,7 @@ Move the loopback-only HTTP client out of `DictationPlugin` into `LintelSpeech`,
 ## Risks
 
 - A widened access level could change which declaration a name resolves to; the build and the unchanged test bodies cover it.
-- `LoopbackStub` keeps one shared static state. It was already shared by two suites in one test process, and stays so.
+- `LoopbackStub` keeps one process-wide static state, as before. The move leaves one user suite in each of the two test targets.
 
 ## Progress
 
@@ -43,7 +43,7 @@ Move the loopback-only HTTP client out of `DictationPlugin` into `LintelSpeech`,
 ### Phase 1: Move
 
 - [x] 1.1 Move the loopback sources to LintelSpeech and make them public — ae9fee9f
-- [ ] 1.2 Move the loopback tests to LintelSpeechTests and add the placement scan
+- [x] 1.2 Move the loopback tests to LintelSpeechTests and add the placement scan — c709deb9
 
 ### Phase 2: Docs
 
