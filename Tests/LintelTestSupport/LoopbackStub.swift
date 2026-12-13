@@ -24,13 +24,22 @@ open class LoopbackStub: URLProtocol, @unchecked Sendable {
 
     /// `key` is `host:port/path`.
     public static func register(_ key: String, _ reply: Reply) {
-        states.withLock { states in states[ObjectIdentifier(self), default: State()].replies[key] = reply }
+        states.withLock { states in state(of: self, in: &states).replies[key] = reply }
     }
     public static func reset() {
         states.withLock { states in states[ObjectIdentifier(self)] = State() }
     }
     public static var seen: [URL] {
-        states.withLock { states in states[ObjectIdentifier(self), default: State()].seen }
+        states.withLock { states in state(of: self, in: &states).seen }
+    }
+
+    /// The table of one stub class, stored on first use. `State` is a class, so a dictionary's `default:`
+    /// subscript would hand out a new object without storing it.
+    private static func state(of stub: AnyClass, in states: inout [ObjectIdentifier: State]) -> State {
+        if let state = states[ObjectIdentifier(stub)] { return state }
+        let state = State()
+        states[ObjectIdentifier(stub)] = state
+        return state
     }
 
     override public class func canInit(with request: URLRequest) -> Bool { true }
@@ -40,7 +49,7 @@ open class LoopbackStub: URLProtocol, @unchecked Sendable {
         let url = request.url ?? URL(fileURLWithPath: "/")
         let key = "\(url.host() ?? ""):\(url.port ?? 80)\(url.path)"
         let reply = Self.states.withLock { states -> Reply? in
-            let state = states[ObjectIdentifier(Self.self), default: State()]
+            let state = Self.state(of: Self.self, in: &states)
             state.seen.append(url)
             return state.replies[key]
         }
