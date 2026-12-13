@@ -103,5 +103,27 @@ import Testing
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
         #expect(mode?.intValue == 0o600)
     }
+
+    @Test func theQAFileClientKeepsTheOldValueWhenTheWriteFails() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appending(
+            path: "lintel-qa-keychain-readonly-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? files.removeItem(at: directory)
+        }
+        let url = directory.appending(path: QAFileKeychainClient.fileName)
+        let client: any KeychainClient = QAFileKeychainClient(url: url)
+        try client.addGenericPassword(Data([1]), service: "svc", account: "acc")
+
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        #expect(throws: KeychainError.unexpected(status: errSecIO)) {
+            try client.updateGenericPassword(Data([2]), service: "svc", account: "acc")
+        }
+        #expect(try client.readGenericPassword(service: "svc", account: "acc") == Data([1]))
+        let relaunched = QAFileKeychainClient(url: url)
+        #expect(try relaunched.readGenericPassword(service: "svc", account: "acc") == Data([1]))
+    }
     #endif
 }

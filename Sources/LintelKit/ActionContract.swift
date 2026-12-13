@@ -96,13 +96,23 @@ public struct ActionPerson: Sendable, Hashable {
 
 /// One entry of a picker.
 public struct ActionChoice: Sendable, Hashable, Identifiable {
-    /// The app's own id for the entry; this is what is sent.
+    /// What is sent, in the type the schema lists: the number `1` and the text "1" are different values, and neither
+    /// is ever turned into the other.
+    public enum Scalar: Sendable, Hashable {
+        case text(String)
+        case number(Decimal)
+    }
+
+    /// Tells the entry apart from the others of the same picker.
     public var id: String
     public var title: String
+    public var value: Scalar
 
-    public init(id: String, title: String) {
+    /// Without a `value` the id itself is sent, as text.
+    public init(id: String, title: String, value: Scalar? = nil) {
         self.id = id
         self.title = title
+        self.value = value ?? .text(id)
     }
 }
 
@@ -236,7 +246,7 @@ public struct ActionFieldSpec: Sendable, Equatable, Identifiable {
     public var type: ActionFieldType
     /// What the schema says about the field, for detection; server text, already cut and cleaned.
     public var detail: String?
-    /// The schema's default or fixed value; `.empty` when it has none.
+    /// The schema's default or fixed value; `.empty` when it has none. It never reaches a model (`ActionPromptTarget`).
     public var defaultValue: ActionValue
     /// The entries the schema lists itself. Empty when they are looked up (`ActionConnectors.choices`).
     public var listedChoices: [ActionChoice]
@@ -465,23 +475,24 @@ public struct ActionTaskRef: Sendable, Hashable {
     }
 }
 
-/// One action, ready to draw.
+/// One action, ready to draw. A detected one always has its quote and speaker: only `manual(…)` makes a card without
+/// them.
 public struct ActionItem: Sendable, Equatable, Identifiable {
-    public var key: ActionKey
+    public let key: ActionKey
     /// The meeting it came from.
-    public var noteKey: NoteKey
+    public let noteKey: NoteKey
     public var kind: ActionKind
-    public var origin: ActionOrigin
+    public let origin: ActionOrigin
     public var connectorID: ConnectorID
     public var title: String
     /// `nil` only for a manual card, like `speaker`.
-    public var quote: ActionQuote?
-    public var speaker: ActionSpeaker?
+    public let quote: ActionQuote?
+    public let speaker: ActionSpeaker?
     /// In the order of the card.
     public var fields: [ActionField]
     public var layout: ActionCardLayout
-    /// How it will be sent ("Through Linear's connector. Linear gets exactly these fields.").
-    public var viaLine: LocalizedStringResource?
+    /// How it will be sent ("Through Linear's connector. Linear gets exactly these fields."). Every card has one.
+    public var viaLine: LocalizedStringResource
     /// The accounts the email can be sent from; with two or more, "Sends from" is a menu.
     public var accountChoices: [ActionAccount]
     /// The account the user picked on this card. `nil` until then: the card shows
@@ -494,24 +505,59 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
 
     public var id: ActionKey { key }
 
+    /// A detected action.
     public init(
         key: ActionKey,
         noteKey: NoteKey,
         kind: ActionKind,
-        origin: ActionOrigin = .detected,
         connectorID: ConnectorID,
         title: String,
-        quote: ActionQuote? = nil,
-        speaker: ActionSpeaker? = nil,
-        fields: [ActionField] = [],
+        quote: ActionQuote,
+        speaker: ActionSpeaker,
+        fields: [ActionField],
         layout: ActionCardLayout,
-        viaLine: LocalizedStringResource? = nil,
+        viaLine: LocalizedStringResource,
         accountChoices: [ActionAccount] = [],
         chosenAccountID: String? = nil,
-        state: ActionState = .ready,
+        state: ActionState,
         isEdited: Bool = false,
         taskRef: ActionTaskRef? = nil,
         createdAt: Date
+    ) {
+        self.init(
+            origin: .detected, evidence: (quote, speaker), key: key, noteKey: noteKey, kind: kind,
+            connectorID: connectorID, title: title, fields: fields, layout: layout, viaLine: viaLine,
+            accountChoices: accountChoices, chosenAccountID: chosenAccountID, state: state, isEdited: isEdited,
+            taskRef: taskRef, createdAt: createdAt)
+    }
+
+    /// A card the user made ("Save to <CRM>…"): no quote, no speaker and no task.
+    public static func manual(
+        key: ActionKey,
+        noteKey: NoteKey,
+        kind: ActionKind,
+        connectorID: ConnectorID,
+        title: String,
+        fields: [ActionField],
+        layout: ActionCardLayout,
+        viaLine: LocalizedStringResource,
+        accountChoices: [ActionAccount] = [],
+        chosenAccountID: String? = nil,
+        state: ActionState,
+        isEdited: Bool = false,
+        createdAt: Date
+    ) -> ActionItem {
+        ActionItem(
+            origin: .manual, evidence: nil, key: key, noteKey: noteKey, kind: kind, connectorID: connectorID,
+            title: title, fields: fields, layout: layout, viaLine: viaLine, accountChoices: accountChoices,
+            chosenAccountID: chosenAccountID, state: state, isEdited: isEdited, taskRef: nil, createdAt: createdAt)
+    }
+
+    private init(
+        origin: ActionOrigin, evidence: (quote: ActionQuote, speaker: ActionSpeaker)?, key: ActionKey,
+        noteKey: NoteKey, kind: ActionKind, connectorID: ConnectorID, title: String, fields: [ActionField],
+        layout: ActionCardLayout, viaLine: LocalizedStringResource, accountChoices: [ActionAccount],
+        chosenAccountID: String?, state: ActionState, isEdited: Bool, taskRef: ActionTaskRef?, createdAt: Date
     ) {
         self.key = key
         self.noteKey = noteKey
@@ -519,8 +565,8 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         self.origin = origin
         self.connectorID = connectorID
         self.title = title
-        self.quote = quote
-        self.speaker = speaker
+        self.quote = evidence?.quote
+        self.speaker = evidence?.speaker
         self.fields = fields
         self.layout = layout
         self.viaLine = viaLine
@@ -535,24 +581,13 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
 
 // MARK: - Source
 
-/// Why an `ActionSource` refused. Any other error is the source's own and means nothing changed.
-public enum ActionSourceError: Error, Sendable, Equatable {
-    /// There is no such action, or its meeting is gone or in Recently deleted.
-    case notFound
-    /// The action's state does not allow this (approving one that is running).
-    case notAllowed
-    /// These required fields are empty.
-    case missingFields([ActionFieldID])
-    /// "Who will do it?" has no answer yet.
-    case ownerNotChosen
-}
-
 /// The actions a plugin found, read and changed by the Notes section. The plugin keeps the data and runs the holds.
 ///
 /// Rules:
 ///
 /// - Nothing leaves Lintel before `approve` or `sendToAutomation`, and each of them is called only from a click.
-/// - A method that takes a key throws `ActionSourceError.notFound` for one the source does not have.
+/// - A method that throws changed nothing. The error is the source's own: the UI shows that nothing happened, never
+///   the error's text.
 /// - Every change of an action or of a detection status is announced on `changes()`.
 /// - An action found running after a quit becomes `unknownOutcome`; it is never run again by itself.
 public protocol ActionSource: Sendable {
@@ -577,8 +612,8 @@ public protocol ActionSource: Sendable {
     /// The entries of a picker that match `query`.
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice]
 
-    /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. A card that
-    /// is not complete throws `missingFields` or `ownerNotChosen` and nothing starts.
+    /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. For a card
+    /// with an empty required field or no answer to "Who will do it?" nothing starts and the answer is `needsYou`.
     func approve(_ key: ActionKey) async throws -> ActionState
     /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
     /// deletes anything else.
@@ -618,7 +653,8 @@ public struct ActionToolSchema: Sendable, Equatable {
     }
 }
 
-/// Something detection may propose.
+/// Something detection may propose, with everything needed to draw and check its card. A prompt is built from
+/// `promptTarget`, never from this value: a schema's default or fixed value can hold an address or a secret link.
 public struct ActionTarget: Sendable, Equatable {
     public enum Content: Sendable, Equatable {
         /// A card with a native layout; its fields are `ActionConnectors.fieldSpecs(kind:connector:)`.
@@ -641,7 +677,51 @@ public struct ActionTarget: Sendable, Equatable {
     }
 }
 
-/// What the user approved: exactly what a connector sends.
+/// The part of an `ActionTarget` a model may read: names, types, listed entries, what is required and the cut
+/// descriptions. It has no place for a default or fixed value, an account or a fingerprint.
+public struct ActionPromptTarget: Sendable, Equatable {
+    public struct Field: Sendable, Equatable {
+        /// The property's name in the schema.
+        public let id: ActionFieldID
+        public let type: ActionFieldType
+        public let detail: String?
+        public let listedChoices: [ActionChoice]
+        public let isRequired: Bool
+    }
+
+    public enum Content: Sendable, Equatable {
+        case native(ActionKind)
+        case tool(name: String, title: String, detail: String?, fields: [Field])
+        case suggestions(apps: [String])
+    }
+
+    public let connectorID: ConnectorID
+    public let appName: String
+    public let content: Content
+}
+
+extension ActionTarget {
+    /// The only way to make an `ActionPromptTarget`.
+    public var promptTarget: ActionPromptTarget {
+        let content: ActionPromptTarget.Content =
+            switch content {
+            case .native(let kind): .native(kind)
+            case .suggestions(let apps): .suggestions(apps: apps)
+            case .tool(let name, let title, let detail, let schema):
+                .tool(
+                    name: name, title: title, detail: detail,
+                    fields: schema.fields.map {
+                        ActionPromptTarget.Field(
+                            id: $0.id, type: $0.type, detail: $0.detail, listedChoices: $0.listedChoices,
+                            isRequired: $0.isRequired)
+                    })
+            }
+        return ActionPromptTarget(connectorID: connectorID, appName: appName, content: content)
+    }
+}
+
+/// What the user approved: exactly what a connector sends. It has no place for anything about the meeting; what a
+/// webhook also gets is `ActionAutomationContext`.
 public struct ActionDraft: Sendable, Equatable {
     public enum Target: Sendable, Equatable {
         case native(ActionKind)
@@ -650,38 +730,17 @@ public struct ActionDraft: Sendable, Equatable {
     }
 
     public struct FieldValue: Sendable, Equatable {
-        public var id: ActionFieldID
-        public var value: ActionValue
+        public let id: ActionFieldID
+        public let value: ActionValue
 
+        /// Approval freezes the names: a person loses the reference to the meeting's speaker here.
         public init(id: ActionFieldID, value: ActionValue) {
             self.id = id
-            self.value = value
-        }
-    }
-
-    /// The only data about the meeting a draft can carry.
-    public struct AutomationContext: Sendable, Equatable {
-        public struct Source: Sendable, Equatable {
-            public var quote: String
-            public var speaker: String
-
-            public init(quote: String, speaker: String) {
-                self.quote = quote
-                self.speaker = speaker
+            if case .people(let people) = value {
+                self.value = .people(people.map { ActionPerson(name: $0.name, address: $0.address) })
+            } else {
+                self.value = value
             }
-        }
-
-        public var actionTitle: String
-        public var meetingTitle: String?
-        public var meetingDate: Date
-        /// `nil` for a manual card.
-        public var source: Source?
-
-        public init(actionTitle: String, meetingTitle: String?, meetingDate: Date, source: Source? = nil) {
-            self.actionTitle = actionTitle
-            self.meetingTitle = meetingTitle
-            self.meetingDate = meetingDate
-            self.source = source
         }
     }
 
@@ -692,23 +751,45 @@ public struct ActionDraft: Sendable, Equatable {
     public var values: [FieldValue]
     /// The account the card showed at the click.
     public var account: ActionAccount?
-    /// Set only for `ActionConnectors.sendToAutomation`. Every other connector learns nothing about the meeting.
-    public var automationContext: AutomationContext?
 
     public init(
         kind: ActionKind,
         connectorID: ConnectorID,
         target: Target,
         values: [FieldValue],
-        account: ActionAccount? = nil,
-        automationContext: AutomationContext? = nil
+        account: ActionAccount? = nil
     ) {
         self.kind = kind
         self.connectorID = connectorID
         self.target = target
         self.values = values
         self.account = account
-        self.automationContext = automationContext
+    }
+}
+
+/// What a webhook gets about the meeting besides the draft. Only `ActionConnectors.sendToAutomation` takes it.
+public struct ActionAutomationContext: Sendable, Equatable {
+    public struct Source: Sendable, Equatable {
+        public var quote: String
+        public var speaker: String
+
+        public init(quote: String, speaker: String) {
+            self.quote = quote
+            self.speaker = speaker
+        }
+    }
+
+    public var actionTitle: String
+    public var meetingTitle: String?
+    public var meetingDate: Date
+    /// `nil` for a manual card.
+    public var source: Source?
+
+    public init(actionTitle: String, meetingTitle: String?, meetingDate: Date, source: Source? = nil) {
+        self.actionTitle = actionTitle
+        self.meetingTitle = meetingTitle
+        self.meetingDate = meetingDate
+        self.source = source
     }
 }
 
@@ -827,16 +908,18 @@ public protocol ActionConnectors: Sendable {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice]
-    /// Carries out a draft. It never sends `ActionDraft.automationContext`.
     func execute(_ draft: ActionDraft) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
     func changes() -> AsyncStream<Void>
-    /// Opens the draft in the mail app, without `ActionDraft.automationContext`. Nothing is sent.
+    /// Opens the draft in the mail app. Nothing is sent.
     func openDraft(_ draft: ActionDraft) async -> ActionExecution
     /// The user's webhooks, by id and name only.
     func automations() async -> [ActionAutomation]
-    func sendToAutomation(_ draft: ActionDraft, automation: String) async -> ActionExecution
+    /// The only call that also tells where the action came from.
+    func sendToAutomation(
+        _ draft: ActionDraft, context: ActionAutomationContext, automation: String
+    ) async -> ActionExecution
     /// The account "Send emails from" gives now; `nil` when no mail account is connected.
     func preferredMailAccount() async -> ActionAccount?
     /// Asks for the fields of a suggested action before its card is shown. It turns nothing on and runs nothing.
@@ -861,7 +944,9 @@ public struct NoConnectors: ActionConnectors {
     public func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
     public func openDraft(_ draft: ActionDraft) async -> ActionExecution { .failed(.notConnected) }
     public func automations() async -> [ActionAutomation] { [] }
-    public func sendToAutomation(_ draft: ActionDraft, automation: String) async -> ActionExecution {
+    public func sendToAutomation(
+        _ draft: ActionDraft, context: ActionAutomationContext, automation: String
+    ) async -> ActionExecution {
         .failed(.notConnected)
     }
     public func preferredMailAccount() async -> ActionAccount? { nil }

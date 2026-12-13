@@ -180,9 +180,7 @@ enum TestContext {
         modelsDirectory: URL? = nil, pluginID: PluginID = "minimal",
         services: any PluginServices = UnsharedPluginServices(),
         trashSources: @escaping @MainActor @Sendable () -> [any TrashSource] = { [] },
-        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil },
-        actionSources: @escaping @MainActor @Sendable () -> [any ActionSource] = { [] },
-        setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in }
+        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil }
     ) -> PluginContext {
         PluginContext(
             storageDirectory: FileManager.default.temporaryDirectory.appending(path: "lintel-kit-tests"),
@@ -198,9 +196,7 @@ enum TestContext {
             modelsDirectory: modelsDirectory,
             services: services,
             trashSources: trashSources,
-            liveRecorder: liveRecorder,
-            actionSources: actionSources,
-            setMenuBarAttention: setMenuBarAttention
+            liveRecorder: liveRecorder
         )
     }
 }

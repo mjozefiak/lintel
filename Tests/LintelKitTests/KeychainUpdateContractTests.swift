@@ -67,11 +67,15 @@ private final class PreUpdateKeychain: KeychainClient {
         #expect(try client.readGenericPassword(service: "svc", account: "acc") == Data([1]))
     }
 
-    @Test func anAddThatFailsAfterTheDeleteIsReported() {
+    /// The documented exception: with the default, the old value is lost.
+    @Test func anAddThatFailsAfterTheDeleteIsReportedAndLosesTheItem() {
         let client: any KeychainClient = PreUpdateKeychain(
             .init(items: ["svc/acc": Data([1])], addFailure: .interactionNotAllowed))
         #expect(throws: KeychainError.interactionNotAllowed) {
             try client.updateGenericPassword(Data([2]), service: "svc", account: "acc")
+        }
+        #expect(throws: KeychainError.itemNotFound) {
+            try client.readGenericPassword(service: "svc", account: "acc")
         }
     }
 }

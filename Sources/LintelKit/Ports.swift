@@ -5,7 +5,8 @@ import Foundation
 // additively: a new requirement always comes with a default in a protocol extension.
 
 /// Keychain errors that callers must tell apart. Only `itemNotFound` may ever lead to resetting data;
-/// every other error leaves data untouched.
+/// every other error leaves data untouched, with the one exception of the default
+/// `KeychainClient.updateGenericPassword`.
 public enum KeychainError: Error, Hashable, Sendable {
     /// `errSecItemNotFound`: the item definitely does not exist.
     case itemNotFound
@@ -28,8 +29,8 @@ public protocol KeychainClient: Sendable {
 }
 
 extension KeychainClient {
-    /// Not atomic: when the add fails after the delete, the error is thrown and the item is gone. A client that can
-    /// replace a value in place implements the requirement itself.
+    /// Not atomic: when the add fails after the delete, the error is thrown and the old value is lost. A client that
+    /// keeps real credentials must implement the requirement itself and replace the value in place.
     public func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
         try deleteGenericPassword(service: service, account: account)
         try addGenericPassword(data, service: service, account: account)
