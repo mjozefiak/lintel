@@ -120,6 +120,36 @@ import Testing
         #expect(ActionText.saidNumbers("dwadzieścia osiem tysięcy", isEnglish: false).isSuperset(of: [28, 28_000]))
     }
 
+    /// Number words make one number only the way a number is said; an enumeration is several numbers.
+    static let saidValues: [(String, Set<Double>)] = [
+        ("two and three", [2, 3]), ("two, three", [2, 3]), ("two three", [2, 3]), ("dwa trzy", [2, 3]),
+        ("dwa i trzy", [2, 3]), ("twenty and five", [20, 5]), ("twenty, five", [20, 5]), ("twenty. Five", [20, 5]),
+        ("dwadzieścia, pięć", [20, 5]), ("twenty\nfive", [20, 5]), ("twenty - five", [20, 5]),
+        ("one hundred and two hundred", [100, 200]), ("two hundred three hundred", [200, 300]),
+        ("sto dwieście", [100, 200]), ("ten twenty", [10, 20]), ("twelve five", [12, 5]),
+        ("two thousand three thousand", [2, 3, 2_000, 3_000]), ("dwa tysiące trzy tysiące", [2, 3, 2_000, 3_000]),
+        ("the second hundred", [2, 100]),
+        // And what is one number.
+        ("twenty-five", [25]), ("one hundred and five", [105]), ("two hundred and fifty thousand", [250, 250_000]),
+        ("two thousand, five hundred", [2, 2_500]), ("twenty two hundred", [2_200]), ("fifteen hundred", [1_500]),
+        ("dwieście trzydzieści pięć", [235]), ("tysiąc sto", [1_100]), ("two point five million", [2, 2.5, 2_500_000]),
+        ("trzy miliony dwieście tysięcy", [3, 200, 3_200_000]), ("dwudziestego pierwszego", [21]),
+        ("półtora tysiąca", [1.5, 1_500]), ("dwa miliardy", [2, 2_000_000_000]),
+    ]
+
+    @Test(arguments: saidValues)
+    func numberWordsAreReadAsTheyAreSaid(_ text: String, _ expected: Set<Double>) {
+        #expect(ActionText.saidNumbers(text, isEnglish: true) == expected, "\(text)")
+    }
+
+    @Test func claimsAreReadTheSameWay() {
+        #expect(ActionText.claimedNumbers("one hundred and five customers", isEnglish: true) == [105])
+        #expect(ActionText.claimedNumbers("zero point four", isEnglish: true) == [0.4])
+        #expect(ActionText.claimedNumbers("two and three", isEnglish: true) == [2, 3])
+        #expect(ActionText.claimedNumbers("dwadzieścia osiem tysięcy", isEnglish: false) == [28_000])
+        #expect(ActionText.claimedNumbers("28 tysięcy", isEnglish: false) == [28, 28_000])
+    }
+
     @Test func aWholeMatchEndsAtTheVeryEnd() {
         #expect(ActionRegex.fullMatch("\\d{2}", "12") != nil)
         #expect(ActionRegex.fullMatch("\\d{2}", "12\n") == nil)

@@ -266,7 +266,6 @@ enum ActionText {
         "czterystu": 400, "piecset": 500, "pieciuset": 500, "szescset": 600, "szesciuset": 600, "siedemset": 700,
         "siedmiuset": 700, "osiemset": 800, "osmiuset": 800, "dziewiecset": 900, "dziewieciuset": 900,
     ]
-    private static let plThousand: Set<String> = ["tysiac", "tysiace", "tysiecy", "tysiaca", "tysiacach"]
     private static let enUnits: [String: Int] = [
         "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
         "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
@@ -349,9 +348,9 @@ enum ActionText {
         return String(result)
     }
 
-    /// Every number written in words or digits in the text (`osiemnaście tysięcy czterysta` -> 18400). The arithmetic
-    /// is in `Double`, so a repeated "hundred" grows past `largestExact` and is left out instead of trapping.
-    static func spokenNumbers(_ text: String?) -> Set<Double> {
+    /// Every number written in words or digits in the text (`osiemnaście tysięcy czterysta` -> 18400). `ignored` words
+    /// are not read as numbers.
+    static func spokenNumbers(_ text: String?, ignoring ignored: Set<String> = []) -> Set<Double> {
         var found: Set<Double> = []
         func add(_ value: Double) {
             if value <= largestExact { found.insert(value) }
@@ -368,67 +367,191 @@ enum ActionText {
                 if let value = Double(part) { add(value) }
             }
         }
-
-        let words = tokens(raw)
-        var index = 0
-        while index < words.count {
-            var total = 0.0
-            var current = 0.0
-            var used = false
-            var cursor = index
-            while cursor < words.count {
-                let word = words[cursor]
-                if let value = cardinal(word) {
-                    current += Double(value)
-                    used = true
-                } else if plThousand.contains(word) || word == "thousand" {
-                    total += max(current, 1) * 1000
-                    current = 0
-                    used = true
-                } else if word == "hundred", used {
-                    current *= 100
-                } else if word == "and", used {
-                    // A filler inside a number ("one hundred and five").
-                } else if word == "point" || word == "przecinek", used, cursor + 1 < words.count,
-                    cardinal(words[cursor + 1]) != nil
-                {
-                    var decimals = ""
-                    var scan = cursor + 1
-                    while scan < words.count, let value = cardinal(words[scan]), value < 10 {
-                        decimals += String(value)
-                        scan += 1
-                    }
-                    if !decimals.isEmpty, total + current <= largestExact,
-                        let value = Double("\(Int(total + current)).\(decimals)")
-                    {
-                        add(value)
-                    }
-                    cursor = max(scan - 1, cursor)
-                } else {
-                    break
-                }
-                cursor += 1
-            }
-            if used {
-                add(total + current)
-                // Every prefix value too, so "dwadzieścia procent" and "czterdzieści pięć" both count.
-                var prefix = 0.0
-                for word in words[index..<cursor] {
-                    if let value = cardinal(word) {
-                        prefix += Double(value)
-                        add(prefix)
-                    }
-                }
-                index = cursor
-            } else {
-                let first = Array(words[index..<min(index + 2, words.count)])
-                if let value = ordinalValue(first) ?? ordinalValue([words[index]]) {
-                    add(Double(value))
-                }
-                index += 1
-            }
+        let words = NumberWords(raw, ignoring: ignored)
+        let read = words.values(skipOne: false)
+        (read.wholes + read.counts).forEach(add)
+        // Hours are said with feminine ordinals, which are no counts.
+        for word in words.words where plOrdinals[word] == nil && enOrdinals[word] == nil {
+            if let value = ordinals[word] { add(Double(value)) }
         }
         return found
+    }
+
+    /// The value of one number word: a cardinal, an ordinal of a date, "półtora".
+    private static func numberWord(_ word: String) -> Double? {
+        if let value = cardinal(word) ?? plOrdinals[word] ?? enOrdinals[word] { return Double(value) }
+        if word == "poltora" || word == "poltorej" { return 1.5 }
+        // The other inflected forms; a word with a digit is never asked, so this is one table value.
+        guard !word.contains(where: \.isNumber), magnitudes[word] == nil else { return nil }
+        return NotesNumberForms.spokenValues([word]).first.map(Double.init)
+    }
+
+    /// The number words of a text, put together only the way a number is said: hundreds, then tens, then units, in
+    /// groups of falling magnitude. "Two and three", "twenty, five" and "dwa trzy" are two numbers each, never their
+    /// sum.
+    private struct NumberWords {
+        private enum Gap { case none, comma, stop }
+
+        let words: [String]
+        private let gaps: [Gap]
+
+        init(_ text: String, ignoring ignored: Set<String>) {
+            let folded = ActionText.folded(text)
+            words = folded.tokens.map { ignored.contains($0) ? "_" : $0 }
+            gaps = folded.ranges.indices.map { index in
+                guard index > 0 else { return .none }
+                let between = text.unicodeScalars[
+                    folded.ranges[index - 1].upperBound..<folded.ranges[index].lowerBound]
+                let signs = between.filter { !$0.properties.isWhitespace }
+                if between.contains("\n") { return .stop }
+                // A hyphen joins ("twenty-five"); a dash between spaces does not.
+                if signs.isEmpty || (signs.count == between.count && signs.allSatisfy { $0 == "-" }) { return .none }
+                return signs.allSatisfy { $0 == "," } ? .comma : .stop
+            }
+        }
+
+        /// The whole numbers, and apart from them the counts before a magnitude ("osiemnaście" of "osiemnaście
+        /// tysięcy"). `skipOne` leaves out a bare "one", which is mostly a pronoun.
+        func values(skipOne: Bool) -> (wholes: [Double], counts: [Double]) {
+            var reader = NumberReader(skipsOne: skipOne)
+            func word(_ index: Int) -> String { index < words.count ? words[index] : "" }
+            var index = 0
+            while index < words.count {
+                let current = words[index]
+                // "Two thousand, five hundred" is one number; any other punctuation ends it.
+                if gaps[index] == .stop || (gaps[index] == .comma && reader.last != .magnitude) { reader.close() }
+                let isAfterDigits = index > 0 && words[index - 1].contains(where: \.isNumber)
+                index += 1
+                if current == "and" {
+                    // "One hundred and five", but "two and three" and "one hundred and two hundred" are two numbers.
+                    let next = ActionText.numberWord(word(index)) ?? 0
+                    let isInside =
+                        (reader.last == .hundred || reader.last == .magnitude) && next >= 1 && next < 100
+                        && word(index + 1) != "hundred"
+                    if !isInside { reader.close() }
+                } else if current == "point" || current == "przecinek" {
+                    var decimals = ""
+                    while let digit = ActionText.cardinal(word(index)), digit < 10 {
+                        decimals += String(digit)
+                        index += 1
+                    }
+                    let magnitude = decimals.isEmpty ? nil : ActionText.spokenMagnitude(word(index))
+                    reader.addDecimals(decimals, magnitude: magnitude)
+                    if magnitude != nil { index += 1 }
+                } else if let magnitude = ActionText.spokenMagnitude(current) {
+                    // After digits ("28 tysięcy") it is read by `digitMagnitudes`.
+                    if isAfterDigits { reader.close() } else { reader.add(magnitude: magnitude) }
+                } else if current == "hundred" {
+                    if isAfterDigits { reader.close() } else { reader.addHundred() }
+                } else if let value = ActionText.numberWord(current) {
+                    reader.add(value)
+                    // "The second hundred" is not two hundred.
+                    if value < 20, (ActionText.plOrdinals[current] ?? ActionText.enOrdinals[current]) != nil {
+                        reader.close()
+                    }
+                } else {
+                    reader.close()
+                }
+            }
+            reader.close()
+            return (reader.wholes, reader.counts)
+        }
+    }
+
+    /// Puts number words together while they can be one number; what cannot join starts the next one.
+    private struct NumberReader {
+        enum Part { case none, unit, teen, ten, hundred, magnitude }
+
+        let skipsOne: Bool
+        private(set) var wholes: [Double] = []
+        private(set) var counts: [Double] = []
+        private(set) var last = Part.none
+        private var total = 0.0
+        /// The part under a thousand that no magnitude has closed yet, and what it was before its last word.
+        private var group: Double?
+        private var groupBefore = 0.0
+        private var magnitude = Double.infinity
+        private var words = 0
+
+        init(skipsOne: Bool) {
+            self.skipsOne = skipsOne
+        }
+
+        mutating func close() {
+            let value = total + (group ?? 0)
+            if words > 0, !(skipsOne && words == 1 && value == 1) { wholes.append(value) }
+            total = 0
+            group = nil
+            groupBefore = 0
+            magnitude = .infinity
+            last = .none
+            words = 0
+        }
+
+        mutating func add(_ value: Double) {
+            let part: Part = value < 10 ? .unit : value < 20 ? .teen : value < 100 ? .ten : .hundred
+            let isNext =
+                switch last {
+                case .none, .magnitude: true
+                case .hundred: part != .hundred && value > 0
+                case .ten: part == .unit && value > 0
+                case .unit, .teen: false
+                }
+            if !isNext { close() }
+            groupBefore = group ?? 0
+            group = groupBefore + value
+            last = part
+            words += 1
+        }
+
+        /// English "two hundred", "fifteen hundred" and a bare "hundred".
+        mutating func addHundred() {
+            if let group, last == .unit || last == .teen, group >= 1 {
+                if groupBefore >= 100 {
+                    // "Two hundred three hundred": the three belongs to the second number.
+                    splitOff(group - groupBefore, keeping: groupBefore)
+                }
+                self.group = (self.group ?? 1) * 100
+            } else {
+                if last != .none, last != .magnitude { close() }
+                group = 100
+            }
+            last = .hundred
+            words += 1
+        }
+
+        mutating func add(magnitude next: Double) {
+            if last == .magnitude { close() }
+            // "Two thousand three thousand": the three belongs to the second number.
+            if next >= magnitude, let group { splitOff(group, keeping: nil) }
+            if let group { counts.append(group) }
+            total += (group ?? 1) * next
+            group = nil
+            last = .magnitude
+            magnitude = next
+            words += 1
+        }
+
+        /// "Zero point four", "two point five million".
+        mutating func addDecimals(_ decimals: String, magnitude: Double?) {
+            let whole = total + (group ?? 0)
+            guard group != nil, whole <= largestExact, let value = Double("\(Int(whole)).\(decimals)"),
+                !decimals.isEmpty
+            else { return close() }
+            counts.append(whole)
+            if magnitude != nil { counts.append(value) }
+            wholes.append(value * (magnitude ?? 1))
+            words = 0
+            close()
+        }
+
+        /// Ends the number without its last part, which starts the next one.
+        private mutating func splitOff(_ part: Double, keeping rest: Double?) {
+            group = rest
+            close()
+            group = part
+            words = 1
+        }
     }
 
     /// Numbers written with digits in a model's field, as doubles (`18 400` -> 18400, `17.4` -> 17.4).
@@ -459,17 +582,22 @@ enum ActionText {
     /// Words for a number that mostly mean something else in an English text ("a second", "Stu").
     private static let englishOtherMeanings: Set<String> = ["second", "sto", "stu"]
     private static let magnitudes: [String: Double] = [
-        "tys": 1e3, "k": 1e3, "tysiac": 1e3, "tysiace": 1e3, "tysiecy": 1e3, "tysiaca": 1e3, "thousand": 1e3,
-        "mln": 1e6, "milion": 1e6, "miliony": 1e6, "milionow": 1e6, "miliona": 1e6, "million": 1e6, "mld": 1e9,
-        "miliard": 1e9, "miliardy": 1e9, "miliardow": 1e9, "miliarda": 1e9, "billion": 1e9,
+        "tys": 1e3, "k": 1e3, "tysiac": 1e3, "tysiace": 1e3, "tysiecy": 1e3, "tysiaca": 1e3, "tysiacach": 1e3,
+        "thousand": 1e3, "mln": 1e6, "milion": 1e6, "miliony": 1e6, "milionow": 1e6, "miliona": 1e6, "million": 1e6,
+        "mld": 1e9, "miliard": 1e9, "miliardy": 1e9, "miliardow": 1e9, "miliarda": 1e9, "billion": 1e9,
     ]
+    /// These are magnitudes only after digits ("28 tys.").
+    private static let writtenMagnitudes: Set<String> = ["tys", "k", "mln", "mld"]
+
+    private static func spokenMagnitude(_ word: String) -> Double? {
+        writtenMagnitudes.contains(word) ? nil : magnitudes[word]
+    }
 
     /// The numbers one utterance says, in every reading a field may use them in.
     static func saidNumbers(_ text: String, isEnglish: Bool) -> Set<Double> {
-        let words = tokens(text).map { !isEnglish && pronouns.contains($0) ? "_" : $0 }
-        var result = spokenNumbers(
-            isEnglish ? text : ActionRegex.replacing("(?i)\\b(?:ten|one)\\b", in: text, with: "_"))
-        result.formUnion(wordNumbers(words, skipOne: false))
+        var result = spokenNumbers(text, ignoring: isEnglish ? [] : pronouns)
+        let words = tokens(text)
+        result.formUnion(digitMagnitudes(words))
         result.formUnion(NotesNumberForms.spokenHours(words).map(Double.init))
         return result.filter { $0 <= largestExact }
     }
@@ -477,31 +605,18 @@ enum ActionText {
     /// The numbers a model's field claims, in digits and in words (spec rule 5).
     static func claimedNumbers(_ text: String, isEnglish: Bool) -> [Double] {
         let ignored = isEnglish ? englishOtherMeanings : pronouns.union(["second"])
-        let words = tokens(text).map { ignored.contains($0) ? "_" : $0 }
-        return digitNumbers(text) + wordNumbers(words, skipOne: true)
+        let words = NumberWords(numberText(text), ignoring: ignored)
+        return digitNumbers(text) + words.values(skipOne: true).wholes + digitMagnitudes(words.words)
     }
 
-    /// Numbers in words (`NotesNumberForms`), and a number in digits with its magnitude word ("28 tysięcy"). The
-    /// digits themselves are read by `digitNumbers`; they never reach `NotesNumberForms`, whose product is unchecked.
-    private static func wordNumbers(_ words: [String], skipOne: Bool) -> [Double] {
-        var result: [Double] = []
-        var masked: [String] = []
-        for (index, word) in words.enumerated() {
-            let previous = index > 0 ? words[index - 1] : ""
-            if word.contains(where: \.isNumber) {
-                masked.append("_")
-            } else if let magnitude = magnitudes[word], previous.allSatisfy({ $0.isNumber || $0 == "." }),
-                let digits = Double(previous)
-            {
-                result.append(digits * magnitude)
-                masked.append("_")
-            } else {
-                // `NotesNumberForms` does not know this magnitude, so the word itself must have been said.
-                if magnitudes[word] == 1e9 { result.append(1e9) }
-                masked.append(word)
-            }
+    /// A number in digits with its magnitude word ("28 tysięcy").
+    private static func digitMagnitudes(_ words: [String]) -> [Double] {
+        words.indices.dropFirst().compactMap { index in
+            guard let magnitude = words[index] == "hundred" ? 100 : magnitudes[words[index]],
+                words[index - 1].allSatisfy({ $0.isNumber || $0 == "." }), let digits = Double(words[index - 1])
+            else { return nil }
+            return digits * magnitude
         }
-        return result + NotesNumberForms.spokenValues(masked, skipOne: skipOne).map(Double.init)
     }
 }
 

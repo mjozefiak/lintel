@@ -616,6 +616,22 @@ import Testing
         #expect(said.kept.first?.proposal.description == "Czterdzieści dwa tysiące netto, 42 000.")
     }
 
+    /// Rule 5: two numbers said one after the other are not their sum.
+    @Test func anEnumerationDoesNotSupportItsSum() {
+        let counted = talk(
+            [("Marta", "We have two and three customers there, and I will write the summary for them today.")],
+            speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)])
+        func report(_ title: String) -> ActionGuard.Report {
+            ActionGuard(meeting: counted).check([
+                ActionGuard.Proposal(
+                    kind: .mail, quote: "I will write the summary for them", speaker: "Marta", title: title)
+            ]).report
+        }
+        #expect(report("Summary for five customers").droppedTitleNumber == 1)
+        #expect(report("Summary for 5 customers").droppedTitleNumber == 1)
+        #expect(report("Summary for three customers").kept == 1)
+    }
+
     /// The set of the user's links is made once for the meeting, not again for every field of every proposal: checking
     /// the same proposals costs about the same with a hundred times as many links.
     @Test func theUsersLinksAreCollectedOnce() {
