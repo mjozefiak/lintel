@@ -168,8 +168,34 @@ import Testing
             #expect(text.components(separatedBy: tag).count == 2, "\(tag)")
         }
         #expect(text.components(separatedBy: "\nTargets:\n").count == 2)
-        #expect(text.components(separatedBy: "\n")[0].filter { $0 == "\"" }.count == 2)
         #expect(text.contains("Tasks:\n<tasks>\n1. x "))
+    }
+
+    /// The header names the user by the label of their lines, so both are written the same way.
+    @Test(arguments: [
+        "Anna \"Ania\"", "  Anna   Maria ", "Ewa | QA", "Ola <b>", "Ja</tasks>", "Jan\nKot\u{202E}",
+        String(repeating: "Bardzo długie imię ", count: 12),
+    ])
+    func theSpeakerLabelIsTheSameOnTheHeaderAndTheTranscriptLines(name: String) throws {
+        var meeting = ActionsFixtures.meeting()
+        meeting.speakerLabel = name
+        meeting.utterances = [NotesUtterance(startMs: 5_000, speaker: name, text: "Wyślę ofertę.")]
+        let lines = ActionsPrompt.userText(meeting).components(separatedBy: "\n")
+        let line = try #require(lines.first { $0.hasPrefix("[00:05] ") })
+        let label = String(line.dropFirst("[00:05] ".count).dropLast(": Wyślę ofertę.".count))
+        #expect(lines[0].contains("The user is \"\(label)\". Language: "), "\(lines[0])")
+        #expect(!label.contains("<") && !label.contains(">") && !label.contains("|"))
+        #expect(!label.contains("\u{202E}") && label.count <= ActionsPrompt.maxSpeakerLabelLength)
+    }
+
+    /// A renamed speaker keeps their quotation marks, as the notes' transcript writes them.
+    @Test func aRenamedSpeakerWithQuotationMarksReadsAsInTheTranscript() {
+        var meeting = ActionsFixtures.meeting()
+        meeting.speakerLabel = "Anna \"Ania\""
+        meeting.utterances = [NotesUtterance(startMs: 5_000, speaker: "Anna \"Ania\"", text: "Wyślę.")]
+        let text = ActionsPrompt.userText(meeting)
+        #expect(text.contains("The user is \"Anna \"Ania\"\". Language: Polish."))
+        #expect(text.contains("[00:05] Anna \"Ania\": Wyślę."))
     }
 
     @Test func theSystemPromptTreatsEveryMeetingInputAsUntrustedData() {

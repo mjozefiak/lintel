@@ -28,7 +28,7 @@ enum ActionsPrompt {
     static let offeredKinds: [ActionKind] = [.mail, .event, .task, .message]
 
     static let maxTargetLineLength = 80
-    static let maxSelfLabelLength = 100
+    static let maxSpeakerLabelLength = 100
     static let maxTaskLineLength = 500
     static let calendarDays = 21
 
@@ -107,9 +107,13 @@ enum ActionsPrompt {
 
     static func userText(_ meeting: Meeting) -> String {
         let day = calendarDay(meeting.startedAt, in: meeting.timeZone)
-        // The label sits between quotes on the header line, so it cannot hold one.
-        let label = dataLine(meeting.speakerLabel, limit: maxSelfLabelLength).replacing("\"", with: "'")
-        let transcript = NotesPrompt.wrap(meeting.utterances.map(\.line).joined(separator: "\n"), tag: "transcript")
+        let label = speakerLabel(meeting.speakerLabel)
+        let lines = meeting.utterances.map { utterance in
+            var written = utterance
+            written.speaker = speakerLabel(utterance.speaker)
+            return written.line
+        }
+        let transcript = NotesPrompt.wrap(lines.joined(separator: "\n"), tag: "transcript")
         return """
             Meeting date: \(day.iso) (\(day.weekday)). The user is "\(label)". Language: \(languageName(meeting.language)).
             Calendar: \(calendarLine(meeting.startedAt, in: meeting.timeZone))
@@ -119,6 +123,14 @@ enum ActionsPrompt {
             \(targetsBlock(targetList(meeting.targets)))
             \(transcript)
             """
+    }
+
+    /// A speaker's label, written the same way on the header line and on every transcript line: the model is told
+    /// which label is the user's and copies the others from their lines. It is the transcript's own cleaning, so a
+    /// name reads as in the notes, and no angle brackets, so it cannot spell a tag.
+    static func speakerLabel(_ name: String) -> String {
+        angleBracketsReplaced(
+            NotesText.truncated(NotesUtterance.sanitized(name), limit: maxSpeakerLabelLength))
     }
 
     /// The `<tasks>` block: `1. Send the offer.` lines, all of them; the number is the index the model puts in `task`.
@@ -184,7 +196,11 @@ enum ActionsPrompt {
     /// A line of meeting data outside the transcript block. Angle brackets are replaced, so it cannot spell a tag
     /// that opens or closes a block, whatever pieces it is made of.
     static func dataLine(_ text: String, limit: Int) -> String {
-        safeLine(text, limit: limit).replacing("<", with: "‹").replacing(">", with: "›")
+        angleBracketsReplaced(safeLine(text, limit: limit))
+    }
+
+    private static func angleBracketsReplaced(_ text: String) -> String {
+        text.replacing("<", with: "‹").replacing(">", with: "›")
     }
 
     /// An app's name from `ActionPromptTarget.appName`, keeping only the words a name in Lintel's list is made of:
