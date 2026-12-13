@@ -6,6 +6,8 @@ import Synchronization
 enum MeetingsStoreError: Error {
     /// The store was closed (the plugin deactivated) while background work still used it.
     case closed
+    /// A newer Lintel migrated the database: actions are read, never written (`MeetingsStore+Actions`).
+    case schemaNewer
 }
 
 /// `meeting.status` (spec: Data Model).
@@ -319,6 +321,54 @@ final class MeetingsStore: Sendable {
                         ELSE 'user'
                     END
                     """)
+        }
+        // Post-meeting actions (spec `2026-12-09-post-meeting-actions`, Data Model, step 1.2): where the detection
+        // of a meeting's actions stands and the actions themselves. A detected action always has its quote and
+        // speaker role; only a card the user made (`origin = 'manual'`) has neither. Actions go with their meeting.
+        // Additive only: an older build never names the columns or the table and loses nothing.
+        migrator.registerMigration("v6-actions") { db in
+            try db.execute(
+                sql: """
+                    ALTER TABLE meeting ADD COLUMN actions_status TEXT NOT NULL DEFAULT 'none';
+                    ALTER TABLE meeting ADD COLUMN actions_writer TEXT;
+                    ALTER TABLE meeting ADD COLUMN actions_prompt_version TEXT;
+                    ALTER TABLE meeting ADD COLUMN actions_seen_at REAL;
+                    CREATE TABLE meeting_action (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        uuid TEXT NOT NULL UNIQUE,
+                        meeting_id INTEGER NOT NULL REFERENCES meeting(id) ON DELETE CASCADE,
+                        ordinal INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        connector TEXT NOT NULL,
+                        tool_name TEXT,
+                        schema_fingerprint TEXT,
+                        origin TEXT NOT NULL DEFAULT 'detected',
+                        state TEXT NOT NULL,
+                        failure TEXT,
+                        title TEXT NOT NULL,
+                        quote TEXT,
+                        quote_segment_id INTEGER REFERENCES meeting_segment(id) ON DELETE SET NULL,
+                        speaker_id INTEGER REFERENCES meeting_speaker(id) ON DELETE SET NULL,
+                        speaker_role TEXT,
+                        chosen_owner TEXT,
+                        task_ordinal INTEGER,
+                        task_hash TEXT,
+                        proposed_json TEXT NOT NULL,
+                        edited_json TEXT,
+                        flags_json TEXT NOT NULL DEFAULT '{}',
+                        receipt_json TEXT,
+                        hold_until REAL,
+                        started_at REAL,
+                        decided_at REAL,
+                        done_at REAL,
+                        created_at REAL NOT NULL,
+                        CHECK (origin = 'manual' OR (quote IS NOT NULL AND speaker_role IS NOT NULL))
+                    );
+                    CREATE INDEX meeting_action_on_meeting ON meeting_action(meeting_id, ordinal);
+                    CREATE INDEX meeting_action_waiting ON meeting_action(state)
+                        WHERE state IN ('ready','needsYou','failed','unknownOutcome');
+                    """
+            )
         }
         return migrator
     }

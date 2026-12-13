@@ -1,0 +1,488 @@
+import Foundation
+import GRDB
+import LintelKit
+
+/// The post-meeting actions (migration `v6-actions`, spec `2026-12-09-post-meeting-actions`, Data Model). Every
+/// state transition is one `UPDATE` guarded by the states it may start from, like the notes in `+Notes`: a stale
+/// writer changes nothing and gets `false`. Whatever the user does to a card also needs its meeting to be live (not
+/// in Recently deleted); only what ends a call or a hold does not. On a database a newer Lintel migrated, every
+/// write here throws `schemaNewer`. Titles, quotes and field values never reach a log.
+extension MeetingsStore {
+    // MARK: Detection
+
+    func actionsStatus(of meetingID: Int64) throws -> ActionsStatus? {
+        try read { db in
+            try String.fetchOne(db, sql: "SELECT actions_status FROM meeting WHERE id = ?", arguments: [meetingID])
+                .flatMap(ActionsStatus.init(rawValue:))
+        }
+    }
+
+    /// `none` / `needsWriter` / `failed` → `running`. Returns the status from before, or `nil` when the meeting is
+    /// gone, is not `ready`, is in Recently deleted (nothing of it is sent to detection) or was detected already.
+    func beginDetection(_ meetingID: Int64) throws -> ActionsStatus? {
+        try writeActions { db in
+            guard
+                let raw = try String.fetchOne(
+                    db,
+                    sql: "SELECT actions_status FROM meeting WHERE id = ? AND status = 'ready' AND deleted_at IS NULL",
+                    arguments: [meetingID]),
+                let previous = ActionsStatus(rawValue: raw),
+                [.none, .needsWriter, .failed].contains(previous)
+            else { return nil }
+            try db.execute(
+                sql: "UPDATE meeting SET actions_status = 'running' WHERE id = ? AND actions_status = ?",
+                arguments: [meetingID, raw])
+            return db.changesCount == 1 ? previous : nil
+        }
+    }
+
+    /// Stores a detection result, `running` → `ok`, or → `empty` without actions, in one transaction: either all of
+    /// it is stored or nothing. Returns the new actions' uuids in card order, `nil` when the meeting is gone or its
+    /// actions were not being detected.
+    func finishDetection(
+        _ meetingID: Int64, actions: [DetectedAction], writer: String, promptVersion: String, at date: Date
+    ) throws -> [String]? {
+        try writeActions { db in
+            let status: ActionsStatus = actions.isEmpty ? .empty : .ok
+            try db.execute(
+                sql: """
+                    UPDATE meeting SET actions_status = ?, actions_writer = ?, actions_prompt_version = ?
+                    WHERE id = ? AND actions_status = 'running'
+                    """,
+                arguments: [status.rawValue, writer, promptVersion, meetingID])
+            guard db.changesCount == 1 else { return nil }
+            return try actions.enumerated().map { ordinal, action in
+                try Self.insertAction(
+                    action.content, evidence: action.evidence, taskRef: action.taskRef, meetingID: meetingID,
+                    ordinal: ordinal, at: date, in: db)
+            }
+        }
+    }
+
+    /// `running` → `needsWriter`, `failed` or back to `none`, storing no action. Returns false when the meeting's
+    /// actions were not being detected.
+    @discardableResult
+    func settleDetection(_ meetingID: Int64, as settlement: DetectionSettlement) throws -> Bool {
+        try writeActions { db in
+            try db.execute(
+                sql: "UPDATE meeting SET actions_status = ? WHERE id = ? AND actions_status = 'running'",
+                arguments: [settlement.status.rawValue, meetingID])
+            return db.changesCount == 1
+        }
+    }
+
+    /// Crash recovery: a detection left `running` by a process that died becomes `none`, so it is queued again.
+    /// Returns how many meetings that was. `excluding` are meetings a job of this process works on.
+    @discardableResult
+    func recoverInterruptedDetection(excluding: Set<Int64> = []) throws -> Int {
+        try writeActions { db in
+            try db.execute(
+                sql: """
+                    UPDATE meeting SET actions_status = 'none'
+                    WHERE actions_status = 'running' AND id NOT IN (\(Self.marks(excluding.count)))
+                    """,
+                arguments: StatementArguments(Array(excluding)))
+            return db.changesCount
+        }
+    }
+
+    /// The user saw the meeting's actions.
+    func markActionsSeen(_ meetingID: Int64, at date: Date) throws {
+        try writeActions { db in
+            try db.execute(
+                sql: "UPDATE meeting SET actions_seen_at = ? WHERE id = ?",
+                arguments: [date.timeIntervalSince1970, meetingID])
+        }
+    }
+
+    func actionsSeenAt(of meetingID: Int64) throws -> Date? {
+        try read { db in
+            try Double.fetchOne(db, sql: "SELECT actions_seen_at FROM meeting WHERE id = ?", arguments: [meetingID])
+                .map(Date.init(timeIntervalSince1970:))
+        }
+    }
+
+    // MARK: A card the user made
+
+    /// Adds a manual card (no quote, no speaker) after the meeting's other actions. Returns its uuid, `nil` when the
+    /// meeting is gone or in Recently deleted.
+    func insertManualAction(_ meetingID: Int64, content: NewActionContent, at date: Date) throws -> String? {
+        try writeActions { db in
+            guard
+                try Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM meeting WHERE id = ? AND deleted_at IS NULL)",
+                    arguments: [meetingID]) == true
+            else { return nil }
+            let ordinal =
+                try Int.fetchOne(
+                    db, sql: "SELECT COALESCE(MAX(ordinal) + 1, 0) FROM meeting_action WHERE meeting_id = ?",
+                    arguments: [meetingID]) ?? 0
+            return try Self.insertAction(
+                content, evidence: nil, taskRef: nil, meetingID: meetingID, ordinal: ordinal, at: date, in: db)
+        }
+    }
+
+    // MARK: Reading
+
+    /// The actions of a live meeting in card order, finished and dismissed ones included.
+    func actions(meetingID: Int64) throws -> [StoredAction] {
+        try read { db in
+            try Row.fetchAll(
+                db, sql: "\(Self.selectActions) AND a.meeting_id = ? ORDER BY a.ordinal, a.id",
+                arguments: [meetingID]
+            ).compactMap(Self.action(from:))
+        }
+    }
+
+    /// One action of a live meeting.
+    func action(uuid: String) throws -> StoredAction? {
+        try read { db in
+            try Row.fetchOne(db, sql: "\(Self.selectActions) AND a.uuid = ?", arguments: [uuid])
+                .flatMap(Self.action(from:))
+        }
+    }
+
+    /// The actions of every live meeting, newest meeting first and in card order within one. `after` is the last
+    /// action of the page before; a page after an action that no longer exists is empty.
+    func actionInbox(after: String? = nil, limit: Int) throws -> [StoredAction] {
+        try read { db in
+            var arguments: StatementArguments = ["limit": max(0, limit)]
+            var cursor = ""
+            if let after {
+                guard
+                    let row = try Row.fetchOne(
+                        db,
+                        sql: """
+                            SELECT m.started_at, m.id AS meeting_id, a.ordinal, a.id
+                            FROM meeting_action a JOIN meeting m ON m.id = a.meeting_id WHERE a.uuid = ?
+                            """,
+                        arguments: [after])
+                else { return [] }
+                cursor = """
+                    AND (m.started_at < :started
+                        OR (m.started_at = :started AND m.id < :meeting)
+                        OR (m.id = :meeting AND (a.ordinal > :ordinal OR (a.ordinal = :ordinal AND a.id > :id))))
+                    """
+                arguments += [
+                    "started": row["started_at"] as Double, "meeting": row["meeting_id"] as Int64,
+                    "ordinal": row["ordinal"] as Int, "id": row["id"] as Int64,
+                ]
+            }
+            return try Row.fetchAll(
+                db,
+                sql: """
+                    \(Self.selectActions) \(cursor)
+                    ORDER BY m.started_at DESC, m.id DESC, a.ordinal, a.id LIMIT :limit
+                    """,
+                arguments: arguments
+            ).compactMap(Self.action(from:))
+        }
+    }
+
+    /// The detected actions of live meetings that wait for the user. A manual card never counts.
+    func waitingActionCount() throws -> Int {
+        try read { db in
+            try Int.fetchOne(
+                db,
+                sql: """
+                    SELECT count(*) FROM meeting_action a JOIN meeting m ON m.id = a.meeting_id
+                    WHERE a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome') AND a.origin = 'detected'
+                        AND m.deleted_at IS NULL
+                    """) ?? 0
+        }
+    }
+
+    // MARK: Editing
+
+    /// The states a card can be changed in: from the approval on, what was approved stays.
+    private static let editable: [StoredActionState] = [.ready, .needsYou, .failed, .unknownOutcome]
+
+    /// The user's value for one of the card's fields. False for a field the card does not have.
+    @discardableResult
+    func editActionField(_ uuid: String, field: ActionFieldID, value: ActionValue) throws -> Bool {
+        try updateEdits(uuid) { proposed, edits in
+            guard proposed.contains(where: { $0.id == field }) else { return false }
+            if let index = edits.values.firstIndex(where: { $0.id == field }) {
+                edits.values[index].value = value
+            } else {
+                edits.values.append(ActionEdits.Value(id: field, value: value))
+            }
+            return true
+        }
+    }
+
+    /// The account picked on the card.
+    @discardableResult
+    func chooseActionAccount(_ uuid: String, accountID: String) throws -> Bool {
+        try updateEdits(uuid) { _, edits in
+            edits.account = accountID
+            return true
+        }
+    }
+
+    /// The answer to "Who will do it?" (a speaker id or `self`), only for a card whose speaker is unsure.
+    @discardableResult
+    func chooseActionOwner(_ uuid: String, owner: String) throws -> Bool {
+        try transition(
+            uuid, from: Self.editable, set: "chosen_owner = ?", [owner], and: "speaker_role = 'unsure'")
+    }
+
+    /// `ready` / `needsYou` / `failed` → `ready` or `needsYou`, as the source finds the card's fields. An unknown
+    /// outcome is never turned into either on its own.
+    @discardableResult
+    func setActionReadiness(_ uuid: String, _ readiness: ActionReadiness) throws -> Bool {
+        try transition(
+            uuid, from: [.ready, .needsYou, .failed], set: "state = ?, failure = NULL", [readiness.state.rawValue])
+    }
+
+    // MARK: Approving
+
+    /// `ready` / `failed` / `unknownOutcome` → `holding`: approved, nothing has been sent yet. The failure of an
+    /// earlier try stays until the call starts, so a cancelled hold knows where the card was.
+    @discardableResult
+    func holdAction(_ uuid: String, until: Date, at date: Date) throws -> Bool {
+        try transition(
+            uuid, from: [.ready, .failed, .unknownOutcome], set: "state = 'holding', hold_until = ?, decided_at = ?",
+            [until.timeIntervalSince1970, date.timeIntervalSince1970])
+    }
+
+    /// `holding` → `ready` (Undo, quit, trash); a retry of an unknown outcome goes back to `unknownOutcome`, because
+    /// the first call may still have gone through.
+    @discardableResult
+    func cancelHeldAction(_ uuid: String) throws -> Bool {
+        try transition(uuid, from: [.holding], set: Self.cancelledHold, [], liveOnly: false)
+    }
+
+    /// → `running`, stored before the call is made: from `holding` when the hold ends, or straight from `ready`,
+    /// `failed` or `unknownOutcome` for an action without a hold.
+    @discardableResult
+    func startAction(_ uuid: String, at date: Date) throws -> Bool {
+        try transition(
+            uuid, from: [.ready, .holding, .failed, .unknownOutcome],
+            set: """
+                state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, started_at = ?,
+                decided_at = CASE WHEN state = 'holding' THEN decided_at ELSE ? END
+                """,
+            [date.timeIntervalSince1970, date.timeIntervalSince1970])
+    }
+
+    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook.
+    @discardableResult
+    func completeAction(_ uuid: String, receipt: ActionReceipt, webhookID: String? = nil) throws -> Bool {
+        let stored = try ActionJSON.encode(
+            StoredActionReceipt(
+                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
+                webhookID: webhookID))
+        return try transition(
+            uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
+            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
+    }
+
+    /// `running` → `failed`, or `unknownOutcome` for that failure. What the call left behind is kept: Make's
+    /// execution id, and that the action is now turned on in Zapier.
+    @discardableResult
+    func failAction(_ uuid: String, failure: ActionFailure, trace: ActionFailureTrace = ActionFailureTrace()) throws
+        -> Bool
+    {
+        let state: StoredActionState = failure == .unknownOutcome ? .unknownOutcome : .failed
+        let receipt = try trace.remoteID.map { try ActionJSON.encode(StoredActionReceipt(executionID: $0)) }
+        let flags =
+            trace.enabledInZapier
+            ? ", flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))" : ""
+        return try transition(
+            uuid, from: [.running], set: "state = ?, failure = ?, receipt_json = ?\(flags)",
+            [state.rawValue, failure.storedCode, receipt], liveOnly: false)
+    }
+
+    /// "Open as Draft": the card was handed to the mail app, so it is `done`.
+    @discardableResult
+    func finishActionAsDraft(_ uuid: String, at date: Date) throws -> Bool {
+        let stored = try ActionJSON.encode(StoredActionReceipt(completedAt: date, openedAsDraft: true))
+        return try transition(
+            uuid, from: Self.editable,
+            set: "state = 'done', failure = NULL, receipt_json = ?, decided_at = ?, done_at = ?",
+            [stored, date.timeIntervalSince1970, date.timeIntervalSince1970])
+    }
+
+    /// Undo of an event without guests, after its event was deleted from the calendar: `done` → `ready`. Only an
+    /// event can come back from `done`.
+    @discardableResult
+    func reopenEventAction(_ uuid: String) throws -> Bool {
+        try transition(
+            uuid, from: [.done],
+            set: "state = 'ready', receipt_json = NULL, started_at = NULL, decided_at = NULL, done_at = NULL", [],
+            and: "kind = '\(ActionKind.event.rawValue)'")
+    }
+
+    // MARK: Dismissing
+
+    @discardableResult
+    func dismissAction(_ uuid: String, at date: Date) throws -> Bool {
+        try transition(
+            uuid, from: Self.editable, set: "state = 'dismissed', decided_at = ?", [date.timeIntervalSince1970])
+    }
+
+    @discardableResult
+    func restoreAction(_ uuid: String, as readiness: ActionReadiness) throws -> Bool {
+        try transition(
+            uuid, from: [.dismissed], set: "state = ?, failure = NULL, decided_at = NULL", [readiness.state.rawValue])
+    }
+
+    // MARK: Recovery
+
+    /// What a quit left behind: a held action was not sent and waits again; a running one may have gone through and
+    /// becomes `unknownOutcome`, never run again by itself. `excluding` are the actions this process holds or runs.
+    @discardableResult
+    func recoverInterruptedActions(excluding: Set<String> = []) throws -> (reopened: Int, unknown: Int) {
+        try writeActions { db in
+            let others = "uuid NOT IN (\(Self.marks(excluding.count)))"
+            let arguments = StatementArguments(Array(excluding))
+            try db.execute(
+                sql: "UPDATE meeting_action SET \(Self.cancelledHold) WHERE state = 'holding' AND \(others)",
+                arguments: arguments)
+            let reopened = db.changesCount
+            try db.execute(
+                sql: """
+                    UPDATE meeting_action SET state = 'unknownOutcome', failure = 'unknownOutcome'
+                    WHERE state = 'running' AND \(others)
+                    """,
+                arguments: arguments)
+            return (reopened, db.changesCount)
+        }
+    }
+
+    /// Cancels every hold of one meeting inside a caller's transaction (the move to Recently deleted).
+    static func cancelHeldActions(meetingID: Int64, in db: Database) throws {
+        try db.execute(
+            sql: "UPDATE meeting_action SET \(cancelledHold) WHERE state = 'holding' AND meeting_id = ?",
+            arguments: [meetingID])
+    }
+
+    // MARK: Private
+
+    /// The right-hand sides read the row as it was before the `UPDATE`.
+    private static let cancelledHold = """
+        state = CASE WHEN failure = 'unknownOutcome' THEN 'unknownOutcome' ELSE 'ready' END,
+        failure = CASE WHEN failure = 'unknownOutcome' THEN failure END,
+        hold_until = NULL, decided_at = NULL
+        """
+
+    private func writeActions<T>(_ updates: (Database) throws -> T) throws -> T {
+        try write { db in
+            guard try !Self.migrator.hasBeenSuperseded(db) else { throw MeetingsStoreError.schemaNewer }
+            return try updates(db)
+        }
+    }
+
+    private static func marks(_ count: Int) -> String {
+        Array(repeating: "?", count: count).joined(separator: ", ")
+    }
+
+    /// One guarded `UPDATE` of one action; false when it changed nothing. `set` and `condition` are written here,
+    /// never made from data.
+    private func transition(
+        _ uuid: String, from states: [StoredActionState], set: String,
+        _ values: [(any DatabaseValueConvertible)?], and condition: String? = nil, liveOnly: Bool = true
+    ) throws -> Bool {
+        var conditions = ["uuid = ?", "state IN (\(Self.marks(states.count)))"]
+        if let condition { conditions.append(condition) }
+        if liveOnly { conditions.append("meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)") }
+        var arguments = StatementArguments(values)
+        arguments += StatementArguments([uuid] + states.map(\.rawValue))
+        return try writeActions { db in
+            try db.execute(
+                sql: "UPDATE meeting_action SET \(set) WHERE \(conditions.joined(separator: " AND "))",
+                arguments: arguments)
+            return db.changesCount == 1
+        }
+    }
+
+    /// Reads the card's edits, lets `change` alter them and writes them back, in one transaction.
+    private func updateEdits(
+        _ uuid: String, _ change: ([StoredActionField], inout ActionEdits) -> Bool
+    ) throws -> Bool {
+        try writeActions { db in
+            guard
+                let row = try Row.fetchOne(
+                    db, sql: "\(Self.selectActions) AND a.uuid = ?", arguments: [uuid]),
+                let action = Self.action(from: row), Self.editable.contains(action.state)
+            else { return false }
+            var edits = action.edits
+            guard change(action.proposed, &edits) else { return false }
+            try db.execute(
+                sql: "UPDATE meeting_action SET edited_json = ? WHERE id = ?",
+                arguments: [try ActionJSON.encode(edits), action.id])
+            return db.changesCount == 1
+        }
+    }
+
+    private static func insertAction(
+        _ content: NewActionContent, evidence: ActionEvidence?, taskRef: ActionTaskRef?, meetingID: Int64,
+        ordinal: Int, at date: Date, in db: Database
+    ) throws -> String {
+        let uuid = UUID().uuidString
+        let origin: ActionOrigin = evidence == nil ? .manual : .detected
+        try db.execute(
+            sql: """
+                INSERT INTO meeting_action (uuid, meeting_id, ordinal, kind, connector, tool_name,
+                    schema_fingerprint, origin, state, title, quote, quote_segment_id, speaker_id, speaker_role,
+                    task_ordinal, task_hash, proposed_json, flags_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+            arguments: [
+                uuid, meetingID, ordinal, content.kind.rawValue, content.connector.rawValue, content.toolName,
+                content.schemaFingerprint, origin.rawValue, content.readiness.state.rawValue, content.title,
+                evidence?.quote, evidence?.segmentID, evidence?.speakerID, evidence?.speakerRole.rawValue,
+                taskRef?.ordinal, taskRef?.textHash,
+                try ActionJSON.encode(ProposedActionFields(fields: content.fields)),
+                try ActionJSON.encode(content.flags), date.timeIntervalSince1970,
+            ])
+        return uuid
+    }
+
+    /// Every read starts here: only live meetings. More conditions follow with `AND`.
+    private static let selectActions = """
+        SELECT a.*, m.uuid AS meeting_uuid, s.label AS speaker_label, g.start_ms AS quote_start_ms
+        FROM meeting_action a
+        JOIN meeting m ON m.id = a.meeting_id
+        LEFT JOIN meeting_speaker s ON s.id = a.speaker_id
+        LEFT JOIN meeting_segment g ON g.id = a.quote_segment_id
+        WHERE m.deleted_at IS NULL
+        """
+
+    /// `nil` for a row this build cannot read: an unknown state or origin, or fields or edits it cannot decode
+    /// (showing the proposed value in place of an unreadable edit would send what the user did not approve).
+    private static func action(from row: Row) -> StoredAction? {
+        guard let state = StoredActionState(rawValue: row["state"]),
+            let origin = ActionOrigin(rawValue: row["origin"]),
+            let proposed = ActionJSON.decode(ProposedActionFields.self, from: row["proposed_json"])
+        else { return nil }
+        var edits = ActionEdits()
+        if let json = row["edited_json"] as String? {
+            guard let stored = ActionJSON.decode(ActionEdits.self, from: json) else { return nil }
+            edits = stored
+        }
+        let flags = try? JSONDecoder().decode(ActionFlags.self, from: Data((row["flags_json"] as String).utf8))
+        func date(_ column: String) -> Date? { (row[column] as Double?).map(Date.init(timeIntervalSince1970:)) }
+        var taskRef: ActionTaskRef?
+        if let ordinal = row["task_ordinal"] as Int?, let hash = row["task_hash"] as String? {
+            taskRef = ActionTaskRef(ordinal: ordinal, textHash: hash)
+        }
+        return StoredAction(
+            id: row["id"], uuid: row["uuid"], meetingID: row["meeting_id"], meetingUUID: row["meeting_uuid"],
+            ordinal: row["ordinal"], kind: ActionKind(rawValue: row["kind"]),
+            connector: ConnectorID(rawValue: row["connector"]), toolName: row["tool_name"],
+            schemaFingerprint: row["schema_fingerprint"], origin: origin, state: state,
+            failure: (row["failure"] as String?).flatMap(ActionFailure.init(storedCode:)), title: row["title"],
+            quote: row["quote"], quoteSegmentID: row["quote_segment_id"], quoteStartMs: row["quote_start_ms"],
+            speakerID: row["speaker_id"], speakerLabel: row["speaker_label"],
+            speakerRole: (row["speaker_role"] as String?).flatMap(ActionSpeaker.Role.init(rawValue:)),
+            chosenOwner: row["chosen_owner"], taskRef: taskRef, proposed: proposed.fields, edits: edits,
+            flags: flags ?? ActionFlags(),
+            receipt: (row["receipt_json"] as String?).flatMap {
+                ActionJSON.decode(StoredActionReceipt.self, from: $0)
+            },
+            holdUntil: date("hold_until"), startedAt: date("started_at"), decidedAt: date("decided_at"),
+            doneAt: date("done_at"), createdAt: Date(timeIntervalSince1970: row["created_at"]))
+    }
+}

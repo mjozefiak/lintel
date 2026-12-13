@@ -312,6 +312,13 @@ extension MeetingsStore {
             try db.execute(
                 sql: "UPDATE meeting_name_evidence SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
                 arguments: [targetID, meetingID, sourceID])
+            // The actions too, or deleting the source below would leave them without a speaker.
+            try db.execute(
+                sql: "UPDATE meeting_action SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
+                arguments: [targetID, meetingID, sourceID])
+            try db.execute(
+                sql: "UPDATE meeting_action SET chosen_owner = ? WHERE meeting_id = ? AND chosen_owner = ?",
+                arguments: [String(targetID), meetingID, String(sourceID)])
             var rejected = Self.decodeNames(target["rejected_names"])
             for name in Self.decodeNames(source["rejected_names"])
             where !rejected.contains(where: { $0.lowercased() == name.lowercased() }) {
