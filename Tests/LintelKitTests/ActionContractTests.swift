@@ -634,6 +634,29 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(fields.allSatisfy { $0.isRequired && $0.detail == "Who gets it" && $0.listedChoices.count == 1 })
     }
 
+    /// A schema's `integer` and `number` are both `ActionFieldType.number`; the projection keeps the distinction,
+    /// so the model can be told that a field takes whole numbers only.
+    @Test func aPromptTargetSaysWhichNumberFieldTakesWholeNumbersOnly() {
+        let target = ActionTarget(
+            connectorID: ConnectorID(rawValue: "mcp.zapier"), appName: "Zapier",
+            content: .tool(
+                name: "create_lead", title: "Create lead", detail: nil,
+                schema: ActionToolSchema(
+                    fields: [
+                        ActionFieldSpec(
+                            id: ActionFieldID(rawValue: "count"), label: .verbatim("Count"), type: .number,
+                            constraints: ActionFieldConstraints(minimum: 0, integerOnly: true)),
+                        ActionFieldSpec(
+                            id: ActionFieldID(rawValue: "size"), label: .verbatim("Size"), type: .number,
+                            constraints: ActionFieldConstraints(minimum: 0)),
+                    ], fingerprint: "f1")))
+        guard case .tool(_, _, _, let fields) = target.promptTarget.content else {
+            Issue.record("the projection changed the kind of target")
+            return
+        }
+        #expect(fields.map(\.integerOnly) == [true, false])
+    }
+
     @Test func theOtherTargetsKeepTheirContentInThePrompt() {
         let jira = ActionTarget(connectorID: ConnectorID(rawValue: "jira"), appName: "Jira", content: .native(.task))
         #expect(jira.promptTarget.content == .native(.task))

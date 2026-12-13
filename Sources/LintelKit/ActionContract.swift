@@ -738,6 +738,8 @@ public struct ActionPromptTarget: Sendable, Equatable {
         public let detail: String?
         public let listedChoices: [ActionChoice]
         public let isRequired: Bool
+        /// A schema's `integer`: the field's type is `number` either way, so this keeps the two apart for the model.
+        public let integerOnly: Bool
     }
 
     public enum Content: Sendable, Equatable {
@@ -764,7 +766,7 @@ extension ActionTarget {
                     fields: schema.fields.map {
                         ActionPromptTarget.Field(
                             id: $0.id, type: $0.type, detail: $0.detail, listedChoices: $0.listedChoices,
-                            isRequired: $0.isRequired)
+                            isRequired: $0.isRequired, integerOnly: $0.constraints.integerOnly)
                     })
             }
         return ActionPromptTarget(connectorID: connectorID, appName: appName, content: content)
