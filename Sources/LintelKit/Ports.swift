@@ -22,6 +22,18 @@ public protocol KeychainClient: Sendable {
     func readGenericPassword(service: String, account: String) throws(KeychainError) -> Data
     func addGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError)
     func deleteGenericPassword(service: String, account: String) throws(KeychainError)
+    /// Replaces the value of an item that exists (a rotated token). Throws `itemNotFound`, and writes nothing, when
+    /// there is no such item. Added with post-meeting actions; the default deletes the item and adds it again.
+    func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError)
+}
+
+extension KeychainClient {
+    /// Not atomic: when the add fails after the delete, the error is thrown and the item is gone. A client that can
+    /// replace a value in place implements the requirement itself.
+    public func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        try deleteGenericPassword(service: service, account: account)
+        try addGenericPassword(data, service: service, account: account)
+    }
 }
 
 /// One representation of a pasteboard item: its type identifier and its bytes. Added in Phase 2.

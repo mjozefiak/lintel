@@ -51,5 +51,16 @@ nonisolated final class QAFileKeychainClient: KeychainClient {
         }
         guard removed else { throw KeychainError.itemNotFound }
     }
+
+    func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        let updated = items.withLock { items -> Bool in
+            let key = Self.key(service, account)
+            guard items[key] != nil else { return false }
+            items[key] = data
+            persist(items)
+            return true
+        }
+        guard updated else { throw KeychainError.itemNotFound }
+    }
 }
 #endif

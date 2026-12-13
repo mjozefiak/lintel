@@ -7,6 +7,9 @@ import Synchronization
 /// provisioning profile a self-signed app cannot get). The default ACL trusts the app that created the
 /// item, which survives updates because the designated requirement stays the same.
 nonisolated struct SystemKeychainClient: KeychainClient {
+    /// `SecItemUpdate`; tests replace it, so they never touch the login keychain.
+    var updateItem: @Sendable (_ query: CFDictionary, _ changes: CFDictionary) -> OSStatus = { SecItemUpdate($0, $1) }
+
     func readGenericPassword(service: String, account: String) throws(KeychainError) -> Data {
         var query = baseQuery(service: service, account: account)
         query[kSecReturnData as String] = true
@@ -27,6 +30,13 @@ nonisolated struct SystemKeychainClient: KeychainClient {
 
     func deleteGenericPassword(service: String, account: String) throws(KeychainError) {
         let status = SecItemDelete(baseQuery(service: service, account: account) as CFDictionary)
+        guard status == errSecSuccess else { throw KeychainStatus.error(for: status) }
+    }
+
+    /// Changes the value in place, so the item is never missing in between and keeps its access list.
+    func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        let changes = [kSecValueData as String: data]
+        let status = updateItem(baseQuery(service: service, account: account) as CFDictionary, changes as CFDictionary)
         guard status == errSecSuccess else { throw KeychainStatus.error(for: status) }
     }
 
@@ -87,5 +97,15 @@ nonisolated final class InMemoryKeychainClient: KeychainClient {
     func deleteGenericPassword(service: String, account: String) throws(KeychainError) {
         let removed = items.withLock { $0.removeValue(forKey: ItemID(service: service, account: account)) }
         guard removed != nil else { throw KeychainError.itemNotFound }
+    }
+
+    func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        let updated = items.withLock { items -> Bool in
+            let id = ItemID(service: service, account: account)
+            guard items[id] != nil else { return false }
+            items[id] = data
+            return true
+        }
+        guard updated else { throw KeychainError.itemNotFound }
     }
 }
