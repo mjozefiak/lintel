@@ -12,7 +12,10 @@
 Only the synthetic corpus is sent. Answers are stored under `<out>/<tag>/run<N>/<meeting>.json`; the summary goes to
 `<out>/<tag>/summary.json` and stdout.
 
-`--corpus spike` (the default) is the spike's own 16 meetings; `--corpus holdout` is the independently written 12.
+`--prompt v2+<part>+...`, `--schema`, `--thinking` and `--seed` are the switches of round 2 (see README.md).
+
+`--corpus spike` (the default) is the spike's own 16 meetings; `--corpus holdout` is the independently written 12 and
+`--corpus holdout2` the 12 more of round 2. Never tune on a holdout.
 On the holdout only prompt-known action types are scored (the prompt does not know `task`, `slack` and `crm`); see
 `score.score_meeting`.
 """
