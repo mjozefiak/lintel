@@ -42,7 +42,7 @@ Move the loopback-only HTTP client out of `DictationPlugin` into `LintelSpeech`,
 
 ### Phase 1: Move
 
-- [ ] 1.1 Move the loopback sources to LintelSpeech and make them public
+- [x] 1.1 Move the loopback sources to LintelSpeech and make them public — ae9fee9f
 - [ ] 1.2 Move the loopback tests to LintelSpeechTests and add the placement scan
 
 ### Phase 2: Docs
