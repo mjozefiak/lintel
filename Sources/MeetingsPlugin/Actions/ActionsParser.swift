@@ -82,13 +82,8 @@ enum ActionsParser {
     ) throws(Failure) -> Parsed {
         guard raw.utf8.count <= limits.maxAnswerLength else { throw .malformed }
         guard let data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth) else { throw .malformed }
-        let root: Any
-        do {
-            root = try JSONSerialization.jsonObject(with: data, options: [])
-        } catch {
-            throw .malformed
-        }
-        guard let object = root as? [String: Any], let actions = object["actions"] as? [Any]
+        guard let root = try? JSONDecoder().decode(ActionsValue.self, from: data),
+            case .object(let object) = root, case .array(let actions)? = object["actions"]
         else { throw .malformed }
 
         let allowed = ActionsPrompt.allowedTargets(targets)
@@ -110,9 +105,9 @@ enum ActionsParser {
     // MARK: One action
 
     private static func proposal(
-        from value: Any, allowed: [ConnectorID: Set<ActionKind>], limits: Limits
+        from value: ActionsValue, allowed: [ConnectorID: Set<ActionKind>], limits: Limits
     ) -> Proposal? {
-        guard let object = value as? [String: Any] else { return nil }
+        guard case .object(let object) = value else { return nil }
         guard let kindText = string(object["type"]),
             let kind = ActionsPrompt.offeredKinds.first(where: { $0.rawValue == kindText })
         else { return nil }
@@ -140,7 +135,7 @@ enum ActionsParser {
                 object["participants"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
             proposal.date = nonEmpty(object["date"], limit: limits.maxPhraseLength)
             proposal.time = nonEmpty(object["time"], limit: limits.maxPhraseLength)
-            proposal.durationMinutes = duration(object["duration_min"], limit: limits.maxDurationMinutes)
+            proposal.durationMinutes = number(object["duration_min"], in: 1...limits.maxDurationMinutes)
         case .task:
             proposal.assignee = nonEmpty(object["assignee"], limit: limits.maxNameLength)
             proposal.due = nonEmpty(object["due"], limit: limits.maxPhraseLength)
@@ -161,13 +156,13 @@ enum ActionsParser {
 
     /// A JSON value as a trimmed string. Anything but a JSON string (a number, an object, null) is not a string and
     /// gives `nil`.
-    private static func string(_ value: Any?) -> String? {
-        guard let text = value as? String else { return nil }
+    private static func string(_ value: ActionsValue?) -> String? {
+        guard case .string(let text)? = value else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    private static func nonEmpty(_ value: Any?, limit: Int) -> String? {
+    private static func nonEmpty(_ value: ActionsValue?, limit: Int) -> String? {
         guard let text = string(value) else { return nil }
         // A value is card text and not prompt input, so a tag in it stays as written.
         let folded = MarkdownText.strippingBidiAndControls(text).split(whereSeparator: \.isWhitespace)
@@ -176,22 +171,19 @@ enum ActionsParser {
     }
 
     /// The entries of a list of names: non-strings and empty entries are left out, and the first `limit` remain.
-    private static func names(_ value: Any?, limit: Int, nameLimit: Int) -> [String] {
-        guard let values = value as? [Any] else { return [] }
+    private static func names(_ value: ActionsValue?, limit: Int, nameLimit: Int) -> [String] {
+        guard case .array(let values)? = value else { return [] }
         return values.compactMap { nonEmpty($0, limit: nameLimit) }.prefix(limit).map { $0 }
     }
 
     /// A whole number in `range`; a boolean, a fraction or a value out of range is not one.
-    private static func number(_ value: Any?, in range: ClosedRange<Int>) -> Int? {
-        guard let number = value as? NSNumber, String(cString: number.objCType) != "c" else { return nil }
-        let double = number.doubleValue
-        guard double.isFinite, double.rounded() == double, double >= Double(range.lowerBound),
-            double <= Double(range.upperBound)
-        else { return nil }
-        return Int(double)
-    }
-
-    private static func duration(_ value: Any?, limit: Int) -> Int? {
-        number(value, in: 1...limit)
+    private static func number(_ value: ActionsValue?, in range: ClosedRange<Int>) -> Int? {
+        guard case .number(var exact)? = value else { return nil }
+        var whole = Decimal()
+        NSDecimalRound(&whole, &exact, 0, .plain)
+        guard whole == exact, whole >= Decimal(range.lowerBound), whole <= Decimal(range.upperBound) else {
+            return nil
+        }
+        return Int(whole.description)
     }
 }

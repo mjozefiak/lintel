@@ -163,6 +163,31 @@ import Testing
         #expect(past.cut == 2)
     }
 
+    @Test func aTaskNumberAndADurationMustBeExactWholeNumbers() throws {
+        func read(_ literal: String) throws -> ActionsParser.Proposal {
+            let answer = """
+                {"actions": [{"type": "event", "target": "google", "quote": "q", "speaker": "Ja",
+                 "duration_min": \(literal), "task": \(literal)}]}
+                """
+            return try #require(try parse(answer).proposals.first)
+        }
+        for literal in [
+            "1.5", "1.0000000000000001", "0.99999999999999999", "1.00000000000000000001", "0", "-1", "-0",
+            "100001", "1e30", "true", "\"5\"",
+        ] {
+            let proposal = try read(literal)
+            #expect(proposal.durationMinutes == nil, "\(literal)")
+            #expect(proposal.task == nil, "\(literal)")
+        }
+        #expect(try read("1440.0000000000001").durationMinutes == nil)
+        #expect(try read("1439.9999999999999999").durationMinutes == nil)
+        for (literal, value) in [("1", 1), ("60.0", 60), ("6e1", 60), ("1e2", 100), ("1440", 1_440)] {
+            let proposal = try read(literal)
+            #expect(proposal.durationMinutes == value, "\(literal)")
+            #expect(proposal.task == value, "\(literal)")
+        }
+    }
+
     @Test func aMalformedAnswerIsATypedFailure() {
         let malformed = [
             "", "nothing here", "{\"actions\": 3}", "{\"actions\": [}", "[1, 2, 3]", "{\"other\": []}",
