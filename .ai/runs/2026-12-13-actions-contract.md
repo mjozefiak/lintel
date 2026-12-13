@@ -11,7 +11,7 @@ Add the `LintelKit` contracts that detection (Meetings), the cards (Notes) and t
 - `Sources/LintelKit/ActionContract.swift`: the types, `ActionSource`, the port `ActionConnectors` and its default `NoConnectors`.
 - `LintelPlugin.actionSources` (default `[]`); `PluginContext.actionSources`, `connectors`, `setMenuBarAttention` (defaults: none, `NoConnectors()`, does nothing).
 - `WorkspaceRoute.Kind.showActions` and `WorkspaceRoute.showActions(_:)`.
-- `KeychainClient.updateGenericPassword` (default: delete then add), implemented by `SystemKeychainClient` (`SecItemUpdate`), `InMemoryKeychainClient` and `QAFileKeychainClient`.
+- `KeychainClient.updateGenericPassword` (default: read, then delete and add), implemented by `SystemKeychainClient` (`SecItemUpdate`), `InMemoryKeychainClient` and `QAFileKeychainClient`.
 - Tests: `ActionContractTests`, keychain update tests for the default and the three clients.
 - `BACKWARD_COMPATIBILITY.md` section 1 and the `AGENTS.md` "Plugin contracts" row.
 

@@ -18,7 +18,13 @@ extension NotesWorkspaceModel {
 
     /// Reads the comments of the layer the document shows. A reload keeps the list on screen until the new one is in.
     func refreshComments(_ id: NoteItemID) async {
-        guard let document = documents[id], let layer = document.layerID else { return }
+        guard let document = documents[id] else { return }
+        guard let layer = document.layerID else {
+            // A loaded note without a layer has nothing to comment on: an interrupted meeting has no transcript
+            // yet (#383). The read waits while the note itself loads, and runs once the layer arrives.
+            if document.phase == .loaded { document.setComments(.none) }
+            return
+        }
         if document.comments == .idle { document.setComments(.loading) }
         document.commentEpoch += 1
         let epoch = document.commentEpoch

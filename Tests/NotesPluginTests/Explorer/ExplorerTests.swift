@@ -1,5 +1,7 @@
 import Foundation
 import LintelKit
+import LintelUI
+import SwiftUI
 import Testing
 
 @testable import NotesPlugin
@@ -195,6 +197,31 @@ struct NotesSidebarBlockTests {
     func order() {
         #expect(NotesSidebarBlock.rows.map(\.collection) == [.all, .meetings, .dictations])
         #expect(NotesSidebarBlock.rows.count == 3)
+    }
+
+    // Changes in actions step 2.7: the "Actions" row joins the block between Dictations and Folders.
+    @Test("the block draws three rows and nothing else, each with its title and symbol")
+    func drawnRows() {
+        #expect(
+            NotesSidebarBlock.rows.map { NoteListView.title(of: $0.collection) } == [
+                "All notes", "Meetings", "Dictations",
+            ])
+        #expect(NotesSidebarBlock.rows.map(\.symbol) == ["note.text", "person.2", "mic"])
+
+        // `rows` alone would not see a row added to the view's body: measure what is drawn. A test has no
+        // accessibility tree to read the rows from (`SidebarRowAccessibilityTests`).
+        let environment = NotesWorkspaceModel.Environment(
+            library: NoteLibrary(sources: { [] }, overlays: NoOverlays(), detacher: NoOverlays()),
+            pasteboard: NoPasteboard())
+        let block = NSHostingView(
+            rootView: NotesSidebarBlock(
+                model: NotesWorkspaceModel(environment: environment),
+                context: WorkspaceSidebarContext(isSelected: true, activate: {})
+            ).frame(width: 248))
+        let row = NSHostingView(
+            rootView: SidebarRow(title: "Meetings", symbolName: "person.2", isSelected: false) {}.frame(width: 248))
+        let spacing: CGFloat = 2
+        #expect(block.fittingSize.height == 3 * row.fittingSize.height + 2 * spacing)
     }
 }
 
@@ -443,6 +470,39 @@ struct PreviewTabTests {
         let other = try await show(NotesQAFixtures.summaryID, in: model)
         #expect(model.previewTab == .notes)
         #expect(other.layerID == "notes")
+    }
+
+    // Changes in actions step 2.4: "Actions" comes between Notes and My notes once detection ran, runs or waits
+    // for a writer. Without detection the tabs stay these three.
+    @Test("a meeting's preview has the tabs Notes, My notes and Transcript, and no Actions tab")
+    func tabList() {
+        #expect(PreviewTab.allCases == [.notes, .mine, .transcript])
+        #expect(PreviewTab.allCases.map { NotePreviewView.title(of: $0) } == ["Notes", "My notes", "Transcript"])
+    }
+
+    // Changes in actions step 2.4: the meeting still opens on Notes; only the tab list may grow.
+    @Test("every meeting opens on Notes whatever its state, and only a meeting has the tabs")
+    func firstTab() async throws {
+        let model = model(recorder: nil)
+        #expect(model.previewTab == .notes)
+        await model.refresh()
+        var meetingStates: [NoteState] = []
+        var others = 0
+        for summary in NotesQAFixtures.summaries(now: Fixtures.epoch) {
+            model.select(row: .live(summary.id))
+            await model.loadPreview(.live(summary.id))
+            let document = try #require(model.previewDocument)
+            #expect(model.previewTab == .notes)
+            #expect(NotesWorkspaceModel.isMeeting(document) == (summary.kind == .meeting))
+            if summary.kind == .meeting { meetingStates.append(summary.state ?? .ready) } else { others += 1 }
+            // Left on another tab: the next note must not inherit it.
+            model.selectPreviewTab(.transcript)
+        }
+        // The fixtures still hold the states this test is about.
+        for state in [NoteState.ready, .writing(done: 2, of: 5), .interrupted, .needsModel, .failed] {
+            #expect(meetingStates.contains(state))
+        }
+        #expect(others > 0)
     }
 
     @Test("a dictation has no tabs and no notice")
