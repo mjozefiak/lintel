@@ -541,6 +541,22 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.store.actionsStatus(of: library.meeting) == .running)
     }
 
+    @Test func aSegmentFromAnotherMeetingAloneIsRefused() throws {
+        let library = try Library()
+        let other = try library.otherMeeting(uuid: "m-2", startedAt: 2000)
+        let otherSegment = try library.store.insertSegment(
+            meetingID: other, channel: .system, startMs: 0, endMs: 1000, text: "Other")
+        _ = try library.store.beginDetection(library.meeting)
+        var foreignSegment = library.detected()
+        foreignSegment.evidence.segmentID = otherSegment
+        #expect(throws: ActionStoreError.evidenceNotOfMeeting) {
+            _ = try library.store.finishDetection(
+                library.meeting, actions: [foreignSegment], writer: "w", promptVersion: "p", at: at(1))
+        }
+        #expect(try library.count() == 0)
+        #expect(try library.store.actionsStatus(of: library.meeting) == .running)
+    }
+
     @Test(arguments: [
         (DetectionSettlement.needsWriter, ActionsStatus.needsWriter), (.failed, .failed), (.none, .none),
     ])
