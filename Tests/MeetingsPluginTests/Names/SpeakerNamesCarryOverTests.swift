@@ -40,11 +40,11 @@ import Testing
 
     /// One name refresh over the fixture's meeting, as the notes job runs it.
     private func refresh(
-        _ f: Fixture, generator: ScriptedGenerator, knownNames: [String] = []
+        _ f: Fixture, generator: ScriptedGenerator, knownNames: [String] = [], selfName: String = ""
     ) async throws -> MeetingSpeakerNames.Report {
         let document = try #require(try f.store.loadDocument(id: f.meeting))
         let report = await MeetingSpeakerNames.refresh(
-            store: f.store, document: document, selfName: "",
+            store: f.store, document: document, selfName: selfName,
             pass: SpeakerNamePass(generator: generator, knownNames: knownNames), conditions: .init(),
             knownNames: knownNames)
         return try #require(report)
@@ -179,6 +179,30 @@ import Testing
             #expect(chosen.source == (renamedFirst ? .me : .user), "renamed first: \(renamedFirst)")
             #expect(try owners(f) == [chosen.speakerID])
         }
+    }
+
+    /// The notes show `selfName` for the owner on either track, so the refresh that follows a second finalization
+    /// gives it to nobody else, however sure the transcript is.
+    @Test func anOwnerOnTheSystemTrackKeepsTheirNameToThemselves() async throws {
+        let name = "Ala Testowa"
+        let texts = (0..<4).map { "Synthetic \($0)" } + ["Dzień dobry, nazywam się Ala Testowa."]
+        let f = try fixture(texts: texts)
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 2).speakerID))
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try state(f, segment: 2).isSelf)
+
+        let answer = """
+            [{"speaker": "Mówca 2", "name": "Ala Testowa", "kind": "introduction", \
+            "quote": "nazywam się Ala Testowa", "confidence": "high"}]
+            """
+        let report = try await refresh(f, generator: .answering(answer), selfName: name)
+        #expect(report.written && report.pass.accepted.count == 1)
+
+        let document = try #require(try f.store.loadDocument(id: f.meeting))
+        let named = NotesUtterance.make(from: document, selfName: name).filter { $0.speaker == name }
+        #expect(named.map(\.text).joined(separator: " ") == "Synthetic 2 Synthetic 3")
     }
 
     /// A merge of the user's speaker into another one is the user's choice too. The target keeps its default label

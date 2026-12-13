@@ -79,7 +79,8 @@ struct SpeakerNameResolution: Equatable, Sendable {
 ///   back exactly as it went in, on every resolution. Its name, and the suggestion it still shows ("Marek?"),
 ///   cannot be given to another cluster by an automatic source.
 /// - The owner's cluster (`isSelf`, microphone channel) gets `selfName` as `applied` when it is set and not a
-///   placeholder — how today's finalizer names it. Without `selfName` the cluster keeps no name.
+///   placeholder — how today's finalizer names it. Without `selfName` the cluster keeps no name. An owner labelled
+///   "Ja" on either channel keeps `selfName` away from every other cluster, as the notes show it for them.
 /// - Automatic sources run only in `diarized` mode and only for the other clusters. One cluster takes the surest
 ///   candidate first (`applied` beats `suggested`), and among candidates of one state the source with the highest
 ///   priority: `platform` > `transcript` > `calendar` (orchestrator decision 2026-11-26).
@@ -141,6 +142,11 @@ enum SpeakerNameResolver {
 
         // Self: the owner's cluster gets `selfName`, as today's finalizer names it.
         let selfName = cleanedName(request.selfName)
+        // `NotesUtterance.make` shows `selfName` for every owner still labelled "Ja", on either track and whether or
+        // not that speaker refused it, so no other speaker takes it.
+        if let selfName, request.clusters.contains(where: { $0.isSelf && $0.label == SpeakerLabels.me }) {
+            reserved.append(selfName)
+        }
         for cluster in request.clusters
         where !decided.contains(cluster.id) && cluster.isSelf && cluster.channel == .mic {
             guard let name = selfName, !isRejected(name, by: cluster) else { continue }

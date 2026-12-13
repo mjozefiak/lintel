@@ -31,11 +31,11 @@ extension MeetingsStore {
         // name kept outweighs losing both the flag and every shared segment (`T + (T - 1) < 2·T`), so the maximum
         // weight keeps the most names; among those, `T` for the flag outweighs any shared difference (at most
         // `T - 1`), so the flag decides next and the shared segments last. A cell the two do not share is
-        // forbidden, not weight 0: its cost `4·T·rows + 1` is more than every edge weight of the whole table put
-        // together, so a seating that takes one weighs less than the all-unmatched seating's 0 and is never
-        // chosen. Every count is a number of segments and the table's counts sum to at most the meeting's
-        // segments, so `T` is at most that plus one and the solver's values stay far below `Int.max` (a meeting
-        // would need on the order of 10^15 segments to overflow); no arithmetic can trap.
+        // forbidden, not weight 0: its cost `4·T·rows + 1` is more than any one seating can weigh (at most one edge
+        // per row, so `2·T·rows + 2·T - 1 < 4·T·rows + 1`), so a seating that takes one weighs less than the
+        // all-unmatched seating's 0 and is never chosen. Every count is a number of segments and the table's counts
+        // sum to at most the meeting's segments, so `T` is at most that plus one and the solver's values stay far
+        // below `Int.max` (a meeting would need on the order of 10^15 segments to overflow); no arithmetic can trap.
         let unit = shared.reduce(0) { $0 + $1.reduce(0, +) } + 1
         let forbidden = 4 * unit * decisions.count + 1
         var cost = [[Int]](
