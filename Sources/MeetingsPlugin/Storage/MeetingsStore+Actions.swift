@@ -189,18 +189,22 @@ extension MeetingsStore {
     }
 
     /// The detected actions of live meetings that wait for the user, counting only rows this build can read. A
-    /// manual card and a row a newer build wrote in a form this build cannot read never count.
+    /// manual card and a row a newer build wrote in a form this build cannot read never count. The rows are counted
+    /// as they are read and none is kept.
     func waitingActionCount() throws -> Int {
         try read { db in
-            try Row.fetchAll(
+            let rows = try Row.fetchCursor(
                 db,
                 sql: """
                     \(Self.selectActions) AND a.origin = 'detected'
                         AND a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome')
                     """
             )
-            .compactMap(Self.action(from:))
-            .count
+            var count = 0
+            while let row = try rows.next() {
+                if Self.action(from: row) != nil { count += 1 }
+            }
+            return count
         }
     }
 
