@@ -912,9 +912,18 @@ public struct ActionExecutionContext: Sendable {
     /// require `true`. The trace of a failed run carries the flag again.
     public var reached: @Sendable (ActionCheckpoint) async -> Bool
 
-    /// Without a receiver nothing is stored, so the answer is `false`.
-    public init(reached: @escaping @Sendable (ActionCheckpoint) async -> Bool = { _ in false }) {
+    /// `true` only when the card the user approved said that running turns the action on ("Enable and Run in
+    /// Zapier"); the default is `false`. When the inspection finds the action off and this is `false`, the connector
+    /// turns nothing on, runs nothing and answers a failure; the card is prepared again and asks anew.
+    public var mayEnable: Bool
+
+    /// Without a receiver nothing is stored, so the answer is `false`; and nothing may be turned on.
+    public init(
+        reached: @escaping @Sendable (ActionCheckpoint) async -> Bool = { _ in false },
+        mayEnable: Bool = false
+    ) {
         self.reached = reached
+        self.mayEnable = mayEnable
     }
 }
 
@@ -1068,7 +1077,8 @@ public protocol ActionConnectors: Sendable {
 }
 
 extension ActionConnectors {
-    /// `execute(_:context:)` for a caller that stores nothing on the way: the answer of every checkpoint is `false`.
+    /// `execute(_:context:)` for a caller that stores nothing on the way: the answer of every checkpoint is `false`,
+    /// and nothing may be turned on.
     public func execute(_ draft: ActionDraft) async -> ActionExecution {
         await execute(draft, context: ActionExecutionContext())
     }
