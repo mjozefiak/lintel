@@ -8,7 +8,9 @@ enum DiarizationOutcome: Equatable, Sendable {
     case diarized(speakers: Int)
     /// The recognition did not run or did not finish; the transcript got "Ja / Inni" by track, or the one
     /// neutral "Mówca 1" when only the microphone spoke (`speaker_mode = channels` either way; the meeting
-    /// window shows the banner for that mode). `reason` says why.
+    /// window shows the banner for that mode). `reason` says why. One exception: when a recognised plan could not be
+    /// stored and the meeting already had speakers outside `channels` mode, they and `speaker_mode` stay as they
+    /// were (`failed`).
     case fallback(Reason)
     /// Diarization is off in Settings (`speaker_mode = none`).
     case disabled
@@ -31,8 +33,10 @@ enum DiarizationOutcome: Equatable, Sendable {
 /// repair (`LanguageRepair`) on every path that leaves a transcript. Whatever happens, the
 /// transcript stays: a failure, a missing model or a track over the memory budget end in a fallback plan, never
 /// in an error that would stop the meeting from becoming `ready`. The session deletes the spool afterwards, so
-/// the spool goes only after a success or a deliberate fallback. A cancelled task is neither: it returns
-/// `.cancelled`, writes nothing, and the session leaves the meeting `processing`/`incomplete` with its spool.
+/// the spool goes only after a success or a deliberate fallback. A recognised plan that cannot be stored never
+/// costs a meeting its recognised speakers; only track labels (`channels`) are written again, by the fallback. A
+/// cancelled task is neither: it returns `.cancelled`, writes nothing, and the session leaves the meeting
+/// `processing`/`incomplete` with its spool.
 /// A track that fails with `failed` is retried once (a transient Core ML error) before the fallback.
 struct MeetingFinalizer: Sendable {
     let store: MeetingsStore
@@ -142,6 +146,18 @@ struct MeetingFinalizer: Sendable {
 
         let plan = SpeakerAssigner.diarized(segments: segments, spans: spans)
         guard apply(plan, meetingID: meetingID, modelID: diarizer.modelID) else {
+            // The failed transaction rolled back, so the speakers of an earlier finalization are still there with
+            // the user's decisions; the fallback writes in a transaction of its own and would replace them. It is
+            // only for a meeting known to have none, or to be in `channels` mode already: there it writes the same
+            // kind of labels, carries the typed and refused names, and labels the segments added since.
+            guard
+                let speakers = try? store.speakerCount(meetingID: meetingID),
+                let mode = try? store.speakerMode(of: meetingID),
+                speakers == 0 || mode == .channels
+            else {
+                logger.error("Diarization: the new speakers could not be written; nothing was changed")
+                return .fallback(.failed)
+            }
             return fallback(.failed, segments: segments, meetingID: meetingID)
         }
         // Speaker names (spec `2026-11-25-meeting-speaker-names`, order of the finalization): the names the user gave,
