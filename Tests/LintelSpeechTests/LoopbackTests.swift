@@ -5,6 +5,12 @@ import Testing
 
 @testable import LintelSpeech
 
+/// This suite's own reply table; the parallel `DictationPluginTests` suite registers into another subclass.
+private final class SpeechLoopbackStub: LoopbackStub {}
+
+/// A second table, through which `eachStubClassKeepsItsOwnReplies` checks the isolation itself.
+private final class OtherLoopbackStub: LoopbackStub {}
+
 @Suite(.serialized) struct LoopbackTests {
     private func url(_ text: String) -> URL { URL(string: text)! }
 
@@ -49,44 +55,45 @@ import Testing
     }
 
     @Test func transportRefusesNonLoopbackBeforeSending() async {
-        LoopbackStub.reset()
-        let transport = LoopbackTransport(protocolClasses: [LoopbackStub.self])
+        SpeechLoopbackStub.reset()
+        let transport = LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self])
         await #expect(throws: TransportError.notLoopback) {
             _ = try await transport.send(URLRequest(url: url("http://example.com/v1/models")))
         }
         await #expect(throws: TransportError.notLoopback) {
             _ = try await transport.send(URLRequest(url: url("http://127.0.0.1@evil.com/v1/models")))
         }
-        #expect(LoopbackStub.seen.isEmpty)
+        #expect(SpeechLoopbackStub.seen.isEmpty)
     }
 
     @Test func transportSendsLocalhostAsNumeric() async throws {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[]}"#))
-        let transport = LoopbackTransport(protocolClasses: [LoopbackStub.self])
+        SpeechLoopbackStub.reset()
+        SpeechLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[]}"#))
+        let transport = LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self])
         let (_, response) = try await transport.send(URLRequest(url: url("http://localhost:1234/v1/models")))
         #expect(response.statusCode == 200)
-        #expect(LoopbackStub.seen.first?.host() == "127.0.0.1")
+        #expect(SpeechLoopbackStub.seen.first?.host() == "127.0.0.1")
     }
 
     @Test func transportBlocksRedirects() async {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:11434/v1/models", .redirect("http://evil.example.com/steal"))
-        let transport = LoopbackTransport(protocolClasses: [LoopbackStub.self])
+        SpeechLoopbackStub.reset()
+        SpeechLoopbackStub.register("127.0.0.1:11434/v1/models", .redirect("http://evil.example.com/steal"))
+        let transport = LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self])
         await #expect(throws: TransportError.redirected) {
             _ = try await transport.send(URLRequest(url: url("http://127.0.0.1:11434/v1/models")))
         }
-        #expect(!LoopbackStub.seen.contains { $0.host() == "evil.example.com" })
+        #expect(!SpeechLoopbackStub.seen.contains { $0.host() == "evil.example.com" })
     }
 
     // MARK: Probe
 
     @Test func probeFindsTheThreeKnownServers() async {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:11434/v1/models", .json(#"{"data":[{"id":"qwen3:4b"},{"id":"bielik"}]}"#))
-        LoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[{"id":"lm-model"}]}"#))
-        LoopbackStub.register("127.0.0.1:9931/v1/models", .json(#"{"data":[]}"#))
-        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [LoopbackStub.self]))
+        SpeechLoopbackStub.reset()
+        SpeechLoopbackStub.register(
+            "127.0.0.1:11434/v1/models", .json(#"{"data":[{"id":"qwen3:4b"},{"id":"bielik"}]}"#))
+        SpeechLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[{"id":"lm-model"}]}"#))
+        SpeechLoopbackStub.register("127.0.0.1:9931/v1/models", .json(#"{"data":[]}"#))
+        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self]))
         let found = await probe.discover()
         #expect(found.map(\.name) == ["Ollama", "LM Studio", "llama-server"])
         #expect(found[0].models == ["qwen3:4b", "bielik"])
@@ -94,29 +101,29 @@ import Testing
     }
 
     @Test func probeSkipsServersThatDoNotAnswerOrAnswerWithAnError() async {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:1234/v1/models", .json("{}", status: 500))
-        LoopbackStub.register("127.0.0.1:9931/v1/models", .json(#"{"data":[{"id":"m"}]}"#))
-        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [LoopbackStub.self]))
+        SpeechLoopbackStub.reset()
+        SpeechLoopbackStub.register("127.0.0.1:1234/v1/models", .json("{}", status: 500))
+        SpeechLoopbackStub.register("127.0.0.1:9931/v1/models", .json(#"{"data":[{"id":"m"}]}"#))
+        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self]))
         #expect(await probe.discover().map(\.name) == ["llama-server"])
     }
 
     @Test func probeAsksTheCustomAddressOnlyWhenItIsLoopback() async {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:8080/v1/models", .json(#"{"data":[{"id":"x"}]}"#))
-        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [LoopbackStub.self]))
+        SpeechLoopbackStub.reset()
+        SpeechLoopbackStub.register("127.0.0.1:8080/v1/models", .json(#"{"data":[{"id":"x"}]}"#))
+        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self]))
         let found = await probe.discover(custom: url("http://localhost:8080"))
         #expect(found.map(\.baseURL.absoluteString) == ["http://127.0.0.1:8080"])
         _ = await probe.discover(custom: url("http://example.com:8080"))
-        #expect(!LoopbackStub.seen.contains { $0.host() == "example.com" })
+        #expect(!SpeechLoopbackStub.seen.contains { $0.host() == "example.com" })
     }
 
     @Test func probeFollowsNoRedirect() async {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:11434/v1/models", .redirect("http://evil.example.com/"))
-        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [LoopbackStub.self]))
+        SpeechLoopbackStub.reset()
+        SpeechLoopbackStub.register("127.0.0.1:11434/v1/models", .redirect("http://evil.example.com/"))
+        let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [SpeechLoopbackStub.self]))
         #expect(await probe.discover().isEmpty)
-        #expect(!LoopbackStub.seen.contains { $0.host() == "evil.example.com" })
+        #expect(!SpeechLoopbackStub.seen.contains { $0.host() == "evil.example.com" })
     }
 
     @Test func probeNeverSendsANonLoopbackAddressToTheTransport() async {
@@ -128,6 +135,21 @@ import Testing
             await probe.probe(name: "Ollama", base: url("http://localhost:11434"))?.baseURL.absoluteString
                 == "http://127.0.0.1:11434")
         #expect(transport.requests.map(\.absoluteString) == ["http://127.0.0.1:11434/v1/models"])
+    }
+
+    // MARK: Stub
+
+    /// Two stub classes keep two reply tables, so a suite that resets its own does not wipe another's.
+    @Test func eachStubClassKeepsItsOwnReplies() async {
+        SpeechLoopbackStub.reset()
+        OtherLoopbackStub.reset()
+        SpeechLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[]}"#))
+        let transport = LoopbackTransport(protocolClasses: [OtherLoopbackStub.self])
+        await #expect(throws: URLError.self) {
+            _ = try await transport.send(URLRequest(url: url("http://127.0.0.1:1234/v1/models")))
+        }
+        #expect(OtherLoopbackStub.seen.count == 1)
+        #expect(SpeechLoopbackStub.seen.isEmpty)
     }
 }
 
