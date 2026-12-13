@@ -19,6 +19,7 @@ On the holdout only prompt-known action types are scored (the prompt does not kn
 
 import argparse
 import functools
+import hashlib
 import json
 import os
 import shutil
@@ -47,6 +48,7 @@ ENV_ALLOW = ("HOME", "USER", "LANG", "CLAUDE_CONFIG_DIR")
 CORPORA = {
     "spike": corpus.CORPUS_DIR,
     "holdout": os.path.join(corpus.HERE, "holdout"),
+    "holdout2": os.path.join(corpus.HERE, "holdout2"),
 }
 
 
@@ -60,15 +62,37 @@ def allowed_types(name):
     return None if name == "spike" else prompt.TYPES
 
 
-def call_llama(url, system, user, max_tokens=3000):
+def llama_body(messages, max_tokens=3000, thinking=False, schema=None, seed=None):
+    """The request of one answer: greedy, reasoning off unless asked, optionally held to a JSON schema."""
+    body = {"messages": messages, "temperature": 0, "max_tokens": max_tokens, "stream": False,
+            "chat_template_kwargs": {"enable_thinking": thinking}}
+    if schema is not None:
+        body["response_format"] = {"type": "json_schema", "json_schema": {"name": "actions", "strict": True,
+                                                                          "schema": schema}}
+    if seed is not None:
+        body["seed"] = seed
+    return body
+
+
+def server_props(url):
+    """What identifies the server's setup in a stored summary: its build and a hash of its chat template."""
+    _loopback(url)
+    with urllib.request.urlopen(url.rstrip("/") + "/props", timeout=30) as response:
+        props = json.loads(response.read().decode("utf-8"))
+    template = props.get("chat_template") or ""
+    return {"build": props.get("build_info"), "model": os.path.basename(props.get("model_path") or ""),
+            "context": (props.get("default_generation_settings") or {}).get("n_ctx"),
+            "chat_template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest()}
+
+
+def _loopback(url):
     parsed = urllib.parse.urlparse(url)
     if parsed.hostname != "127.0.0.1":
         raise SystemExit("llama-server must be on 127.0.0.1")
-    body = {
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-        "temperature": 0, "max_tokens": max_tokens, "stream": False,
-        "chat_template_kwargs": {"enable_thinking": False},
-    }
+
+
+def call_llama(url, body):
+    _loopback(url)
     request = urllib.request.Request(
         url.rstrip("/") + "/v1/chat/completions", data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"})
@@ -155,6 +179,7 @@ def score_run(meetings, answers, known_types=None):
     parse_failures = 0
     for m in meetings:
         actions, ok = parse_answer(answers[m.id].get("text"))
+        actions = prompt.normalise(actions, prompt.version_of(answers[m.id].get("prompt")))
         parse_failures += 0 if ok else 1
         raw_scores.append(score.score_meeting(m, actions, known_types))
         kept, report, _ = guard.check(m, actions)
@@ -249,7 +274,12 @@ def main():
     parser.add_argument("--tag")
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--rescore")
-    parser.add_argument("--prompt", choices=list(prompt.VERSIONS), default="v1")
+    parser.add_argument("--prompt", type=prompt.canonical, default="v1",
+                        help="v1, v2 or v2 with parts, e.g. v2+fields+days (parts: %s)" % ", ".join(prompt.PARTS))
+    parser.add_argument("--schema", action="store_true", help="llama: hold the answer to prompt.schema()")
+    parser.add_argument("--thinking", action="store_true", help="llama: let the model reason before the answer")
+    parser.add_argument("--max-tokens", type=int, default=3000, help="llama: output limit, reasoning included")
+    parser.add_argument("--seed", type=int, help="llama: the sampler's seed (no effect at temperature 0)")
     parser.add_argument("--pad", type=int, default=0, help="neutral lines after every utterance (length test)")
     parser.add_argument("--corpus", choices=sorted(CORPORA), help="spike (default) or holdout; on --rescore the corpus "
                         "stored in the run's summary wins unless this is given")
@@ -271,13 +301,20 @@ def main():
         runs = [score_run(meetings, load_answers(os.path.join(base, d), meetings), known) for d in run_dirs]
         summary = summarize(runs)
         tag = os.path.basename(base.rstrip("/"))
+        config = stored.get("config")
     else:
         if not args.provider or not args.out:
             parser.error("--provider and --out are required")
+        if args.provider == "claude" and (args.schema or args.thinking or "shots" in args.prompt):
+            parser.error("--schema, --thinking and the part `shots` are for --provider llama")
         tag = args.tag or ((args.provider if args.provider == "llama" else "claude-" + args.model) + "-" + args.prompt
+                           + ("-schema" if args.schema else "") + ("-thinking" if args.thinking else "")
                            + ("-pad%d" % args.pad if args.pad else "")
-                           + ("-holdout" if corpus_name == "holdout" else ""))
+                           + ("-" + corpus_name if corpus_name != "spike" else ""))
         base = os.path.join(args.out, tag)
+        config = {"prompt": args.prompt, "schema": args.schema, "thinking": args.thinking, "seed": args.seed,
+                  "max_tokens": args.max_tokens, "pad": args.pad,
+                  "server": server_props(args.url) if args.provider == "llama" else None}
         runs = []
         for n in range(1, args.runs + 1):
             directory = os.path.join(base, "run%d" % n)
@@ -289,15 +326,17 @@ def main():
                     with open(path, encoding="utf-8") as f:
                         answers[m.id] = json.load(f)
                     continue
-                system, user = prompt.messages(m, args.prompt)
-                if args.provider == "llama" and args.server_pid:
-                    with memory.Sampler(lambda: memory.usage(args.server_pid)) as sampler:
-                        answer = call_llama(args.url, system, user)
-                    answer["memory"] = sampler.value
-                elif args.provider == "llama":
-                    answer = call_llama(args.url, system, user)
+                if args.provider == "claude":
+                    answer = call_claude(args.claude, args.model, *prompt.messages(m, args.prompt))
                 else:
-                    answer = call_claude(args.claude, args.model, system, user)
+                    body = llama_body(prompt.chat(m, args.prompt), args.max_tokens, args.thinking,
+                                      prompt.schema(m, args.prompt) if args.schema else None, args.seed)
+                    if args.server_pid:
+                        with memory.Sampler(lambda: memory.usage(args.server_pid)) as sampler:
+                            answer = call_llama(args.url, body)
+                        answer["memory"] = sampler.value
+                    else:
+                        answer = call_llama(args.url, body)
                 answer["prompt"] = prompt.version_name(args.prompt)
                 answers[m.id] = answer
                 with open(path, "w", encoding="utf-8") as f:
@@ -307,7 +346,7 @@ def main():
         summary = summarize(runs)
     peak_memory = functools.reduce(memory.peak, [r["memory"] for r in runs], {})
     with open(os.path.join(base, "summary.json"), "w", encoding="utf-8") as f:
-        json.dump({"tag": tag, "corpus": corpus_name, "summary": summary, "runs": runs}, f, ensure_ascii=False,
+        json.dump({"tag": tag, "corpus": corpus_name, "config": config, "summary": summary, "runs": runs}, f, ensure_ascii=False,
                   indent=1, default=list)
     print_summary(tag, runs, summary, corpus_name, peak_memory)
 
