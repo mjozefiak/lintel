@@ -111,6 +111,159 @@ import Testing
         #expect(owner.isSelf && owner.source == .me)
     }
 
+    /// The speakers marked "me", by the segment index each one holds.
+    private func owners(_ f: Fixture) throws -> [Int64] {
+        try f.store.speakers(meetingID: f.meeting).filter(\.isSelf).map(\.id)
+    }
+
+    @Test func toJaSurvivesANewPlanAndTheMicrophoneSpeakerLosesIt() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 2).speakerID))
+
+        // The diarizer numbers the callers the other way round: the segments say who the user is.
+        try f.store.applySpeakerPlan(plan(f, swapped: true), meetingID: f.meeting, diarizationModelID: nil)
+
+        let chosen = try state(f, segment: 2)
+        #expect(chosen.isSelf)
+        #expect(chosen.label == "Ja")
+        #expect(chosen.source == .me && chosen.status == .confirmed)
+        let microphone = try state(f, segment: 0)
+        #expect(!microphone.isSelf)
+        #expect(microphone.label == "Mówca 3")
+        #expect(microphone.source == .default)
+        #expect(try owners(f) == [chosen.speakerID])
+
+        // Finalized a third time, the choice is still there.
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try state(f, segment: 2).isSelf)
+        #expect(try owners(f).count == 1)
+    }
+
+    @Test func toJaInARoomMeetingSurvivesAPlanThatNamesNobodyAsTheOwner() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        var room = plan(f)
+        room.speakers = [
+            .init(label: "Mówca 1", isSelf: false, channel: .mic),
+            .init(label: "Mówca 2", isSelf: false, channel: .mic),
+            .init(label: "Mówca 3", isSelf: false, channel: .mic),
+        ]
+        try f.store.applySpeakerPlan(room, meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 4).speakerID))
+
+        try f.store.applySpeakerPlan(room, meetingID: f.meeting, diarizationModelID: nil)
+
+        let chosen = try state(f, segment: 4)
+        #expect(chosen.isSelf && chosen.label == "Ja")
+        #expect(try owners(f) == [chosen.speakerID])
+    }
+
+    @Test func toJaKeepsTheNameTheUserGaveBeforeOrAfterIt() throws {
+        for renamedFirst in [true, false] {
+            let f = try fixture()
+            defer { withExtendedLifetime(f.directory) {} }
+            try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+            let speaker = try state(f, segment: 2).speakerID
+            if renamedFirst { try f.store.renameSpeaker(speaker, label: "Zofia Wysocka") }
+            #expect(try f.store.markSelf(speakerID: speaker))
+            if !renamedFirst { try f.store.renameSpeaker(speaker, label: "Zofia Wysocka") }
+
+            try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+
+            let chosen = try state(f, segment: 2)
+            #expect(chosen.isSelf, "renamed first: \(renamedFirst)")
+            #expect(chosen.label == "Zofia Wysocka", "renamed first: \(renamedFirst)")
+            #expect(chosen.source == (renamedFirst ? .me : .user), "renamed first: \(renamedFirst)")
+            #expect(try owners(f) == [chosen.speakerID])
+        }
+    }
+
+    /// A merge of the user's speaker into another one is the user's choice too. The target keeps its default label
+    /// until the next plan, which calls the user's speaker "Ja" like "To ja" does, never by an old number.
+    @Test func aMergedOwnerIsStillTheOwnerAfterANewPlan() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        try f.store.mergeSpeaker(
+            try state(f, segment: 0).speakerID, into: try state(f, segment: 4).speakerID, meetingID: f.meeting)
+
+        // The diarizer still hears the merged person as two speakers; the one with more of their segments wins.
+        var again = plan(f)
+        again.assignments[f.segments[1]] = 2
+        again.assignments[f.segments[0]] = 0
+        try f.store.applySpeakerPlan(again, meetingID: f.meeting, diarizationModelID: nil)
+
+        let chosen = try state(f, segment: 4)
+        #expect(chosen.isSelf && chosen.label == "Ja")
+        #expect(try owners(f) == [chosen.speakerID])
+    }
+
+    @Test func theOwnerThePlanPickedIsNotCarriedOverTheNewPlansPick() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+
+        // Nobody pressed "To ja": a new plan that hears the owner in other segments is believed.
+        var again = plan(f)
+        again.assignments[f.segments[0]] = 1
+        again.assignments[f.segments[1]] = 1
+        again.assignments[f.segments[2]] = 0
+        again.assignments[f.segments[3]] = 0
+        try f.store.applySpeakerPlan(again, meetingID: f.meeting, diarizationModelID: nil)
+
+        #expect(try state(f, segment: 2).isSelf)
+        #expect(try !state(f, segment: 0).isSelf)
+        #expect(try state(f, segment: 0).label == "Mówca 1")
+    }
+
+    /// Naming the speaker the plan marked "me" is the user's word that this one is them.
+    @Test func theOwnerTheUserNamedStaysTheOwner() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        try f.store.renameSpeaker(try state(f, segment: 0).speakerID, label: "Zofia Wysocka")
+
+        var again = plan(f)
+        again.assignments[f.segments[0]] = 1
+        again.assignments[f.segments[1]] = 1
+        again.assignments[f.segments[2]] = 0
+        again.assignments[f.segments[3]] = 0
+        try f.store.applySpeakerPlan(again, meetingID: f.meeting, diarizationModelID: nil)
+
+        let named = try state(f, segment: 0)
+        #expect(named.isSelf && named.label == "Zofia Wysocka" && named.source == .user)
+        #expect(try owners(f) == [named.speakerID])
+        #expect(try state(f, segment: 2).label == "Mówca 3")
+    }
+
+    /// Tracks are not people: "To ja" is refused in `channels` mode, so a plan of that mode keeps its own "Ja", and
+    /// the "Ja" of an earlier one (stored as `confirmed` by a build before this rule) is not a choice.
+    @Test func channelsModeNeitherTakesNorGivesTheChoice() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        let tracks = SpeakerAssigner.channels(segments: try f.store.segmentRefs(meetingID: f.meeting))
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 2).speakerID))
+
+        try f.store.applySpeakerPlan(tracks, meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try state(f, segment: 0).isSelf)
+        #expect(try !state(f, segment: 2).isSelf)
+
+        try f.store.write { db in
+            try db.execute(sql: "UPDATE meeting_speaker SET name_status = 'confirmed' WHERE is_self = 1")
+        }
+        var again = plan(f)
+        again.assignments[f.segments[0]] = 1
+        again.assignments[f.segments[1]] = 1
+        again.assignments[f.segments[2]] = 0
+        again.assignments[f.segments[3]] = 0
+        try f.store.applySpeakerPlan(again, meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try state(f, segment: 2).isSelf)
+        #expect(try !state(f, segment: 0).isSelf)
+    }
+
     @Test func aConfirmedAutomaticNameSurvivesAndAnAppliedOneDoesNot() throws {
         let f = try fixture()
         defer { withExtendedLifetime(f.directory) {} }

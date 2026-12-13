@@ -31,11 +31,12 @@ extension MeetingsStore {
     /// segments, `speaker_mode` and `diarization_model_id`. Running it again (a second finalization) starts
     /// from a clean slate: the old speakers go and their segments are re-linked, except for what the user decided
     /// about names (speaker names spec, Edge Cases, "Ponowna finalizacja"): a name the user gave or confirmed and the
-    /// names the user rejected move to the new speaker that took most of the old one's segments
-    /// (`carryNames`).
+    /// names the user rejected move to the new speaker that took most of the old one's segments, and so does the
+    /// user's own choice of who is "me" ("To ja"), over the plan's pick (`carryNames`). The plan's own pick is
+    /// stored as `applied`, an automatic result, so it is never taken for that choice.
     func applySpeakerPlan(_ plan: SpeakerPlan, meetingID: Int64, diarizationModelID: String?) throws {
         try write { db in
-            let previous = try Self.namesToCarry(meetingID: meetingID, in: db)
+            let previous = try Self.namesToCarry(meetingID: meetingID, newMode: plan.mode, in: db)
             try db.execute(sql: "DELETE FROM meeting_speaker WHERE meeting_id = ?", arguments: [meetingID])
             try db.execute(
                 sql: "UPDATE meeting_segment SET speaker_id = NULL WHERE meeting_id = ?", arguments: [meetingID])
@@ -43,12 +44,14 @@ extension MeetingsStore {
             for speaker in plan.speakers {
                 try db.execute(
                     sql: """
-                        INSERT INTO meeting_speaker (meeting_id, label, is_self, source_channel, name_source)
-                        VALUES (?, ?, ?, ?, ?)
+                        INSERT INTO meeting_speaker
+                            (meeting_id, label, is_self, source_channel, name_source, name_status)
+                        VALUES (?, ?, ?, ?, ?, ?)
                         """,
                     arguments: [
                         meetingID, speaker.label, speaker.isSelf, speaker.channel.rawValue,
                         (speaker.isSelf ? NameSource.me : NameSource.default).rawValue,
+                        (speaker.isSelf ? SpeakerNameStatus.applied : SpeakerNameStatus.confirmed).rawValue,
                     ])
                 ids.append(db.lastInsertedRowID)
             }
@@ -57,7 +60,7 @@ extension MeetingsStore {
                     sql: "UPDATE meeting_segment SET speaker_id = ? WHERE id = ? AND meeting_id = ?",
                     arguments: [ids[index], segmentID, meetingID])
             }
-            try Self.carryNames(previous, to: ids, assignments: plan.assignments, in: db)
+            try Self.carryNames(previous, to: ids, assignments: plan.assignments, meetingID: meetingID, in: db)
             try db.execute(
                 sql: "UPDATE meeting SET speaker_mode = ?, diarization_model_id = ? WHERE id = ?",
                 arguments: [plan.mode.rawValue, diarizationModelID, meetingID])
@@ -111,49 +114,7 @@ extension MeetingsStore {
             let mode = try String.fetchOne(
                 db, sql: "SELECT speaker_mode FROM meeting WHERE id = ?", arguments: [meetingID])
             if mode == SpeakerMode.channels.rawValue { return false }
-            let labels = try String.fetchAll(
-                db, sql: "SELECT label FROM meeting_speaker WHERE meeting_id = ?", arguments: [meetingID])
-            let previous = try Row.fetchAll(
-                db, sql: "SELECT id, label FROM meeting_speaker WHERE meeting_id = ? AND is_self = 1 AND id != ?",
-                arguments: [meetingID, speakerID])
-            var taken = Set(labels)
-            for old in previous {
-                let oldID: Int64 = old["id"]
-                let oldLabel: String = old["label"]
-                if oldLabel == SpeakerLabels.me {
-                    var number = 1
-                    while taken.contains(SpeakerLabels.numbered(number)) { number += 1 }
-                    let renamed = SpeakerLabels.numbered(number)
-                    taken.insert(renamed)
-                    try db.execute(
-                        sql: """
-                            UPDATE meeting_speaker
-                            SET is_self = 0, label = ?, name_source = 'default', name_status = 'confirmed',
-                                suggested_name = NULL
-                            WHERE id = ?
-                            """,
-                        arguments: [renamed, oldID])
-                } else {
-                    // The label is one the user gave (it is not the default "Ja"), so it stays theirs.
-                    try db.execute(
-                        sql: """
-                            UPDATE meeting_speaker
-                            SET is_self = 0, name_source = 'user', name_status = 'confirmed', suggested_name = NULL
-                            WHERE id = ?
-                            """,
-                        arguments: [oldID])
-                }
-            }
-            let isDefault =
-                label.hasPrefix(SpeakerLabels.numberedPrefix)
-                && Int(label.dropFirst(SpeakerLabels.numberedPrefix.count)) != nil
-            try db.execute(
-                sql: """
-                    UPDATE meeting_speaker
-                    SET is_self = 1, label = ?, name_source = 'self', name_status = 'confirmed', suggested_name = NULL
-                    WHERE id = ?
-                    """,
-                arguments: [isDefault ? SpeakerLabels.me : label, speakerID])
+            try Self.makeSelf(speakerID: speakerID, label: label, meetingID: meetingID, in: db)
             try db.execute(
                 sql: """
                     UPDATE meeting SET notes_status = 'stale'
@@ -162,5 +123,56 @@ extension MeetingsStore {
                 arguments: [meetingID])
             return true
         }
+    }
+
+    /// The label and flag changes of "To ja" (`markSelf`), inside the caller's transaction: the speaker who was
+    /// "me" loses the flag, and `speakerID`, labelled `label` now, gets it.
+    static func makeSelf(speakerID: Int64, label: String, meetingID: Int64, in db: Database) throws {
+        let labels = try String.fetchAll(
+            db, sql: "SELECT label FROM meeting_speaker WHERE meeting_id = ?", arguments: [meetingID])
+        let previous = try Row.fetchAll(
+            db, sql: "SELECT id, label FROM meeting_speaker WHERE meeting_id = ? AND is_self = 1 AND id != ?",
+            arguments: [meetingID, speakerID])
+        var taken = Set(labels)
+        for old in previous {
+            let oldID: Int64 = old["id"]
+            let oldLabel: String = old["label"]
+            if oldLabel == SpeakerLabels.me {
+                var number = 1
+                while taken.contains(SpeakerLabels.numbered(number)) { number += 1 }
+                let renamed = SpeakerLabels.numbered(number)
+                taken.insert(renamed)
+                try db.execute(
+                    sql: """
+                        UPDATE meeting_speaker
+                        SET is_self = 0, label = ?, name_source = 'default', name_status = 'confirmed',
+                            suggested_name = NULL
+                        WHERE id = ?
+                        """,
+                    arguments: [renamed, oldID])
+            } else {
+                // The label is one the user gave (it is not the default "Ja"), so it stays theirs.
+                try db.execute(
+                    sql: """
+                        UPDATE meeting_speaker
+                        SET is_self = 0, name_source = 'user', name_status = 'confirmed', suggested_name = NULL
+                        WHERE id = ?
+                        """,
+                    arguments: [oldID])
+            }
+        }
+        try db.execute(
+            sql: """
+                UPDATE meeting_speaker
+                SET is_self = 1, label = ?, name_source = 'self', name_status = 'confirmed', suggested_name = NULL
+                WHERE id = ?
+                """,
+            arguments: [isNumberedLabel(label) ? SpeakerLabels.me : label, speakerID])
+    }
+
+    /// "Mówca N", the default label of a speaker who is not the user.
+    static func isNumberedLabel(_ label: String) -> Bool {
+        label.hasPrefix(SpeakerLabels.numberedPrefix)
+            && Int(label.dropFirst(SpeakerLabels.numberedPrefix.count)) != nil
     }
 }
