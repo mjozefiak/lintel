@@ -360,6 +360,13 @@ final class ScriptedGenerator: NotesGenerating, @unchecked Sendable {
         let compoundPast = "Widzimy się kwadrans po dwudziestej pierwszej."
         #expect(kept(compoundPast, "Spotkanie jest o 21:15."))
         #expect(!kept(compoundPast, "Spotkanie jest o 20:15."))
+        // The two words are one hour only inside one clause: an ordinal after a full stop or a comma opens the next.
+        let sentenceBreak = "Widzimy się wpół do dwudziestej. Trzecia sprawa to budżet."
+        #expect(kept(sentenceBreak, "Spotkanie jest o 19:30."))
+        #expect(!kept(sentenceBreak, "Spotkanie jest o 22:30."))
+        let commaBreak = "Widzimy się za kwadrans dwudziesta, druga sprawa to budżet."
+        #expect(kept(commaBreak, "Spotkanie jest o 19:45."))
+        #expect(!kept(commaBreak, "Spotkanie jest o 21:45."))
         // "pół do" names an hour with an ordinal or digits, never with a count ("pół do dwóch tygodni").
         #expect(!kept("Skracamy o pół do dwóch tygodni.", "Spotkanie jest o 1:30."))
         #expect(kept("Widzimy się wpół do 11.", "Spotkanie jest o 10:30."))

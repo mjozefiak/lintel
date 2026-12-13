@@ -280,12 +280,11 @@ extension NotesFactGuard {
             var phraseTimes: Set<Int> = []
             for utterance in utterances {
                 let text = utterance.text
-                let spoken = NotesText.words(text)
-                all.append(contentsOf: spoken)
+                all.append(contentsOf: NotesText.words(text))
                 all.append(contentsOf: NotesText.words(utterance.speaker))
                 units.formUnion(NotesText.numberUnits(text))
                 links.formUnion(NotesText.linkUnits(text))
-                phraseTimes.formUnion(Self.clockPhraseTimes(spoken))
+                phraseTimes.formUnion(Self.clockPhraseTimes(in: text))
             }
             var set = Set(all)
             // A name the recognition split in two ("szybko pak") is still said as one.
@@ -308,18 +307,27 @@ extension NotesFactGuard {
 
         /// The clock times a text names as phrases, in minutes on a 12-hour clock: "half past ten" and "wpół do
         /// jedenastej" are both 10:30, "quarter to four" and "za kwadrans czwarta" both 3:45.
-        static func clockPhraseTimes(_ words: [String]) -> Set<Int> {
+        static func clockPhraseTimes(in text: String) -> Set<Int> {
+            let characters = Array(text)
+            let tokens = NotesText.tokens(text)
+            let words = tokens.map(\.word)
             var times: Set<Int> = []
             func add(hour: Int, minute: Int) {
                 // A 12-hour clock, where 0 is twelve: "quarter to one" names the 45 of 12:45.
                 guard (0...23).contains(hour) else { return }
                 times.insert((((hour % 12) + 12) % 12) * 60 + minute)
             }
+            /// Only white space lies between the word and the next one: a full stop or a comma ends the hour.
+            func runsOn(after index: Int) -> Bool {
+                guard index + 1 < tokens.count else { return false }
+                let gap = tokens[index].end..<max(tokens[index].end, tokens[index + 1].start)
+                return characters[gap].allSatisfy(\.isWhitespace)
+            }
             func hour(at index: Int) -> Int? {
                 guard index < words.count else { return nil }
                 // A compound hour is two words ("dwudziestej pierwszej" is 21), preferred over its first word.
-                let compound = NotesNumberForms.spokenHours(Array(words[index...].prefix(2))).first { $0 > 20 }
-                return compound ?? phraseHour(words[index])
+                let pair = Array(words[index...].prefix(runsOn(after: index) ? 2 : 1))
+                return NotesNumberForms.spokenHours(pair).first { $0 > 20 } ?? phraseHour(words[index])
             }
             for (index, word) in words.enumerated() {
                 switch word {
