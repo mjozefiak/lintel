@@ -460,13 +460,39 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(throws: EncodingError.self) { try JSONEncoder().encode([key]) }
     }
 
+    /// The `:` and an id that begins with a combining mark or an emoji modifier are one Swift character, so the parts
+    /// split on Unicode scalars: whatever `init(pluginID:id:)` builds reads back with the same parts.
+    @Test(arguments: ["\u{301}", "\u{1F3FB}", "\u{301}\u{1F3FB}"])
+    func aKeyWhoseIdBeginsWithAMarkReadsBackWithItsParts(_ mark: String) throws {
+        let id = "\(mark)1"
+        let key = ActionKey(pluginID: "meetings", id: id)
+        #expect(key.rawValue == "meetings:\(id)")
+        let read = try #require(ActionKey(rawValue: key.rawValue))
+        #expect(read == key)
+        #expect(read.pluginID == "meetings")
+        #expect(read.id == id)
+        #expect(try JSONDecoder().decode([ActionKey].self, from: JSONEncoder().encode([key])) == [key])
+    }
+
+    /// The separator can hide inside a Swift character (`:` plus a combining mark), and a plugin id built from such a
+    /// string would give a key whose first scalar is the separator: the parts are checked on scalars too, so it is
+    /// refused instead of stored unreadable.
+    @Test func aPluginIDThatHidesASeparatorInACharacterIsRefused() {
+        let key = ActionKey(pluginID: PluginID(rawValue: ":\u{301}"), id: "1")
+        #expect(key.rawValue == "")
+        #expect(key.pluginID == "")
+        #expect(ActionKey(rawValue: key.rawValue) == nil)
+    }
+
     // MARK: Sets and values
 
     @Test func theKindsKeepTheirRawValuesAndAnUnknownOneIsKept() throws {
         let kinds: [ActionKind] = [.mail, .event, .task, .record, .message, .tool]
         #expect(kinds.map(\.rawValue) == ["mail", "event", "task", "record", "message", "tool"])
         let data = Data(#"["somethingNew"]"#.utf8)
-        #expect(try JSONDecoder().decode([ActionKind].self, from: data) == [ActionKind(rawValue: "somethingNew")])
+        let read = try JSONDecoder().decode([ActionKind].self, from: data)
+        #expect(read == [ActionKind(rawValue: "somethingNew")])
+        #expect(try JSONEncoder().encode(read) == data)
     }
 
     @Test func theStoredClosedSetsKeepTheirRawValues() {

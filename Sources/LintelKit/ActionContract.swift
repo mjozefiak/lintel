@@ -18,18 +18,24 @@ import Foundation
 public struct ActionKey: RawRepresentable, Hashable, Sendable, Codable, CustomStringConvertible {
     public let rawValue: String
 
-    /// Neither part may be empty, and the plugin id has no `:`. Parts that break this give an empty key: it belongs
-    /// to no plugin, `init(rawValue:)` refuses it and encoding it throws.
+    /// Neither part may be empty, and the plugin id has no `:`. The separator is checked on Unicode scalars, so an
+    /// id that begins with a combining mark or an emoji modifier cannot swallow the `:` into one Swift character, and
+    /// a plugin id that hides a `:` in one is refused: whatever this builds is either readable by `init(rawValue:)`
+    /// with the same parts or empty. Parts that break this give an empty key: it belongs to no plugin,
+    /// `init(rawValue:)` refuses it and encoding it throws.
     public init(pluginID: PluginID, id: String) {
-        let isValid = !pluginID.rawValue.isEmpty && !pluginID.rawValue.contains(":") && !id.isEmpty
+        let isValid =
+            !pluginID.rawValue.isEmpty && !pluginID.rawValue.unicodeScalars.contains(":") && !id.isEmpty
         self.rawValue = isValid ? "\(pluginID.rawValue):\(id)" : ""
     }
 
     /// Parses `<plugin id>:<id>`; `nil` when there is no separator or either part is empty. Only the first `:`
-    /// separates the parts. Decoding goes through it too.
+    /// separates the parts, and the split is on Unicode scalars, like the check in `init(pluginID:id:)`. Decoding goes
+    /// through it too.
     public init?(rawValue: String) {
-        guard let separator = rawValue.firstIndex(of: ":"), separator != rawValue.startIndex,
-            rawValue.index(after: separator) != rawValue.endIndex
+        let scalars = rawValue.unicodeScalars
+        guard let separator = scalars.firstIndex(of: ":"), separator != scalars.startIndex,
+            scalars.index(after: separator) != scalars.endIndex
         else { return nil }
         self.rawValue = rawValue
     }
@@ -46,14 +52,15 @@ public struct ActionKey: RawRepresentable, Hashable, Sendable, Codable, CustomSt
 
     /// The plugin that owns the action.
     public var pluginID: PluginID {
-        guard let separator = rawValue.firstIndex(of: ":") else { return PluginID(rawValue: "") }
-        return PluginID(rawValue: String(rawValue[..<separator]))
+        guard let separator = rawValue.unicodeScalars.firstIndex(of: ":") else { return PluginID(rawValue: "") }
+        return PluginID(rawValue: String(String.UnicodeScalarView(rawValue.unicodeScalars[..<separator])))
     }
 
     /// Everything after the first `:`.
     public var id: String {
-        guard let separator = rawValue.firstIndex(of: ":") else { return "" }
-        return String(rawValue[rawValue.index(after: separator)...])
+        guard let separator = rawValue.unicodeScalars.firstIndex(of: ":") else { return "" }
+        let scalars = rawValue.unicodeScalars
+        return String(String.UnicodeScalarView(scalars[scalars.index(after: separator)...]))
     }
 
     public var description: String { rawValue }
