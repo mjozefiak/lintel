@@ -530,6 +530,10 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
     /// The account the user picked on this card. `nil` until then: the card shows
     /// `ActionConnectors.preferredMailAccount()` and never waits for a choice.
     public var chosenAccountID: String?
+    /// The revision of this card. Opaque; it changes whenever anything the card shows and sends changes: a field, the
+    /// owner answer, the chosen account, the connector or layout, the schema. The source derives it, so it need not
+    /// be stored. The approval methods take it, so a click names the card the user saw.
+    public var revision: String
     public var state: ActionState
     public var isEdited: Bool
     public var taskRef: ActionTaskRef?
@@ -551,6 +555,7 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         viaLine: LocalizedStringResource,
         accountChoices: [ActionAccount] = [],
         chosenAccountID: String? = nil,
+        revision: String,
         state: ActionState,
         isEdited: Bool = false,
         taskRef: ActionTaskRef? = nil,
@@ -559,8 +564,8 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         self.init(
             origin: .detected, evidence: (quote, speaker), key: key, noteKey: noteKey, kind: kind,
             connectorID: connectorID, title: title, fields: fields, layout: layout, viaLine: viaLine,
-            accountChoices: accountChoices, chosenAccountID: chosenAccountID, state: state, isEdited: isEdited,
-            taskRef: taskRef, createdAt: createdAt)
+            accountChoices: accountChoices, chosenAccountID: chosenAccountID, revision: revision, state: state,
+            isEdited: isEdited, taskRef: taskRef, createdAt: createdAt)
     }
 
     /// A card the user made ("Save to <CRM>…"): no quote, no speaker and no task.
@@ -575,6 +580,7 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         viaLine: LocalizedStringResource,
         accountChoices: [ActionAccount] = [],
         chosenAccountID: String? = nil,
+        revision: String,
         state: ActionState,
         isEdited: Bool = false,
         createdAt: Date
@@ -582,14 +588,16 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         ActionItem(
             origin: .manual, evidence: nil, key: key, noteKey: noteKey, kind: kind, connectorID: connectorID,
             title: title, fields: fields, layout: layout, viaLine: viaLine, accountChoices: accountChoices,
-            chosenAccountID: chosenAccountID, state: state, isEdited: isEdited, taskRef: nil, createdAt: createdAt)
+            chosenAccountID: chosenAccountID, revision: revision, state: state, isEdited: isEdited, taskRef: nil,
+            createdAt: createdAt)
     }
 
     private init(
         origin: ActionOrigin, evidence: (quote: ActionQuote, speaker: ActionSpeaker)?, key: ActionKey,
         noteKey: NoteKey, kind: ActionKind, connectorID: ConnectorID, title: String, fields: [ActionField],
         layout: ActionCardLayout, viaLine: LocalizedStringResource, accountChoices: [ActionAccount],
-        chosenAccountID: String?, state: ActionState, isEdited: Bool, taskRef: ActionTaskRef?, createdAt: Date
+        chosenAccountID: String?, revision: String, state: ActionState, isEdited: Bool, taskRef: ActionTaskRef?,
+        createdAt: Date
     ) {
         self.key = key
         self.noteKey = noteKey
@@ -604,6 +612,7 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         self.viaLine = viaLine
         self.accountChoices = accountChoices
         self.chosenAccountID = chosenAccountID
+        self.revision = revision
         self.state = state
         self.isEdited = isEdited
         self.taskRef = taskRef
@@ -647,10 +656,14 @@ public protocol ActionSource: Sendable {
     /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. For a card
     /// with an empty required field or no answer to "Who will do it?" nothing starts and the answer is `needsYou`.
     ///
+    /// `revision` is the revision of the card the user clicked (`ActionItem.revision`). When the action has another
+    /// one by then (two windows can show the same action), nothing starts, nothing is held or sent, and the answer is
+    /// the state the action is in; the card redraws from `changes()`.
+    ///
     /// `shownAccountID` is the account the card showed at the click (`ActionAccount.id`), `nil` for a card that shows
     /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
     /// connected, the source answers with the card's normal failure, never another account.
-    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState
+    func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
     /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
     /// deletes anything else.
     func undo(_ key: ActionKey) async throws
@@ -662,9 +675,10 @@ public protocol ActionSource: Sendable {
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
     /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks like `approve`
-    /// and holds as the connectors host answers for an automation (`ActionConnectors.hold(for:automation:)`). The
-    /// payload carries no account.
-    func sendToAutomation(_ key: ActionKey, webhook: String) async throws -> ActionState
+    /// (the revision the same way: a click on a card the action has moved on from sends nothing) and holds as the
+    /// connectors host answers for an automation (`ActionConnectors.hold(for:automation:)`). The payload carries no
+    /// account.
+    func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState
     /// Makes the manual "Save to <CRM>…" card of a meeting, with the notes' summary as an editable field.
     func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem
 

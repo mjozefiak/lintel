@@ -33,8 +33,8 @@ private struct ScriptedActions: ActionSource {
     func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
     func chooseAccount(_ key: ActionKey, _ accountID: String) async throws {}
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
-    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState {
-        log.add("approve from \(shownAccountID ?? "no account")")
+    func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        log.add("approve \(revision) from \(shownAccountID ?? "no account")")
         return .ready
     }
     func undo(_ key: ActionKey) async throws {}
@@ -42,7 +42,75 @@ private struct ScriptedActions: ActionSource {
     func restore(_ key: ActionKey) async throws {}
     func openAsDraft(_ key: ActionKey) async throws {}
     func copyText(_ key: ActionKey) async throws {}
-    func sendToAutomation(_ key: ActionKey, webhook: String) async throws -> ActionState { .notConnected }
+    func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
+        log.add("sent \(revision) to \(webhook)")
+        return .running
+    }
+    func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem {
+        throw NoSuchAction()
+    }
+    func markSeen(_ note: NoteKey) async {}
+    func detectionStatus(for note: NoteKey) -> ActionDetectionStatus { .none }
+    func retryDetection(for note: NoteKey) async throws {}
+}
+
+/// One source with one card, as two windows show it: `edit` moves the revision on, and a click names the revision of
+/// the card its window still sees. A stale revision starts nothing, and the answer is the state the action is in.
+private final class CardActions: ActionSource {
+    struct NoSuchAction: Error {}
+
+    let log: ActionLog
+    let pluginID: PluginID = "meetings"
+    let detectorName = "This Mac"
+    /// The revision the card is at now.
+    private let current = Mutex("1")
+
+    init(log: ActionLog) { self.log = log }
+
+    func actions(for note: NoteKey) async throws -> [ActionItem] {
+        [
+            ActionItem(
+                key: ActionKey(pluginID: "meetings", id: "1"), noteKey: note, kind: .mail,
+                connectorID: ConnectorID(rawValue: "google"), title: "Send the offer",
+                quote: ActionQuote(text: "I'll send the offer.", startMs: 1_000),
+                speaker: ActionSpeaker(name: "Ann", role: .self), fields: [], layout: .native(.mail),
+                viaLine: "Via Gmail", revision: current.withLock { $0 }, state: .ready,
+                createdAt: Date(timeIntervalSince1970: 0))
+        ]
+    }
+    func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { [] }
+    func waitingCount() async -> Int { 0 }
+    func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws {
+        log.add("edit")
+        current.withLock { $0 = "2" }
+    }
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws {}
+    func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
+
+    func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        guard revision == current.withLock({ $0 }) else {
+            log.add("refused approve \(revision)")
+            return .ready
+        }
+        log.add("approved \(revision)")
+        return .holding(until: Date(timeIntervalSince1970: 60))
+    }
+    func undo(_ key: ActionKey) async throws {}
+    func dismiss(_ key: ActionKey) async throws {}
+    func restore(_ key: ActionKey) async throws {}
+    func openAsDraft(_ key: ActionKey) async throws {}
+    func copyText(_ key: ActionKey) async throws {}
+    func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
+        guard revision == current.withLock({ $0 }) else {
+            log.add("refused send \(revision)")
+            return .ready
+        }
+        log.add("sent \(revision) to \(webhook)")
+        return .running
+    }
     func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem {
         throw NoSuchAction()
     }
@@ -241,9 +309,42 @@ private struct EnablingConnectors: ActionConnectors {
         let log = ActionLog()
         let source: any ActionSource = ScriptedActions(log: log)
         let key = ActionKey(pluginID: "meetings", id: "1")
-        _ = try await source.approve(key, shownAccountID: "google:ann@example.com")
-        _ = try await source.approve(key, shownAccountID: nil)
-        #expect(log.all == ["approve from google:ann@example.com", "approve from no account"])
+        _ = try await source.approve(key, revision: "1", shownAccountID: "google:ann@example.com")
+        _ = try await source.approve(key, revision: "2", shownAccountID: nil)
+        #expect(log.all == ["approve 1 from google:ann@example.com", "approve 2 from no account"])
+    }
+
+    // MARK: Revision
+
+    /// Two windows can show the same action: the other one's edit moves the revision on, and a click that names the
+    /// revision of a card no longer current starts nothing, holds nothing and sends nothing. The answer is the state
+    /// the action is in, and the card redraws from `changes()`.
+    @Test func anApprovalOfAStaleRevisionStartsNothing() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let shown = try #require(try await source.actions(for: Self.note).first)
+        // The other window edits the recipient.
+        try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        // This window still shows revision 1: nothing starts, and the answer is the state the action is in.
+        #expect(try await source.approve(key, revision: shown.revision, shownAccountID: nil) == .ready)
+        #expect(log.all == ["edit", "refused approve 1"])
+        // Redrawn, the card approves with the revision it now has.
+        #expect(
+            try await source.approve(key, revision: "2", shownAccountID: nil)
+                == .holding(until: Date(timeIntervalSince1970: 60)))
+        #expect(log.all == ["edit", "refused approve 1", "approved 2"])
+    }
+
+    @Test func aSendToAnAutomationOfAStaleRevisionSendsNothing() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let shown = try #require(try await source.actions(for: Self.note).first)
+        try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: shown.revision) == .ready)
+        #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: "2") == .running)
+        #expect(log.all == ["edit", "refused send 1", "sent 2 to hook-1"])
     }
 
     // MARK: Checkpoints
@@ -454,8 +555,9 @@ private struct EnablingConnectors: ActionConnectors {
             connectorID: ConnectorID(rawValue: "google"), title: "Send the offer",
             quote: ActionQuote(text: "I'll send the offer.", startMs: 1_000),
             speaker: ActionSpeaker(name: "Ann", role: .self), fields: [], layout: .native(.mail), viaLine: "Via Gmail",
-            state: .ready, createdAt: Self.epoch)
+            revision: "r1", state: .ready, createdAt: Self.epoch)
         #expect(item.origin == .detected)
+        #expect(item.revision == "r1")
         #expect(item.quote?.text == "I'll send the offer.")
         #expect(item.speaker?.role == .self)
     }
@@ -464,8 +566,9 @@ private struct EnablingConnectors: ActionConnectors {
         let item = ActionItem.manual(
             key: ActionKey(pluginID: "meetings", id: "2"), noteKey: Self.note, kind: .record,
             connectorID: ConnectorID(rawValue: "hubspot"), title: "Save", fields: [], layout: .native(.record),
-            viaLine: "Saved in HubSpot as you.", state: .needsYou, createdAt: Self.epoch)
+            viaLine: "Saved in HubSpot as you.", revision: "r2", state: .needsYou, createdAt: Self.epoch)
         #expect(item.origin == .manual)
+        #expect(item.revision == "r2")
         #expect(item.quote == nil && item.speaker == nil && item.taskRef == nil)
     }
 
