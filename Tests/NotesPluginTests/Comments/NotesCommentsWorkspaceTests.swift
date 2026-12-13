@@ -77,6 +77,51 @@ import Testing
         #expect(highlight.isSelected)
     }
 
+    /// An interrupted meeting has no transcript and no notes yet: the note is loaded but shows no layer (#383).
+    private func setupWithoutALayer(
+        configure: (inout NotesWorkspaceModel.Environment) -> Void = { _ in }
+    ) throws -> Setup {
+        let r = try ReconRig()
+        r.publish([])
+        var environment = NotesWorkspaceModel.Environment(library: r.library, pasteboard: RecordingPasteboard())
+        environment.registry = r.registry
+        environment.installComments(store: { r.store })
+        configure(&environment)
+        let model = NotesWorkspaceModel(environment: environment)
+        let item = NoteItemID.live(r.key)
+        model.open(item)
+        return Setup(r: r, model: model, item: item)
+    }
+
+    @Test func aNoteWithoutALayerHasNoCommentsInsteadOfLoadingForever() async throws {
+        let s = try setupWithoutALayer()
+        await s.model.loadContent(s.item)
+        let document = try #require(s.model.documents[s.item])
+        #expect(document.phase == .loaded)
+        #expect(document.layerID == nil)
+        #expect(document.comments == .none)
+    }
+
+    @Test func aNoteWhoseLayerArrivesLaterReadsItsCommentsThen() async throws {
+        let reads = CommentBox([String]())
+        let s = try setupWithoutALayer { environment in
+            let read = environment.loadComments
+            environment.loadComments = { item, layer in
+                reads.value.append(layer)
+                return await read(item, layer)
+            }
+        }
+        let document = try #require(s.model.documents[s.item])
+        await s.model.loadContent(s.item)
+        #expect(document.comments == .none)
+        #expect(reads.value.isEmpty)  // there is no layer to read
+        s.r.publish([s.r.rig.layer(notes, id: "notes", version: "n1")])
+        await s.model.loadContent(s.item)
+        #expect(document.layerID == "notes")
+        #expect(reads.value == ["notes"])  // the layer arrived: its comments are read after all
+        #expect(document.comments == .none)  // the store has no overlay for it
+    }
+
     @Test func replyResolveAndReopenMoveTheCountsAndTheFilter() async throws {
         let s = try await setup()
         let document = try #require(s.model.documents[s.item])

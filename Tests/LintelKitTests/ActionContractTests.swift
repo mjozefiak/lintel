@@ -1,9 +1,8 @@
 import Foundation
+import LintelKit
 import SwiftUI
 import Synchronization
 import Testing
-
-@testable import LintelKit
 
 /// A plugin written before post-meeting actions: it must compile unchanged and offer no actions.
 @MainActor private final class PreActionsPlugin: LintelPlugin {
@@ -17,7 +16,9 @@ import Testing
     var actionSources: [any ActionSource] { [ScriptedActions()] }
 }
 
-/// The smallest source: it proves the protocol can be implemented outside `LintelKit` with plain values.
+/// The smallest source: it proves the protocol can be implemented outside `LintelKit` with plain values. That the
+/// tests import `LintelKit` without `@testable` is part of what they check: a consumer compiles against the public
+/// contract alone.
 private struct ScriptedActions: ActionSource {
     struct NoSuchAction: Error {}
 
@@ -29,20 +30,31 @@ private struct ScriptedActions: ActionSource {
     func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { [] }
     func waitingCount() async -> Int { 0 }
     func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
-    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws {}
-    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
-    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws {}
+    @discardableResult
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem {
+        card(revision: "1")
+    }
+    @discardableResult
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem { card(revision: "1") }
+    @discardableResult
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem { card(revision: "1") }
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
-    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState {
-        log.add("approve from \(shownAccountID ?? "no account")")
+    func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        log.add("approve \(revision) from \(shownAccountID ?? "no account")")
         return .ready
     }
     func undo(_ key: ActionKey) async throws {}
     func dismiss(_ key: ActionKey) async throws {}
     func restore(_ key: ActionKey) async throws {}
-    func openAsDraft(_ key: ActionKey) async throws {}
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        log.add("draft \(revision) from \(shownAccountID ?? "no account")")
+        return .done(ActionReceiptSummary(line: "Draft open", completedAt: Date(timeIntervalSince1970: 0)))
+    }
     func copyText(_ key: ActionKey) async throws {}
-    func sendToAutomation(_ key: ActionKey, webhook: String) async throws -> ActionState { .notConnected }
+    func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
+        log.add("sent \(revision) to \(webhook)")
+        return .running
+    }
     func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem {
         throw NoSuchAction()
     }
@@ -51,11 +63,108 @@ private struct ScriptedActions: ActionSource {
     func retryDetection(for note: NoteKey) async throws {}
 }
 
+/// One source with one card, as two windows show it: every change of the card moves the revision on, and a click
+/// names the revision of the card its window still sees. A stale revision starts nothing, hands nothing over and
+/// sends nothing, and the answer is the state the action is in.
+private final class CardActions: ActionSource {
+    struct NoSuchAction: Error {}
+
+    let log: ActionLog
+    let pluginID: PluginID = "meetings"
+    let detectorName = "This Mac"
+    /// The revision the card is at now; every change of the card moves it on.
+    private let current = Mutex(1)
+
+    init(log: ActionLog) { self.log = log }
+
+    func actions(for note: NoteKey) async throws -> [ActionItem] {
+        [card(note: note, revision: String(current.withLock { $0 }))]
+    }
+    func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { [] }
+    func waitingCount() async -> Int { 0 }
+    func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+
+    @discardableResult
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem {
+        log.add("edit")
+        return movedOn()
+    }
+    @discardableResult
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem {
+        log.add("owner")
+        return movedOn()
+    }
+    @discardableResult
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem {
+        log.add("account")
+        return movedOn()
+    }
+    func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
+
+    func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        guard revision == String(current.withLock { $0 }) else {
+            log.add("refused approve \(revision)")
+            return .ready
+        }
+        log.add("approved \(revision)")
+        return .holding(until: Date(timeIntervalSince1970: 60))
+    }
+    func undo(_ key: ActionKey) async throws {}
+    func dismiss(_ key: ActionKey) async throws {}
+    func restore(_ key: ActionKey) async throws {}
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        guard revision == String(current.withLock { $0 }) else {
+            log.add("refused draft \(revision)")
+            return .ready
+        }
+        log.add("draft \(revision) from \(shownAccountID ?? "no account")")
+        return .done(ActionReceiptSummary(line: "Draft open", completedAt: Date(timeIntervalSince1970: 0)))
+    }
+    func copyText(_ key: ActionKey) async throws {}
+    func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
+        guard revision == String(current.withLock { $0 }) else {
+            log.add("refused send \(revision)")
+            return .ready
+        }
+        log.add("sent \(revision) to \(webhook)")
+        return .running
+    }
+    func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem {
+        throw NoSuchAction()
+    }
+    func markSeen(_ note: NoteKey) async {}
+    func detectionStatus(for note: NoteKey) -> ActionDetectionStatus { .none }
+    func retryDetection(for note: NoteKey) async throws {}
+
+    /// The card as it is after a change: the revision moved on, so the window that made the change can click Send
+    /// with what it gets back.
+    private func movedOn() -> ActionItem {
+        card(
+            revision: String(
+                current.withLock {
+                    $0 += 1
+                    return $0
+                }))
+    }
+}
+
 /// What happened, in order, on both sides of the port.
 private final class ActionLog: Sendable {
     private let entries = Mutex<[String]>([])
     func add(_ entry: String) { entries.withLock { $0.append(entry) } }
     var all: [String] { entries.withLock { $0 } }
+}
+
+/// The card the test sources hand out, with `revision` filled in.
+private func card(
+    note: NoteKey = NoteKey(pluginID: "meetings", id: "m1"), revision: String
+) -> ActionItem {
+    ActionItem(
+        key: ActionKey(pluginID: "meetings", id: "1"), noteKey: note, kind: .mail,
+        connectorID: ConnectorID(rawValue: "google"), title: "Send the offer",
+        quote: ActionQuote(text: "I'll send the offer.", startMs: 1_000),
+        speaker: ActionSpeaker(name: "Ann", role: .self), fields: [], layout: .native(.mail),
+        viaLine: "Via Gmail", revision: revision, state: .ready, createdAt: Date(timeIntervalSince1970: 0))
 }
 
 /// A connector with no checkpoint: it does not use the context.
@@ -67,7 +176,10 @@ private struct PlainConnectors: ActionConnectors {
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         request.picked.values.sorted { $0.id < $1.id }
     }
-    func hold(for draft: ActionDraft) async -> Duration? { .seconds(10) }
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
+        log.add("hold for \(automation ?? "the card's app")")
+        return automation == nil ? .seconds(6) : .seconds(10)
+    }
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("plain run")
         return .failed(.rejected)
@@ -85,14 +197,23 @@ private struct PlainConnectors: ActionConnectors {
     }
 }
 
-/// The order the contract asks of a connector that turns an action on before it runs it.
+/// A connector whose inspection after the hold finds the suggested action turned off. It turns the action on only when
+/// the call may enable, as the card that said "Enable and Run in Zapier" does, and keeps the order the contract asks
+/// for before it runs it. The failure it answers when it may not is the double's own choice; the contract leaves the
+/// code open.
 private struct EnablingConnectors: ActionConnectors {
     let plain: PlainConnectors
     var log: ActionLog { plain.log }
 
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
+        log.add("found off")
+        guard context.mayEnable else {
+            log.add("turned nothing on, ran nothing")
+            return .failed(.notFound)
+        }
         log.add("turned on")
-        await context.reached(.enabledInZapier)
+        let stored = await context.reached(.enabledInZapier)
+        log.add("enabledInZapier \(stored)")
         let trace = ActionFailureTrace(enabledInZapier: true)
         if Task.isCancelled { return .failed(.unknownOutcome, trace) }
         log.add("run")
@@ -104,7 +225,9 @@ private struct EnablingConnectors: ActionConnectors {
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         try await plain.choices(request)
     }
-    func hold(for draft: ActionDraft) async -> Duration? { await plain.hold(for: draft) }
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
+        await plain.hold(for: draft, automation: automation)
+    }
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary { await plain.status(of: connector) }
     func changes() -> AsyncStream<Void> { plain.changes() }
     func openDraft(_ draft: ActionDraft) async -> ActionExecution { await plain.openDraft(draft) }
@@ -140,8 +263,9 @@ private struct EnablingConnectors: ActionConnectors {
         context.setMenuBarAttention(.none)
     }
 
-    @MainActor @Test func aContextKeepsWhatTheHostGivesIt() {
+    @MainActor @Test func aContextKeepsWhatTheHostGivesIt() async {
         let seen = Mutex<[MenuBarAttention]>([])
+        let log = ActionLog()
         let context = PluginContext(
             storageDirectory: FileManager.default.temporaryDirectory.appending(path: "lintel-kit-tests"),
             settings: PluginSettings(pluginID: "host", store: TestContext.MemorySettings()),
@@ -150,10 +274,15 @@ private struct EnablingConnectors: ActionConnectors {
             events: TestContext.NoEvents(), workspace: TestContext.NoWorkspace(),
             permissions: TestContext.NoPermissions(), clock: ContinuousClock(),
             actionSources: { [ScriptedActions()] },
+            connectors: PlainConnectors(log: log),
             setMenuBarAttention: { attention in seen.withLock { $0.append(attention) } })
         #expect(context.actionSources().count == 1)
         context.setMenuBarAttention(.actionsWaiting)
         #expect(seen.withLock { $0 } == [.actionsWaiting])
+        // The context hands the host's connectors to whoever runs an approved action.
+        #expect(context.connectors is PlainConnectors)
+        #expect(await context.connectors.hold(for: Self.suggestion, automation: "hook-1") == .seconds(10))
+        #expect(log.all == ["hold for hook-1"])
     }
 
     // MARK: NoConnectors
@@ -192,7 +321,16 @@ private struct EnablingConnectors: ActionConnectors {
     /// It runs nothing, so nothing waits.
     @Test func noConnectorsHoldsNothing() async {
         let connectors: any ActionConnectors = NoConnectors()
-        #expect(await connectors.hold(for: Self.suggestion) == nil)
+        #expect(await connectors.hold(for: Self.suggestion, automation: nil) == nil)
+        #expect(await connectors.hold(for: Self.suggestion, automation: "hook") == nil)
+    }
+
+    @Test func aHoldIsAskedForTheAutomationTheCardGoesTo() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = PlainConnectors(log: log)
+        #expect(await connectors.hold(for: Self.suggestion, automation: nil) == .seconds(6))
+        #expect(await connectors.hold(for: Self.suggestion, automation: "hook-1") == .seconds(10))
+        #expect(log.all == ["hold for the card's app", "hold for hook-1"])
     }
 
     // MARK: Pickers
@@ -227,9 +365,77 @@ private struct EnablingConnectors: ActionConnectors {
         let log = ActionLog()
         let source: any ActionSource = ScriptedActions(log: log)
         let key = ActionKey(pluginID: "meetings", id: "1")
-        _ = try await source.approve(key, shownAccountID: "google:ann@example.com")
-        _ = try await source.approve(key, shownAccountID: nil)
-        #expect(log.all == ["approve from google:ann@example.com", "approve from no account"])
+        _ = try await source.approve(key, revision: "1", shownAccountID: "google:ann@example.com")
+        _ = try await source.approve(key, revision: "2", shownAccountID: nil)
+        #expect(log.all == ["approve 1 from google:ann@example.com", "approve 2 from no account"])
+    }
+
+    // MARK: Revision
+
+    /// Two windows can show the same action: the other one's edit moves the revision on, and a click that names the
+    /// revision of a card no longer current starts nothing, holds nothing and sends nothing. The answer is the state
+    /// the action is in, and the card redraws from `changes()`.
+    @Test func anApprovalOfAStaleRevisionStartsNothing() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let shown = try #require(try await source.actions(for: Self.note).first)
+        // The other window edits the recipient.
+        try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        // This window still shows revision 1: nothing starts, and the answer is the state the action is in.
+        #expect(try await source.approve(key, revision: shown.revision, shownAccountID: nil) == .ready)
+        #expect(log.all == ["edit", "refused approve 1"])
+        // Redrawn, the card approves with the revision it now has.
+        #expect(
+            try await source.approve(key, revision: "2", shownAccountID: nil)
+                == .holding(until: Date(timeIntervalSince1970: 60)))
+        #expect(log.all == ["edit", "refused approve 1", "approved 2"])
+    }
+
+    @Test func aSendToAnAutomationOfAStaleRevisionSendsNothing() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let shown = try #require(try await source.actions(for: Self.note).first)
+        try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: shown.revision) == .ready)
+        #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: "2") == .running)
+        #expect(log.all == ["edit", "refused send 1", "sent 2 to hook-1"])
+    }
+
+    /// Open as Draft hands the card to the mail app, so a stale one is refused like a stale approval: nothing is
+    /// handed over and nothing is marked done, and the answer is the state the action is in.
+    @Test func anOpenAsDraftOfAStaleRevisionHandsNothingOver() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let shown = try #require(try await source.actions(for: Self.note).first)
+        try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        #expect(
+            try await source.openAsDraft(key, revision: shown.revision, shownAccountID: nil) == .ready)
+        #expect(log.all == ["edit", "refused draft 1"])
+        #expect(
+            try await source.openAsDraft(key, revision: "2", shownAccountID: "google:ann@example.com")
+                == .done(ActionReceiptSummary(line: "Draft open", completedAt: shown.createdAt)))
+        #expect(log.all == ["edit", "refused draft 1", "draft 2 from google:ann@example.com"])
+    }
+
+    /// The window that made a change gets the card back with its new revision, so it can click Send in the same
+    /// turn without reading the action again.
+    @Test func theWindowThatChangedTheCardApprovesWithWhatItGetsBack() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let edited = try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        #expect(edited.revision == "2")
+        let owned = try await source.chooseOwner(key, "ann")
+        #expect(owned.revision == "3")
+        let picked = try await source.chooseAccount(key, "google:ann@example.com")
+        #expect(picked.revision == "4")
+        #expect(
+            try await source.approve(key, revision: picked.revision, shownAccountID: "google:ann@example.com")
+                == .holding(until: Date(timeIntervalSince1970: 60)))
+        #expect(log.all == ["edit", "owner", "account", "approved 4"])
     }
 
     // MARK: Checkpoints
@@ -238,17 +444,30 @@ private struct EnablingConnectors: ActionConnectors {
         kind: .tool, connectorID: ConnectorID(rawValue: "mcp.zapier.suggestions"),
         target: .tool(name: "notion.create_page", schemaFingerprint: "f1"), values: [])
 
-    /// The plugin's write is slow here: the connector must still wait for it.
+    /// The plugin's write is slow here: the connector must still wait for the answer before it runs.
     @Test func aCheckpointIsStoredBeforeTheActionRuns() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
-        let context = ActionExecutionContext { checkpoint in
-            for _ in 0..<20 { await Task.yield() }
-            log.add("stored \(checkpoint.rawValue)")
-        }
+        let context = ActionExecutionContext(
+            reached: { checkpoint in
+                for _ in 0..<20 { await Task.yield() }
+                log.add("stored \(checkpoint.rawValue)")
+                return true
+            }, mayEnable: true)
         let execution = await connectors.execute(Self.suggestion, context: context)
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "stored enabledInZapier", "run"])
+        #expect(log.all == ["found off", "turned on", "stored enabledInZapier", "enabledInZapier true", "run"])
+    }
+
+    /// The receiver could not store the flag: the answer `false` reaches the connector, and for `enabledInZapier` the
+    /// run goes on, because the next try inspects the action again before it turns anything on.
+    @Test func aCheckpointThatCouldNotBeStoredStillReachesTheConnector() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let execution = await connectors.execute(
+            Self.suggestion, context: ActionExecutionContext(reached: { _ in false }, mayEnable: true))
+        #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
+        #expect(log.all == ["found off", "turned on", "enabledInZapier false", "run"])
     }
 
     /// Lintel stops between the two calls: nothing ran, and what was turned on is known.
@@ -258,28 +477,67 @@ private struct EnablingConnectors: ActionConnectors {
         let call = Task {
             await connectors.execute(
                 Self.suggestion,
-                context: ActionExecutionContext { checkpoint in
-                    log.add("stored \(checkpoint.rawValue)")
-                    withUnsafeCurrentTask { $0?.cancel() }
-                })
+                context: ActionExecutionContext(
+                    reached: { checkpoint in
+                        log.add("stored \(checkpoint.rawValue)")
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        return true
+                    }, mayEnable: true))
         }
         #expect(await call.value == .failed(.unknownOutcome, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "stored enabledInZapier"])
+        #expect(log.all == ["found off", "turned on", "stored enabledInZapier", "enabledInZapier true"])
     }
 
-    /// `execute(_:)` is the same call with a context that has no receiver.
-    @Test func aContextWithoutAReceiverDropsTheCheckpoint() async {
+    /// `execute(_:)` is the same call with an empty context, which may not enable.
+    @Test func theCallWithoutAContextEnablesNothing() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
         let execution = await connectors.execute(Self.suggestion)
+        #expect(execution == .failed(.notFound))
+        #expect(log.all == ["found off", "turned nothing on, ran nothing"])
+    }
+
+    /// A context without a receiver answers the connector `false`: nothing was stored, and the run goes on.
+    @Test func aContextWithoutAReceiverAnswersFalse() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let execution = await connectors.execute(Self.suggestion, context: ActionExecutionContext(mayEnable: true))
         #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
-        #expect(log.all == ["turned on", "run"])
+        #expect(log.all == ["found off", "turned on", "enabledInZapier false", "run"])
+    }
+
+    /// The default of a context without a host answers `false` for every checkpoint.
+    @Test func aReceiverlessContextAnswersFalse() async {
+        #expect(await ActionExecutionContext().reached(.enabledInZapier) == false)
+        #expect(await ActionExecutionContext().reached(ActionCheckpoint(rawValue: "later")) == false)
+        #expect(ActionExecutionContext().mayEnable == false)
+    }
+
+    /// Two cards, one inspection: only the call whose card said "Enable and Run in Zapier" (`mayEnable`) may turn the
+    /// action on. Without it the connector turns nothing on, runs nothing and answers a failure; the card is
+    /// prepared again and asks anew. The failure's code here is the double's choice.
+    @Test func onlyTheCardThatSaysEnableMayEnable() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let enabled = await connectors.execute(Self.suggestion, context: ActionExecutionContext(mayEnable: true))
+        #expect(enabled == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
+        #expect(log.all == ["found off", "turned on", "enabledInZapier false", "run"])
+        let refused = await connectors.execute(Self.suggestion, context: ActionExecutionContext(mayEnable: false))
+        #expect(refused == .failed(.notFound))
+        #expect(
+            log.all == [
+                "found off", "turned on", "enabledInZapier false", "run", "found off",
+                "turned nothing on, ran nothing",
+            ])
     }
 
     @Test func aConnectorWithoutCheckpointsStillRuns() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = PlainConnectors(log: log)
-        let context = ActionExecutionContext { _ in log.add("stored") }
+        let context = ActionExecutionContext { _ in
+            log.add("stored")
+            return true
+        }
         #expect(await connectors.execute(Self.suggestion, context: context) == .failed(.rejected))
         #expect(log.all == ["plain run"])
         #expect(await NoConnectors().execute(Self.suggestion, context: context) == .failed(.notConnected))
@@ -322,13 +580,39 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(throws: EncodingError.self) { try JSONEncoder().encode([key]) }
     }
 
+    /// The `:` and an id that begins with a combining mark or an emoji modifier are one Swift character, so the parts
+    /// split on Unicode scalars: whatever `init(pluginID:id:)` builds reads back with the same parts.
+    @Test(arguments: ["\u{301}", "\u{1F3FB}", "\u{301}\u{1F3FB}"])
+    func aKeyWhoseIdBeginsWithAMarkReadsBackWithItsParts(_ mark: String) throws {
+        let id = "\(mark)1"
+        let key = ActionKey(pluginID: "meetings", id: id)
+        #expect(key.rawValue == "meetings:\(id)")
+        let read = try #require(ActionKey(rawValue: key.rawValue))
+        #expect(read == key)
+        #expect(read.pluginID == "meetings")
+        #expect(read.id == id)
+        #expect(try JSONDecoder().decode([ActionKey].self, from: JSONEncoder().encode([key])) == [key])
+    }
+
+    /// The separator can hide inside a Swift character (`:` plus a combining mark), and a plugin id built from such a
+    /// string would give a key whose first scalar is the separator: the parts are checked on scalars too, so it is
+    /// refused instead of stored unreadable.
+    @Test func aPluginIDThatHidesASeparatorInACharacterIsRefused() {
+        let key = ActionKey(pluginID: PluginID(rawValue: ":\u{301}"), id: "1")
+        #expect(key.rawValue == "")
+        #expect(key.pluginID == "")
+        #expect(ActionKey(rawValue: key.rawValue) == nil)
+    }
+
     // MARK: Sets and values
 
     @Test func theKindsKeepTheirRawValuesAndAnUnknownOneIsKept() throws {
         let kinds: [ActionKind] = [.mail, .event, .task, .record, .message, .tool]
         #expect(kinds.map(\.rawValue) == ["mail", "event", "task", "record", "message", "tool"])
         let data = Data(#"["somethingNew"]"#.utf8)
-        #expect(try JSONDecoder().decode([ActionKind].self, from: data) == [ActionKind(rawValue: "somethingNew")])
+        let read = try JSONDecoder().decode([ActionKind].self, from: data)
+        #expect(read == [ActionKind(rawValue: "somethingNew")])
+        #expect(try JSONEncoder().encode(read) == data)
     }
 
     @Test func theStoredClosedSetsKeepTheirRawValues() {
@@ -418,7 +702,9 @@ private struct EnablingConnectors: ActionConnectors {
                 "textList", "unsupported",
             ])
         let data = Data(#"["colour"]"#.utf8)
-        #expect(try JSONDecoder().decode([ActionFieldType].self, from: data) == [ActionFieldType(rawValue: "colour")])
+        let read = try JSONDecoder().decode([ActionFieldType].self, from: data)
+        #expect(read == [ActionFieldType(rawValue: "colour")])
+        #expect(try JSONEncoder().encode(read) == data)
     }
 
     @Test func aNumberAndATextOfTheSameDigitsStayDifferentChoices() {
@@ -440,8 +726,9 @@ private struct EnablingConnectors: ActionConnectors {
             connectorID: ConnectorID(rawValue: "google"), title: "Send the offer",
             quote: ActionQuote(text: "I'll send the offer.", startMs: 1_000),
             speaker: ActionSpeaker(name: "Ann", role: .self), fields: [], layout: .native(.mail), viaLine: "Via Gmail",
-            state: .ready, createdAt: Self.epoch)
+            revision: "r1", state: .ready, createdAt: Self.epoch)
         #expect(item.origin == .detected)
+        #expect(item.revision == "r1")
         #expect(item.quote?.text == "I'll send the offer.")
         #expect(item.speaker?.role == .self)
     }
@@ -450,8 +737,9 @@ private struct EnablingConnectors: ActionConnectors {
         let item = ActionItem.manual(
             key: ActionKey(pluginID: "meetings", id: "2"), noteKey: Self.note, kind: .record,
             connectorID: ConnectorID(rawValue: "hubspot"), title: "Save", fields: [], layout: .native(.record),
-            viaLine: "Saved in HubSpot as you.", state: .needsYou, createdAt: Self.epoch)
+            viaLine: "Saved in HubSpot as you.", revision: "r2", state: .needsYou, createdAt: Self.epoch)
         #expect(item.origin == .manual)
+        #expect(item.revision == "r2")
         #expect(item.quote == nil && item.speaker == nil && item.taskRef == nil)
     }
 
@@ -492,6 +780,29 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(fields.map(\.id.rawValue) == ["to", "hook"])
         #expect(fields.map(\.type) == [.people, .text])
         #expect(fields.allSatisfy { $0.isRequired && $0.detail == "Who gets it" && $0.listedChoices.count == 1 })
+    }
+
+    /// A schema's `integer` and `number` are both `ActionFieldType.number`; the projection keeps the distinction,
+    /// so the model can be told that a field takes whole numbers only.
+    @Test func aPromptTargetSaysWhichNumberFieldTakesWholeNumbersOnly() {
+        let target = ActionTarget(
+            connectorID: ConnectorID(rawValue: "mcp.zapier"), appName: "Zapier",
+            content: .tool(
+                name: "create_lead", title: "Create lead", detail: nil,
+                schema: ActionToolSchema(
+                    fields: [
+                        ActionFieldSpec(
+                            id: ActionFieldID(rawValue: "count"), label: .verbatim("Count"), type: .number,
+                            constraints: ActionFieldConstraints(minimum: 0, integerOnly: true)),
+                        ActionFieldSpec(
+                            id: ActionFieldID(rawValue: "size"), label: .verbatim("Size"), type: .number,
+                            constraints: ActionFieldConstraints(minimum: 0)),
+                    ], fingerprint: "f1")))
+        guard case .tool(_, _, _, let fields) = target.promptTarget.content else {
+            Issue.record("the projection changed the kind of target")
+            return
+        }
+        #expect(fields.map(\.integerOnly) == [true, false])
     }
 
     @Test func theOtherTargetsKeepTheirContentInThePrompt() {

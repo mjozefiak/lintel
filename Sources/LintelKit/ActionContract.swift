@@ -18,18 +18,24 @@ import Foundation
 public struct ActionKey: RawRepresentable, Hashable, Sendable, Codable, CustomStringConvertible {
     public let rawValue: String
 
-    /// Neither part may be empty, and the plugin id has no `:`. Parts that break this give an empty key: it belongs
-    /// to no plugin, `init(rawValue:)` refuses it and encoding it throws.
+    /// Neither part may be empty, and the plugin id has no `:`. The separator is checked on Unicode scalars, so an
+    /// id that begins with a combining mark or an emoji modifier cannot swallow the `:` into one Swift character, and
+    /// a plugin id that hides a `:` in one is refused: whatever this builds is either readable by `init(rawValue:)`
+    /// with the same parts or empty. Parts that break this give an empty key: it belongs to no plugin,
+    /// `init(rawValue:)` refuses it and encoding it throws.
     public init(pluginID: PluginID, id: String) {
-        let isValid = !pluginID.rawValue.isEmpty && !pluginID.rawValue.contains(":") && !id.isEmpty
+        let isValid =
+            !pluginID.rawValue.isEmpty && !pluginID.rawValue.unicodeScalars.contains(":") && !id.isEmpty
         self.rawValue = isValid ? "\(pluginID.rawValue):\(id)" : ""
     }
 
     /// Parses `<plugin id>:<id>`; `nil` when there is no separator or either part is empty. Only the first `:`
-    /// separates the parts. Decoding goes through it too.
+    /// separates the parts, and the split is on Unicode scalars, like the check in `init(pluginID:id:)`. Decoding goes
+    /// through it too.
     public init?(rawValue: String) {
-        guard let separator = rawValue.firstIndex(of: ":"), separator != rawValue.startIndex,
-            rawValue.index(after: separator) != rawValue.endIndex
+        let scalars = rawValue.unicodeScalars
+        guard let separator = scalars.firstIndex(of: ":"), separator != scalars.startIndex,
+            scalars.index(after: separator) != scalars.endIndex
         else { return nil }
         self.rawValue = rawValue
     }
@@ -46,14 +52,15 @@ public struct ActionKey: RawRepresentable, Hashable, Sendable, Codable, CustomSt
 
     /// The plugin that owns the action.
     public var pluginID: PluginID {
-        guard let separator = rawValue.firstIndex(of: ":") else { return PluginID(rawValue: "") }
-        return PluginID(rawValue: String(rawValue[..<separator]))
+        guard let separator = rawValue.unicodeScalars.firstIndex(of: ":") else { return PluginID(rawValue: "") }
+        return PluginID(rawValue: String(String.UnicodeScalarView(rawValue.unicodeScalars[..<separator])))
     }
 
     /// Everything after the first `:`.
     public var id: String {
-        guard let separator = rawValue.firstIndex(of: ":") else { return "" }
-        return String(rawValue[rawValue.index(after: separator)...])
+        guard let separator = rawValue.unicodeScalars.firstIndex(of: ":") else { return "" }
+        let scalars = rawValue.unicodeScalars
+        return String(String.UnicodeScalarView(scalars[scalars.index(after: separator)...]))
     }
 
     public var description: String { rawValue }
@@ -530,6 +537,11 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
     /// The account the user picked on this card. `nil` until then: the card shows
     /// `ActionConnectors.preferredMailAccount()` and never waits for a choice.
     public var chosenAccountID: String?
+    /// The revision of this card. Opaque; it changes whenever anything the card shows and sends changes: a field, the
+    /// title, the names as shown (a speaker rename changes them), the owner answer, the chosen account, the connector
+    /// or layout, the schema, and what a webhook also gets (the quote, the meeting's title and date). The source
+    /// derives it, so it need not be stored. The approval methods take it, so a click names the card the user saw.
+    public var revision: String
     public var state: ActionState
     public var isEdited: Bool
     public var taskRef: ActionTaskRef?
@@ -551,6 +563,7 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         viaLine: LocalizedStringResource,
         accountChoices: [ActionAccount] = [],
         chosenAccountID: String? = nil,
+        revision: String,
         state: ActionState,
         isEdited: Bool = false,
         taskRef: ActionTaskRef? = nil,
@@ -559,8 +572,8 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         self.init(
             origin: .detected, evidence: (quote, speaker), key: key, noteKey: noteKey, kind: kind,
             connectorID: connectorID, title: title, fields: fields, layout: layout, viaLine: viaLine,
-            accountChoices: accountChoices, chosenAccountID: chosenAccountID, state: state, isEdited: isEdited,
-            taskRef: taskRef, createdAt: createdAt)
+            accountChoices: accountChoices, chosenAccountID: chosenAccountID, revision: revision, state: state,
+            isEdited: isEdited, taskRef: taskRef, createdAt: createdAt)
     }
 
     /// A card the user made ("Save to <CRM>…"): no quote, no speaker and no task.
@@ -575,6 +588,7 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         viaLine: LocalizedStringResource,
         accountChoices: [ActionAccount] = [],
         chosenAccountID: String? = nil,
+        revision: String,
         state: ActionState,
         isEdited: Bool = false,
         createdAt: Date
@@ -582,14 +596,16 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         ActionItem(
             origin: .manual, evidence: nil, key: key, noteKey: noteKey, kind: kind, connectorID: connectorID,
             title: title, fields: fields, layout: layout, viaLine: viaLine, accountChoices: accountChoices,
-            chosenAccountID: chosenAccountID, state: state, isEdited: isEdited, taskRef: nil, createdAt: createdAt)
+            chosenAccountID: chosenAccountID, revision: revision, state: state, isEdited: isEdited, taskRef: nil,
+            createdAt: createdAt)
     }
 
     private init(
         origin: ActionOrigin, evidence: (quote: ActionQuote, speaker: ActionSpeaker)?, key: ActionKey,
         noteKey: NoteKey, kind: ActionKind, connectorID: ConnectorID, title: String, fields: [ActionField],
         layout: ActionCardLayout, viaLine: LocalizedStringResource, accountChoices: [ActionAccount],
-        chosenAccountID: String?, state: ActionState, isEdited: Bool, taskRef: ActionTaskRef?, createdAt: Date
+        chosenAccountID: String?, revision: String, state: ActionState, isEdited: Bool, taskRef: ActionTaskRef?,
+        createdAt: Date
     ) {
         self.key = key
         self.noteKey = noteKey
@@ -604,6 +620,7 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
         self.viaLine = viaLine
         self.accountChoices = accountChoices
         self.chosenAccountID = chosenAccountID
+        self.revision = revision
         self.state = state
         self.isEdited = isEdited
         self.taskRef = taskRef
@@ -617,7 +634,8 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
 ///
 /// Rules:
 ///
-/// - Nothing leaves Lintel before `approve` or `sendToAutomation`, and each of them is called only from a click.
+/// - Nothing leaves Lintel before `approve`, `sendToAutomation`, `openAsDraft` or `copyText`, each called only from a
+///   click; the last two hand the text to the user's own mail app or clipboard and send nothing.
 /// - A method that throws changed nothing. The error is the source's own: the UI shows that nothing happened, never
 ///   the error's text.
 /// - Every change of an action or of a detection status is announced on `changes()`.
@@ -636,34 +654,52 @@ public protocol ActionSource: Sendable {
     /// One stream per call, finished on `deactivate()`.
     func changes() -> AsyncStream<Void>
 
-    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws
-    /// Answers "Who will do it?" with the id of an `ActionSpeaker.Candidate`. "No one" is `dismiss`.
-    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws
-    /// Picks the account the email is sent from (`ActionAccount.id`).
-    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws
+    /// Changes one field and answers the card as it is now, so the window that made the edit knows its new revision.
+    @discardableResult
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem
+    /// Answers "Who will do it?" with the id of an `ActionSpeaker.Candidate`; "No one" is `dismiss`. Answers the card
+    /// as it is now, so the window that answered knows its new revision.
+    @discardableResult
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem
+    /// Picks the account the email is sent from (`ActionAccount.id`). Answers the card as it is now, so the window
+    /// that picked it knows its new revision.
+    @discardableResult
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem
     /// The entries of a picker that match `query`.
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice]
 
     /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. For a card
     /// with an empty required field or no answer to "Who will do it?" nothing starts and the answer is `needsYou`.
     ///
+    /// `revision` is the revision of the card the user clicked (`ActionItem.revision`), and a view approves with the
+    /// revision of the card it shows. When the action has another one by then (two windows can show the same
+    /// action), nothing starts, nothing is held or sent, and the answer is the state the action is in; the card
+    /// redraws from `changes()`. An action that is already holding, running, done or dismissed starts nothing, also
+    /// with the current revision.
+    ///
     /// `shownAccountID` is the account the card showed at the click (`ActionAccount.id`), `nil` for a card that shows
     /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
     /// connected, the source answers with the card's normal failure, never another account.
-    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState
+    func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
     /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
     /// deletes anything else.
     func undo(_ key: ActionKey) async throws
     func dismiss(_ key: ActionKey) async throws
     /// Brings a dismissed action back.
     func restore(_ key: ActionKey) async throws
-    /// Hands the email to the mail app; the action is then done.
-    func openAsDraft(_ key: ActionKey) async throws
+    /// Hands the email to the mail app; the action is then done, and the answer is the state it is in then. The stale
+    /// rule of `approve` holds: a click on a card the action has moved on from (two windows can show the same
+    /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in.
+    /// `shownAccountID` is the account the card showed at the click, as in `approve`, with one difference: the draft
+    /// goes to the mail app of the Mac and needs no connected account, so a missing account does not stop it.
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
-    /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks and holds like
-    /// `approve`.
-    func sendToAutomation(_ key: ActionKey, webhook: String) async throws -> ActionState
+    /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks like `approve`
+    /// (the revision the same way: a click on a card the action has moved on from sends nothing) and holds as the
+    /// connectors host answers for an automation (`ActionConnectors.hold(for:automation:)`). The payload carries no
+    /// account.
+    func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState
     /// Makes the manual "Save to <CRM>…" card of a meeting, with the notes' summary as an editable field.
     func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem
 
@@ -723,6 +759,8 @@ public struct ActionPromptTarget: Sendable, Equatable {
         public let detail: String?
         public let listedChoices: [ActionChoice]
         public let isRequired: Bool
+        /// A schema's `integer`: the field's type is `number` either way, so this keeps the two apart for the model.
+        public let integerOnly: Bool
     }
 
     public enum Content: Sendable, Equatable {
@@ -749,7 +787,7 @@ extension ActionTarget {
                     fields: schema.fields.map {
                         ActionPromptTarget.Field(
                             id: $0.id, type: $0.type, detail: $0.detail, listedChoices: $0.listedChoices,
-                            isRequired: $0.isRequired)
+                            isRequired: $0.isRequired, integerOnly: $0.constraints.integerOnly)
                     })
             }
         return ActionPromptTarget(connectorID: connectorID, appName: appName, content: content)
@@ -870,13 +908,24 @@ public struct ActionCheckpoint: RawRepresentable, Hashable, Sendable {
 
 /// What a caller gives a call besides the draft. Nothing in it is sent.
 public struct ActionExecutionContext: Sendable {
-    /// Returns when the receiver has handled the checkpoint, and the connector waits for it before its next request. A
-    /// failed write is the receiver's to handle, and the run goes on: the final trace carries the flag again.
-    public var reached: @Sendable (ActionCheckpoint) async -> Void
+    /// The answer of the receiver that stores the checkpoint: `true` when it is stored, `false` when it could not be.
+    /// The connector waits for the answer before its next request. For `enabledInZapier` the run goes on also after
+    /// `false`, because the next try inspects the action again before it turns anything on; a later checkpoint may
+    /// require `true`. The trace of a failed run carries the flag again.
+    public var reached: @Sendable (ActionCheckpoint) async -> Bool
 
-    /// Without a receiver the checkpoints are dropped.
-    public init(reached: @escaping @Sendable (ActionCheckpoint) async -> Void = { _ in }) {
+    /// `true` only when the card the user approved said that running turns the action on ("Enable and Run in
+    /// Zapier"); the default is `false`. When the inspection finds the action off and this is `false`, the connector
+    /// turns nothing on, runs nothing and answers a failure; the card is prepared again and asks anew.
+    public var mayEnable: Bool
+
+    /// Without a receiver nothing is stored, so the answer is `false`; and nothing may be turned on.
+    public init(
+        reached: @escaping @Sendable (ActionCheckpoint) async -> Bool = { _ in false },
+        mayEnable: Bool = false
+    ) {
         self.reached = reached
+        self.mayEnable = mayEnable
     }
 }
 
@@ -1004,11 +1053,13 @@ public protocol ActionConnectors: Sendable {
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec]
     /// The entries of a picker that match the request's query.
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice]
-    /// How long this draft waits, with Undo, before it is run; `nil` for no hold. The lengths belong to the connector
-    /// (`HoldPolicy` in the spec): a source asks here, and a plugin never keeps its own table of them.
-    func hold(for draft: ActionDraft) async -> Duration?
+    /// How long this draft waits, with Undo, before it is sent; `nil` for no hold. `automation` is the id of the
+    /// webhook the card goes to (`ActionAutomation.id`), `nil` for the card's own app. A send to an automation holds
+    /// 10 s (spec I21, I24), whatever the card's own app holds. The lengths belong to the connector (`HoldPolicy` in the
+    /// spec): a source asks here, and a plugin never keeps its own table of them.
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration?
     /// Sends what the user approved. A connector that changes something in the app before it runs the action awaits
-    /// `context.reached` between the two.
+    /// the answer of `context.reached` between the two.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
@@ -1028,7 +1079,8 @@ public protocol ActionConnectors: Sendable {
 }
 
 extension ActionConnectors {
-    /// `execute(_:context:)` for a caller that stores nothing on the way: the checkpoints are dropped.
+    /// `execute(_:context:)` for a caller that stores nothing on the way: the answer of every checkpoint is `false`,
+    /// and nothing may be turned on.
     public func execute(_ draft: ActionDraft) async -> ActionExecution {
         await execute(draft, context: ActionExecutionContext())
     }
@@ -1044,7 +1096,7 @@ public struct NoConnectors: ActionConnectors {
         throw .notConnected
     }
     /// It runs nothing, so nothing waits.
-    public func hold(for draft: ActionDraft) async -> Duration? { nil }
+    public func hold(for draft: ActionDraft, automation: String?) async -> Duration? { nil }
     public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         .failed(.notConnected)
     }
