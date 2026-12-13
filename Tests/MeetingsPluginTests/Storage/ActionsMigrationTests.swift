@@ -239,6 +239,7 @@ import Testing
             ("setActionReadiness", { _ = try store.setActionReadiness(uuid, .needsYou) }),
             ("holdAction", { _ = try store.holdAction(uuid, until: .now, at: .now) }),
             ("cancelHeldAction", { _ = try store.cancelHeldAction(uuid) }),
+            ("recordActionCheckpoint", { _ = try store.recordActionCheckpoint(uuid, .enabledInZapier) }),
             ("startAction", { _ = try store.startAction(uuid, at: .now) }),
             ("startHeldAction", { _ = try store.startHeldAction(uuid, token: UUID(), at: .now) }),
             ("completeAction", { _ = try store.completeAction(uuid, receipt: ActionReceipt(completedAt: .now)) }),
@@ -293,6 +294,8 @@ import Testing
                 meeting, actions: [detected(by: source), detected(by: target)], writer: "w", promptVersion: "p",
                 at: .now))
         _ = try first.holdAction(uuids[0], until: Date(timeIntervalSinceNow: 60), at: .now)
+        // The user's name: a second diarization on a writable schema would take the action along.
+        try first.renameSpeaker(target, label: "Marek Testowy")
         try first.write {
             try $0.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v99-synthetic-later')")
         }

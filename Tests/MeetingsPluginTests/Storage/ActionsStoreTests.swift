@@ -80,6 +80,15 @@ private struct Library {
     func trash() throws {
         _ = try store.trash(uuid: "m-1", at: at(5000))
     }
+
+    /// A second finalization's speaker plan.
+    func replan(_ labels: [String], assignments: [Int64: Int]) throws {
+        try store.applySpeakerPlan(
+            SpeakerPlan(
+                mode: .diarized, speakers: labels.map { .init(label: $0, isSelf: false, channel: .system) },
+                assignments: assignments),
+            meetingID: meeting, diarizationModelID: "d")
+    }
 }
 
 private func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
@@ -151,6 +160,9 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             name: "startHeldAction", sources: [.holding], target: .running, needsHold: true
         ) {
             try $0.startHeldAction($1, token: forcedToken, at: at(3010))
+        },
+        ActionTransition(name: "recordActionCheckpoint", sources: [.running], needsLiveMeeting: false) {
+            try $0.recordActionCheckpoint($1, .enabledInZapier)
         },
         ActionTransition(name: "completeAction", sources: [.running], target: .done, needsLiveMeeting: false) {
             try $0.completeAction($1, receipt: ActionReceipt(completedAt: at(3000)))
@@ -1076,6 +1088,62 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let action = try library.read(uuid)
         #expect(action.speakerID == target && action.speakerName == "Marek")
         #expect(action.chosenOwner == String(target))
+    }
+
+    @Test func aSecondSpeakerPlanKeepsTheActionOnTheNameTheUserGave() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.store.chooseActionOwner(uuid, owner: String(library.speaker)))
+        try library.store.renameSpeaker(library.speaker, label: "Anna Nowak")
+        try library.replan(["Mówca 1"], assignments: [library.segment: 0])
+        let new = try #require(try library.store.speakers(meetingID: library.meeting).first)
+        #expect(new.id != library.speaker && new.label == "Anna Nowak")
+        let action = try library.read(uuid)
+        #expect(action.speakerID == new.id && action.speakerName == "Anna Nowak")
+        #expect(action.chosenOwner == String(new.id))
+    }
+
+    /// Without the name the delete's result stays: no speaker, the name at detection, and an answer that names no
+    /// speaker of the meeting (ids are never used again), so it is never read as another person.
+    @Test(arguments: ["no shared segment", "never named", "the seat went to another name"])
+    func aSecondSpeakerPlanNeverHandsAnActionToAnotherName(_ why: String) throws {
+        let library = try Library()
+        let other = try library.store.insertSpeaker(
+            meetingID: library.meeting, label: "Mówca 2", isSelf: false, channel: .system)
+        let segments = try (0..<2).map { index in
+            try library.store.insertSegment(
+                meetingID: library.meeting, channel: .system, startMs: 7000 + index * 1000,
+                endMs: 7500 + index * 1000, text: "Zielony", speakerID: other)
+        }
+        let uuid = try library.add()
+        #expect(try library.store.chooseActionOwner(uuid, owner: String(library.speaker)))
+        if why != "never named" { try library.store.renameSpeaker(library.speaker, label: "Anna Nowak") }
+        var assignments = [segments[0]: 0, segments[1]: 0]
+        if why != "no shared segment" { assignments[library.segment] = 0 }
+        // Both old speakers end in one voice, and the other one has more of it.
+        if why == "the seat went to another name" { try library.store.renameSpeaker(other, label: "Marek") }
+        try library.replan(["Mówca 1"], assignments: assignments)
+        let action = try library.read(uuid)
+        #expect(action.speakerID == nil && action.speakerName == "Speaker 1", "\(why)")
+        #expect(action.chosenOwner == String(library.speaker), "\(why)")
+        let ids = try library.store.speakers(meetingID: library.meeting).map(\.id)
+        #expect(!ids.contains(library.speaker), "\(why)")
+    }
+
+    @Test func aRunningCardKeepsThatZapierTurnedTheActionOn() throws {
+        let library = try Library()
+        var action = library.detected()
+        action.content.flags = ActionFlags(notYetEnabled: true)
+        let uuid = try library.add(action)
+        #expect(try library.store.startAction(uuid, at: at(1)))
+        let before = try library.row(uuid)
+        #expect(try !library.store.recordActionCheckpoint(uuid, ActionCheckpoint(rawValue: "later")))
+        #expect(try library.row(uuid) == before)
+        #expect(try library.store.recordActionCheckpoint(uuid, .enabledInZapier))
+        // A quit before the run ends.
+        _ = try library.store.recoverInterruptedActions()
+        #expect(try library.read(uuid).state == .unknownOutcome)
+        #expect(try library.read(uuid).flags == ActionFlags(notYetEnabled: true, enabledInZapier: true))
     }
 
     @Test func theInboxGoesFromTheNewestMeetingAndPagesWithoutGaps() throws {

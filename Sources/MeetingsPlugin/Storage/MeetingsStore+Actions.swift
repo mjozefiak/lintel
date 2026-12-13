@@ -10,7 +10,8 @@ import LintelKit
 /// a permanently deleted meeting and clear a speaker or segment reference when that speaker or segment is deleted.
 /// So every writing method here throws `schemaNewer` there, and the trash and the speaker merge skip their action
 /// updates (`MeetingsStore+Trash.swift`, `MeetingsStore+SpeakerNames.swift`). The speaker merge and a second
-/// diarization (`MeetingsStore+Diarization.swift`) delete speakers. Titles, quotes and field values never reach a log.
+/// diarization (`MeetingsStore+Diarization.swift`) delete speakers; an action follows the merged speaker, and in a
+/// second diarization the name the user gave. Titles, quotes and field values never reach a log.
 extension MeetingsStore {
     // MARK: Detection
 
@@ -323,6 +324,15 @@ extension MeetingsStore {
         }
     }
 
+    /// Stores what a running call reported before it ended (`ActionExecutionContext.reached`), so a quit in between
+    /// does not lose it. True when it is stored; false for a card that is not running and for a checkpoint this
+    /// build does not know.
+    @discardableResult
+    func recordActionCheckpoint(_ uuid: String, _ checkpoint: ActionCheckpoint) throws -> Bool {
+        guard checkpoint == .enabledInZapier else { return false }
+        return try transition(uuid, from: [.running], set: Self.enabledInZapier, [], liveOnly: false)
+    }
+
     /// `running` → `failed`, or `unknownOutcome` for that failure. What the call left behind is kept: Make's
     /// execution id, and that the action is now turned on in Zapier.
     @discardableResult
@@ -331,9 +341,7 @@ extension MeetingsStore {
     {
         let state: StoredActionState = failure == .unknownOutcome ? .unknownOutcome : .failed
         let receipt = try trace.remoteID.map { try ActionJSON.encode(StoredActionReceipt(executionID: $0)) }
-        let flags =
-            trace.enabledInZapier
-            ? ", flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))" : ""
+        let flags = trace.enabledInZapier ? ", \(Self.enabledInZapier)" : ""
         return try transition(
             uuid, from: [.running], set: "state = ?, failure = ?, receipt_json = ?\(flags)",
             [state.rawValue, failure.storedCode, receipt], liveOnly: false)
@@ -449,6 +457,9 @@ extension MeetingsStore {
     }
 
     // MARK: Private
+
+    /// `flags.enabledInZapier = true`, the other flags kept.
+    private static let enabledInZapier = "flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))"
 
     /// What stays of the earlier tries' failure once a call starts: only that one of them is unconfirmed (D14).
     private static let unconfirmed = "CASE WHEN failure = 'unknownOutcome' THEN failure END"
