@@ -4,13 +4,16 @@ import Testing
 
 @testable import LintelKit
 
-/// A client written before `updateGenericPassword`: it compiles unchanged and gets the default (delete, then add).
+/// A client written before `updateGenericPassword`: it compiles unchanged and gets the default (read, delete, add).
 private final class PreUpdateKeychain: KeychainClient {
     struct State {
         var items: [String: Data] = [:]
         var calls: [String] = []
         var deleteFailure: KeychainError?
         var addFailure: KeychainError?
+        var readFailure: KeychainError?
+        /// A delete that succeeds when there is nothing to delete: the protocol never forbade it.
+        var deletesQuietly = false
     }
 
     let state: Mutex<State>
@@ -18,7 +21,9 @@ private final class PreUpdateKeychain: KeychainClient {
     init(_ state: State) { self.state = Mutex(state) }
 
     func readGenericPassword(service: String, account: String) throws(KeychainError) -> Data {
-        guard let data = state.withLock({ $0.items[service + "/" + account] }) else { throw .itemNotFound }
+        let (data, failure) = state.withLock { ($0.items[service + "/" + account], $0.readFailure) }
+        if let failure { throw failure }
+        guard let data else { throw .itemNotFound }
         return data
     }
 
@@ -35,7 +40,8 @@ private final class PreUpdateKeychain: KeychainClient {
         let failure = state.withLock { state -> KeychainError? in
             state.calls.append("delete")
             if let failure = state.deleteFailure { return failure }
-            return state.items.removeValue(forKey: service + "/" + account) == nil ? .itemNotFound : nil
+            let removed = state.items.removeValue(forKey: service + "/" + account)
+            return removed == nil && !state.deletesQuietly ? .itemNotFound : nil
         }
         if let failure { throw failure }
     }
@@ -50,13 +56,25 @@ private final class PreUpdateKeychain: KeychainClient {
         #expect(concrete.state.withLock { $0.calls } == ["delete", "add"])
     }
 
-    @Test func theDefaultNeverCreatesAMissingItem() {
-        let concrete = PreUpdateKeychain(.init())
+    @Test(arguments: [false, true])
+    func theDefaultNeverCreatesAMissingItem(deletesQuietly: Bool) {
+        let concrete = PreUpdateKeychain(.init(deletesQuietly: deletesQuietly))
         let client: any KeychainClient = concrete
         #expect(throws: KeychainError.itemNotFound) {
             try client.updateGenericPassword(Data([2]), service: "svc", account: "acc")
         }
-        #expect(concrete.state.withLock { $0.calls } == ["delete"])
+        #expect(concrete.state.withLock { $0.calls }.isEmpty)
+        #expect(concrete.state.withLock { $0.items }.isEmpty)
+    }
+
+    /// Whether the item exists is not known, so nothing is touched.
+    @Test(arguments: [KeychainError.interactionNotAllowed, .accessDenied, .unexpected(status: -1)])
+    func aRefusedReadChangesNothing(_ failure: KeychainError) {
+        let concrete = PreUpdateKeychain(.init(items: ["svc/acc": Data([1])], readFailure: failure))
+        let client: any KeychainClient = concrete
+        #expect(throws: failure) { try client.updateGenericPassword(Data([2]), service: "svc", account: "acc") }
+        #expect(concrete.state.withLock { $0.calls }.isEmpty)
+        #expect(concrete.state.withLock { $0.items } == ["svc/acc": Data([1])])
     }
 
     @Test(arguments: [KeychainError.interactionNotAllowed, .accessDenied, .unexpected(status: -1)])
