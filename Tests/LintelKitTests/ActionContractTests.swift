@@ -582,7 +582,9 @@ private struct EnablingConnectors: ActionConnectors {
                 "textList", "unsupported",
             ])
         let data = Data(#"["colour"]"#.utf8)
-        #expect(try JSONDecoder().decode([ActionFieldType].self, from: data) == [ActionFieldType(rawValue: "colour")])
+        let read = try JSONDecoder().decode([ActionFieldType].self, from: data)
+        #expect(read == [ActionFieldType(rawValue: "colour")])
+        #expect(try JSONEncoder().encode(read) == data)
     }
 
     @Test func aNumberAndATextOfTheSameDigitsStayDifferentChoices() {
