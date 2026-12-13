@@ -242,6 +242,9 @@ struct StoredActionReceipt: VersionedActionJSON, Equatable, Sendable {
     var executionID: String?
     /// The card was handed to the mail app, not sent.
     var openedAsDraft: Bool?
+    /// The card created an event in Calendar on this Mac with no invited guests. Only such an event can be undone
+    /// from `done` (`reopenEventAction`); an event created elsewhere or with guests never carries it.
+    var localEvent: Bool?
 }
 
 /// One field in `proposed_json`.

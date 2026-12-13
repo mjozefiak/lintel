@@ -238,6 +238,7 @@ import Testing
             ("holdAction", { _ = try store.holdAction(uuid, until: .now, at: .now) }),
             ("cancelHeldAction", { _ = try store.cancelHeldAction(uuid) }),
             ("startAction", { _ = try store.startAction(uuid, at: .now) }),
+            ("startHeldAction", { _ = try store.startHeldAction(uuid, approvedAt: .now, at: .now) }),
             ("completeAction", { _ = try store.completeAction(uuid, receipt: ActionReceipt(completedAt: .now)) }),
             ("failAction", { _ = try store.failAction(uuid, failure: .offline) }),
             ("finishActionAsDraft", { _ = try store.finishActionAsDraft(uuid, at: .now) }),

@@ -255,26 +255,46 @@ extension MeetingsStore {
         try transition(uuid, from: [.holding], set: Self.cancelledHold, [], liveOnly: false)
     }
 
-    /// → `running`, stored before the call is made: from `holding` when the hold ends, or straight from `ready`,
-    /// `failed` or `unknownOutcome` for an action without a hold.
+    /// → `running`, stored before the call is made, for an action without a hold: from `ready`, `failed` or
+    /// `unknownOutcome`. A card that is `holding` starts only through `startHeldAction`, so an immediate start never
+    /// consumes a hold.
     @discardableResult
     func startAction(_ uuid: String, at date: Date) throws -> Bool {
         try transition(
-            uuid, from: [.ready, .holding, .failed, .unknownOutcome],
+            uuid, from: [.ready, .failed, .unknownOutcome],
             set: """
                 state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, started_at = ?,
-                decided_at = CASE WHEN state = 'holding' THEN decided_at ELSE ? END
+                decided_at = ?
                 """,
             [date.timeIntervalSince1970, date.timeIntervalSince1970])
     }
 
-    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook.
+    /// `holding` → `running` when the hold ends, stored before the call is made. Only the hold that is still
+    /// current starts: the card must be `holding`, its deadline reached, and `approvedAt` (the hold's `decided_at`)
+    /// must still be the approval on the row. A timer that outlived an Undo, or one from an earlier approval, finds
+    /// the state or the approval changed and changes nothing.
     @discardableResult
-    func completeAction(_ uuid: String, receipt: ActionReceipt, webhookID: String? = nil) throws -> Bool {
+    func startHeldAction(_ uuid: String, approvedAt: Date, at date: Date) throws -> Bool {
+        try transition(
+            uuid, from: [.holding],
+            set: """
+                state = 'running', failure = NULL, receipt_json = NULL, hold_until = NULL, started_at = ?
+                """,
+            [date.timeIntervalSince1970],
+            and: "decided_at = ? AND hold_until IS NOT NULL AND hold_until <= ?",
+            [approvedAt.timeIntervalSince1970, date.timeIntervalSince1970])
+    }
+
+    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook. `localEvent` is
+    /// passed for an event created in Calendar on this Mac with no guests, so its Undo may delete it later.
+    @discardableResult
+    func completeAction(
+        _ uuid: String, receipt: ActionReceipt, webhookID: String? = nil, localEvent: Bool = false
+    ) throws -> Bool {
         let stored = try ActionJSON.encode(
             StoredActionReceipt(
                 remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
-                webhookID: webhookID))
+                webhookID: webhookID, localEvent: localEvent ? true : nil))
         return try transition(
             uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
             [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
@@ -390,13 +410,15 @@ extension MeetingsStore {
     /// never made from data.
     private func transition(
         _ uuid: String, from states: [StoredActionState], set: String,
-        _ values: [(any DatabaseValueConvertible)?], and condition: String? = nil, liveOnly: Bool = true
+        _ values: [(any DatabaseValueConvertible)?], and condition: String? = nil,
+        _ conditionValues: [(any DatabaseValueConvertible)?] = [], liveOnly: Bool = true
     ) throws -> Bool {
         var conditions = ["uuid = ?", "state IN (\(Self.marks(states.count)))"]
         if let condition { conditions.append(condition) }
         if liveOnly { conditions.append("meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)") }
         var arguments = StatementArguments(values)
         arguments += StatementArguments([uuid] + states.map(\.rawValue))
+        arguments += StatementArguments(conditionValues)
         return try writeActions { db in
             try db.execute(
                 sql: "UPDATE meeting_action SET \(set) WHERE \(conditions.joined(separator: " AND "))",
