@@ -130,6 +130,26 @@ import Testing
         }
     }
 
+    /// Spec, edge cases: another speaker's own promise is proposed only as their task, and only with a tracker.
+    @Test func anotherSpeakersOwnTicketIsProposedOnlyWithATracker() {
+        let with = system(tracker: true)
+        #expect(with.contains("when another person promises a ticket or a task of their own"))
+        #expect(with.contains("list it as their task"))
+        #expect(with.contains("is still never an action"))
+        #expect(!with.contains("book a meeting or create a ticket"))
+        let without = system(tracker: false)
+        #expect(!without.contains("list it as their task"))
+        #expect(without.contains("book a meeting or create a ticket"))
+        // A task target the list drops (its id is not one) is not a tracker.
+        let dropped = [ActionsFixtures.native("acme.atlassian.net", "Jira", .task)].map(\.promptTarget)
+        #expect(ActionsPrompt.messages(ActionsFixtures.meeting(targets: dropped))[0].content == without)
+    }
+
+    private func system(tracker: Bool) -> String {
+        let targets = ActionsFixtures.targets.filter { tracker || $0.content != .native(.task) }
+        return ActionsPrompt.messages(ActionsFixtures.meeting(targets: targets))[0].content
+    }
+
     /// The prompt and the parser take `ActionPromptTarget`, the only projection of an `ActionTarget` that has no
     /// place for a schema default, a label, a constraint or a fingerprint. An API that took `ActionTarget` could
     /// carry one of them into the prompt.
@@ -146,11 +166,14 @@ import Testing
         }
     }
 
-    /// The text of the prompts is a contract: a change shows here and bumps `ActionsPrompt.version`.
-    @Test func thePromptMatchesTheGoldenFile() throws {
-        let messages = ActionsPrompt.messages(ActionsFixtures.meeting())
+    /// The text of the prompts is a contract: a change shows here and bumps `ActionsPrompt.version`. One golden
+    /// file for targets without a tracker, one for targets that take a task.
+    @Test(arguments: [("prompt-actions-v1.txt", false), ("prompt-actions-v1-tracker.txt", true)])
+    func thePromptMatchesTheGoldenFile(name: String, tracker: Bool) throws {
+        let targets = ActionsFixtures.targets.filter { tracker || $0.content != .native(.task) }
+        let messages = ActionsPrompt.messages(ActionsFixtures.meeting(targets: targets))
         let text =
             messages.map { "### \($0.role)\n\($0.content)" }.joined(separator: "\n\n") + "\n"
-        try Golden.check(text, named: "prompt-actions-v1.txt")
+        try Golden.check(text, named: name)
     }
 }

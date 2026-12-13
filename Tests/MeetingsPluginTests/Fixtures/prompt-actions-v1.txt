@@ -72,9 +72,7 @@ Tasks:
 1. Wysłać ofertę do klienta do piątku.
 Targets:
 - google — Google: mail, event
-- jira — Jira: task
 - slack — Slack: message
-- hubspot — HubSpot: task
 <transcript>
 [00:05] Ja: Dobra, zaczynamy od oferty.
 [00:12] Marek: Ja, wyślesz ofertę do klienta do piątku?
