@@ -40,18 +40,24 @@ nonisolated struct ConnectorHub: ActionConnectors {
         registry[connector]?.fieldSpecs(for: .native(kind)) ?? []
     }
 
-    func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice] {
-        guard let connector = registry[connector] else { throw .notConnected }
+    /// No app has a list that depends on another picker yet, so `request.picked` goes no further.
+    func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
+        guard let connector = registry[request.connectorID] else { throw .notConnected }
         do {
-            return try await connector.choices(for: field, query: query)
+            return try await connector.choices(for: request.field, query: request.query)
         } catch {
             throw error.failure
         }
     }
 
-    func execute(_ draft: ActionDraft) async -> ActionExecution {
+    /// `nil` for an unknown app, too: `execute` refuses its draft, so there is nothing to wait for.
+    func hold(for draft: ActionDraft) async -> Duration? {
+        guard let connector = registry[draft.connectorID] else { return nil }
+        return type(of: connector).descriptor.hold.duration(for: draft)
+    }
+
+    /// No app changes anything before it runs the action yet, so there is no checkpoint to report to the context.
+    func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         guard let connector = registry[draft.connectorID] else { return .failed(.notConnected) }
         guard type(of: connector).descriptor.kinds.contains(draft.kind) else { return .failed(.unsupported) }
         return await run(draft, in: connector)

@@ -39,7 +39,7 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         func fieldSpecs(for target: ConnectorTarget) -> [ActionFieldSpec] { [] }
         func choices(for field: ActionFieldID, query: String) async throws(ConnectorError) -> [ActionChoice] {
             if let failure = record.state.withLock({ $0.failure }) { throw failure }
-            return [ActionChoice(id: query, title: query)]
+            return [ActionChoice(id: field.rawValue, title: query)]
         }
         func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt {
             let failure = record.state.withLock { state in
@@ -104,16 +104,29 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
     @Test func aConnectorsErrorIsTheCardsFailure() async throws {
         calendar.state.withLock { $0.failure = .rejected(httpStatus: 400) }
         #expect(await hub.execute(draft(.event, Self.calendarID)) == .failed(.rejected))
-        let field = ActionFieldID(rawValue: "x")
-        await #expect(throws: ActionFailure.rejected) {
-            try await hub.choices(connector: Self.calendarID, field: field, query: "a")
+        func request(_ connector: ConnectorID) -> ActionChoiceRequest {
+            ActionChoiceRequest(connectorID: connector, kind: .event, field: .when, query: "a")
         }
+        await #expect(throws: ActionFailure.rejected) { try await hub.choices(request(Self.calendarID)) }
         await #expect(throws: ActionFailure.notConnected) {
-            try await hub.choices(connector: ConnectorID(rawValue: "jira"), field: field, query: "a")
+            try await hub.choices(request(ConnectorID(rawValue: "jira")))
         }
-        #expect(
-            try await hub.choices(connector: Self.mailID, field: field, query: "a")
-                == [ActionChoice(id: "a", title: "a")])
+        // The spy answers with the field and the query it was asked for.
+        #expect(try await hub.choices(request(Self.mailID)) == [ActionChoice(id: "when", title: "a")])
+    }
+
+    @Test func theHoldIsTheOneOfTheDraftsApp() async {
+        func event(guests: [ActionPerson], _ connector: ConnectorID = Self.calendarID) -> ActionDraft {
+            ActionDraft(
+                kind: .event, connectorID: connector, target: .native(.event),
+                values: [.init(id: .guests, value: .people(guests))])
+        }
+        let guest = ActionPerson(name: "Ingrid")
+        #expect(await hub.hold(for: event(guests: [guest])) == .seconds(6))
+        #expect(await hub.hold(for: event(guests: [])) == nil)
+        #expect(await hub.hold(for: draft(.mail, Self.mailID)) == nil)
+        #expect(await hub.hold(for: event(guests: [guest], ConnectorID(rawValue: "jira"))) == nil)
+        #expect(calendar.drafts.isEmpty, "asking runs nothing")
     }
 
     // MARK: What is offered

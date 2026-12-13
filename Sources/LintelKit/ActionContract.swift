@@ -646,7 +646,11 @@ public protocol ActionSource: Sendable {
 
     /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. For a card
     /// with an empty required field or no answer to "Who will do it?" nothing starts and the answer is `needsYou`.
-    func approve(_ key: ActionKey) async throws -> ActionState
+    ///
+    /// `shownAccountID` is the account the card showed at the click (`ActionAccount.id`), `nil` for a card that shows
+    /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
+    /// connected, the source answers with the card's normal failure, never another account.
+    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState
     /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
     /// deletes anything else.
     func undo(_ key: ActionKey) async throws
@@ -866,8 +870,8 @@ public struct ActionCheckpoint: RawRepresentable, Hashable, Sendable {
 
 /// What a caller gives a call besides the draft. Nothing in it is sent.
 public struct ActionExecutionContext: Sendable {
-    /// Returns when the checkpoint is stored. The connector waits for it before its next request, so a quit in
-    /// between loses nothing.
+    /// Returns when the receiver has handled the checkpoint, and the connector waits for it before its next request. A
+    /// failed write is the receiver's to handle, and the run goes on: the final trace carries the flag again.
     public var reached: @Sendable (ActionCheckpoint) async -> Void
 
     /// Without a receiver the checkpoints are dropped.
@@ -961,24 +965,50 @@ public enum ActionSuggestionPreparation: Sendable, Equatable {
     case drop(DropReason)
 }
 
+/// What a picker asks a connector for. It is asked before any click, so besides what the user types into the picker it
+/// carries only what was picked in other pickers of the card.
+public struct ActionChoiceRequest: Sendable, Equatable {
+    public var connectorID: ConnectorID
+    public var kind: ActionKind
+    /// The field whose picker asks.
+    public var field: ActionFieldID
+    /// What the user typed into the picker; it can be a person's name.
+    public var query: String
+    /// The entries already picked in the card's other `choice` fields, by field, for a list that depends on one (the
+    /// components of the picked project); a `choices` field, with several picks, is not in it. Picked entries only,
+    /// never a text, date, person or quote. A picked entry can itself name a person (an assignee).
+    public var picked: [ActionFieldID: ActionChoice]
+
+    public init(
+        connectorID: ConnectorID, kind: ActionKind, field: ActionFieldID, query: String,
+        picked: [ActionFieldID: ActionChoice] = [:]
+    ) {
+        self.connectorID = connectorID
+        self.kind = kind
+        self.field = field
+        self.query = query
+        self.picked = picked
+    }
+}
+
 /// The connected apps, implemented by the shell. Plugins hand over a typed draft and get a typed result: no token,
 /// address of a server or network code ever reaches them.
 ///
 /// `execute` and `sendToAutomation` are called only after the user's click, when the hold has ended. `choices` sends its
-/// query, which can be a person's name, and `openDraft` hands the card to the mail app; every other method sends no
-/// content of a meeting.
+/// query, which can be a person's name, and the entries picked in the card's other pickers; `openDraft` hands the card
+/// to the mail app; every other method sends no content of a meeting.
 public protocol ActionConnectors: Sendable {
     /// What detection may propose: connected apps only, never a webhook.
     func targets() async -> [ActionTarget]
     /// The fields of a native card, in its order; empty for a kind the connector does not have.
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec]
-    /// The entries of a picker that match `query`.
-    func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice]
-    func execute(_ draft: ActionDraft) async -> ActionExecution
-    /// `execute` for a caller that stores what the call does on the way. A connector that changes something in the app
-    /// before it runs the action implements this one and awaits `context.reached` between the two.
+    /// The entries of a picker that match the request's query.
+    func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice]
+    /// How long this draft waits, with Undo, before it is run; `nil` for no hold. The lengths belong to the connector
+    /// (`HoldPolicy` in the spec): a source asks here, and a plugin never keeps its own table of them.
+    func hold(for draft: ActionDraft) async -> Duration?
+    /// Sends what the user approved. A connector that changes something in the app before it runs the action awaits
+    /// `context.reached` between the two.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
@@ -998,9 +1028,9 @@ public protocol ActionConnectors: Sendable {
 }
 
 extension ActionConnectors {
-    /// For a connector that has no checkpoint: the context is not used.
-    public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
-        await execute(draft)
+    /// `execute(_:context:)` for a caller that stores nothing on the way: the checkpoints are dropped.
+    public func execute(_ draft: ActionDraft) async -> ActionExecution {
+        await execute(draft, context: ActionExecutionContext())
     }
 }
 
@@ -1010,12 +1040,14 @@ public struct NoConnectors: ActionConnectors {
 
     public func targets() async -> [ActionTarget] { [] }
     public func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
-    public func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice] {
+    public func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         throw .notConnected
     }
-    public func execute(_ draft: ActionDraft) async -> ActionExecution { .failed(.notConnected) }
+    /// It runs nothing, so nothing waits.
+    public func hold(for draft: ActionDraft) async -> Duration? { nil }
+    public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
+        .failed(.notConnected)
+    }
     public func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
         ConnectionStatusSummary(state: .notConnected)
     }
