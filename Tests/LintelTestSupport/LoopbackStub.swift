@@ -10,7 +10,7 @@ public final class LoopbackStub: URLProtocol, @unchecked Sendable {
         case redirect(String)
     }
 
-    nonisolated(unsafe) private static let state = Mutex<(replies: [String: Reply], seen: [URL])>(([:], []))
+    private static let state = Mutex<(replies: [String: Reply], seen: [URL])>(([:], []))
 
     /// `key` is `host:port/path`.
     public static func register(_ key: String, _ reply: Reply) { state.withLock { $0.replies[key] = reply } }
