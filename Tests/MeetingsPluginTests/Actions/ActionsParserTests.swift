@@ -170,6 +170,76 @@ import Testing
         }
     }
 
+    @Test func literalTagsInsideAStringAreKeptAsWritten() throws {
+        let quote = "Poprawię <transcript> i </think> w <think>szablonie</think>"
+        let parsed = try parse("{\"actions\": [\(action(type: "mail", target: "google", quote: quote))]}")
+        #expect(parsed.proposals.map(\.quote) == [quote])
+    }
+
+    /// Each of these took one pass over the whole answer per tag, so the time grew with the square of the length.
+    @Test func repeatedWrappersAndNestedTagsAreReadInLinearTime() throws {
+        let body = action(type: "mail", target: "google", quote: "q")
+        let wrappers = String(repeating: "<think></think>\n", count: 8_000) + "{\"actions\": [\(body)]}"
+        let nested =
+            String(repeating: "<trans", count: 4_000) + "<transcript>" + String(repeating: "cript>", count: 4_000)
+        let tags = "{\"actions\": [\(action(type: "mail", target: "google", quote: nested))]}"
+        let clock = ContinuousClock()
+        let elapsed = try clock.measure {
+            let first = try parse(wrappers).proposals.count
+            let second = try parse(tags).proposals.count
+            #expect(first == 1 && second == 1)
+        }
+        #expect(elapsed < .seconds(10), "\(elapsed)")
+    }
+
+    @Test func aQuotationMarkInTheProseDoesNotHideNestingInTheAnswer() {
+        let deep = String(repeating: "[", count: 64) + String(repeating: "]", count: 64)
+        expectMalformed("The offer is 5\" wide.\n{\"actions\": [], \"ignored\": \(deep)}")
+    }
+
+    @Test func bracketsAndBracesInTheProseDoNotCount() throws {
+        let open = String(repeating: "[", count: 40) + String(repeating: "{", count: 40)
+        let body = action(type: "mail", target: "google", quote: "q")
+        let parsed = try parse("Braces { and \(open) in prose.\n{\"actions\": [\(body)]}\nDone {see above}.")
+        #expect(parsed.proposals.count == 1)
+    }
+
+    @Test func bracketsAndEscapedQuotesInsideStringsAreNotNesting() throws {
+        let quote = String(repeating: "[{", count: 40) + " \\\" } ] \\\\"
+        let parsed = try parse("{\"actions\": [\(action(type: "mail", target: "google", quote: quote))]}")
+        #expect(parsed.proposals.map(\.quote) == [String(repeating: "[{", count: 40) + " \" } ] \\"])
+    }
+
+    @Test func theRootMustBeTheOneObjectItself() {
+        for answer in [
+            "[{\"actions\": []}]", "[\n  {\"actions\": []}\n]", "```json\n[{\"actions\": []}]\n```",
+            "[1, {\"actions\": []}]", "[[{\"actions\": []}]]", "{{\"actions\": []}}",
+            "{\"data\": {\"actions\": []}}", "{\"actions\": []}\n{\"actions\": []}",
+        ] {
+            expectMalformed(answer)
+        }
+    }
+
+    /// A template that opens the reasoning block itself leaves only its end; what was drafted before it is not the
+    /// answer, however unfinished the draft is.
+    @Test func reasoningWithoutItsOpeningTagIsSkipped() throws {
+        let draft = action(type: "mail", target: "google", quote: "draft")
+        let body = "{\"actions\": [\(action(type: "mail", target: "google", quote: "final"))]}"
+        for reasoning in [
+            "I could say {\"actions\": [\(draft)]} here.</think>",
+            "{\"actions\": [\(draft)]}\n</think>\n",
+            "A draft: {\"actions\": [\n</think>\n",
+            "A draft: {\"actions\": [{\"quote\": \"unfinished\n</think>\n",
+            "A draft: {\"actions\": [ </think> ",
+        ] {
+            let parsed = try parse(reasoning + body)
+            #expect(parsed.proposals.map(\.quote) == ["final"], "\(reasoning)")
+        }
+        // A block that is never closed holds the rest of the answer, so only what came before it counts.
+        expectMalformed("<think>more\n" + body)
+        #expect(throws: Never.self) { try parse(body + "\n<think>more {\"actions\": []}") }
+    }
+
     @Test func theAnswerMayWearAReasoningBlockACodeFenceAndASentence() throws {
         let answer = """
             Let me think.
@@ -248,6 +318,12 @@ import Testing
     }
 
     // MARK: Helpers
+
+    private func expectMalformed(_ answer: String, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(throws: ActionsParser.Failure.malformed, "\(answer)", sourceLocation: sourceLocation) {
+            try parse(answer)
+        }
+    }
 
     private func action(type: String, target: String, quote: String) -> String {
         """

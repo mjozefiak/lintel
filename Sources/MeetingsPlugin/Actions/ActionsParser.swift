@@ -1,8 +1,10 @@
 import Foundation
+import LintelCore
 import LintelKit
 
 /// Reads what the model answered for actions detection (spec `2026-12-09-post-meeting-actions`, step 1.4). Pure and
-/// strict about the format, tolerant about the wrapping (reasoning blocks, code fences, a sentence around the JSON):
+/// strict about the format, tolerant about the wrapping (reasoning blocks, code fences, a sentence around the JSON,
+/// see `ActionsAnswer`):
 ///
 /// - the answer is one JSON object `{"actions": [...]}`; anything else is the typed failure `.malformed`;
 /// - an action with a type or a target the prompt did not list is rejected, and so is one without its quote or
@@ -17,7 +19,7 @@ enum ActionsParser {
     /// The caps of one answer. A field over its cap is cut at a word boundary (like the notes' guard); a list over
     /// its cap keeps the first entries; an answer over `maxActions` keeps the first actions and counts the rest.
     struct Limits: Equatable, Sendable {
-        /// Bytes of the answer read at all (the model's own output, before cleaning).
+        /// Bytes of the answer read at all.
         var maxAnswerLength = 200_000
         /// Brackets and braces nested deeper than this are refused; the format needs at most four levels.
         var maxDepth = 32
@@ -78,12 +80,7 @@ enum ActionsParser {
         _ raw: String, targets: [ActionPromptTarget], limits: Limits = Limits()
     ) throws(Failure) -> Parsed {
         guard raw.utf8.count <= limits.maxAnswerLength else { throw .malformed }
-        let cleaned = NotesText.clean(raw)
-        guard cleaned.utf8.count <= limits.maxAnswerLength else { throw .malformed }
-        guard !exceedsDepth(cleaned, limits.maxDepth) else { throw .malformed }
-        guard let start = cleaned.firstIndex(of: "{"), let end = cleaned.lastIndex(of: "}"), start < end
-        else { throw .malformed }
-        guard let data = String(cleaned[start...end]).data(using: .utf8) else { throw .malformed }
+        guard let data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth) else { throw .malformed }
         let root: Any
         do {
             root = try JSONSerialization.jsonObject(with: data, options: [])
@@ -159,8 +156,8 @@ enum ActionsParser {
 
     // MARK: Values
 
-    /// A JSON value as a trimmed single-line string. Anything but a JSON string (a number, an object, null) is not a
-    /// string and gives `nil`; a string over its cap is cut at a word boundary.
+    /// A JSON value as a trimmed string. Anything but a JSON string (a number, an object, null) is not a string and
+    /// gives `nil`.
     private static func string(_ value: Any?) -> String? {
         guard let text = value as? String else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -169,7 +166,9 @@ enum ActionsParser {
 
     private static func nonEmpty(_ value: Any?, limit: Int) -> String? {
         guard let text = string(value) else { return nil }
-        let cleaned = ActionsPrompt.safeLine(text, limit: limit)
+        // A value is card text and not prompt input, so a tag in it stays as written.
+        let folded = MarkdownText.strippingBidiAndControls(text).split(whereSeparator: \.isWhitespace)
+        let cleaned = NotesText.truncated(folded.joined(separator: " "), limit: limit)
         return cleaned.isEmpty ? nil : cleaned
     }
 
@@ -191,36 +190,5 @@ enum ActionsParser {
 
     private static func duration(_ value: Any?, limit: Int) -> Int? {
         number(value, in: 1...limit)
-    }
-
-    /// Brackets and braces outside JSON strings nested deeper than `maxDepth`.
-    private static func exceedsDepth(_ text: String, _ maxDepth: Int) -> Bool {
-        var depth = 0
-        var inString = false
-        var escaped = false
-        for scalar in text.unicodeScalars {
-            if inString {
-                if escaped {
-                    escaped = false
-                } else if scalar == "\\" {
-                    escaped = true
-                } else if scalar == "\"" {
-                    inString = false
-                }
-                continue
-            }
-            switch scalar {
-            case "\"":
-                inString = true
-            case "{", "[":
-                depth += 1
-                if depth > maxDepth { return true }
-            case "}", "]":
-                depth = max(0, depth - 1)
-            default:
-                break
-            }
-        }
-        return false
     }
 }
