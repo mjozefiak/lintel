@@ -15,7 +15,13 @@ extension NotesWorkspaceModel {
 
     /// Reads the history of the layer the document shows. A reload keeps the list on screen until the new one is in.
     func loadHistory(for id: NoteItemID) async {
-        guard let document = documents[id], let layer = document.layerID else { return }
+        guard let document = documents[id] else { return }
+        guard let layer = document.layerID else {
+            // A loaded note without a layer has no history to show: an interrupted meeting has no transcript yet
+            // (#383). The read waits while the note itself loads, and runs once the layer arrives.
+            if document.phase == .loaded { document.setHistory(.none) }
+            return
+        }
         if document.history == .idle { document.setHistory(.loading) }
         let state = await environment.loadHistory(id, layer)
         // The tab closed, or the document moved to another layer while the store was read.

@@ -6,6 +6,11 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Fixed
+
+- Notes: the Comments and History tabs of a meeting that was interrupted no longer stay on their loading text.
+- Meetings: when Lintel finishes a meeting a second time (after a crash, or with "Finish" or "Finish Transcript") and recognises the speakers again, the speaker you marked with "This is me" stays marked and the names you gave stay, when it can match those speakers again; before, the mark went back to the speaker on your microphone.
+
 ## [0.1.0-beta.2] - 2026-12-10
 
 ### Added

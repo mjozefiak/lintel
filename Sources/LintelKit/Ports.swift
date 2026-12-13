@@ -24,14 +24,18 @@ public protocol KeychainClient: Sendable {
     func addGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError)
     func deleteGenericPassword(service: String, account: String) throws(KeychainError)
     /// Replaces the value of an item that exists (a rotated token). Throws `itemNotFound`, and writes nothing, when
-    /// there is no such item. Added with post-meeting actions; the default deletes the item and adds it again.
+    /// there is no such item. Added with post-meeting actions; the default reads the item, deletes it and adds it
+    /// again.
     func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError)
 }
 
 extension KeychainClient {
     /// Not atomic: when the add fails after the delete, the error is thrown and the old value is lost. A client that
     /// keeps real credentials must implement the requirement itself and replace the value in place.
+    ///
+    /// The read tells whether the item exists: a client's delete may succeed when there is nothing to delete.
     public func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        _ = try readGenericPassword(service: service, account: account)
         try deleteGenericPassword(service: service, account: account)
         try addGenericPassword(data, service: service, account: account)
     }

@@ -1,9 +1,13 @@
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Testing
 
 @testable import DictationPlugin
 @testable import LintelSpeech
+
+/// This suite's own reply table; the parallel `LintelSpeechTests` suite registers into another subclass.
+private final class FormattingLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
 @MainActor
 @Suite(.serialized) struct FormattingSettingsTests {
@@ -15,10 +19,11 @@ import Testing
     }
 
     private func listing() -> LoopbackTransport {
-        LoopbackStub.reset()
-        LoopbackStub.register("127.0.0.1:11434/v1/models", .json(#"{"data":[{"id":"qwen"},{"id":"bielik"}]}"#))
-        LoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[{"id":"lm"}]}"#))
-        return LoopbackTransport(protocolClasses: [LoopbackStub.self])
+        FormattingLoopbackStub.reset()
+        FormattingLoopbackStub.register(
+            "127.0.0.1:11434/v1/models", .json(#"{"data":[{"id":"qwen"},{"id":"bielik"}]}"#))
+        FormattingLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[{"id":"lm"}]}"#))
+        return LoopbackTransport(protocolClasses: [FormattingLoopbackStub.self])
     }
 
     @Test func formattingIsOffByDefault() {
