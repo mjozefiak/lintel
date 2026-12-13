@@ -120,3 +120,10 @@ func failure(of draft: ActionDraft, in connector: some Connector) async -> Conne
         return error
     }
 }
+
+extension Connector {
+    /// A click whose card turned nothing on and stores no checkpoint.
+    func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt {
+        try await execute(draft, context: ActionExecutionContext())
+    }
+}

@@ -52,6 +52,9 @@ public enum HoldPolicy: Sendable, Equatable {
     /// Only an event with guests waits (Q7 = A, D6 = B).
     case eventWithGuests(Duration)
 
+    /// A send to one of the user's webhooks waits this long, whatever the card's own app holds (I21, I24).
+    public static let automation = Duration.seconds(10)
+
     public func duration(for draft: ActionDraft) -> Duration? {
         switch self {
         case .none: nil

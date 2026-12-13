@@ -18,7 +18,7 @@ public enum ConnectionStatus: Sendable, Equatable {
 /// one line in `ConnectorRegistry.all`.
 ///
 /// `execute` is called only after the user's click, when the hold has ended. Every other method sends no content of a
-/// meeting, except that `choices` sends its query.
+/// meeting, except that `choices` sends its query and what is picked in the card's other pickers.
 public protocol Connector: Sendable {
     static var descriptor: ConnectorDescriptor { get }
     init(environment: ConnectorEnvironment)
@@ -30,8 +30,13 @@ public protocol Connector: Sendable {
     func targets() async throws(ConnectorError) -> [ConnectorTarget]
     /// The card's fields, in its order; empty for a target the connector does not have.
     func fieldSpecs(for target: ConnectorTarget) -> [ActionFieldSpec]
-    func choices(for field: ActionFieldID, query: String) async throws(ConnectorError) -> [ActionChoice]
-    func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt
+    /// The entries of a picker; `request.picked` is for a list that depends on another one.
+    func choices(_ request: ActionChoiceRequest) async throws(ConnectorError) -> [ActionChoice]
+    /// An app that changes something before it runs the action may do that only when `context.mayEnable`, and awaits
+    /// the answer of `context.reached` before its next request (see `ActionExecutionContext`).
+    func execute(
+        _ draft: ActionDraft, context: ActionExecutionContext
+    ) async throws(ConnectorError) -> ConnectorReceipt
 }
 
 /// What the connectors reach the system through, so tests and QA runs never open a mail app or a calendar.

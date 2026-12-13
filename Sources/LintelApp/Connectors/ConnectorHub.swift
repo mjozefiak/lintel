@@ -40,27 +40,27 @@ nonisolated struct ConnectorHub: ActionConnectors {
         registry[connector]?.fieldSpecs(for: .native(kind)) ?? []
     }
 
-    /// No app has a list that depends on another picker yet, so `request.picked` goes no further.
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         guard let connector = registry[request.connectorID] else { throw .notConnected }
         do {
-            return try await connector.choices(for: request.field, query: request.query)
+            return try await connector.choices(request)
         } catch {
             throw error.failure
         }
     }
 
-    /// `nil` for an unknown app, too: `execute` refuses its draft, so there is nothing to wait for.
-    func hold(for draft: ActionDraft) async -> Duration? {
+    /// An automation is asked about first: it holds also for a card whose app Lintel does not know. Without one the
+    /// answer is `nil` for an unknown app, too: `execute` refuses its draft, so there is nothing to wait for.
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
+        if automation != nil { return HoldPolicy.automation }
         guard let connector = registry[draft.connectorID] else { return nil }
         return type(of: connector).descriptor.hold.duration(for: draft)
     }
 
-    /// No app changes anything before it runs the action yet, so there is no checkpoint to report to the context.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         guard let connector = registry[draft.connectorID] else { return .failed(.notConnected) }
         guard type(of: connector).descriptor.kinds.contains(draft.kind) else { return .failed(.unsupported) }
-        return await run(draft, in: connector)
+        return await run(draft, in: connector, context: context)
     }
 
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
@@ -76,10 +76,11 @@ nonisolated struct ConnectorHub: ActionConnectors {
 
     func changes() -> AsyncStream<Void> { connectionChanges.makeStream() }
 
-    /// Every app's email and event can be opened as a draft: the mail app gets it, not the app of the card.
+    /// Every app's email and event can be opened as a draft: the mail app gets it, not the app of the card. It gets an
+    /// empty context, so opening a draft never turns anything on.
     func openDraft(_ draft: ActionDraft) async -> ActionExecution {
         guard let connector = registry[MailDraftConnector.descriptor.id] else { return .failed(.notConnected) }
-        return await run(draft, in: connector)
+        return await run(draft, in: connector, context: ActionExecutionContext())
     }
 
     // No connector has webhooks, a mail account or suggestions yet.
@@ -94,12 +95,14 @@ nonisolated struct ConnectorHub: ActionConnectors {
         .drop(.notConnected)
     }
 
-    private func run(_ draft: ActionDraft, in connector: any Connector) async -> ActionExecution {
+    private func run(
+        _ draft: ActionDraft, in connector: any Connector, context: ActionExecutionContext
+    ) async -> ActionExecution {
         let descriptor = type(of: connector).descriptor
         let before = await connector.status()
         let execution: ActionExecution
         do {
-            execution = .done(try await connector.execute(draft))
+            execution = .done(try await connector.execute(draft, context: context))
             ConnectorLog.executed(descriptor)
         } catch {
             execution = .failed(error.failure)

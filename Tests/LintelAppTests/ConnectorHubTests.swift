@@ -19,6 +19,9 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             var status = ConnectionStatus.connected(nil)
             var statusAfterExecute: ConnectionStatus?
             var failure: ConnectorError?
+            /// What each `execute` got as its context: the permission, and the answer of a checkpoint.
+            var mayEnable: [Bool] = []
+            var stored: [Bool] = []
         }
         let state = Mutex(State())
         var drafts: [ActionDraft] { state.withLock { $0.drafts } }
@@ -37,11 +40,19 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             Self.descriptor.kinds.map { .native($0) }
         }
         func fieldSpecs(for target: ConnectorTarget) -> [ActionFieldSpec] { [] }
-        func choices(for field: ActionFieldID, query: String) async throws(ConnectorError) -> [ActionChoice] {
+        /// The field and the query it was asked for, then what was already picked.
+        func choices(_ request: ActionChoiceRequest) async throws(ConnectorError) -> [ActionChoice] {
             if let failure = record.state.withLock({ $0.failure }) { throw failure }
-            return [ActionChoice(id: field.rawValue, title: query)]
+            return [ActionChoice(id: request.field.rawValue, title: request.query)] + request.picked.values
         }
-        func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt {
+        func execute(
+            _ draft: ActionDraft, context: ActionExecutionContext
+        ) async throws(ConnectorError) -> ConnectorReceipt {
+            let stored = await context.reached(.enabledInZapier)
+            record.state.withLock { state in
+                state.mayEnable.append(context.mayEnable)
+                state.stored.append(stored)
+            }
             let failure = record.state.withLock { state in
                 state.drafts.append(draft)
                 state.status = state.statusAfterExecute ?? state.status
@@ -115,6 +126,37 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         #expect(try await hub.choices(request(Self.mailID)) == [ActionChoice(id: "when", title: "a")])
     }
 
+    @Test func aPickerGetsWhatIsAlreadyPicked() async throws {
+        let project = ActionChoice(id: "SALES", title: "Sales")
+        let request = ActionChoiceRequest(
+            connectorID: Self.mailID, kind: .mail, field: .subject, query: "a",
+            picked: [ActionFieldID(rawValue: "project"): project])
+        #expect(try await hub.choices(request) == [ActionChoice(id: "subject", title: "a"), project])
+    }
+
+    // MARK: The context of a click
+
+    @Test func theConnectorGetsThePermissionAndTheAnswerOfTheCheckpoint() async {
+        let reached = Mutex<[ActionCheckpoint]>([])
+        let context = ActionExecutionContext(
+            reached: { checkpoint in
+                reached.withLock { $0.append(checkpoint) }
+                return true
+            }, mayEnable: true)
+        _ = await hub.execute(draft(.event, Self.calendarID), context: context)
+        #expect(reached.withLock { $0 } == [.enabledInZapier])
+        #expect(calendar.state.withLock { $0.mayEnable } == [true])
+        #expect(calendar.state.withLock { $0.stored } == [true])
+    }
+
+    /// Neither a draft nor a call without a context says that the card announced turning something on.
+    @Test func withoutAContextNothingMayBeTurnedOn() async {
+        _ = await hub.execute(draft(.mail, Self.mailID))
+        _ = await hub.openDraft(draft(.mail, Self.mailID))
+        #expect(mail.state.withLock { $0.mayEnable } == [false, false])
+        #expect(mail.state.withLock { $0.stored } == [false, false])
+    }
+
     @Test func theHoldIsTheOneOfTheDraftsApp() async {
         func event(guests: [ActionPerson], _ connector: ConnectorID = Self.calendarID) -> ActionDraft {
             ActionDraft(
@@ -122,11 +164,28 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
                 values: [.init(id: .guests, value: .people(guests))])
         }
         let guest = ActionPerson(name: "Ingrid")
-        #expect(await hub.hold(for: event(guests: [guest])) == .seconds(6))
-        #expect(await hub.hold(for: event(guests: [])) == nil)
-        #expect(await hub.hold(for: draft(.mail, Self.mailID)) == nil)
-        #expect(await hub.hold(for: event(guests: [guest], ConnectorID(rawValue: "jira"))) == nil)
+        #expect(await hub.hold(for: event(guests: [guest]), automation: nil) == .seconds(6))
+        #expect(await hub.hold(for: event(guests: []), automation: nil) == nil)
+        #expect(await hub.hold(for: draft(.mail, Self.mailID), automation: nil) == nil)
+        #expect(
+            await hub.hold(for: event(guests: [guest], ConnectorID(rawValue: "jira")), automation: nil) == nil)
         #expect(calendar.drafts.isEmpty, "asking runs nothing")
+    }
+
+    /// The webhook's 10 s replace the card's own hold: longer than a guest event's, and also where the app holds
+    /// nothing or is not known.
+    @Test func aSendToAnAutomationWaitsTenSecondsWhateverTheCard() async {
+        let guests = ActionDraft(
+            kind: .event, connectorID: Self.calendarID, target: .native(.event),
+            values: [.init(id: .guests, value: .people([ActionPerson(name: "Ingrid")]))])
+        let drafts = [
+            guests, draft(.event, Self.calendarID), draft(.mail, Self.mailID),
+            draft(.task, ConnectorID(rawValue: "jira")),
+        ]
+        for draft in drafts {
+            #expect(await hub.hold(for: draft, automation: "hook") == .seconds(10))
+        }
+        #expect(mail.drafts.isEmpty && calendar.drafts.isEmpty, "asking runs nothing")
     }
 
     // MARK: What is offered

@@ -64,9 +64,11 @@ public struct MailDraftConnector: Connector {
         ]
     }
 
-    public func choices(for field: ActionFieldID, query: String) async throws(ConnectorError) -> [ActionChoice] { [] }
+    public func choices(_ request: ActionChoiceRequest) async throws(ConnectorError) -> [ActionChoice] { [] }
 
-    public func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt {
+    public func execute(
+        _ draft: ActionDraft, context: ActionExecutionContext
+    ) async throws(ConnectorError) -> ConnectorReceipt {
         switch draft.target {
         case .native(.mail): try await openEmail(draft)
         case .native(.event): try await openInvitation(draft)

@@ -88,9 +88,11 @@ public struct CalendarOnThisMacConnector: Connector {
         ]
     }
 
-    public func choices(for field: ActionFieldID, query: String) async throws(ConnectorError) -> [ActionChoice] { [] }
+    public func choices(_ request: ActionChoiceRequest) async throws(ConnectorError) -> [ActionChoice] { [] }
 
-    public func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt {
+    public func execute(
+        _ draft: ActionDraft, context: ActionExecutionContext
+    ) async throws(ConnectorError) -> ConnectorReceipt {
         guard draft.target == .native(.event) else { throw .unsupported }
         // Checked first, so a card that cannot be added never brings up the system's question.
         let event = try draft.calendarEvent()
