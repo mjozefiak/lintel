@@ -1065,6 +1065,42 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(seen == ["a1", "a2"])
     }
 
+    /// The tables are not STRICT, so an ordering column can hold another type. Such a row is unreadable: no read
+    /// crashes on it, and paging goes on past it. The damaged row sits in the newest meeting, ahead of every card.
+    @Test(arguments: [
+        "UPDATE meeting_action SET ordinal = 'first' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET ordinal = 'first', proposed_json = 'garbage' WHERE title = 'damaged'",
+        "UPDATE meeting_action SET ordinal = 0.5, proposed_json = 'garbage' WHERE title = 'damaged'",
+        "UPDATE meeting SET started_at = 'yesterday' WHERE uuid = 'm-2'",
+    ])
+    func aRowWithAnUnreadableOrderingColumnIsSkipped(damage: String) throws {
+        let library = try Library()
+        let newer = try library.otherMeeting(uuid: "m-2", startedAt: 3000)
+        func plain(_ title: String) -> DetectedAction {
+            var action = library.detected(title)
+            action.evidence.segmentID = nil
+            action.evidence.speakerID = nil
+            return action
+        }
+        let damaged = try #require(try library.detect([plain("damaged")], in: newer).first)
+        try library.detect([plain("a1"), plain("a2")])
+        try library.queue.write { try $0.execute(sql: damage) }
+
+        #expect(try library.store.actions(meetingID: newer).isEmpty)
+        #expect(try library.store.action(uuid: damaged) == nil)
+        #expect(try library.store.waitingActionCount() == 2)
+        var seen: [String] = []
+        var after: String?
+        repeat {
+            let page = try library.store.actionInbox(after: after, limit: 1)
+            seen += page.map(\.title)
+            after = page.last?.uuid
+        } while after != nil && seen.count <= 2
+        #expect(seen == ["a1", "a2"])
+        // A page after the damaged row itself still finds what follows it.
+        #expect(try library.store.actionInbox(after: damaged, limit: 10).map(\.title) == ["a1", "a2"])
+    }
+
     @Test func theWaitingCountIgnoresRowsThisBuildCannotRead() throws {
         let library = try Library()
         let uuids = try library.detect([library.detected("a"), library.detected("b")])

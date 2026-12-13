@@ -148,14 +148,14 @@ extension MeetingsStore {
 
     /// The actions of every live meeting, newest meeting first and in card order within one. `after` is the last
     /// action of the page before; a page after an action that no longer exists is empty. A row this build cannot
-    /// read is skipped, not counted against the page: raw rows are read until `limit` cards are collected or the
-    /// query runs out, so an unreadable row never hides a card behind it.
+    /// read is skipped, not counted against the page: one ordered cursor is read until `limit` cards are collected
+    /// or the query runs out, so an unreadable row never hides a card behind it. The ordering columns are never
+    /// decoded here: the position of `after` goes back to SQLite as it is stored.
     func actionInbox(after: String? = nil, limit: Int) throws -> [StoredAction] {
-        let limit = max(0, limit)
         guard limit > 0 else { return [] }
         return try read { db in
-            // Where the next raw row starts: the last raw row read, readable or not.
-            var position: (started: Double, meeting: Int64, ordinal: Int, id: Int64)?
+            var condition = ""
+            var arguments = StatementArguments()
             if let after {
                 guard
                     let row = try Row.fetchOne(
@@ -166,45 +166,23 @@ extension MeetingsStore {
                             """,
                         arguments: [after])
                 else { return [] }
-                position = (
-                    row["started_at"] as Double, row["meeting_id"] as Int64, row["ordinal"] as Int,
-                    row["id"] as Int64
-                )
+                condition = """
+                    AND (m.started_at < :started
+                        OR (m.started_at = :started AND m.id < :meeting)
+                        OR (m.id = :meeting AND (a.ordinal > :ordinal OR (a.ordinal = :ordinal AND a.id > :id))))
+                    """
+                arguments = [
+                    "started": row["started_at"] as DatabaseValue, "meeting": row["meeting_id"] as DatabaseValue,
+                    "ordinal": row["ordinal"] as DatabaseValue, "id": row["id"] as DatabaseValue,
+                ]
             }
+            let rows = try Row.fetchCursor(
+                db,
+                sql: "\(Self.selectActions) \(condition) ORDER BY m.started_at DESC, m.id DESC, a.ordinal, a.id",
+                arguments: arguments)
             var cards: [StoredAction] = []
-            while true {
-                var arguments: StatementArguments = ["limit": limit]
-                var cursor = ""
-                if let position {
-                    cursor = """
-                        AND (m.started_at < :started
-                            OR (m.started_at = :started AND m.id < :meeting)
-                            OR (m.id = :meeting AND (a.ordinal > :ordinal OR (a.ordinal = :ordinal AND a.id > :id))))
-                        """
-                    arguments += [
-                        "started": position.started, "meeting": position.meeting,
-                        "ordinal": position.ordinal, "id": position.id,
-                    ]
-                }
-                let rows = try Row.fetchAll(
-                    db,
-                    sql: """
-                        \(Self.selectActions) \(cursor)
-                        ORDER BY m.started_at DESC, m.id DESC, a.ordinal, a.id LIMIT :limit
-                        """,
-                    arguments: arguments)
-                if rows.isEmpty { break }
-                for row in rows {
-                    position = (
-                        row["meeting_started_at"] as Double, row["meeting_id"] as Int64,
-                        row["ordinal"] as Int, row["id"] as Int64
-                    )
-                    if let card = Self.action(from: row) {
-                        cards.append(card)
-                        if cards.count == limit { return cards }
-                    }
-                }
-                if rows.count < limit { break }
+            while cards.count < limit, let row = try rows.next() {
+                if let card = Self.action(from: row) { cards.append(card) }
             }
             return cards
         }
@@ -576,12 +554,15 @@ extension MeetingsStore {
         WHERE m.deleted_at IS NULL
         """
 
-    /// `nil` for a row this build cannot read: an unknown state or origin, or fields or edits it cannot decode
-    /// (showing the proposed value in place of an unreadable edit would send what the user did not approve).
+    /// `nil` for a row this build cannot read: an unknown state or origin, fields or edits it cannot decode (showing
+    /// the proposed value in place of an unreadable edit would send what the user did not approve), or an ordering
+    /// column that holds another type (the tables are not `STRICT`; the two ids are rowids).
     private static func action(from row: Row) -> StoredAction? {
         guard let state = StoredActionState(rawValue: row["state"]),
             let origin = ActionOrigin(rawValue: row["origin"]),
-            let proposed = ActionJSON.decode(ProposedActionFields.self, from: row["proposed_json"])
+            let proposed = ActionJSON.decode(ProposedActionFields.self, from: row["proposed_json"]),
+            let ordinal = Int.fromDatabaseValue(row["ordinal"]),
+            Double.fromDatabaseValue(row["meeting_started_at"]) != nil
         else { return nil }
         var edits = ActionEdits()
         if let json = row["edited_json"] as String? {
@@ -596,7 +577,7 @@ extension MeetingsStore {
         }
         return StoredAction(
             id: row["id"], uuid: row["uuid"], meetingID: row["meeting_id"], meetingUUID: row["meeting_uuid"],
-            ordinal: row["ordinal"], kind: ActionKind(rawValue: row["kind"]),
+            ordinal: ordinal, kind: ActionKind(rawValue: row["kind"]),
             connector: ConnectorID(rawValue: row["connector"]), toolName: row["tool_name"],
             schemaFingerprint: row["schema_fingerprint"], origin: origin, state: state,
             failure: (row["failure"] as String?).flatMap(ActionFailure.init(storedCode:)), title: row["title"],
