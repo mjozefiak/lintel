@@ -854,6 +854,28 @@ public struct ActionFailureTrace: Sendable, Equatable {
     }
 }
 
+/// Something a running call did in the app that stays, whatever happens next. An open set: a receiver ignores a
+/// checkpoint it does not know.
+public struct ActionCheckpoint: RawRepresentable, Hashable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    /// Zapier confirmed that the suggested action is turned on; it has not run yet.
+    public static let enabledInZapier = ActionCheckpoint(rawValue: "enabledInZapier")
+}
+
+/// What a caller gives a call besides the draft. Nothing in it is sent.
+public struct ActionExecutionContext: Sendable {
+    /// Returns when the checkpoint is stored. The connector waits for it before its next request, so a quit in
+    /// between loses nothing.
+    public var reached: @Sendable (ActionCheckpoint) async -> Void
+
+    /// Without a receiver the checkpoints are dropped.
+    public init(reached: @escaping @Sendable (ActionCheckpoint) async -> Void = { _ in }) {
+        self.reached = reached
+    }
+}
+
 /// How a call ended.
 public enum ActionExecution: Sendable, Equatable {
     case done(ActionReceipt)
@@ -955,6 +977,9 @@ public protocol ActionConnectors: Sendable {
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice]
     func execute(_ draft: ActionDraft) async -> ActionExecution
+    /// `execute` for a caller that stores what the call does on the way. A connector that changes something in the app
+    /// before it runs the action implements this one and awaits `context.reached` between the two.
+    func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
     func changes() -> AsyncStream<Void>
@@ -970,6 +995,13 @@ public protocol ActionConnectors: Sendable {
     func preferredMailAccount() async -> ActionAccount?
     /// Asks for the fields of a suggested action before its card is shown. It turns nothing on and runs nothing.
     func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation
+}
+
+extension ActionConnectors {
+    /// For a connector that has no checkpoint: the context is not used.
+    public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
+        await execute(draft)
+    }
 }
 
 /// The default of a context without a host: nothing is connected, and nothing is ever sent.

@@ -47,6 +47,74 @@ private struct ScriptedActions: ActionSource {
     func retryDetection(for note: NoteKey) async throws {}
 }
 
+/// What happened, in order, on both sides of the port.
+private final class ActionLog: Sendable {
+    private let entries = Mutex<[String]>([])
+    func add(_ entry: String) { entries.withLock { $0.append(entry) } }
+    var all: [String] { entries.withLock { $0 } }
+}
+
+/// A connector written before checkpoints: it has only `execute(_:)`.
+private struct PlainConnectors: ActionConnectors {
+    let log: ActionLog
+
+    func targets() async -> [ActionTarget] { [] }
+    func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
+    func choices(
+        connector: ConnectorID, field: ActionFieldID, query: String
+    ) async throws(ActionFailure) -> [ActionChoice] { [] }
+    func execute(_ draft: ActionDraft) async -> ActionExecution {
+        log.add("plain run")
+        return .failed(.rejected)
+    }
+    func status(of connector: ConnectorID) async -> ConnectionStatusSummary { .init(state: .connected) }
+    func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    func openDraft(_ draft: ActionDraft) async -> ActionExecution { .failed(.unsupported) }
+    func automations() async -> [ActionAutomation] { [] }
+    func sendToAutomation(
+        _ draft: ActionDraft, context: ActionAutomationContext, automation: String
+    ) async -> ActionExecution { .failed(.unsupported) }
+    func preferredMailAccount() async -> ActionAccount? { nil }
+    func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation {
+        .drop(.notFound)
+    }
+}
+
+/// The order the contract asks of a connector that turns an action on before it runs it.
+private struct EnablingConnectors: ActionConnectors {
+    let plain: PlainConnectors
+    var log: ActionLog { plain.log }
+
+    func execute(_ draft: ActionDraft) async -> ActionExecution {
+        await execute(draft, context: ActionExecutionContext())
+    }
+    func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
+        log.add("turned on")
+        await context.reached(.enabledInZapier)
+        let trace = ActionFailureTrace(enabledInZapier: true)
+        if Task.isCancelled { return .failed(.unknownOutcome, trace) }
+        log.add("run")
+        return .failed(.rejected, trace)
+    }
+
+    func targets() async -> [ActionTarget] { await plain.targets() }
+    func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
+    func choices(
+        connector: ConnectorID, field: ActionFieldID, query: String
+    ) async throws(ActionFailure) -> [ActionChoice] { [] }
+    func status(of connector: ConnectorID) async -> ConnectionStatusSummary { await plain.status(of: connector) }
+    func changes() -> AsyncStream<Void> { plain.changes() }
+    func openDraft(_ draft: ActionDraft) async -> ActionExecution { await plain.openDraft(draft) }
+    func automations() async -> [ActionAutomation] { [] }
+    func sendToAutomation(
+        _ draft: ActionDraft, context: ActionAutomationContext, automation: String
+    ) async -> ActionExecution { .failed(.unsupported) }
+    func preferredMailAccount() async -> ActionAccount? { nil }
+    func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation {
+        .drop(.notFound)
+    }
+}
+
 @Suite struct ActionContractTests {
     // MARK: Defaults
 
@@ -116,6 +184,63 @@ private struct ScriptedActions: ActionSource {
         var changes = 0
         for await _ in connectors.changes() { changes += 1 }
         #expect(changes == 0)
+    }
+
+    // MARK: Checkpoints
+
+    private static let suggestion = ActionDraft(
+        kind: .tool, connectorID: ConnectorID(rawValue: "mcp.zapier.suggestions"),
+        target: .tool(name: "notion.create_page", schemaFingerprint: "f1"), values: [])
+
+    /// The plugin's write is slow here: the connector must still wait for it.
+    @Test func aCheckpointIsStoredBeforeTheActionRuns() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let context = ActionExecutionContext { checkpoint in
+            for _ in 0..<20 { await Task.yield() }
+            log.add("stored \(checkpoint.rawValue)")
+        }
+        let execution = await connectors.execute(Self.suggestion, context: context)
+        #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
+        #expect(log.all == ["turned on", "stored enabledInZapier", "run"])
+    }
+
+    /// Lintel stops between the two calls: nothing ran, and what was turned on is known.
+    @Test func anInterruptionAfterTheCheckpointLeavesItStored() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        let call = Task {
+            await connectors.execute(
+                Self.suggestion,
+                context: ActionExecutionContext { checkpoint in
+                    log.add("stored \(checkpoint.rawValue)")
+                    withUnsafeCurrentTask { $0?.cancel() }
+                })
+        }
+        #expect(await call.value == .failed(.unknownOutcome, ActionFailureTrace(enabledInZapier: true)))
+        #expect(log.all == ["turned on", "stored enabledInZapier"])
+    }
+
+    @Test func aContextWithoutAReceiverDropsTheCheckpoint() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
+        _ = await connectors.execute(Self.suggestion)
+        #expect(log.all == ["turned on", "run"])
+    }
+
+    @Test func aConnectorWithoutCheckpointsStillRuns() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = PlainConnectors(log: log)
+        let context = ActionExecutionContext { _ in log.add("stored") }
+        #expect(await connectors.execute(Self.suggestion, context: context) == .failed(.rejected))
+        #expect(log.all == ["plain run"])
+        #expect(await NoConnectors().execute(Self.suggestion, context: context) == .failed(.notConnected))
+        #expect(log.all == ["plain run"])
+    }
+
+    @Test func anUnknownCheckpointIsKept() {
+        #expect(ActionCheckpoint.enabledInZapier.rawValue == "enabledInZapier")
+        #expect(ActionCheckpoint(rawValue: "later") != .enabledInZapier)
     }
 
     // MARK: ActionKey
