@@ -349,6 +349,20 @@ final class ScriptedGenerator: NotesGenerating, @unchecked Sendable {
         let noon = "Spotkanie jest kwadrans do pierwszej."
         #expect(kept(noon, "Spotkanie jest o 12:45."))
         #expect(!kept(noon, "Spotkanie jest o 12:30."))
+        // A compound hour is two words ("dwudziestej pierwszej" is 21).
+        let compound = "Widzimy się wpół do dwudziestej pierwszej."
+        #expect(kept(compound, "Spotkanie jest o 20:30."))
+        #expect(!kept(compound, "Spotkanie jest o 19:30."))
+        #expect(!kept(compound, "Spotkanie jest o 7:30."))
+        let compoundQuarter = "Widzimy się za kwadrans dwudziesta druga."
+        #expect(kept(compoundQuarter, "Spotkanie jest o 21:45."))
+        #expect(!kept(compoundQuarter, "Spotkanie jest o 19:45."))
+        let compoundPast = "Widzimy się kwadrans po dwudziestej pierwszej."
+        #expect(kept(compoundPast, "Spotkanie jest o 21:15."))
+        #expect(!kept(compoundPast, "Spotkanie jest o 20:15."))
+        // "pół do" names an hour with an ordinal or digits, never with a count ("pół do dwóch tygodni").
+        #expect(!kept("Skracamy o pół do dwóch tygodni.", "Spotkanie jest o 1:30."))
+        #expect(kept("Widzimy się wpół do 11.", "Spotkanie jest o 10:30."))
     }
 
     /// A quotation mark or a bracket before the first word does not make that word a name: a line that opens

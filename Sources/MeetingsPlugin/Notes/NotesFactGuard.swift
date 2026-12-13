@@ -316,7 +316,10 @@ extension NotesFactGuard {
                 times.insert((((hour % 12) + 12) % 12) * 60 + minute)
             }
             func hour(at index: Int) -> Int? {
-                index < words.count ? phraseHour(words[index]) : nil
+                guard index < words.count else { return nil }
+                // A compound hour is two words ("dwudziestej pierwszej" is 21), preferred over its first word.
+                let compound = NotesNumberForms.spokenHours(Array(words[index...].prefix(2))).first { $0 > 20 }
+                return compound ?? phraseHour(words[index])
             }
             for (index, word) in words.enumerated() {
                 switch word {
@@ -329,9 +332,11 @@ extension NotesFactGuard {
                     if next == "to" { add(hour: named - 1, minute: 60 - past) }
                 case "wpol", "pol":
                     // "wpół do jedenastej" ("w pół do" is the same phrase).
-                    guard index + 1 < words.count, words[index + 1] == "do", let named = hour(at: index + 2) else {
-                        continue
-                    }
+                    // Its hour is an ordinal or digits: a count ("pół do dwóch tygodni") names no hour.
+                    guard index + 2 < words.count, words[index + 1] == "do",
+                        Int(words[index + 2]) != nil || !NotesNumberForms.spokenHours([words[index + 2]]).isEmpty,
+                        let named = hour(at: index + 2)
+                    else { continue }
                     add(hour: named - 1, minute: 30)
                 case "kwadrans":
                     if index > 0, words[index - 1] == "za" {
