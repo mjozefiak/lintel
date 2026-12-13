@@ -15,6 +15,19 @@ enum ActionsStatus: String, Sendable, CaseIterable {
     case failed
 }
 
+/// Why the store refused an operation on a card (`MeetingsStore+Actions`), as opposed to a stale one that changes
+/// nothing and gets `false`.
+enum ActionStoreError: Error, Equatable {
+    /// A detected action's speaker or quoted sentence belongs to another meeting (or to none): the whole detection
+    /// result is refused, so no card can point at another meeting's text.
+    case evidenceNotOfMeeting
+    /// "Open as Draft" hands a card to the mail app; only a mail action can be finished that way.
+    case notMail
+    /// Undo from `done` deletes the event through EventKit; only an event this app created locally with no invited
+    /// guests carries that proof in its receipt.
+    case notALocalEvent
+}
+
 /// How a detection that did not store a result ends (`MeetingsStore.settleDetection`).
 enum DetectionSettlement: Sendable {
     case needsWriter

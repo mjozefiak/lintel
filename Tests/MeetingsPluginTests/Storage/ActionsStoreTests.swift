@@ -157,7 +157,9 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         ActionTransition(name: "finishActionAsDraft", sources: editable, target: .done) {
             try $0.finishActionAsDraft($1, at: at(3000))
         },
-        ActionTransition(name: "reopenEventAction", sources: [.done], target: .ready, kind: .event) {
+        ActionTransition(
+            name: "reopenEventAction", sources: [.done], target: .ready, kind: .event, needsLocalEvent: true
+        ) {
             try $0.reopenEventAction($1)
         },
         ActionTransition(name: "dismissAction", sources: editable, target: .dismissed) {
@@ -327,17 +329,48 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(action.receipt == StoredActionReceipt(completedAt: at(3000), openedAsDraft: true))
     }
 
-    @Test func onlyAnEventComesBackFromDone() throws {
+    @Test(arguments: [ActionKind.event, .task, .record, .message, .tool])
+    func onlyMailCanBeFinishedAsADraft(kind: ActionKind) throws {
         let library = try Library()
-        let uuids = try library.detect([library.detected(kind: .task), library.detected(kind: .event)])
-        for uuid in uuids {
-            #expect(try library.store.startAction(uuid, at: at(3000)))
-            #expect(try library.store.completeAction(uuid, receipt: ActionReceipt(completedAt: at(3001))))
-        }
-        #expect(try library.store.reopenEventAction(uuids[0]) == false)
+        let uuid = try library.add(library.detected(kind: kind))
+        let before = try library.row(uuid)
+        #expect(throws: ActionStoreError.notMail) { _ = try library.store.finishActionAsDraft(uuid, at: at(3000)) }
+        #expect(try library.row(uuid) == before)
+    }
+
+    /// Undo from `done` deletes a calendar event, so only an event this app created locally with no guests qualifies:
+    /// a task never, and an event that came from elsewhere or went through a webhook never either.
+    @Test func onlyALocallyCreatedGuestlessEventComesBackFromDone() throws {
+        let library = try Library()
+        let uuids = try library.detect([
+            library.detected("Task", kind: .task), library.detected("External", kind: .event),
+            library.detected("Webhook", kind: .event), library.detected("Local", kind: .event),
+        ])
+        #expect(try library.store.startAction(uuids[0], at: at(3000)))
+        #expect(try library.store.completeAction(uuids[0], receipt: ActionReceipt(completedAt: at(3001))))
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[0]) }
         #expect(try library.read(uuids[0]).state == .done)
-        #expect(try library.store.reopenEventAction(uuids[1]))
-        let event = try library.read(uuids[1])
+
+        #expect(try library.store.startAction(uuids[1], at: at(3000)))
+        #expect(
+            try library.store.completeAction(
+                uuids[1], receipt: ActionReceipt(remoteID: "evt-1", completedAt: at(3001))))
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[1]) }
+        #expect(try library.read(uuids[1]).state == .done)
+
+        #expect(try library.store.startAction(uuids[2], at: at(3000)))
+        #expect(
+            try library.store.completeAction(
+                uuids[2], receipt: ActionReceipt(remoteID: "evt-2", completedAt: at(3001)), webhookID: "hook-1"))
+        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[2]) }
+        #expect(try library.read(uuids[2]).state == .done)
+
+        #expect(try library.store.startAction(uuids[3], at: at(3000)))
+        #expect(
+            try library.store.completeAction(
+                uuids[3], receipt: ActionReceipt(remoteID: "local-1", completedAt: at(3001)), localEvent: true))
+        #expect(try library.store.reopenEventAction(uuids[3]))
+        let event = try library.read(uuids[3])
         #expect(event.state == .ready)
         #expect(event.receipt == nil)
         #expect(event.startedAt == nil && event.decidedAt == nil && event.doneAt == nil)

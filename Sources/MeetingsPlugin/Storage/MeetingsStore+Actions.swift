@@ -316,24 +316,63 @@ extension MeetingsStore {
             [state.rawValue, failure.storedCode, receipt], liveOnly: false)
     }
 
-    /// "Open as Draft": the card was handed to the mail app, so it is `done`.
+    /// "Open as Draft": the card was handed to the mail app, so it is `done`. Only a mail action can be finished
+    /// this way; anything else is refused with `ActionStoreError.notMail` and left as it was.
     @discardableResult
     func finishActionAsDraft(_ uuid: String, at date: Date) throws -> Bool {
         let stored = try ActionJSON.encode(StoredActionReceipt(completedAt: date, openedAsDraft: true))
-        return try transition(
-            uuid, from: Self.editable,
-            set: "state = 'done', failure = NULL, receipt_json = ?, decided_at = ?, done_at = ?",
-            [stored, date.timeIntervalSince1970, date.timeIntervalSince1970])
+        return try writeActions { db in
+            guard
+                let kind = try String.fetchOne(
+                    db, sql: "SELECT kind FROM meeting_action WHERE uuid = ?", arguments: [uuid])
+            else { return false }
+            guard ActionKind(rawValue: kind) == .mail else { throw ActionStoreError.notMail }
+            let values: [(any DatabaseValueConvertible)?] = [
+                stored, date.timeIntervalSince1970, date.timeIntervalSince1970, uuid,
+            ]
+            var arguments = StatementArguments(values)
+            arguments += StatementArguments(Self.editable.map(\.rawValue))
+            try db.execute(
+                sql: """
+                    UPDATE meeting_action
+                    SET state = 'done', failure = NULL, receipt_json = ?, decided_at = ?, done_at = ?
+                    WHERE uuid = ? AND state IN (\(Self.marks(Self.editable.count)))
+                        AND meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)
+                    """,
+                arguments: arguments)
+            return db.changesCount == 1
+        }
     }
 
-    /// Undo of an event without guests, after its event was deleted from the calendar: `done` → `ready`. Only an
-    /// event can come back from `done`.
+    /// Undo of an event this app created locally with no invited guests, after its event was deleted from the
+    /// calendar: `done` → `ready`. Only such an event (`StoredActionReceipt.localEvent`) can come back from `done`;
+    /// an event created elsewhere, one with guests, or any other kind is refused with `ActionStoreError.notALocalEvent`.
     @discardableResult
     func reopenEventAction(_ uuid: String) throws -> Bool {
-        try transition(
-            uuid, from: [.done],
-            set: "state = 'ready', receipt_json = NULL, started_at = NULL, decided_at = NULL, done_at = NULL", [],
-            and: "kind = '\(ActionKind.event.rawValue)'")
+        try writeActions { db in
+            guard
+                let row = try Row.fetchOne(
+                    db, sql: "SELECT state, kind, receipt_json FROM meeting_action WHERE uuid = ?",
+                    arguments: [uuid])
+            else { return false }
+            // A call from a screen that is older than the row changes nothing, and is no refusal.
+            guard (row["state"] as String) == StoredActionState.done.rawValue else { return false }
+            guard
+                ActionKind(rawValue: row["kind"]) == .event,
+                let json = row["receipt_json"] as String?,
+                let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json),
+                receipt.localEvent == true
+            else { throw ActionStoreError.notALocalEvent }
+            try db.execute(
+                sql: """
+                    UPDATE meeting_action
+                    SET state = 'ready', receipt_json = NULL, started_at = NULL, decided_at = NULL, done_at = NULL
+                    WHERE uuid = ? AND state = 'done'
+                        AND meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)
+                    """,
+                arguments: [uuid])
+            return db.changesCount == 1
+        }
     }
 
     // MARK: Dismissing
