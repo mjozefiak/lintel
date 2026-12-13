@@ -463,37 +463,60 @@ struct ActionGuard: Sendable {
             isSharedBySpeakers: !isComplete || places.contains { material.lines[$0.line].voice != voice })
     }
 
-    /// A source phrase as the transcript says it, and where. The quote's own line comes first: the other lines count
-    /// only when it does not hold the phrase.
-    private func saidPhrase(_ phrase: String?, cap: Int, line: Int) -> (text: String, places: [Place], count: Int)? {
-        guard let phrase else { return nil }
-        let words = ActionText.tokens(Self.stripped(phrase, cap: cap))
-        let all = material.places(of: words).places
-        let own = all.filter { $0.line == line }
-        let places = own.isEmpty ? all : own
-        guard let first = places.first else { return nil }
-        let text = material.text(line: first.line, words: first.position..<first.position + words.count)
-        return (Self.capped(Self.oneLine(text), cap), places, words.count)
+    /// A source phrase where the transcript says it.
+    private struct Said {
+        var text: String
+        var places: [Place]
+        var count: Int
+        /// Every place was looked at. Without that the phrase may mean something else somewhere.
+        var isComplete: Bool
     }
 
-    /// Everything the phrase is read as: by itself, and at each place together with the neighbours that belong to it,
-    /// so that a phrase cut short ("wtorek" out of "w przyszły wtorek") does not hide a second reading.
+    /// A source phrase as the transcript says it, and where. The quote's own line comes first: the other lines count
+    /// only when it does not hold the phrase.
+    private func saidPhrase(_ phrase: String?, cap: Int, line: Int) -> Said? {
+        guard let phrase else { return nil }
+        let words = ActionText.tokens(Self.stripped(phrase, cap: cap))
+        let own = material.places(of: words, inLine: line)
+        let (places, isComplete) = own.places.isEmpty ? material.places(of: words) : own
+        guard let first = places.first else { return nil }
+        let text = material.text(line: first.line, words: first.position..<first.position + words.count)
+        return Said(
+            text: Self.capped(Self.oneLine(text), cap), places: places, count: words.count, isComplete: isComplete)
+    }
+
+    /// What the phrase is read as at each place, together with the neighbours that belong to it, so that a phrase cut
+    /// short ("wtorek" out of "w przyszły wtorek", "Friday" out of "Friday or Monday") does not hide a second reading.
+    /// `isReading` is a word of the kind the phrase is looked for; it belongs only after an "or".
+    /// Empty when the places are too many to be evidence of one reading.
     private func contexts(
-        of phrase: (text: String, places: [Place], count: Int), belongs: (String) -> Bool
+        of phrase: Said, belongs: (String) -> Bool, isReading: (String) -> Bool = { _ in false }
     ) -> Set<String> {
-        let reach = 5
-        var result: Set<String> = [phrase.text]
+        guard phrase.isComplete else { return [] }
+        let reach = 7
+        var result: Set<String> = []
         for place in phrase.places {
             let line = material.lines[place.line]
+            let tokens = line.folded.tokens
             var low = place.position
             var high = place.position + phrase.count
-            while low > 0, place.position - low < reach, belongs(line.folded.tokens[low - 1]),
-                !material.isSentenceEnd(line: place.line, before: low)
+            func joins(_ word: String, _ hasAlternative: inout Bool) -> Bool {
+                guard belongs(word) || (hasAlternative && isReading(word)) else { return false }
+                if ActionDateResolver.alternatives.contains(word) { hasAlternative = true }
+                return true
+            }
+            var hasAlternative = false
+            while low > 0, place.position - low < reach, !material.isSentenceEnd(line: place.line, before: low),
+                // "Nie, w piątek" answers a question; "nie w piątek" denies the day.
+                !(["nie", "not", "no"].contains(tokens[low - 1])
+                    && material.gap(line: place.line, before: low).contains(",")),
+                joins(tokens[low - 1], &hasAlternative)
             {
                 low -= 1
             }
-            while high < line.folded.tokens.count, high - place.position - phrase.count < reach,
-                belongs(line.folded.tokens[high]), !material.isSentenceEnd(line: place.line, before: high)
+            hasAlternative = false
+            while high < tokens.count, high - place.position - phrase.count < reach,
+                !material.isSentenceEnd(line: place.line, before: high), joins(tokens[high], &hasAlternative)
             {
                 high += 1
             }
@@ -512,11 +535,12 @@ struct ActionGuard: Sendable {
             !ActionContacts.isPresent(in: said.text)
         {
             action.datePhrase = said.text
-            var readings: Set<ActionDay> = []
-            for context in contexts(of: said, belongs: ActionDateResolver.belongsToDate) {
-                readings.formUnion(resolver.resolve(context))
-            }
-            if readings.count == 1 { action.date = readings.first }
+            let readings = contexts(
+                of: said, belongs: ActionDateResolver.belongsToDate, isReading: ActionDateResolver.isDay
+            ).map(resolver.resolve)
+            let days = readings.reduce(into: Set<ActionDay>()) { $0.formUnion($1) }
+            // A place where the neighbours leave the day open ("nie w piątek") makes it open.
+            if days.count == 1, !readings.contains([]) { action.date = days.first }
         }
         if action.date == nil {
             if proposal.date != nil { findings.append(.dateRemoved) }
@@ -536,13 +560,11 @@ struct ActionGuard: Sendable {
             !ActionContacts.isPresent(in: said.text)
         {
             action.timePhrase = said.text
-            let all = contexts(of: said, belongs: ActionDateResolver.belongsToClock).map(ActionDateResolver.clock)
-            let readings = all.dropFirst().reduce(all.first ?? []) { $0.intersection($1) }
-            if readings.count == 1, let only = readings.first {
-                action.time = ActionDateResolver.time(only)
-            } else if let given, readings.contains(given) {
-                // The phrase names the hour; the model only says which half of the day.
-                action.time = ActionDateResolver.time(given)
+            let around = contexts(of: said, belongs: ActionDateResolver.belongsToClock).map(ActionDateResolver.clock)
+            // "O trzeciej" is 3:00 or 15:00, and the model's choice between them is a guess: it stays open.
+            if !around.isEmpty {
+                let readings = around.reduce(ActionDateResolver.clock(said.text)) { $0.intersection($1) }
+                if readings.count == 1 { action.time = readings.first.map(ActionDateResolver.time) }
             }
         }
         if action.time == nil {

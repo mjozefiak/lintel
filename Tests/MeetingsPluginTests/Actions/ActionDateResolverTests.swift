@@ -71,6 +71,61 @@ import Testing
         #expect(readings == [day(2026, 11, 30), day(2026, 12, 7), day(2026, 12, 8)])
     }
 
+    /// Each day that is said counts, and a word that moves or denies a day leaves it open.
+    @Test func qualifiersAreNotDropped() {
+        let tomorrow = day(2026, 11, 19)
+        let dayAfter = day(2026, 11, 20)
+        for phrase in [
+            "tomorrow or the day after tomorrow", "the day after tomorrow or tomorrow", "tomorrow or the day after",
+            "jutro lub pojutrze", "jutro albo dzień później",
+        ] {
+            #expect(resolve(phrase, wednesday) == [tomorrow, dayAfter], "\(phrase)")
+        }
+        #expect(resolve("the day after tomorrow", wednesday) == [dayAfter])
+        #expect(resolve("today or tomorrow", wednesday) == [wednesday, tomorrow])
+        #expect(resolve("Friday or Monday", wednesday) == [dayAfter, day(2026, 11, 23)])
+        for phrase in [
+            "after Friday", "before tomorrow", "po piątku", "przed 3 grudnia", "before December 3rd", "nie w piątek",
+            "not on Friday", "every Friday", "co poniedziałek", "last Friday", "w zeszły piątek",
+            "the Friday after next",
+            "first Friday of December", "w pierwszy poniedziałek grudnia", "the day after Friday",
+            "in three weeks on Monday",
+            "za trzy tygodnie w piątek", "three weeks from Friday", "za rok 3 grudnia",
+        ] {
+            #expect(resolve(phrase, wednesday) == [], "\(phrase)")
+        }
+    }
+
+    /// The year that is said wins over the nearest one.
+    @Test func anExplicitYearWins() {
+        for phrase in [
+            "3 December 2027", "December 3rd, 2027", "December 3 2027", "the third of December 2027", "3 grudnia 2027",
+            "trzeciego grudnia 2027 roku", "trzeciego grudnia przyszłego roku", "December 3rd next year", "3.12.2027",
+            "trzeciego grudnia dwa tysiące dwudziestego siódmego", "December third, twenty twenty-seven",
+            "December third two thousand twenty seven", "2027-12-03",
+        ] {
+            #expect(resolve(phrase, wednesday) == [day(2027, 12, 3)], "\(phrase)")
+        }
+        #expect(resolve("3 December 2026", wednesday) == [day(2026, 12, 3)])
+        #expect(resolve("3 grudnia tego roku", wednesday) == [day(2026, 12, 3)])
+        #expect(resolve("29 lutego 2027", wednesday) == [])
+        // Not a year near the meeting, so nothing says which year it is.
+        #expect(resolve("2000 osób 3 grudnia", wednesday) == [])
+    }
+
+    /// Several days of one month are several days.
+    @Test func daysOfOneMonth() {
+        let third = day(2026, 12, 3)
+        for phrase in ["3 or 5 December", "December 3 or 5", "3 lub 5 grudnia", "od trzeciego do piątego grudnia"] {
+            #expect(resolve(phrase, wednesday) == [third, day(2026, 12, 5)], "\(phrase)")
+        }
+        #expect(resolve("1.12 3.12", wednesday) == [day(2026, 12, 1), third])
+        #expect(resolve("3rd of December", wednesday) == [third])
+        #expect(resolve("3 December 10 am", wednesday) == [third])
+        #expect(resolve("trzeciego grudnia o dziewiątej", wednesday) == [third])
+        #expect(resolve("December twenty first", wednesday) == [day(2026, 12, 21)])
+    }
+
     /// The meeting's local day comes from the injected time zone, never from the process's.
     @Test func theMeetingDayUsesTheInjectedTimeZone() {
         let instant = Date(timeIntervalSince1970: 1_794_967_200)  // 2026-11-18 02:00 UTC
@@ -94,6 +149,11 @@ import Testing
         #expect(ActionDay(serial: .max) == day(9999, 12, 31))
         #expect(ActionDay(serial: .min) == day(1, 1, 1))
         #expect(day(9999, 12, 31).adding(days: 40) == day(9999, 12, 31))
+        // Past what an `Int` holds, on both sides of the algorithm's own zero.
+        #expect(day(2026, 11, 18).adding(days: .max) == day(9999, 12, 31))
+        #expect(day(2026, 11, 18).adding(days: .min) == day(1, 1, 1))
+        #expect(day(1, 1, 1).adding(days: .min) == day(1, 1, 1))
+        #expect(day(1, 1, 1).adding(days: .max) == day(9999, 12, 31))
         #expect(day(2026, 12, 31).adding(days: 1) == day(2027, 1, 1))
         #expect(day(2028, 2, 28).adding(days: 1) == day(2028, 2, 29))
     }
@@ -131,6 +191,9 @@ import Testing
         ("na dziesiątą trzydzieści", [630, 1350]), ("o dwunastej wieczorem", [0, 720]), ("o 9", [540, 1260]),
         ("od dziewiątej do dwunastej", [540, 1260]), ("od 14 do 15", [840]), ("ten o'clock", [600, 1320]),
         ("o trzeciej, czyli 15:00", [900]),
+        // "Am" and "pm" belong to the hour before them, also when it is written with a zero.
+        ("09:00 pm", [1260]), ("09:00 p.m.", [1260]), ("at 09:30pm", [1290]), ("09:00 am", [540]), ("12 am", [0]),
+        ("12:30 pm", [750]), ("from 9 am to 2 pm", [540]), ("from 1 pm to 3 pm", [780]), ("around 3 pm", [900]),
     ]
 
     @Test(arguments: clockPhrases)
@@ -143,6 +206,9 @@ import Testing
         "w piątek", "w czwartek", "w ten piątek", "o 25", "25:00", "14:75", "o dziesiątej albo o jedenastej",
         "14:00 16:00",
         "dwadzieścia pięć osób", "", "drugi etap", "do południa", "one ticket", "300",
+        // What contradicts itself, and what is only a limit or a denial.
+        "14:00 rano", "14:00 am", "00:30 pm", "po czternastej", "before 3 pm", "after 14:00", "nie o 14", "not at 3 pm",
+        "o 14 albo o 15",
     ])
     func noClockPhrase(_ phrase: String) {
         #expect(ActionDateResolver.clock(phrase).isEmpty, "\(phrase)")

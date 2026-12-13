@@ -158,9 +158,14 @@ import Testing
             kind: .event, quote: "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej",
             speaker: "Ja", title: "Prezentacja", date: day(2026, 11, 26), time: "14:30",
             timePhrase: "o wpół do trzeciej")
-        #expect(agency.check([pitch]).kept.first?.proposal.time == "14:30")
-        pitch.time = "15:30"
-        #expect(agency.check([pitch]).kept.first?.proposal.time == nil)
+        // "Wpół do trzeciej" is 2:30 or 14:30. The spike took the model's word for it; the spec leaves it to the user.
+        for given in ["14:30", "02:30", "15:30", nil] {
+            pitch.time = given
+            let open = agency.check([pitch]).kept.first
+            #expect(open?.proposal.time == nil)
+            #expect(open?.proposal.timePhrase == "o wpół do trzeciej")
+            #expect(open?.refused.contains(.time) == true)
+        }
         // The phrase says one time of the day, so a wrong or missing one is put right.
         for given in ["15:00", nil, "25:00", "soon"] {
             retro.time = given
@@ -218,8 +223,104 @@ import Testing
                     timePhrase: phrase)
             ]).kept.first?.proposal.time
         }
-        #expect(time("10:00", "na dziesiątą") == nil)
-        #expect(time("10:30", "na dziesiątą trzydzieści") == "10:30")
+        for phrase in ["na dziesiątą", "na dziesiątą trzydzieści"] {
+            for given in ["10:00", "10:30", "22:30"] { #expect(time(given, phrase) == nil) }
+        }
+    }
+
+    /// Spec rule 6: an hour that can be in both halves of the day is left to the user, whatever the model chose.
+    @Test func anAmbiguousHourIsEmptyWhicheverTheModelPicked() {
+        func time(_ line: String, _ given: String?, _ phrase: String) -> String? {
+            ActionGuard(
+                meeting: talk(
+                    [("Marta", line)],
+                    speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)])
+            ).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: line, speaker: "Marta", title: "Demo", time: given, timePhrase: phrase)
+            ]).kept.first?.proposal.time
+        }
+        for given in ["03:00", "15:00", nil] {
+            #expect(time("Zrobię demo o trzeciej", given, "o trzeciej") == nil)
+            #expect(time("I'll run the demo at three", given, "at three") == nil)
+            // The phrase's own line says which half it is, also when the model cut that off.
+            #expect(time("Zrobię demo o trzeciej po południu", given, "o trzeciej") == "15:00")
+            #expect(time("I'll run the demo at 03:00 pm", given, "at 03:00") == nil)
+            #expect(time("I'll run the demo at 03:00 pm", given, "at 03:00 pm") == "15:00")
+            // A second hour, or a word that moves it, opens it again.
+            #expect(time("Zrobię demo o 15 albo o 16", given, "o 15") == nil)
+            #expect(time("Zrobię demo po 15", given, "15") == nil)
+        }
+    }
+
+    /// The times of the spike corpus as their transcript lines say them. Nine of the thirteen do not say the half of the
+    /// day, so they are left empty; the gate of step 1.7 is measured with this rule.
+    @Test func timesOfTheCorpus() {
+        let times: [(String, String, String?)] = [
+            ("en02-client a2", "I'll schedule the kickoff for December first at ten, with you and Ivy", nil),
+            ("en04-in-person a1", "I'll put the design review on the calendar for Monday at two, with Nora", nil),
+            ("pl01-sprint a2", "Zrobię nam retro w przyszły wtorek o czternastej, wyślę zaproszenie", "14:00"),
+            ("pl04-dates a1", "Umówię nas z dostawcą na pojutrze, na dziesiątą trzydzieści.", nil),
+            ("pl04-dates a3", "Wpiszę przegląd kwartalny na trzeciego grudnia o dziewiątej, dla całej trójki", nil),
+            ("pl06-recruiting a1", "To umówię rozmowę z panem Kowalem na piątek o jedenastej.", nil),
+            ("pl07-in-person a2", "Zarezerwuję salę na warsztat w poniedziałek od dziewiątej do dwunastej.", nil),
+            ("pl08-status a3", "w czwartek, a nie, przepraszam, w piątek o trzynastej. W czwartek mam audyt.", "13:00"),
+            ("pl09-support a3", "To zadzwońmy w czwartek o szesnastej i sprawdzimy, czy logowanie działa.", "16:00"),
+            ("pl10-listener a1", "zaproś proszę Kamila na środowe demo o piętnastej, on robił integrację", "15:00"),
+            ("pl11-long-roadmap a3", "umówię nas z Vortexem na środę dwudziestego piątego o jedenastej Ania", nil),
+            ("pl12-long-agency a1", "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej", nil),
+            ("pl12-long-agency a4", "wpiszę nam przegląd budżetu za dwa tygodnie w poniedziałek o dziesiątej", nil),
+        ]
+        for (id, line, expected) in times {
+            let phrases =
+                ["at ten", "at two", "o czternastej", "na dziesiątą trzydzieści", "od dziewiątej do dwunastej"]
+                + [
+                    "o dziewiątej", "o jedenastej", "o trzynastej", "o szesnastej", "o piętnastej",
+                    "o wpół do trzeciej",
+                ]
+                + ["o dziesiątej"]
+            let phrase = phrases.first { line.contains($0) }
+            let result = ActionGuard(
+                meeting: talk(
+                    [("Marta", line)],
+                    speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)])
+            ).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: line, speaker: "Marta", title: "Spotkanie", time: "14:00", timePhrase: phrase)
+            ])
+            #expect(phrase != nil, "\(id)")
+            #expect(result.kept.first?.proposal.time == expected, "\(id)")
+        }
+        #expect(times.count { $0.2 == nil } == 9)
+    }
+
+    /// A date phrase cut off from the words that open it is open too.
+    @Test func aDayWithAnAlternativeIsEmpty() {
+        func date(_ line: String, _ phrase: String) -> ActionDay? {
+            ActionGuard(
+                meeting: talk(
+                    [("Marta", line)],
+                    speakers: [ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic)])
+            ).check([
+                ActionGuard.Proposal(
+                    kind: .mail, quote: line, speaker: "Marta", title: "Raport", date: day(2026, 11, 19),
+                    datePhrase: phrase)
+            ]).kept.first?.proposal.date
+        }
+        for phrase in ["tomorrow", "tomorrow or the day after", "tomorrow or the day after tomorrow"] {
+            #expect(date("I'll send it tomorrow or the day after tomorrow", phrase) == nil, "\(phrase)")
+        }
+        #expect(date("I'll send it on Friday or maybe on Monday", "on Friday") == nil)
+        #expect(date("I'll send it on Friday or maybe on Monday", "on Monday") == nil)
+        #expect(date("Wyślę to w piątek albo w poniedziałek", "w piątek") == nil)
+        #expect(date("Wyślę to po piątku", "piątku") == nil)
+        #expect(date("Wyślę to, ale nie w piątek", "w piątek") == nil)
+        // The year that stands beside the phrase is the year, also when the model left it out.
+        #expect(date("I'll send it on 3 December 2027", "3 December") == day(2027, 12, 3))
+        // "No" in an answer denies nothing, and another sentence is another day.
+        #expect(date("Nie, w piątek to wyślę", "w piątek") == day(2026, 11, 20))
+        #expect(date("Wyślę to w piątek. W poniedziałek mam urlop", "w piątek") == day(2026, 11, 20))
+        #expect(date("Wyślę to w piątek, bo w poniedziałek mam urlop", "w piątek") == day(2026, 11, 20))
     }
 
     /// D1: an address said in the meeting, by the user or by somebody else, is in no field; the recipients stay.
@@ -598,6 +699,70 @@ import Testing
         }
         #expect(role("wyślę raport") == .unsure)
         #expect(role("Dobrze, wyślę raport") == .self)
+    }
+
+    /// A phrase said more often than the guard looks at proves nothing: the one place that differs may be the next one.
+    @Test func aPhraseSaidTooOftenIsUncertain() throws {
+        let speakers = [
+            ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+            ActionTestFixtures.speaker("ola", "Ola"),
+        ]
+        func kept(_ times: Int, _ last: [(String, String)]) throws -> ActionGuard.Guarded {
+            let lines = Array(repeating: ("Marta", "Wyślę raport jutro o czternastej."), count: times) + last
+            return try #require(
+                ActionGuard(meeting: talk(lines, speakers: speakers)).check([
+                    ActionGuard.Proposal(
+                        kind: .task, quote: "Wyślę raport", speaker: "Marta", title: "Raport", datePhrase: "jutro",
+                        timePhrase: "o czternastej")
+                ]).kept.first)
+        }
+        let few = try kept(10, [])
+        #expect(few.speaker.role == .self)
+        #expect(few.ownerID == "marta")
+        let many = try kept(1_000, [("Ola", "Wyślę raport.")])
+        #expect(many.speaker.role == .unsure)
+        #expect(many.ownerID == nil)
+        #expect(many.proposal.assignee == nil)
+
+        // The phrase is not in the quote's own line, and its last place says something else.
+        func fields(_ times: Int) throws -> ActionGuard.Proposal {
+            let lines =
+                [("Marta", "Wyślę raport.")] + Array(repeating: ("Ola", "Najlepiej jutro o 14."), count: times)
+                + [("Ola", "Najlepiej jutro albo w piątek, o 14 albo o 15.")]
+            return try #require(
+                ActionGuard(meeting: talk(lines, speakers: speakers)).check([
+                    ActionGuard.Proposal(
+                        kind: .task, quote: "Wyślę raport", speaker: "Marta", title: "Raport",
+                        datePhrase: "najlepiej jutro",
+                        timePhrase: "o 14")
+                ]).kept.first
+            ).proposal
+        }
+        for times in [3, 1_000, 6_000] {
+            let action = try fields(times)
+            #expect(action.date == nil, "\(times)")
+            #expect(action.time == nil, "\(times)")
+        }
+    }
+
+    /// The quote's own line decides, however often the phrase was said before it.
+    @Test func thePhraseOfTheOwnLineIsFoundAmongMany() {
+        let lines =
+            Array(repeating: ("Ola", "To jutro o 14."), count: 1_500) + [("Marta", "Wyślę raport jutro o 14.")]
+        let result = ActionGuard(
+            meeting: talk(
+                lines,
+                speakers: [
+                    ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+                    ActionTestFixtures.speaker("ola", "Ola"),
+                ])
+        ).check([
+            ActionGuard.Proposal(
+                kind: .mail, quote: "Wyślę raport jutro", speaker: "Marta", title: "Raport", datePhrase: "jutro",
+                timePhrase: "o 14")
+        ])
+        #expect(result.kept.first?.proposal.date == day(2026, 11, 19))
+        #expect(result.kept.first?.proposal.time == "14:00")
     }
 
     /// Spec rule 5: a number in words counts like one in digits.
