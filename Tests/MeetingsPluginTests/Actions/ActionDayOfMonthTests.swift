@@ -178,11 +178,31 @@ import Testing
         #expect(found == day(2027, 1, 28))
     }
 
+    /// "May" as a verb and "Maja" as a name are no month, and the day they stand beside is not certain then.
+    @Test(arguments: [
+        ("The 28th may work for me.", "The 28th"), ("On the 28th may I call you?", "the 28th"),
+        ("Wyślę to do piętnastego, Maja.", "do piętnastego"), ("Maja, piętnastego wyślij raport.", "piętnastego"),
+    ])
+    func aVerbOrANameIsNoMonth(_ line: String, _ phrase: String) {
+        let found = date(line, quote: line, phrase: phrase, model: day(2027, 5, 28), on: meetingDay)
+        #expect(found == nil)
+    }
+
+    @Test(arguments: [
+        ("I'll send it on the 28th of May.", "the 28th of May"), ("I'll send it on May 28th.", "May 28th"),
+        ("I'll send it on 28 May, 3 pm works.", "on 28 May"), ("Wyślę to do 28 maja, tego nie zmieniam.", "do 28 maja"),
+    ])
+    func theMonthMayStaysAMonth(_ line: String, _ phrase: String) {
+        let found = date(line, quote: line, phrase: phrase, model: day(2027, 5, 28), on: meetingDay)
+        #expect(found == day(2027, 5, 28))
+    }
+
     /// An ordinal of something else, the same day, and a day of another sentence change nothing.
     @Test(arguments: [
         "I'll send it tomorrow, after the 2nd draft.", "Wyślę to jutro, po raporcie z drugiego sprintu.",
         "Wyślę to jutro, czyli dwudziestego pierwszego.", "I'll send it tomorrow. We meet on the 28th.",
-        "I'll send it tomorrow, the report of 3 December.",
+        "I'll send it tomorrow, the report of 3 December.", "I'll send it tomorrow to both, may that be fine.",
+        "Wyślę to jutro, nie ruszam tego, Maja.",
     ])
     func otherNumbersInTheSentenceKeepTheDate(_ line: String) {
         let phrase = line.hasPrefix("W") ? "jutro" : "tomorrow"

@@ -611,7 +611,7 @@ struct ActionGuard: Sendable {
             let days = readings.reduce(into: Set<ActionDay>()) { $0.formUnion($1) }
             // A place where the neighbours leave the day open ("nie w piątek") makes it open.
             if days.count == 1, !readings.contains([]), let day = days.first,
-                !sentences(of: said).contains(where: { resolver.namesAnotherDay(than: day, in: $0) })
+                !sentences(of: said).contains(where: { resolver.isDoubted(day, by: $0) })
             {
                 action.date = day
             }

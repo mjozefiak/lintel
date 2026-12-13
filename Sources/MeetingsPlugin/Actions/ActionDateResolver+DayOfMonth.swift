@@ -25,6 +25,23 @@ extension ActionDateResolver {
     private static let tens: Set<String> = [
         "twenty", "thirty", "dwudziesty", "dwudziestego", "trzydziesty", "trzydziestego",
     ]
+    /// "May" and "maja" are also a verb and a name ("the 28th may work", "do piętnastego, Maja"). After a comma, or
+    /// before what only a verb stands before, the word may be no month, and then the day is not certain.
+    static func isDoubtfulMay(_ phrase: String) -> Bool {
+        let english =
+            "first|second|third|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|\\p{L}+teen|twentie|thirtie)th"
+        let polish =
+            "(?:pierwsz|drugi|trzeci|czwart|pi[ąa]t|sz[óo]st|si[óo]dm|[óo]sm|dziewi[ąa]t|dziesi[ąa]t|\\p{L}+nast"
+            + "|dwudziest|trzydziest)ego"
+        let number = "(?:\\d{1,2}(?:st|nd|rd|th|-?go)?|\(english)|\(polish))"
+        let pattern = [
+            "\\b\(number)\\s*[,;:.]\\s*(?:may|maja)\\b",
+            "\\b\(number)\\s+may\\s+(?:be|not|work|have|need|suit|also|well|still|i|we|you|he|she|they|it)\\b",
+            "(?:^|[,;:.!?])\\s*maja\\s*,\\s*\(polish)\\b",
+        ].joined(separator: "|")
+        return ActionRegex.contains("(?i)(?:\(pattern))", in: phrase)
+    }
+
     /// What is often counted with an ordinal: "the second half", "the 25th anniversary", "drugiego sprintu".
     private static let ordinalNouns =
         "week|half|quarter|one|floor|draft|version|round|stage|phase|sprint|edition|time|thing|anniversary|birthday"

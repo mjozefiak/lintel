@@ -412,11 +412,12 @@ struct ActionDateResolver: Sendable {
         return out
     }
 
-    /// Whether the sentence names a day of a month that is not this date's. A weekday or a "tomorrow" read from a part
-    /// of the sentence cannot stand for it then ("Thursday, I mean the 28th").
-    func namesAnotherDay(than date: ActionDay, in sentence: String) -> Bool {
+    /// Whether the sentence that holds the phrase leaves this date in doubt: it names a day of a month that is not the
+    /// date's ("Thursday, I mean the 28th"), or a "may" that may be no month. The phrase was read from a part of it.
+    func isDoubted(_ date: ActionDay, by sentence: String) -> Bool {
+        guard !Self.isDoubtfulMay(sentence) else { return true }
         // Clause by clause: in "the 28th, okay?" the word after the comma is no noun of the number.
-        sentence.split(whereSeparator: { ",()–—".contains($0) }).contains { clause in
+        return sentence.split(whereSeparator: { ",()–—".contains($0) }).contains { clause in
             let words = ActionText.tokens(String(clause))
             var taken: Set<Int> = []
             for (index, word) in words.enumerated() where Self.monthIndexOfWord(word) != nil {
