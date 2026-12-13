@@ -21,6 +21,7 @@ import Testing
 private struct ScriptedActions: ActionSource {
     struct NoSuchAction: Error {}
 
+    var log = ActionLog()
     var pluginID: PluginID = "meetings"
     let detectorName = "This Mac"
 
@@ -32,7 +33,10 @@ private struct ScriptedActions: ActionSource {
     func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
     func chooseAccount(_ key: ActionKey, _ accountID: String) async throws {}
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
-    func approve(_ key: ActionKey) async throws -> ActionState { throw NoSuchAction() }
+    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState {
+        log.add("approve from \(shownAccountID ?? "no account")")
+        return .ready
+    }
     func undo(_ key: ActionKey) async throws {}
     func dismiss(_ key: ActionKey) async throws {}
     func restore(_ key: ActionKey) async throws {}
@@ -184,6 +188,17 @@ private struct EnablingConnectors: ActionConnectors {
         var changes = 0
         for await _ in connectors.changes() { changes += 1 }
         #expect(changes == 0)
+    }
+
+    // MARK: Approval
+
+    @Test func approvingNamesTheAccountTheCardShowed() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = ScriptedActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        _ = try await source.approve(key, shownAccountID: "google:ann@example.com")
+        _ = try await source.approve(key, shownAccountID: nil)
+        #expect(log.all == ["approve from google:ann@example.com", "approve from no account"])
     }
 
     // MARK: Checkpoints

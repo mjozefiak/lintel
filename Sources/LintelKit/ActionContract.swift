@@ -646,7 +646,11 @@ public protocol ActionSource: Sendable {
 
     /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. For a card
     /// with an empty required field or no answer to "Who will do it?" nothing starts and the answer is `needsYou`.
-    func approve(_ key: ActionKey) async throws -> ActionState
+    ///
+    /// `shownAccountID` is the account the card showed at the click (`ActionAccount.id`), `nil` for a card that shows
+    /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
+    /// connected, the source answers with the card's normal failure, never another account.
+    func approve(_ key: ActionKey, shownAccountID: String?) async throws -> ActionState
     /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
     /// deletes anything else.
     func undo(_ key: ActionKey) async throws
