@@ -18,8 +18,11 @@ import Foundation
 public struct ActionKey: RawRepresentable, Hashable, Sendable, Codable, CustomStringConvertible {
     public let rawValue: String
 
+    /// Neither part may be empty, and the plugin id has no `:`. Parts that break this give an empty key: it belongs
+    /// to no plugin, `init(rawValue:)` refuses it and encoding it throws.
     public init(pluginID: PluginID, id: String) {
-        self.rawValue = "\(pluginID.rawValue):\(id)"
+        let isValid = !pluginID.rawValue.isEmpty && !pluginID.rawValue.contains(":") && !id.isEmpty
+        self.rawValue = isValid ? "\(pluginID.rawValue):\(id)" : ""
     }
 
     /// Parses `<plugin id>:<id>`; `nil` when there is no separator or either part is empty. Only the first `:`
@@ -29,6 +32,16 @@ public struct ActionKey: RawRepresentable, Hashable, Sendable, Codable, CustomSt
             rawValue.index(after: separator) != rawValue.endIndex
         else { return nil }
         self.rawValue = rawValue
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        guard !rawValue.isEmpty else {
+            throw EncodingError.invalidValue(
+                self,
+                .init(codingPath: encoder.codingPath, debugDescription: "An action key is \"<plugin id>:<id>\"."))
+        }
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 
     /// The plugin that owns the action.

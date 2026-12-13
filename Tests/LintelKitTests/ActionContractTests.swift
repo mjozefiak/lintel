@@ -138,6 +138,17 @@ private struct ScriptedActions: ActionSource {
         #expect(throws: DecodingError.self) { try JSONDecoder().decode([ActionKey].self, from: data) }
     }
 
+    /// The parts are checked like the raw value. They come from code, so the result is an empty key, not `nil`: it
+    /// belongs to no plugin and cannot be stored.
+    @Test(arguments: [("", ""), ("meetings", ""), ("", "1"), ("meetings:x", "1"), (":", "1")])
+    func malformedPartsNeverMakeAKeyThatCanBeStored(_ pluginID: String, _ id: String) {
+        let key = ActionKey(pluginID: PluginID(rawValue: pluginID), id: id)
+        #expect(key.rawValue == "")
+        #expect(key.pluginID == "")
+        #expect(ActionKey(rawValue: key.rawValue) == nil)
+        #expect(throws: EncodingError.self) { try JSONEncoder().encode([key]) }
+    }
+
     // MARK: Sets and values
 
     @Test func theKindsKeepTheirRawValuesAndAnUnknownOneIsKept() throws {
