@@ -267,6 +267,38 @@ import Testing
         }
     }
 
+    /// The bytes next to the object say nothing: it can sit in the middle of an array, or deep inside one.
+    @Test func anObjectAnywhereInsideAnArrayIsNotTheRoot() {
+        for answer in [
+            #"[0,{"actions":[]},0]"#,
+            #"[ "a ] b", {"actions": []}, "c" ]"#,
+            #"[null, true, false, -1.5e+3, {"actions": []}, 2]"#,
+            #"[[], {"actions": []}, []]"#,
+            #"["a \" b", {"actions": []}, 1]"#,
+            #"[0,[1,{"actions":[]},2],3]"#,
+            #"[[1,2],[0,{"actions":[]},0]]"#,
+            "```json\n[0,\n{\"actions\": []}\n,0]\n```",
+            "Here it is: [0,{\"actions\":[]},0] Done.",
+            "[0, <think>hm</think> {\"actions\": []}, 0]",
+            #"[0,{"actions":[]},"#,
+            #"[NaN, {"actions": []}]"#,
+        ] {
+            expectMalformed(answer)
+        }
+    }
+
+    /// Brackets and quotation marks of a sentence are not an array around the object.
+    @Test func bracketsInTheProseAreNotAnArrayAroundTheObject() throws {
+        let body = "{\"actions\": [\(action(type: "mail", target: "google", quote: "q"))]}"
+        for prose in [
+            "[1] ", "[1, 2] then ", "[] ", "[ ] ", "[note] ", "[00:05] ", "See [the list, ", "[\"a\" b, ",
+            "[1 2, ", "[1,, ", "[[1, ], ", "[\"unfinished\n", "An open [ and a 5\" screen, ",
+            "A draft [0,\n</think>\n", "A draft [{\"actions\": [\n</think>\n", "[\"x </think> ",
+        ] {
+            #expect(try parse(prose + body).proposals.count == 1, "\(prose)")
+        }
+    }
+
     /// A template that opens the reasoning block itself leaves only its end; what was drafted before it is not the
     /// answer, however unfinished the draft is.
     @Test func reasoningWithoutItsOpeningTagIsSkipped() throws {

@@ -5,12 +5,13 @@ import Foundation
 /// never decoded, and its quotes and brackets say nothing about the object. One pass, so the time grows with the
 /// length of the answer whatever it holds.
 enum ActionsAnswer {
-    /// The bytes of the object, or `nil` when the answer holds none, more than one, one inside an array or another
-    /// brace, one that never closes or one nested deeper than `maxDepth`.
+    /// The bytes of the object, or `nil` when the answer holds none, more than one, one anywhere inside an array
+    /// or another brace, one that never closes or one nested deeper than `maxDepth`.
     static func object(in answer: String, maxDepth: Int) -> Data? {
         let bytes = Array(answer.utf8)
         var found: Range<Int>?
         var refused = false
+        var arrays = OpenArrays()
         /// The last byte outside an object that is not whitespace.
         var previous: UInt8?
         var index = 0
@@ -21,13 +22,13 @@ enum ActionsAnswer {
                 index = end
             } else if matches(closing, in: bytes, at: index) {
                 // A template opened the block itself: everything before its end was reasoning.
-                (found, refused, previous) = (nil, false, nil)
+                (found, refused, previous, arrays) = (nil, false, nil, OpenArrays())
                 index += closing.count
             } else if opensObject(bytes, at: index) {
                 switch scan(bytes, from: index, maxDepth: maxDepth) {
                 case .object(let end):
                     let next = bytes[end...].first { !isSpace($0) }
-                    if found != nil || previous == UInt8(ascii: "[") || previous == UInt8(ascii: "{")
+                    if arrays.takesObject() || found != nil || previous == UInt8(ascii: "{")
                         || next == UInt8(ascii: "]") || next == UInt8(ascii: "}")
                     {
                         refused = true
@@ -36,18 +37,96 @@ enum ActionsAnswer {
                     previous = UInt8(ascii: "}")
                     index = end
                 case .reasoning(let end):
-                    (found, refused, previous) = (nil, false, nil)
+                    (found, refused, previous, arrays) = (nil, false, nil, OpenArrays())
                     index = end
                 case .unreadable:
                     return nil
                 }
             } else {
-                if !isSpace(bytes[index]) { previous = bytes[index] }
-                index += 1
+                let end = arrays.read(bytes, at: index)
+                if !isSpace(bytes[index]) { previous = bytes[end - 1] }
+                index = end
             }
         }
         guard !refused, let found else { return nil }
         return Data(bytes[found])
+    }
+
+    /// Follows the arrays around the answer's object: the brackets, values and commas since a `[`, for as long as
+    /// they are JSON. Prose breaks off, so its brackets count for nothing. Every byte is read once: a string that
+    /// does not end holds no quote another string could open with.
+    private struct OpenArrays {
+        private enum Next { case valueOrClose, value, separator }
+
+        private var depth = 0
+        private var next = Next.separator
+
+        /// Reads what stands at `index`, never an object, and returns where it ends.
+        mutating func read(_ bytes: [UInt8], at index: Int) -> Int {
+            let byte = bytes[index]
+            if isSpace(byte) { return index + 1 }
+            if depth > 0 {
+                if byte == UInt8(ascii: "]"), next != .value {
+                    (depth, next) = (depth - 1, .separator)
+                    return index + 1
+                }
+                if byte == UInt8(ascii: ","), next == .separator {
+                    next = .value
+                    return index + 1
+                }
+                if next != .separator, let end = endOfScalar(bytes, from: index) {
+                    next = .separator
+                    return end
+                }
+            }
+            if byte == UInt8(ascii: "[") {
+                // Inside the array where a value may stand, and otherwise the first one of a new array.
+                (depth, next) = (next == .separator ? 1 : depth + 1, .valueOrClose)
+            } else {
+                (depth, next) = (0, .separator)
+            }
+            return index + 1
+        }
+
+        /// Takes an object as the next value: `true` when it stands inside an array.
+        mutating func takesObject() -> Bool {
+            guard depth > 0, next != .separator else {
+                (depth, next) = (0, .separator)
+                return false
+            }
+            next = .separator
+            return true
+        }
+
+        /// The end of a string, a number, `true`, `false` or `null` that starts at `start`.
+        private func endOfScalar(_ bytes: [UInt8], from start: Int) -> Int? {
+            var index = start + 1
+            if bytes[start] == UInt8(ascii: "\"") {
+                var escaped = false
+                // A line break or the end of a reasoning block is never inside a string here.
+                while index < bytes.count, !isLineBreak(bytes[index]), !matches(closing, in: bytes, at: index) {
+                    if escaped {
+                        escaped = false
+                    } else if bytes[index] == UInt8(ascii: "\\") {
+                        escaped = true
+                    } else if bytes[index] == UInt8(ascii: "\"") {
+                        return index + 1
+                    }
+                    index += 1
+                }
+                return nil
+            }
+            if bytes[start] == UInt8(ascii: "-") || isDigit(bytes[start]) {
+                while index < bytes.count, isDigit(bytes[index]) || "+-.eE".utf8.contains(bytes[index]) {
+                    index += 1
+                }
+                return index
+            }
+            for literal in ["true", "false", "null"] where bytes[start...].starts(with: literal.utf8) {
+                return start + literal.utf8.count
+            }
+            return nil
+        }
     }
 
     private static let opening = Array("<think>".utf8)
@@ -138,6 +217,10 @@ enum ActionsAnswer {
 
     private static func isLineBreak(_ byte: UInt8) -> Bool {
         byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r")
+    }
+
+    private static func isDigit(_ byte: UInt8) -> Bool {
+        byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9")
     }
 
     private static func isSpace(_ byte: UInt8) -> Bool {
