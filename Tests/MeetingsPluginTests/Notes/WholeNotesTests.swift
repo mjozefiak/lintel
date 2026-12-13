@@ -286,6 +286,28 @@ final class ScriptedGenerator: NotesGenerating, @unchecked Sendable {
         #expect(!kept("Spotkanie jest o 22:56."))
     }
 
+    /// A model can write any digits: a time or a decimal too large to compute with is refused. It never traps the
+    /// app's one process (risk R7), and it is never read as the smaller time left when the huge field is skipped.
+    @Test(arguments: [
+        "10:9223372036854775807",
+        "10:9223372036854775800",
+        "9223372036854775807:30",
+        "9223372036854775807:9223372036854775807",
+        "10:00:9223372036854775807",
+        "10:99999999999999999999",
+        "99999999999999999999:10",
+        // A decimal whose last digit is not ASCII: that part is unreadable, the two left are summed.
+        "1-9223372036854775807.５",
+    ])
+    func aHugeTimeIsRefusedWithoutTrapping(_ time: String) {
+        let guardian = NotesFactGuard(utterances: [
+            NotesUtterance(startMs: 0, speaker: "Marek", text: "Widzimy się o dziesiątej.")
+        ])
+        let checked = guardian.check(NotesDraftParser.parse("OPEN | Spotkanie jest o \(time).").draft)
+        #expect(checked.draft.open.isEmpty)
+        #expect(checked.report.droppedByRule[.numbers] == 1)
+    }
+
     /// A compound Polish ordinal names one hour ("dwudziestej pierwszej" is 21), and a number and a date are
     /// written by a model as digits: "półtora" as 1.5, "piętnastego marca" as 15.03. None of them may be removed.
     @Test func fractionsDatesAndCompoundHoursStandWhenSaid() {
