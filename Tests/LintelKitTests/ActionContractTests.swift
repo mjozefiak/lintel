@@ -58,7 +58,7 @@ private final class ActionLog: Sendable {
     var all: [String] { entries.withLock { $0 } }
 }
 
-/// A connector written before checkpoints: it has only `execute(_:)`.
+/// A connector with no checkpoint: it does not use the context.
 private struct PlainConnectors: ActionConnectors {
     let log: ActionLog
 
@@ -67,7 +67,7 @@ private struct PlainConnectors: ActionConnectors {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice] { [] }
-    func execute(_ draft: ActionDraft) async -> ActionExecution {
+    func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("plain run")
         return .failed(.rejected)
     }
@@ -89,9 +89,6 @@ private struct EnablingConnectors: ActionConnectors {
     let plain: PlainConnectors
     var log: ActionLog { plain.log }
 
-    func execute(_ draft: ActionDraft) async -> ActionExecution {
-        await execute(draft, context: ActionExecutionContext())
-    }
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("turned on")
         await context.reached(.enabledInZapier)
@@ -236,10 +233,12 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(log.all == ["turned on", "stored enabledInZapier"])
     }
 
+    /// `execute(_:)` is the same call with a context that has no receiver.
     @Test func aContextWithoutAReceiverDropsTheCheckpoint() async {
         let log = ActionLog()
         let connectors: any ActionConnectors = EnablingConnectors(plain: PlainConnectors(log: log))
-        _ = await connectors.execute(Self.suggestion)
+        let execution = await connectors.execute(Self.suggestion)
+        #expect(execution == .failed(.rejected, ActionFailureTrace(enabledInZapier: true)))
         #expect(log.all == ["turned on", "run"])
     }
 

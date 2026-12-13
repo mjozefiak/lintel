@@ -980,9 +980,8 @@ public protocol ActionConnectors: Sendable {
     func choices(
         connector: ConnectorID, field: ActionFieldID, query: String
     ) async throws(ActionFailure) -> [ActionChoice]
-    func execute(_ draft: ActionDraft) async -> ActionExecution
-    /// `execute` for a caller that stores what the call does on the way. A connector that changes something in the app
-    /// before it runs the action implements this one and awaits `context.reached` between the two.
+    /// Sends what the user approved. A connector that changes something in the app before it runs the action awaits
+    /// `context.reached` between the two.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary
     /// One stream per call: yields when an app is connected, disconnected or expires.
@@ -1002,9 +1001,9 @@ public protocol ActionConnectors: Sendable {
 }
 
 extension ActionConnectors {
-    /// For a connector that has no checkpoint: the context is not used.
-    public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
-        await execute(draft)
+    /// `execute(_:context:)` for a caller that stores nothing on the way: the checkpoints are dropped.
+    public func execute(_ draft: ActionDraft) async -> ActionExecution {
+        await execute(draft, context: ActionExecutionContext())
     }
 }
 
@@ -1019,7 +1018,9 @@ public struct NoConnectors: ActionConnectors {
     ) async throws(ActionFailure) -> [ActionChoice] {
         throw .notConnected
     }
-    public func execute(_ draft: ActionDraft) async -> ActionExecution { .failed(.notConnected) }
+    public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
+        .failed(.notConnected)
+    }
     public func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
         ConnectionStatusSummary(state: .notConnected)
     }
