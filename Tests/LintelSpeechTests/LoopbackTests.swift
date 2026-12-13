@@ -6,10 +6,10 @@ import Testing
 @testable import LintelSpeech
 
 /// This suite's own reply table; the parallel `DictationPluginTests` suite registers into another subclass.
-private final class SpeechLoopbackStub: LoopbackStub {}
+private final class SpeechLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
 /// A second table, through which `eachStubClassKeepsItsOwnReplies` checks the isolation itself.
-private final class OtherLoopbackStub: LoopbackStub {}
+private final class OtherLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
 /// Never reset, so `registerWorksWithoutAResetFirst` meets a class that has no reply table yet.
 private final class UnresetLoopbackStub: LoopbackStub, @unchecked Sendable {}

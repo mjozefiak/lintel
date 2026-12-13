@@ -7,7 +7,7 @@ import Testing
 @testable import LintelSpeech
 
 /// This suite's own reply table; the parallel `LintelSpeechTests` suite registers into another subclass.
-private final class FormattingLoopbackStub: LoopbackStub {}
+private final class FormattingLoopbackStub: LoopbackStub, @unchecked Sendable {}
 
 @MainActor
 @Suite(.serialized) struct FormattingSettingsTests {
