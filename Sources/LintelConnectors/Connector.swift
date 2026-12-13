@@ -34,10 +34,6 @@ public protocol Connector: Sendable {
     func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt
 }
 
-extension Connector {
-    var descriptor: ConnectorDescriptor { Self.descriptor }
-}
-
 /// What the connectors reach the system through, so tests and QA runs never open a mail app or a calendar.
 public struct ConnectorEnvironment: Sendable {
     public var mail: any MailComposer

@@ -145,20 +145,27 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             await hub.status(of: ConnectorID(rawValue: "jira")) == ConnectionStatusSummary(state: .notConnected))
     }
 
-    @Test func aRefusalDuringAnApproveIsAnnounced() async {
+    /// The time limit ends the wait when nothing is announced; without it a broken signal would hang the run.
+    @Test(.timeLimit(.minutes(1))) func aRefusalDuringAnApproveIsAnnounced() async {
         let hub = hub
-        let changes = hub.changes()
+        let quiet = hub.changes()
         _ = await hub.execute(draft(.event, Self.calendarID))
+        // A cancelled reader gets what is waiting, or `nil` at once.
+        let announced = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            var iterator = quiet.makeAsyncIterator()
+            return await iterator.next() != nil
+        }
+        #expect(await announced.value == false, "the status stayed, so there is nothing to announce")
+
         calendar.state.withLock {
             $0.statusAfterExecute = .notConnected
             $0.failure = .forbidden
         }
-        let other = hub.changes()
+        let changes = hub.changes()
         _ = await hub.execute(draft(.event, Self.calendarID))
-        for stream in [changes, other] {
-            var iterator = stream.makeAsyncIterator()
-            #expect(await iterator.next() != nil)
-        }
+        var iterator = changes.makeAsyncIterator()
+        #expect(await iterator.next() != nil)
     }
 
     // MARK: Nothing about the meeting
