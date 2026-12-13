@@ -275,13 +275,190 @@ import Testing
             try f.store.applySpeakerPlan(
                 room(f, [0, 0, 0, 1, 1, 0, 0]), meetingID: f.meeting, diarizationModelID: nil)
 
-            let kept = try state(f, segment: 5)
-            #expect(kept.label == (isNamed ? "Zofia Wysocka" : "Mówca 1"), "named: \(isNamed)")
-            #expect(kept.rejectedNames == ["Bogdan"], "named: \(isNamed)")
-            let chosen = try state(f, segment: 3)
-            #expect(chosen.isSelf && chosen.label == "Ja" && chosen.status == .confirmed, "named: \(isNamed)")
-            #expect(try owners(f) == [chosen.speakerID], "named: \(isNamed)")
+            if isNamed {
+                let kept = try state(f, segment: 5)
+                #expect(kept.label == "Zofia Wysocka")
+                #expect(kept.rejectedNames == ["Bogdan"])
+                let chosen = try state(f, segment: 3)
+                #expect(chosen.isSelf && chosen.label == "Ja" && chosen.status == .confirmed)
+                #expect(try owners(f) == [chosen.speakerID])
+            } else {
+                // A refused name needs no seat: "To ja" stays on the speaker with three of the user's segments,
+                // and the refusal is joined onto it.
+                let chosen = try state(f, segment: 5)
+                #expect(chosen.isSelf && chosen.label == "Ja" && chosen.status == .confirmed)
+                #expect(chosen.rejectedNames == ["Bogdan"])
+                #expect(try !state(f, segment: 3).isSelf)
+                #expect(try owners(f) == [chosen.speakerID])
+            }
         }
+    }
+
+    /// A speaker with only refused names needs no seat: "To ja" keeps the new speaker that holds most of its
+    /// segments, and the refusals are joined onto it (independent review, second round, finding 1).
+    @Test func aRefusedOnlySpeakerNeverTakesTheSeatFromToJa() throws {
+        let f = try fixture(count: 21)
+        defer { withExtendedLifetime(f.directory) {} }
+        // The user is A, with 20 segments; B's one segment has a refused name.
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 20) + [1]), meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 0).speakerID))
+        try reject(f, "Bogdan", speaker: try state(f, segment: 20).speakerID)
+
+        // The new plan hears both as one speaker.
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 21)), meetingID: f.meeting, diarizationModelID: nil)
+
+        let one = try state(f, segment: 0)
+        #expect(one.isSelf && one.label == "Ja")
+        #expect(one.rejectedNames == ["Bogdan"])
+        #expect(try owners(f) == [one.speakerID])
+    }
+
+    /// A refused-only speaker does not push "To ja" onto a stray segment when both fit on the shared voice
+    /// (independent review, second round, finding 1, second layout).
+    @Test func aRefusedOnlySpeakerDoesNotPushToJaToAStraySpeaker() throws {
+        let f = try fixture(count: 24)
+        defer { withExtendedLifetime(f.directory) {} }
+        // A: 20 X segments and one stray Y segment. B: three X segments with a refused name.
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 21) + Array(repeating: 1, count: 3)),
+            meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 0).speakerID))
+        try reject(f, "Bogdan", speaker: try state(f, segment: 21).speakerID)
+
+        // The new plan splits the X voice and gives the stray Y segment its own speaker.
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 20) + [1] + Array(repeating: 0, count: 3)),
+            meetingID: f.meeting, diarizationModelID: nil)
+
+        let x = try state(f, segment: 0)
+        #expect(x.isSelf && x.label == "Ja")
+        #expect(x.rejectedNames == ["Bogdan"])
+        #expect(try !state(f, segment: 20).isSelf)
+        #expect(try owners(f) == [x.speakerID])
+    }
+
+    /// Keeping "To ja" and a name when each can have a speaker of its own (independent review, second round,
+    /// finding 2, first layout).
+    @Test func toJaAndANameBothStayWhenEachCanHaveItsOwnSpeaker() throws {
+        let f = try fixture(count: 25)
+        defer { withExtendedLifetime(f.directory) {} }
+        // A: the user's 20 X segments. B: 3 X segments and 2 Z segments, renamed by the user.
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 20) + Array(repeating: 1, count: 5)),
+            meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 0).speakerID))
+        try f.store.renameSpeaker(try state(f, segment: 20).speakerID, label: "Zofia Wysocka")
+
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 23) + Array(repeating: 1, count: 2)),
+            meetingID: f.meeting, diarizationModelID: nil)
+
+        let chosen = try state(f, segment: 0)
+        #expect(chosen.isSelf && chosen.label == "Ja")
+        let named = try state(f, segment: 23)
+        #expect(!named.isSelf && named.label == "Zofia Wysocka")
+        #expect(try owners(f) == [chosen.speakerID])
+    }
+
+    /// "To ja" is not moved onto a stray speaker to make room for a name when both can stay in place
+    /// (independent review, second round, finding 2, second layout).
+    @Test func toJaDoesNotMoveToAStraySpeakerToMakeRoomForAName() throws {
+        let f = try fixture(count: 26)
+        defer { withExtendedLifetime(f.directory) {} }
+        // A: 20 X segments and one stray Y segment. B: 3 X and 2 Z segments, renamed.
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 21) + Array(repeating: 1, count: 5)),
+            meetingID: f.meeting, diarizationModelID: nil)
+        #expect(try f.store.markSelf(speakerID: try state(f, segment: 0).speakerID))
+        try f.store.renameSpeaker(try state(f, segment: 21).speakerID, label: "Zofia Wysocka")
+
+        try f.store.applySpeakerPlan(
+            room(
+                f,
+                Array(repeating: 0, count: 20) + [1] + Array(repeating: 0, count: 3)
+                    + Array(repeating: 2, count: 2)),
+            meetingID: f.meeting, diarizationModelID: nil)
+
+        let chosen = try state(f, segment: 0)
+        #expect(chosen.isSelf && chosen.label == "Ja")
+        #expect(try !state(f, segment: 20).isSelf)
+        let named = try state(f, segment: 24)
+        #expect(!named.isSelf && named.label == "Zofia Wysocka")
+        #expect(try owners(f) == [chosen.speakerID])
+    }
+
+    /// The joint matching picks the placement that keeps all three names with the most shared segments, not the
+    /// first free speaker (independent review, second round, finding 3).
+    @Test func namesLandOnTheSpeakersThatShareMostSegments() throws {
+        let f = try fixture(count: 18)
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(
+            room(f, Array(repeating: 0, count: 6) + Array(repeating: 1, count: 5) + Array(repeating: 2, count: 7)),
+            meetingID: f.meeting, diarizationModelID: nil)
+        try f.store.renameSpeaker(try state(f, segment: 0).speakerID, label: "Zofia Wysocka")
+        try f.store.renameSpeaker(try state(f, segment: 6).speakerID, label: "Bogdan Lis")
+        try f.store.renameSpeaker(try state(f, segment: 11).speakerID, label: "Celina Nowak")
+
+        // A: X5 Y1, B: X3 W2, C: W4 V3. The new speakers are ordered Y, X, W, V, so taking the first free speaker
+        // would put A on Y, B on X and C on W (8 shared segments) instead of A on X, B on W and C on V (10).
+        let mapping = [1, 1, 1, 1, 1, 0] + [1, 1, 1, 2, 2] + [2, 2, 2, 2, 3, 3, 3]
+        let newPlan = SpeakerPlan(
+            mode: .diarized,
+            speakers: (0..<4).map { .init(label: "Mówca \($0 + 1)", isSelf: false, channel: .mic) },
+            assignments: Dictionary(uniqueKeysWithValues: zip(f.segments, mapping)))
+        try f.store.applySpeakerPlan(newPlan, meetingID: f.meeting, diarizationModelID: nil)
+
+        #expect(try state(f, segment: 0).label == "Zofia Wysocka")
+        #expect(try state(f, segment: 9).label == "Bogdan Lis")
+        #expect(try state(f, segment: 15).label == "Celina Nowak")
+        let stray = try state(f, segment: 5)
+        #expect(stray.source == .default && stray.label == "Mówca 1")
+    }
+
+    /// Merging a speaker into the plan's own pick is the user's choice: the pick becomes `confirmed`, keeps its
+    /// label and source, and a later plan keeps "To ja" there (independent review, second round, finding 4).
+    @Test func aMergeIntoThePlansOwnerMakesItTheUsersChoice() throws {
+        let f = try fixture()
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        // A name the user typed lands on the plan's own pick: `user`/`applied`.
+        try f.store.renameSpeaker(try state(f, segment: 2).speakerID, label: "Zofia Wysocka")
+        var picked = plan(f)
+        picked.assignments[f.segments[0]] = 1
+        picked.assignments[f.segments[1]] = 1
+        picked.assignments[f.segments[2]] = 0
+        picked.assignments[f.segments[3]] = 0
+        try f.store.applySpeakerPlan(picked, meetingID: f.meeting, diarizationModelID: nil)
+        let owner = try state(f, segment: 2)
+        #expect(owner.isSelf && owner.label == "Zofia Wysocka")
+        #expect(owner.source == .user && owner.status == .applied)
+
+        // The user names another speaker and merges it into that owner.
+        let other = try state(f, segment: 0).speakerID
+        try f.store.renameSpeaker(other, label: "Bogdan Lis")
+        try f.store.mergeSpeaker(other, into: owner.speakerID, meetingID: f.meeting)
+
+        let merged = try state(f, segment: 0)
+        #expect(merged.speakerID == owner.speakerID)
+        #expect(merged.isSelf && merged.label == "Zofia Wysocka")
+        #expect(merged.source == .user && merged.status == .confirmed)
+
+        // A later plan hears the owner in another speaker: the user's choice is still the owner.
+        var again = plan(f)
+        again.assignments[f.segments[0]] = 1
+        again.assignments[f.segments[1]] = 1
+        again.assignments[f.segments[2]] = 0
+        again.assignments[f.segments[3]] = 1
+        again.assignments[f.segments[4]] = 2
+        again.assignments[f.segments[5]] = 2
+        try f.store.applySpeakerPlan(again, meetingID: f.meeting, diarizationModelID: nil)
+
+        let chosen = try state(f, segment: 0)
+        #expect(chosen.isSelf && chosen.label == "Zofia Wysocka")
+        #expect(try owners(f) == [chosen.speakerID])
+        #expect(try !state(f, segment: 2).isSelf)
     }
 
     /// With one new speaker for both, the name stays and "To ja" is dropped: the plan's own pick stands.
@@ -633,6 +810,130 @@ import Testing
         #expect(applied.label == "Marek")
         #expect(applied.suggestedName == nil)
         #expect(applied.source == .transcript && applied.status == .applied)
+    }
+}
+
+/// The joint matching of carried speakers to new ones (`matchCarried`) against a brute-force reference.
+@Suite struct SpeakerNameMatchingTests {
+    /// SplitMix64, so the layouts repeat exactly.
+    private struct SplitMix64: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    private struct Goals: Equatable {
+        var names: Int
+        var keepsSelf: Bool
+        var shared: Int
+    }
+
+    private func carriedName(_ index: Int, keepsName: Bool, keepsSelf: Bool) -> MeetingsStore.CarriedName {
+        MeetingsStore.CarriedName(
+            speakerID: Int64(index + 1), label: "Osoba \(index + 1)", source: "user", status: "confirmed",
+            rejectedNames: [], keepsName: keepsName, keepsSelf: keepsSelf, segments: [])
+    }
+
+    private func goalIsBetter(_ goal: Goals, than other: Goals) -> Bool {
+        if goal.names != other.names { return goal.names > other.names }
+        if goal.keepsSelf != other.keepsSelf { return goal.keepsSelf && !other.keepsSelf }
+        return goal.shared > other.shared
+    }
+
+    /// The goals reached by a seating (`newSpeakerCount` is implicit in the candidates).
+    private func goals(
+        of seats: [Int: Int], carried: [MeetingsStore.CarriedName],
+        candidates: [[(new: Int, count: Int)]], flag: Int?
+    ) -> Goals {
+        var goals = Goals(names: 0, keepsSelf: false, shared: 0)
+        for (new, old) in seats {
+            goals.shared += candidates[old].first { $0.new == new }?.count ?? 0
+            if carried[old].keepsName { goals.names += 1 }
+            if old == flag { goals.keepsSelf = true }
+        }
+        return goals
+    }
+
+    /// Every injective partial assignment, by recursion (the reference for at most six decisions).
+    private func bruteForceGoals(
+        carried: [MeetingsStore.CarriedName], candidates: [[(new: Int, count: Int)]], flag: Int?
+    ) -> Goals {
+        let decisions = carried.indices.filter { carried[$0].keepsName || $0 == flag }
+        var best = Goals(names: 0, keepsSelf: false, shared: 0)
+        var used: Set<Int> = []
+        func visit(_ position: Int, _ goals: Goals) {
+            guard position < decisions.count else {
+                if goalIsBetter(goals, than: best) { best = goals }
+                return
+            }
+            let old = decisions[position]
+            visit(position + 1, goals)
+            for edge in candidates[old] where !used.contains(edge.new) {
+                used.insert(edge.new)
+                var next = goals
+                if carried[old].keepsName { next.names += 1 }
+                if old == flag { next.keepsSelf = true }
+                next.shared += edge.count
+                visit(position + 1, next)
+                used.remove(edge.new)
+            }
+        }
+        visit(0, Goals(names: 0, keepsSelf: false, shared: 0))
+        return best
+    }
+
+    @Test func theJointMatchingReachesTheBruteForceGoals() {
+        var rng = SplitMix64(state: 0x402B_2026)
+        for _ in 0..<200 {
+            let speakerCount = Int.random(in: 3...6, using: &rng)
+            let newSpeakerCount = Int.random(in: 1...speakerCount, using: &rng)
+            let flag = Bool.random(using: &rng) ? Int.random(in: 0..<speakerCount, using: &rng) : nil
+            let carried = (0..<speakerCount).map { index in
+                carriedName(index, keepsName: Bool.random(using: &rng), keepsSelf: index == flag)
+            }
+            // An edge exists only where the two share at least one segment.
+            let candidates = carried.indices.map { _ in
+                (0..<newSpeakerCount).compactMap { new -> (new: Int, count: Int)? in
+                    guard Bool.random(using: &rng) else { return nil }
+                    return (new: new, count: Int.random(in: 1...20, using: &rng))
+                }.sorted { ($0.count, -$0.new) > ($1.count, -$1.new) }
+            }
+            let matched = MeetingsStore.matchCarried(
+                carried, candidates: candidates, newSpeakerCount: newSpeakerCount)
+            // One carried speaker per new one and a seat only on a shared segment.
+            #expect(Set(matched.names.keys).count == matched.names.count)
+            #expect(Set(matched.names.values).count == matched.names.count)
+            for (new, old) in matched.names {
+                #expect(candidates[old].contains { $0.new == new })
+            }
+            let expected = bruteForceGoals(carried: carried, candidates: candidates, flag: flag)
+            #expect(
+                goals(of: matched.names, carried: carried, candidates: candidates, flag: flag) == expected,
+                "carried: \(carried.map(\.keepsName)), self: \(String(describing: flag)), candidates: \(candidates)")
+            if let flag {
+                #expect(matched.owner == matched.names.first { $0.value == flag }?.key)
+            } else {
+                #expect(matched.owner == nil)
+            }
+        }
+    }
+
+    /// More new speakers than the exhaustive bound: the fallback keeps every name and "To ja" without trapping.
+    @Test func aLargePlanIsMatchedByTheFallback() {
+        let speakerCount = 20
+        let carried = (0..<speakerCount).map { index in
+            carriedName(index, keepsName: true, keepsSelf: index == 0)
+        }
+        let candidates = (0..<speakerCount).map { index in [(new: index, count: 1)] }
+        let matched = MeetingsStore.matchCarried(
+            carried, candidates: candidates, newSpeakerCount: speakerCount)
+        #expect(matched.names.count == speakerCount)
+        #expect(matched.owner == 0)
     }
 }
 
