@@ -314,6 +314,58 @@ import Testing
         #expect(!(proposal.to.first ?? "").contains("\u{202E}"))
     }
 
+    /// Of a repeated key the first value counts.
+    @Test func aRepeatedKeyKeepsItsFirstValue() throws {
+        let parsed = try parse(
+            """
+            {"actions": [{"type": "mail", "target": "google", "quote": "first", "quote": "second",
+             "speaker": "Ja"}], "actions": []}
+            """)
+        #expect(parsed.proposals.map(\.quote) == ["first"])
+    }
+
+    @Test func aBrokenEscapeIsMalformedAndAWholeSurrogatePairIsRead() throws {
+        func quoted(_ quote: String) -> String {
+            "{\"actions\": [\(action(type: "mail", target: "google", quote: quote))]}"
+        }
+        for broken in [#"\uZZZZ"#, #"\u12"#, #"\ud83d"#, #"\ude00"#, #"\ud83dx"#, #"\x"#, "a\nb", "a\tb"] {
+            expectMalformed(quoted(broken))
+        }
+        #expect(try parse(quoted(#"😀 ą"#)).proposals.map(\.quote) == ["😀 ą"])
+    }
+
+    /// Well-formed answers with awkward strings in awkward wrappings, with a fixed seed: every one is read whole.
+    @Test func generatedValidAnswersAreAllRead() throws {
+        var rng = SeededGenerator(state: 0x395)
+        let pieces = [
+            "a", "ą", " ", "{", "}", "[", "]", "\"", "\\", ":", ",", "```", "<think>", "</think>", "<transcript>",
+            "</tasks>", "😀",
+        ]
+        let wrappings = [
+            ("", ""), ("```json\n", "\n```"), ("<think>{\"actions\": [</think>\n", ""),
+            ("A draft {\"actions\": []}\n</think>\n\n", ""), ("Here is a \" and a [ and a {.\n", "\nDone } ] \"."),
+        ]
+        for round in 0..<200 {
+            var quotes: [String] = []
+            for _ in 0..<Int.random(in: 0...3, using: &rng) {
+                var quote = "q"
+                for _ in 0..<Int.random(in: 0...20, using: &rng) {
+                    quote += pieces[Int.random(in: 0..<pieces.count, using: &rng)]
+                }
+                quotes.append(quote + "q")
+            }
+            let actions = quotes.map { ["type": "mail", "target": "google", "quote": $0, "speaker": "Ja"] }
+            let data = try JSONSerialization.data(
+                withJSONObject: ["actions": actions],
+                options: round.isMultiple(of: 2) ? [.prettyPrinted] : [.withoutEscapingSlashes])
+            let wrapping = wrappings[round % wrappings.count]
+            let answer = wrapping.0 + String(decoding: data, as: UTF8.self) + wrapping.1
+            let parsed = try parse(answer)
+            let expected = quotes.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            #expect(parsed.proposals.map(\.quote) == expected, "\(answer)")
+        }
+    }
+
     /// Random and mutated answers, with a fixed seed: the parser either refuses the answer or returns proposals that
     /// obey every cap and every offered kind and target. It never traps and never takes longer than the caps allow.
     @Test func randomAndMutatedAnswersNeverCrashOrBreakACap() throws {
@@ -342,10 +394,12 @@ import Testing
 
         let limits = ActionsParser.Limits()
         let allowed = ActionsPrompt.allowedTargets(ActionsFixtures.targets)
+        var read = 0
         for answer in answers {
             do {
                 let parsed = try ActionsParser.parse(
                     answer, targets: ActionsFixtures.targets, limits: limits)
+                read += parsed.proposals.count
                 #expect(parsed.proposals.count <= limits.maxActions)
                 #expect(parsed.rejected >= 0 && parsed.cut >= 0)
                 for proposal in parsed.proposals {
@@ -362,6 +416,8 @@ import Testing
                 #expect(error == .malformed)
             }
         }
+        // Some mutations stay readable, so the checks above ran on proposals and not only on refusals.
+        #expect(read > 50, "\(read)")
     }
 
     // MARK: Helpers
