@@ -19,8 +19,10 @@ public enum TransportError: Error, Equatable {
 public final class LoopbackTransport: HTTPTransport {
     private let session: URLSession
 
+    public convenience init() { self.init(protocolClasses: nil) }
+
     /// - Parameter protocolClasses: for tests, a `URLProtocol` stub in front of the network.
-    public init(protocolClasses: [AnyClass]? = nil) {
+    init(protocolClasses: [AnyClass]?) {
         let configuration = Self.makeConfiguration()
         if let protocolClasses { configuration.protocolClasses = protocolClasses }
         session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)

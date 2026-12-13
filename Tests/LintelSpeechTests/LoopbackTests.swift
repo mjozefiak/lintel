@@ -1,5 +1,6 @@
 import Foundation
 import LintelTestSupport
+import Synchronization
 import Testing
 
 @testable import LintelSpeech
@@ -116,5 +117,32 @@ import Testing
         let probe = EndpointProbe(transport: LoopbackTransport(protocolClasses: [LoopbackStub.self]))
         #expect(await probe.discover().isEmpty)
         #expect(!LoopbackStub.seen.contains { $0.host() == "evil.example.com" })
+    }
+
+    @Test func probeNeverSendsANonLoopbackAddressToTheTransport() async {
+        let transport = RecordingTransport()
+        let probe = EndpointProbe(transport: transport)
+        #expect(await probe.probe(name: "Evil", base: url("http://example.com:8080")) == nil)
+        #expect(transport.requests.isEmpty)
+        #expect(
+            await probe.probe(name: "Ollama", base: url("http://localhost:11434"))?.baseURL.absoluteString
+                == "http://127.0.0.1:11434")
+        #expect(transport.requests.map(\.absoluteString) == ["http://127.0.0.1:11434/v1/models"])
+    }
+}
+
+/// Records what a probe hands it; unlike `LoopbackTransport` it does not check the address itself.
+private final class RecordingTransport: HTTPTransport {
+    private let urls = Mutex<[URL]>([])
+    var requests: [URL] { urls.withLock { $0 } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = request.url!
+        urls.withLock { $0.append(url) }
+        return (
+            Data(#"{"data":[]}"#.utf8),
+            HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        )
     }
 }

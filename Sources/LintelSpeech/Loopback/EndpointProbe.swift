@@ -48,15 +48,17 @@ public struct EndpointProbe: Sendable {
         }
     }
 
-    /// One server, or `nil` when nothing answers there.
-    public func probe(name: String, base: URL) async -> LLMEndpoint? {
-        var request = URLRequest(url: base.appending(path: "v1/models"))
+    /// One server, or `nil` when nothing answers there. A non-loopback `base` is never sent to the transport,
+    /// which may not itself check the address.
+    func probe(name: String, base: URL) async -> LLMEndpoint? {
+        guard let allowed = LoopbackPolicy.validated(base) else { return nil }
+        var request = URLRequest(url: allowed.appending(path: "v1/models"))
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
         guard let (data, response) = try? await transport.send(request), response.statusCode == 200 else {
             return nil
         }
-        return LLMEndpoint(baseURL: base, name: name, models: Self.modelIDs(in: data))
+        return LLMEndpoint(baseURL: allowed, name: name, models: Self.modelIDs(in: data))
     }
 
     static func modelIDs(in data: Data) -> [String] {
