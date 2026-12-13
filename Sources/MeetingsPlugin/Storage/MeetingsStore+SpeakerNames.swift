@@ -406,7 +406,8 @@ extension MeetingsStore {
     /// Moves the carried decisions to the new speakers, matched by shared segments (the segments survive a new plan,
     /// the speaker rows do not). A carried speaker that shares no segment with any new one is dropped with its row.
     /// The plan decides who the microphone's owner is unless the user did: the speaker matched to the user's choice
-    /// is made "me" like "To ja" does it (`makeSelf`).
+    /// is made "me" like "To ja" does it (`makeSelf`). Restoring a name never turns the plan's own pick into that
+    /// choice: it stays `applied`.
     static func carryNames(
         _ carried: [CarriedName], to newIDs: [Int64], assignments: [Int64: Int], meetingID: Int64, in db: Database
     ) throws {
@@ -431,12 +432,22 @@ extension MeetingsStore {
         }
         for (index, carriedIndex) in matched.names where carried[carriedIndex].keepsName {
             let old = carried[carriedIndex]
-            // Without the flag a name stored as `self` is the user's.
+            // Without the flag a name stored as `self` is the user's; a `user` name is never `applied` except on
+            // the plan's own pick, which the statement below writes.
             let source =
                 old.source == NameSource.me.rawValue && !old.keepsSelf ? NameSource.user.rawValue : old.source
+            let status =
+                source == NameSource.user.rawValue && old.status == SpeakerNameStatus.applied.rawValue
+                ? SpeakerNameStatus.confirmed.rawValue : old.status
             try db.execute(
-                sql: "UPDATE meeting_speaker SET label = ?, name_source = ?, name_status = ? WHERE id = ?",
-                arguments: [old.label, source, old.status, newIDs[index]])
+                sql: """
+                    UPDATE meeting_speaker
+                    SET label = ?,
+                        name_source = CASE WHEN is_self = 1 AND name_status = 'applied' THEN 'user' ELSE ? END,
+                        name_status = CASE WHEN is_self = 1 AND name_status = 'applied' THEN 'applied' ELSE ? END
+                    WHERE id = ?
+                    """,
+                arguments: [old.label, source, status, newIDs[index]])
         }
         // A speaker left without a match still gives its refused names to the new one that took most of it.
         var rejected: [Int: [String]] = [:]

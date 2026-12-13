@@ -358,6 +358,42 @@ import Testing
         }
     }
 
+    /// A name carried onto the speaker the plan picked as the owner does not make that pick the user's choice: a
+    /// later plan may pick somebody else, and the name stays with its speaker.
+    @Test func aNamedSpeakerThePlanPicksAsOwnerIsNotTheUsersChoice() throws {
+        for confirmedAutomaticName in [false, true] {
+            let f = try fixture()
+            defer { withExtendedLifetime(f.directory) {} }
+            try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+            let speaker = try state(f, segment: 2).speakerID
+            try f.store.renameSpeaker(speaker, label: "Zofia Wysocka")
+            if confirmedAutomaticName {
+                try f.store.write { db in
+                    try db.execute(
+                        sql: "UPDATE meeting_speaker SET name_source = 'transcript' WHERE id = ?",
+                        arguments: [speaker])
+                }
+            }
+
+            var picked = plan(f)
+            picked.assignments[f.segments[0]] = 1
+            picked.assignments[f.segments[1]] = 1
+            picked.assignments[f.segments[2]] = 0
+            picked.assignments[f.segments[3]] = 0
+            try f.store.applySpeakerPlan(picked, meetingID: f.meeting, diarizationModelID: nil)
+            let owner = try state(f, segment: 2)
+            #expect(owner.isSelf && owner.label == "Zofia Wysocka")
+            #expect(owner.source == .user && owner.status == .applied, "\(confirmedAutomaticName)")
+
+            try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+
+            #expect(try state(f, segment: 0).isSelf, "\(confirmedAutomaticName)")
+            let named = try state(f, segment: 2)
+            #expect(!named.isSelf && named.label == "Zofia Wysocka", "\(confirmedAutomaticName)")
+            #expect(named.source == .user && named.status == .confirmed, "\(confirmedAutomaticName)")
+        }
+    }
+
     /// Tracks are not people: "To ja" is refused in `channels` mode, so a plan of that mode keeps its own "Ja", and
     /// the "Ja" of an earlier one (stored as `confirmed` by a build before this rule) is not a choice.
     @Test func channelsModeNeitherTakesNorGivesTheChoice() throws {
