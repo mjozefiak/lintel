@@ -274,6 +274,73 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(linked == 2)
     }
 
+    /// A second finalization whose diarized plan cannot be stored keeps the speakers the rollback kept: the fallback
+    /// is a second transaction and would replace them. The trigger hits the "To ja" update alone, so the `channels`
+    /// write would succeed. All names are fictional.
+    @Test func aSecondFinalizationThatCannotStoreItsPlanKeepsTheSpeakers() async throws {
+        let rig = try Rig(system: [(5_000, 7_000), (7_500, 9_000)])
+        let script: [Result<[DiarizedSpan], any Error>] = [
+            .success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 7_000), span("S2", 7_500, 9_000)]),
+        ]
+        _ = await rig.finalizer(diarizer: ScriptedDiarizer(script)).run(meetingID: rig.meetingID, uuid: rig.uuid)
+        let planned = try rig.store.speakers(meetingID: rig.meetingID)
+        #expect(planned.map(\.channel) == [.mic, .system, .system])
+        #expect(try rig.store.markSelf(speakerID: planned[1].id))
+        try rig.store.renameSpeaker(planned[0].id, label: "Bogdan Testowy")
+        try rig.store.renameSpeaker(planned[2].id, label: "Zofia Wysocka")
+        let speakers = try rig.store.speakers(meetingID: rig.meetingID)
+        #expect(speakers.map(\.label) == ["Bogdan Testowy", "Ja", "Zofia Wysocka"])
+        #expect(speakers.map(\.isSelf) == [false, true, false])
+        let states = try rig.store.speakerNameStates(meetingID: rig.meetingID)
+        let segments = try speakerLinks(rig)
+        try rig.store.write { db in
+            try db.execute(
+                sql: """
+                    CREATE TRIGGER fail_owner BEFORE UPDATE OF is_self ON meeting_speaker
+                    BEGIN SELECT RAISE(ABORT, 'no'); END
+                    """)
+        }
+
+        let outcome = await rig.finalizer(diarizer: ScriptedDiarizer(script)).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+
+        #expect(outcome == .fallback(.failed))
+        #expect(try rig.store.speakers(meetingID: rig.meetingID) == speakers)
+        #expect(try rig.store.speakerNameStates(meetingID: rig.meetingID) == states)
+        #expect(try speakerLinks(rig) == segments)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .diarized)
+        #expect(try rig.store.diarizationModelID(of: rig.meetingID) == "diarization-test")
+    }
+
+    @Test func aFirstFinalizationThatCannotStoreItsPlanFallsBackToChannels() async throws {
+        let rig = try Rig()
+        try rig.store.write { db in
+            try db.execute(
+                sql: """
+                    CREATE TRIGGER fail_diarized BEFORE UPDATE OF speaker_mode ON meeting
+                    WHEN NEW.speaker_mode = 'diarized'
+                    BEGIN SELECT RAISE(ABORT, 'no'); END
+                    """)
+        }
+        let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 9_000)])])
+
+        let outcome = await rig.finalizer(diarizer: diarizer).run(meetingID: rig.meetingID, uuid: rig.uuid)
+
+        #expect(outcome == .fallback(.failed))
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+        #expect(try speakerLinks(rig).count == 2)
+    }
+
+    /// The speaker of every linked segment, by segment id.
+    private func speakerLinks(_ rig: Rig) throws -> [Int64: Int64] {
+        try rig.store.read { db in
+            let rows = try Row.fetchAll(
+                db, sql: "SELECT id, speaker_id FROM meeting_segment WHERE speaker_id IS NOT NULL")
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0["id"] as Int64, $0["speaker_id"] as Int64) })
+        }
+    }
+
     @Test func aTrackOverTheBudgetSkipsDiarizationAndFallsBackToChannels() async throws {
         let rig = try Rig()
         let diarizer = ScriptedDiarizer([])
