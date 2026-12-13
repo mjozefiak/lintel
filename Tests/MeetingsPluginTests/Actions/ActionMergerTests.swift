@@ -4,80 +4,203 @@ import Testing
 @testable import MeetingsPlugin
 
 /// The merger cases of the spike (§4.4–4.5) and the rules of spec "Detection guard" rule 7: one action per
-/// (kind, owner, normalised title), the latest phrase wins, and a later withdrawal removes it.
+/// (kind, owner, normalised title), the latest phrase wins, and a later withdrawal removes it. Everything merged here
+/// went through the guard on a synthetic meeting, so each mention has its line as evidence.
 @Suite struct ActionMergerTests {
     private func day(_ year: Int, _ month: Int, _ day: Int) -> ActionDay {
         ActionTestFixtures.day(year, month, day)
     }
 
-    private func guarded(
-        _ quote: String, speaker: String = "Marta", title: String, line: Int, kind: ActionKind = .mail,
-        date: ActionDay? = nil, assignee: String? = nil, to: [ActionPerson] = []
-    ) -> ActionGuard.Guarded {
-        ActionGuard.Guarded(
-            proposal: ActionGuard.Proposal(
-                kind: kind, quote: quote, speaker: speaker, title: title,
-                assignee: assignee.map { ActionPerson(name: $0) }, to: to, date: date, sourceIndex: line),
-            speaker: ActionSpeaker(name: speaker, role: .self), utterance: line)
+    /// Wednesday 2026-11-18; the user is Marta, and two other speakers are both called Ola.
+    private func guardOver(_ lines: [(String, String)]) -> ActionGuard {
+        let speakers = [
+            ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
+            ActionTestFixtures.speaker("tomek", "Tomek"), ActionTestFixtures.speaker("ola1", "Ola"),
+            ActionTestFixtures.speaker("ola2", "Ola"),
+        ]
+        return ActionGuard(
+            meeting: ActionGuard.Meeting(
+                date: day(2026, 11, 18), speakers: speakers,
+                utterances: lines.enumerated().map { index, line in
+                    ActionGuard.Utterance(
+                        id: index + 1, speakerID: line.0,
+                        speaker: speakers.first { $0.id == line.0 }?.label ?? "Mówca 9", text: line.1)
+                }))
     }
 
-    /// Spike §4.4: a promise taken back two minutes later is removed.
-    @Test func aWithdrawnPromiseIsRemoved() {
-        let promise = guarded(
-            "ankietę wyślę do wszystkich klientów w przyszłym tygodniu", title: "Ankieta", line: 10,
-            date: day(2026, 11, 27))
-        let withdrawal = ActionMerger.Withdrawal(kind: .mail, owner: "Marta", title: "Ankieta", sourceIndex: 14)
-        #expect(ActionMerger.merge([promise], withdrawing: [withdrawal]).isEmpty)
+    private func mail(
+        _ quote: String, title: String = "Ankieta", description: String = "", kind: ActionKind = .mail,
+        assignee: String? = nil, to: [String] = [], datePhrase: String? = nil, time: String? = nil,
+        timePhrase: String? = nil, condition: String? = nil, links: [String] = []
+    ) -> ActionGuard.Proposal {
+        ActionGuard.Proposal(
+            kind: kind, quote: quote, speaker: "Marta", title: title, description: description,
+            assignee: assignee.map { ActionPerson(name: $0) }, to: to.map { ActionPerson(name: $0) },
+            datePhrase: datePhrase, time: time, timePhrase: timePhrase, condition: condition, links: links)
     }
 
-    /// A withdrawal older than the latest promise does not remove it: the promise was made again afterwards.
-    @Test func anOlderWithdrawalDoesNotRemoveALaterPromise() {
-        let promise = guarded(
-            "wyślę ankietę w przyszłym tygodniu", title: "Ankieta", line: 10, date: day(2026, 11, 27))
-        let oldWithdrawal = ActionMerger.Withdrawal(kind: .mail, owner: "Marta", title: "Ankieta", sourceIndex: 4)
-        #expect(ActionMerger.merge([promise], withdrawing: [oldWithdrawal]).count == 1)
+    /// Spike §4.4: a promise taken back later is removed, and nothing from before it comes back.
+    @Test func aWithdrawnPromiseIsRemoved() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę klientom w piątek."), ("tomek", "Może dział obsługi?"),
+            ("marta", "Ankietę jednak wyśle dział obsługi, nie ja."), ("marta", "A jednak wyślę tę ankietę sama."),
+        ])
+        let first = checker.check([mail("Wyślę ankietę klientom", datePhrase: "w piątek")]).kept
+        #expect(first.first?.proposal.date == day(2026, 11, 20))
+        let withdrawal = try #require(
+            checker.withdrawal(kind: .mail, title: "ankieta", quote: "Ankietę jednak wyśle dział obsługi"))
+        #expect(ActionMerger.merge(first, withdrawing: [withdrawal]).isEmpty)
+
+        // Promised again afterwards: the new promise stands, without the day of the old one.
+        let again = first + checker.check([mail("A jednak wyślę tę ankietę sama")]).kept
+        let merged = ActionMerger.merge(again, withdrawing: [withdrawal])
+        #expect(merged.count == 1)
+        #expect(merged.first?.utterance == 4)
+        #expect(merged.first?.proposal.date == nil)
+        #expect(merged.first?.proposal.datePhrase == nil)
     }
 
-    /// Spike §4.5: the same promise with a later day keeps one card with the later day.
+    /// A withdrawal needs words the transcript has, of a speaker who is certain, about a named promise.
+    @Test func aWithdrawalNeedsItsEvidence() {
+        let checker = guardOver([("marta", "Wyślę ankietę."), ("marta", "Nie wyślę jej."), ("nikt", "Skreślam to.")])
+        #expect(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "jednak wyśle ją dział obsługi") == nil)
+        #expect(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Skreślam to") == nil)
+        #expect(checker.withdrawal(kind: .mail, title: " ", quote: "Nie wyślę jej") == nil)
+        #expect(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Nie wyślę jej")?.utterance == 2)
+    }
+
+    /// Only the owner's own withdrawal counts, and only one said after the promise, in the same line too.
+    @Test func aWithdrawalIsTheOwnersAndLater() throws {
+        let checker = guardOver([
+            ("marta", "Ankiety nie wyślę. No dobra, wyślę ankietę jutro."), ("tomek", "Ja tego nie wyślę."),
+            ("ola1", "Wyślę raport, a nie, jednak go nie wyślę."),
+        ])
+        let kept = checker.check([
+            mail("wyślę ankietę jutro"), mail("Wyślę raport", title: "Raport"),
+        ]).kept
+        let before = try #require(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Ankiety nie wyślę"))
+        let someoneElse = try #require(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Ja tego nie wyślę"))
+        let sameLine = try #require(checker.withdrawal(kind: .mail, title: "Raport", quote: "jednak go nie wyślę"))
+        let merged = ActionMerger.merge(kept, withdrawing: [before, someoneElse, sameLine])
+        #expect(merged.map(\.proposal.title) == ["Ankieta"])
+    }
+
+    /// Spike §4.5: the same promise with a later day keeps one card with the later day, phrase and quote.
     @Test func aLaterDayReplacesTheEarlierOne() {
-        let monday = guarded(
-            "dobra wyślę Beacie roadmapę w poniedziałek", title: "Roadmapa", line: 5, date: day(2026, 11, 23))
-        let tuesday = guarded(
-            "aha to wyślę jej roadmapę we wtorek jak wróci", title: "Roadmapa", line: 12, date: day(2026, 11, 24))
-        let merged = ActionMerger.merge([monday, tuesday])
+        let checker = guardOver([
+            ("marta", "Dobra, wyślę Tomkowi ankietę w poniedziałek."), ("tomek", "W poniedziałek mnie nie ma."),
+            ("marta", "Aha, to wyślę ją we wtorek."),
+        ])
+        // The model may list the later mention first.
+        let merged = ActionMerger.merge(
+            checker.check([
+                mail("to wyślę ją we wtorek", title: "ANKIETA!", datePhrase: "we wtorek"),
+                mail("wyślę Tomkowi ankietę w poniedziałek", to: ["Tomek"], datePhrase: "w poniedziałek"),
+            ]).kept)
         #expect(merged.count == 1)
         #expect(merged.first?.proposal.date == day(2026, 11, 24))
-        #expect(merged.first?.proposal.quote == "aha to wyślę jej roadmapę we wtorek jak wróci")
-        #expect(merged.first?.utterance == 12)
+        #expect(merged.first?.proposal.datePhrase == "we wtorek")
+        #expect(merged.first?.proposal.quote == "to wyślę ją we wtorek")
+        #expect(merged.first?.utterance == 3)
+        // What the later mention does not speak about stays.
+        #expect(merged.first?.proposal.to.map(\.name) == ["Tomek"])
     }
 
-    /// Spike §4.5: a reassignment keeps one ticket and the latest assignee.
+    /// What the guard refused in the latest mention is not filled in again from an older one.
+    @Test func aRefusedFieldStaysEmpty() throws {
+        let link = "https://firma.example/a"
+        let checker = guardOver([
+            ("marta", "Jeśli Tomek się zgodzi, wyślę ankietę Tomkowi w piątek o czternastej, jest na \(link)."),
+            ("marta", "Wyślę ankietę w przyszły wtorek o trzeciej albo o czwartej."),
+        ])
+        let older = mail(
+            "wyślę ankietę Tomkowi w piątek", description: "Ankieta dla Tomka", to: ["Tomek"], datePhrase: "w piątek",
+            timePhrase: "o czternastej", condition: "Jeśli Tomek się zgodzi", links: [link])
+        let newer = mail(
+            "Wyślę ankietę w przyszły wtorek", description: "Dla 300 osób", to: ["Zbigniew"],
+            datePhrase: "w przyszły wtorek", timePhrase: "o trzeciej albo o czwartej",
+            condition: "jeśli zarząd pozwoli",
+            links: ["https://tajne.example"])
+        let alone = try #require(ActionMerger.merge(checker.check([older]).kept).first).proposal
+        #expect(alone.date == day(2026, 11, 20))
+        #expect(alone.time == "14:00")
+        #expect(alone.condition == "Jeśli Tomek się zgodzi")
+        #expect(alone.links == [link])
+
+        let merged = try #require(ActionMerger.merge(checker.check([older, newer]).kept).first).proposal
+        #expect(merged.date == nil)
+        #expect(merged.datePhrase == "w przyszły wtorek")
+        #expect(merged.time == nil)
+        #expect(merged.to.isEmpty)
+        #expect(merged.condition == nil)
+        #expect(merged.links.isEmpty)
+        #expect(merged.description == "")
+
+        // A third mention that speaks about none of it does not reach past the refusal either.
+        let third = guardOver([
+            ("marta", "Wyślę ankietę w piątek."), ("marta", "Wyślę ankietę w przyszły wtorek."), ("marta", "Wyślę ją."),
+        ])
+        let last = ActionMerger.merge(
+            third.check([
+                mail("Wyślę ankietę w piątek", datePhrase: "w piątek"),
+                mail("Wyślę ankietę w przyszły wtorek", datePhrase: "w przyszły wtorek"), mail("Wyślę ją"),
+            ]).kept)
+        #expect(last.count == 1)
+        #expect(last.first?.proposal.date == nil)
+    }
+
+    /// Spike §4.5: a reassignment keeps one ticket and the latest person; saying nothing keeps the person; a name
+    /// nobody could place does not bring the old person back.
     @Test func aReassignmentKeepsTheLatestAssignee() {
-        let first = guarded(
-            "ticket na eksport dam Kubie", title: "Eksport", line: 4, kind: .task, assignee: "Kuba")
-        let second = guarded(
-            "ticket na eksport dam Uli", title: "Eksport", line: 9, kind: .task, assignee: "Ula")
-        let merged = ActionMerger.merge([first, second])
-        #expect(merged.count == 1)
-        #expect(merged.first?.proposal.assignee?.name == "Ula")
+        let checker = guardOver([
+            ("marta", "Ticket na eksport dam Tomkowi."), ("marta", "Ticket na eksport założę jutro."),
+            ("marta", "Ticket na eksport dam Kubie."),
+        ])
+        func assignee(_ proposals: [ActionGuard.Proposal]) -> [String?] {
+            ActionMerger.merge(checker.check(proposals).kept).map(\.proposal.assignee?.name)
+        }
+        let tomek = mail("Ticket na eksport dam Tomkowi", title: "Eksport", kind: .task, assignee: "Tomek")
+        let restated = mail("Ticket na eksport założę jutro", title: "Eksport", kind: .task)
+        let kuba = mail("Ticket na eksport dam Kubie", title: "Eksport", kind: .task, assignee: "Kuba")
+        #expect(assignee([tomek]) == ["Tomek"])
+        #expect(assignee([tomek, restated]) == ["Tomek"])
+        #expect(assignee([tomek, restated, kuba]) == ["Marta"])
     }
 
-    /// A later mention without a date keeps the deadline an earlier one named.
+    /// A later mention without a date keeps the deadline an earlier one named, with the phrase it came from.
     @Test func aLaterMentionKeepsAnEarlierDeadline() {
-        let dated = guarded(
-            "wyślę roadmapę do piątku", title: "Roadmapa", line: 5, date: day(2026, 11, 20))
-        let restated = guarded("wyślę roadmapę do biura", title: "Roadmapa", line: 12)
-        let merged = ActionMerger.merge([dated, restated])
+        let checker = guardOver([("marta", "Wyślę ankietę do piątku."), ("marta", "Wyślę ankietę do biura.")])
+        let merged = ActionMerger.merge(
+            checker.check([
+                mail("Wyślę ankietę do piątku", datePhrase: "do piątku"), mail("Wyślę ankietę do biura"),
+            ]).kept)
         #expect(merged.count == 1)
         #expect(merged.first?.proposal.date == day(2026, 11, 20))
-        #expect(merged.first?.utterance == 12)
+        #expect(merged.first?.proposal.datePhrase == "do piątku")
+        #expect(merged.first?.utterance == 2)
     }
 
-    /// Different titles, kinds or owners are different actions.
+    /// Different titles, kinds or owners are different actions, and an owner is a speaker, not a label.
     @Test func differentTasksStayApart() {
-        let first = guarded("wyślę roadmapę", title: "Roadmapa", line: 5)
-        let second = guarded("wyślę podsumowanie", title: "Podsumowanie", line: 9)
-        let third = guarded("wyślę roadmapę", speaker: "Ola", title: "Roadmapa", line: 12)
-        #expect(ActionMerger.merge([first, second, third]).count == 3)
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę."), ("marta", "Wyślę raport."), ("ola1", "Ja wyślę ankietę."),
+            ("ola2", "To ja wyślę ankietę."), ("nikt", "Albo ja wyślę ankietę."), ("nikt", "Dobrze, ja wyślę ankietę."),
+        ])
+        let kept = checker.check([
+            mail("Wyślę ankietę"), mail("Wyślę raport", title: "Raport"), mail("Ja wyślę ankietę"),
+            mail("To ja wyślę ankietę"), mail("Albo ja wyślę ankietę"), mail("Dobrze, ja wyślę ankietę"),
+        ]).kept
+        #expect(kept.count == 6)
+        #expect(ActionMerger.merge(kept).count == 6)
+    }
+
+    /// Two windows of the transcript propose the same quote: one card, also when the speaker is unsure or there is no
+    /// title; two promises without a title are not the same one.
+    @Test func theSameQuoteTwiceIsOneAction() {
+        let checker = guardOver([("nikt", "Albo ja wyślę ankietę."), ("marta", "Wyślę ankietę, a potem zadzwonię.")])
+        let unsure = mail("Albo ja wyślę ankietę")
+        #expect(ActionMerger.merge(checker.check([unsure, unsure]).kept).count == 1)
+        let untitled = [mail("Wyślę ankietę, a", title: ""), mail("potem zadzwonię", title: "")]
+        #expect(ActionMerger.merge(checker.check(untitled + untitled).kept).count == 2)
     }
 }

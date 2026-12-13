@@ -97,34 +97,56 @@ import Testing
         #expect(!result.findings[0].contains(.conditionUnquoted))
     }
 
-    private func guarded(
-        _ quote: String, speaker: String = "Marta", title: String, line: Int, kind: ActionKind = .mail,
-        date: ActionDay? = nil
-    ) -> ActionGuard.Guarded {
-        ActionGuard.Guarded(
-            proposal: ActionGuard.Proposal(
-                kind: kind, quote: quote, speaker: speaker, title: title, date: date, sourceIndex: line),
-            speaker: ActionSpeaker(name: speaker, role: .self), utterance: line)
+    /// pl11-long-roadmap, the lines of §4.4 and §4.5.
+    private var roadmap: ActionGuard.Meeting {
+        meeting(
+            day: day(2026, 11, 20), selfLabel: "Marek", others: ["Ula", "Kuba"],
+            utterances: [
+                ("Marek", "ankietę wyślę do wszystkich klientów w przyszłym tygodniu"),
+                ("Marek", "dobra wyślę Beacie roadmapę w poniedziałek"),
+                ("Marek", "okej to zakładam ticket na podniesienie limitu eksportu i daję go Kubie"),
+                ("Ula", "ankietę wysyła u nas dział obsługi"),
+                ("Marek", "to ankietę jednak wyśle dział obsługi nie ja skreślam to u siebie"),
+                ("Marek", "aha to wyślę jej roadmapę we wtorek jak wróci"),
+                ("Marek", "aha no to w takim razie ticket na eksport dam Uli"),
+            ])
     }
 
-    /// §4.4: a promise taken back later is removed.
-    @Test func aWithdrawnPromise() {
-        let promise = guarded("ankietę wyślę do wszystkich klientów w przyszłym tygodniu", title: "Ankieta", line: 8)
-        let withdrawal = ActionMerger.Withdrawal(kind: .mail, owner: "Marta", title: "Ankieta", sourceIndex: 12)
-        #expect(ActionMerger.merge([promise], withdrawing: [withdrawal]).isEmpty)
+    /// §4.4: a promise taken back later is removed, on the words that took it back.
+    @Test func aWithdrawnPromise() throws {
+        let guardInstance = ActionGuard(meeting: roadmap)
+        let promise = guardInstance.check([
+            ActionGuard.Proposal(
+                kind: .mail, quote: "ankietę wyślę do wszystkich klientów w przyszłym tygodniu", speaker: "Marek",
+                title: "Ankieta")
+        ]).kept
+        #expect(promise.count == 1)
+        let withdrawal = try #require(
+            guardInstance.withdrawal(
+                kind: .mail, title: "Ankieta", quote: "to ankietę jednak wyśle dział obsługi nie ja"))
+        #expect(ActionMerger.merge(promise, withdrawing: [withdrawal]).isEmpty)
     }
 
     /// §4.5: a detail changed later leaves one action with the later detail.
     @Test func aDetailChangedLater() {
-        let monday = guarded(
-            "dobra wyślę Beacie roadmapę w poniedziałek", title: "Roadmapa", line: 4,
-            date: day(2026, 11, 23))
-        let tuesday = guarded(
-            "aha to wyślę jej roadmapę we wtorek jak wróci", title: "Roadmapa", line: 9,
-            date: day(2026, 11, 24))
-        let merged = ActionMerger.merge([monday, tuesday])
-        #expect(merged.count == 1)
-        #expect(merged.first?.proposal.date == day(2026, 11, 24))
+        let kept = ActionGuard(meeting: roadmap).check([
+            ActionGuard.Proposal(
+                kind: .mail, quote: "dobra wyślę Beacie roadmapę w poniedziałek", speaker: "Marek", title: "Roadmapa",
+                datePhrase: "w poniedziałek"),
+            ActionGuard.Proposal(
+                kind: .task, quote: "zakładam ticket na podniesienie limitu eksportu i daję go Kubie", speaker: "Marek",
+                title: "Limit eksportu", assignee: ActionPerson(name: "Kuba")),
+            ActionGuard.Proposal(
+                kind: .mail, quote: "aha to wyślę jej roadmapę we wtorek", speaker: "Marek", title: "Roadmapa",
+                datePhrase: "we wtorek"),
+            ActionGuard.Proposal(
+                kind: .task, quote: "ticket na eksport dam Uli", speaker: "Marek", title: "Limit eksportu",
+                assignee: ActionPerson(name: "Ula")),
+        ]).kept
+        #expect(kept.count == 4)
+        let merged = ActionMerger.merge(kept)
+        #expect(merged.map(\.proposal.date) == [day(2026, 11, 24), nil])
+        #expect(merged.map(\.proposal.assignee?.name) == [nil, "Ula"])
     }
 
     /// §4.6: another speaker's own promise is their task, assigned to them.
