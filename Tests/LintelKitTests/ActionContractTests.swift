@@ -29,9 +29,14 @@ private struct ScriptedActions: ActionSource {
     func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { [] }
     func waitingCount() async -> Int { 0 }
     func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
-    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws {}
-    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
-    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws {}
+    @discardableResult
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem {
+        card(revision: "1")
+    }
+    @discardableResult
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem { card(revision: "1") }
+    @discardableResult
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem { card(revision: "1") }
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
     func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
         log.add("approve \(revision) from \(shownAccountID ?? "no account")")
@@ -62,36 +67,37 @@ private final class CardActions: ActionSource {
     let log: ActionLog
     let pluginID: PluginID = "meetings"
     let detectorName = "This Mac"
-    /// The revision the card is at now.
-    private let current = Mutex("1")
+    /// The revision the card is at now; every change of the card moves it on.
+    private let current = Mutex(1)
 
     init(log: ActionLog) { self.log = log }
 
     func actions(for note: NoteKey) async throws -> [ActionItem] {
-        [
-            ActionItem(
-                key: ActionKey(pluginID: "meetings", id: "1"), noteKey: note, kind: .mail,
-                connectorID: ConnectorID(rawValue: "google"), title: "Send the offer",
-                quote: ActionQuote(text: "I'll send the offer.", startMs: 1_000),
-                speaker: ActionSpeaker(name: "Ann", role: .self), fields: [], layout: .native(.mail),
-                viaLine: "Via Gmail", revision: current.withLock { $0 }, state: .ready,
-                createdAt: Date(timeIntervalSince1970: 0))
-        ]
+        [card(note: note, revision: String(current.withLock { $0 }))]
     }
     func inbox(after: ActionKey?, limit: Int) async throws -> [ActionItem] { [] }
     func waitingCount() async -> Int { 0 }
     func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
 
-    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws {
+    @discardableResult
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem {
         log.add("edit")
-        current.withLock { $0 = "2" }
+        return movedOn()
     }
-    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws {}
-    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws {}
+    @discardableResult
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem {
+        log.add("owner")
+        return movedOn()
+    }
+    @discardableResult
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem {
+        log.add("account")
+        return movedOn()
+    }
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice] { [] }
 
     func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
-        guard revision == current.withLock({ $0 }) else {
+        guard revision == String(current.withLock { $0 }) else {
             log.add("refused approve \(revision)")
             return .ready
         }
@@ -104,7 +110,7 @@ private final class CardActions: ActionSource {
     func openAsDraft(_ key: ActionKey) async throws {}
     func copyText(_ key: ActionKey) async throws {}
     func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
-        guard revision == current.withLock({ $0 }) else {
+        guard revision == String(current.withLock { $0 }) else {
             log.add("refused send \(revision)")
             return .ready
         }
@@ -117,6 +123,17 @@ private final class CardActions: ActionSource {
     func markSeen(_ note: NoteKey) async {}
     func detectionStatus(for note: NoteKey) -> ActionDetectionStatus { .none }
     func retryDetection(for note: NoteKey) async throws {}
+
+    /// The card as it is after a change: the revision moved on, so the window that made the change can click Send
+    /// with what it gets back.
+    private func movedOn() -> ActionItem {
+        card(
+            revision: String(
+                current.withLock {
+                    $0 += 1
+                    return $0
+                }))
+    }
 }
 
 /// What happened, in order, on both sides of the port.
@@ -124,6 +141,18 @@ private final class ActionLog: Sendable {
     private let entries = Mutex<[String]>([])
     func add(_ entry: String) { entries.withLock { $0.append(entry) } }
     var all: [String] { entries.withLock { $0 } }
+}
+
+/// The card the test sources hand out, with `revision` filled in.
+private func card(
+    note: NoteKey = NoteKey(pluginID: "meetings", id: "m1"), revision: String
+) -> ActionItem {
+    ActionItem(
+        key: ActionKey(pluginID: "meetings", id: "1"), noteKey: note, kind: .mail,
+        connectorID: ConnectorID(rawValue: "google"), title: "Send the offer",
+        quote: ActionQuote(text: "I'll send the offer.", startMs: 1_000),
+        speaker: ActionSpeaker(name: "Ann", role: .self), fields: [], layout: .native(.mail),
+        viaLine: "Via Gmail", revision: revision, state: .ready, createdAt: Date(timeIntervalSince1970: 0))
 }
 
 /// A connector with no checkpoint: it does not use the context.
@@ -346,6 +375,24 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: shown.revision) == .ready)
         #expect(try await source.sendToAutomation(key, webhook: "hook-1", revision: "2") == .running)
         #expect(log.all == ["edit", "refused send 1", "sent 2 to hook-1"])
+    }
+
+    /// The window that made a change gets the card back with its new revision, so it can click Send in the same
+    /// turn without reading the action again.
+    @Test func theWindowThatChangedTheCardApprovesWithWhatItGetsBack() async throws {
+        let log = ActionLog()
+        let source: any ActionSource = CardActions(log: log)
+        let key = ActionKey(pluginID: "meetings", id: "1")
+        let edited = try await source.edit(key, field: ActionFieldID(rawValue: "to"), value: .text("bob@example.com"))
+        #expect(edited.revision == "2")
+        let owned = try await source.chooseOwner(key, "ann")
+        #expect(owned.revision == "3")
+        let picked = try await source.chooseAccount(key, "google:ann@example.com")
+        #expect(picked.revision == "4")
+        #expect(
+            try await source.approve(key, revision: picked.revision, shownAccountID: "google:ann@example.com")
+                == .holding(until: Date(timeIntervalSince1970: 60)))
+        #expect(log.all == ["edit", "owner", "account", "approved 4"])
     }
 
     // MARK: Checkpoints

@@ -538,8 +538,9 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
     /// `ActionConnectors.preferredMailAccount()` and never waits for a choice.
     public var chosenAccountID: String?
     /// The revision of this card. Opaque; it changes whenever anything the card shows and sends changes: a field, the
-    /// owner answer, the chosen account, the connector or layout, the schema. The source derives it, so it need not
-    /// be stored. The approval methods take it, so a click names the card the user saw.
+    /// title, the names as shown (a speaker rename changes them), the owner answer, the chosen account, the connector
+    /// or layout, the schema, and what a webhook also gets (the quote, the meeting's title and date). The source
+    /// derives it, so it need not be stored. The approval methods take it, so a click names the card the user saw.
     public var revision: String
     public var state: ActionState
     public var isEdited: Bool
@@ -652,20 +653,28 @@ public protocol ActionSource: Sendable {
     /// One stream per call, finished on `deactivate()`.
     func changes() -> AsyncStream<Void>
 
-    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws
-    /// Answers "Who will do it?" with the id of an `ActionSpeaker.Candidate`. "No one" is `dismiss`.
-    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws
-    /// Picks the account the email is sent from (`ActionAccount.id`).
-    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws
+    /// Changes one field and answers the card as it is now, so the window that made the edit knows its new revision.
+    @discardableResult
+    func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem
+    /// Answers "Who will do it?" with the id of an `ActionSpeaker.Candidate`; "No one" is `dismiss`. Answers the card
+    /// as it is now, so the window that answered knows its new revision.
+    @discardableResult
+    func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem
+    /// Picks the account the email is sent from (`ActionAccount.id`). Answers the card as it is now, so the window
+    /// that picked it knows its new revision.
+    @discardableResult
+    func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem
     /// The entries of a picker that match `query`.
     func choices(_ key: ActionKey, field: ActionFieldID, query: String) async throws -> [ActionChoice]
 
     /// Checks the card and starts its hold, or runs it when it has none; returns the state it is in then. For a card
     /// with an empty required field or no answer to "Who will do it?" nothing starts and the answer is `needsYou`.
     ///
-    /// `revision` is the revision of the card the user clicked (`ActionItem.revision`). When the action has another
-    /// one by then (two windows can show the same action), nothing starts, nothing is held or sent, and the answer is
-    /// the state the action is in; the card redraws from `changes()`.
+    /// `revision` is the revision of the card the user clicked (`ActionItem.revision`), and a view approves with the
+    /// revision of the card it shows. When the action has another one by then (two windows can show the same
+    /// action), nothing starts, nothing is held or sent, and the answer is the state the action is in; the card
+    /// redraws from `changes()`. An action that is already holding, running, done or dismissed starts nothing, also
+    /// with the current revision.
     ///
     /// `shownAccountID` is the account the card showed at the click (`ActionAccount.id`), `nil` for a card that shows
     /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
