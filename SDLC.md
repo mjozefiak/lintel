@@ -105,14 +105,14 @@ The one hard rule of this process: **a PR carrying `needs-qa` or `needs-human-qa
 
 An agent may squash-merge a PR, also into `main`, without the `automerge` label when all three hold on the **same final head SHA**:
 
-1. **CI is green.** Every check on the head finished green, not only the required one, and the PR has no conflict.
+1. **CI is green.** Every check on the head finished green, not only the required one, and the PR has no conflict. A check that the workflow skips on purpose (for example signing in `release.yml` on a PR) counts as green; a pending, cancelled or failed one does not.
 2. **An independent review approves.** An agent that did not write the change reviewed it in a fresh context and its verdict is "merge" / APPROVED. "Merge after fixes" is not an approval. A `risk-high` PR also needs the second review by Codex (next section).
 3. **A QA agent approves.** A QA agent that did not write the change approves it in the PR's QA comment, with evidence and the line `QA head: <sha>`. The native QA rules stay: `docs/qa.md`, the running app, screenshots in light and dark mode, an unlocked screen. On a `skip-qa` PR the QA agent confirms in one line, which names the head SHA, that the lane is right and that nothing user-visible changed.
 
 Rules for this path:
 
-- **A push makes the approvals stale.** After a new commit all three must hold again on the new head. The exception for test-only commits and `main` merges in "The QA gate" stays.
-- **Hard stops, unchanged.** No agent merges a PR with `do-not-merge`, `blocked`, `qa-failed`, `changes-requested`, a live `in-progress` claim or `state:needs-decision`, or a PR on the human lane (`needs-human-qa`) without the owner's `qa-approved`.
+- **A push makes the approvals stale.** After a new commit, or a change of the PR's target branch, all three must hold again. The exception for test-only commits and `main` merges in "The QA gate" stays.
+- **Hard stops, unchanged.** No agent merges a PR with `do-not-merge`, `blocked`, `qa-failed`, `changes-requested`, a live `in-progress` claim of another run or `state:needs-decision`, or a PR on the human lane (`needs-human-qa`) without the owner's `qa-approved`. The stops that `om-auto-merge-buddy` already respects hold here too: an active `qa` label (a tester is on the PR), an open QA NO-GO from the owner, `automerge-prepare` (never merge this PR) and `automerge-blocked` (parked until a human clears it).
 - **Merge with a head guard:** `gh pr merge <number> --squash --match-head-commit <sha>`, with the SHA the three approvals name. Stacked PRs merge in stack order, base first.
 - **Worker agents on OpenCode Go and Codex never merge and never set `qa-approved`.**
 - Agents still never push a tag, publish a release, approve a deployment or touch secrets (`AGENTS.md`, "Installing and releasing").
@@ -124,10 +124,10 @@ A `risk-high` PR gets a second, read-only review by Codex, besides the independe
 
 - The Claude reviewer checks each Codex finding against the code and writes the result in the review. A confirmed blocker or major blocks the merge like the reviewer's own finding. The reviewer does not approve before this is done.
 - Codex never edits, labels or merges in this role.
-- Like the first review, it covers one head: a push makes it stale.
+- Like the first review, it covers one head: a push makes it stale, except under the exception for test-only commits and `main` merges in "The QA gate".
 - If Codex is unavailable, the PR waits, or the owner waives the second review on the PR.
 
-Run it in a worktree checked out at the PR's head, after `git fetch origin main`. The command is `agentHarness.models.codex-deep.commands.review` with the model and effort from the config filled in, and without `--output-schema`, which only the harness needs:
+Run it in a worktree checked out at the PR's head, after `git fetch origin main`. When the PR targets another branch (a stacked PR), use that branch instead of `main` in both places. The command is `agentHarness.models.codex-deep.commands.review` with the model and effort from the config filled in, and without `--output-schema`, which only the harness needs:
 
 ```bash
 echo "Review the changes of this branch: git diff origin/main...HEAD. Follow CODE_REVIEW.md, SDLC.md and BACKWARD_COMPATIBILITY.md. Do not change anything. List every finding with its severity (blocker, major, minor, nit), file and line, and the reason. End with the verdict: merge, or changes requested." |
