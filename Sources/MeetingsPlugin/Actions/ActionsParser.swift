@@ -9,21 +9,22 @@ import LintelKit
 /// - the answer is one JSON object `{"actions": [...]}`; anything else is the typed failure `.malformed`;
 /// - an action with a type or a target the prompt did not list is rejected, and so is one without its quote or
 ///   speaker (a detected card always has both, `ActionItem`);
-/// - every string is cut to its field's cap and every list to its count, so a model answer can never grow a card
-///   without bound; unknown keys are ignored and a wrong-typed value leaves its field empty;
+/// - every string is cut to its field's cap, every list and the actions themselves to their count, so a model answer
+///   can never grow a card without bound; unknown keys are ignored and a wrong-typed value leaves its field empty;
+/// - a day written with its weekday ("2026-11-27 Friday") is read as the day;
 /// - an arbitrarily large or deeply nested answer is refused before it is parsed, so it cannot spend memory or
 ///   overflow the stack.
 ///
 /// It never logs or keeps anything about the meeting beyond the values it returns.
 enum ActionsParser {
-    /// The caps of one answer. A field over its cap is cut at a word boundary (like the notes' guard); a list over
-    /// its cap keeps the first entries. The actions have no count cap (spec, edge cases: more than 20 are listed and
-    /// the list scrolls): `maxAnswerLength` bounds them.
+    /// The caps of one answer (spec, step 1.4). A field over its cap is cut at a word boundary (like the notes'
+    /// guard); a list over its cap keeps the first entries; past `maxActions` the actions are counted, not read.
     struct Limits: Equatable, Sendable {
         /// Bytes of the answer read at all.
         var maxAnswerLength = 200_000
         /// Brackets and braces nested deeper than this are refused; the format needs at most four levels.
         var maxDepth = 32
+        var maxActions = 40
         var maxQuoteLength = 500
         var maxTitleLength = 200
         var maxTextLength = 2_000
@@ -32,7 +33,7 @@ enum ActionsParser {
         var maxPhraseLength = 200
         var maxConditionLength = 300
         var maxDurationMinutes = 24 * 60
-        var maxTaskNumber = 100_000
+        var maxTaskNumber = ActionsPrompt.maxTasks
 
         init() {}
     }
@@ -67,6 +68,8 @@ enum ActionsParser {
         var proposals: [Proposal]
         /// Actions the format refused: unknown type or target, wrong shape, no quote or no speaker.
         var rejected = 0
+        /// Actions not read because `Limits.maxActions` proposals were already kept.
+        var cut = 0
     }
 
     /// A closed set: the answer is unusable, not partly readable.
@@ -85,7 +88,11 @@ enum ActionsParser {
 
         let allowed = ActionsPrompt.allowedTargets(targets)
         var parsed = Parsed(proposals: [])
-        for value in actions {
+        for (index, value) in actions.enumerated() {
+            guard parsed.proposals.count < limits.maxActions else {
+                parsed.cut = actions.count - index
+                break
+            }
             if let proposal = proposal(from: value, allowed: allowed, limits: limits) {
                 parsed.proposals.append(proposal)
             } else {
@@ -122,16 +129,16 @@ enum ActionsParser {
         switch kind {
         case .mail:
             proposal.to = names(object["to"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
-            proposal.due = nonEmpty(object["due"], limit: limits.maxPhraseLength)
+            proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .event:
             proposal.participants = names(
                 object["participants"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
-            proposal.date = nonEmpty(object["date"], limit: limits.maxPhraseLength)
+            proposal.date = day(object["date"], limit: limits.maxPhraseLength)
             proposal.time = nonEmpty(object["time"], limit: limits.maxPhraseLength)
             proposal.durationMinutes = number(object["duration_min"], in: 1...limits.maxDurationMinutes)
         case .task:
             proposal.assignee = nonEmpty(object["assignee"], limit: limits.maxNameLength)
-            proposal.due = nonEmpty(object["due"], limit: limits.maxPhraseLength)
+            proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .message:
             proposal.to = names(object["to"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
         default:
@@ -161,6 +168,35 @@ enum ActionsParser {
         let folded = MarkdownText.strippingBidiAndControls(text).split(whereSeparator: \.isWhitespace)
         let cleaned = NotesText.truncated(folded.joined(separator: " "), limit: limit)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// The weekdays a model may write after a day, Sunday first as `Calendar` counts them.
+    private static let weekdayNames: [Set<String>] = [
+        ["sunday", "sun", "niedziela", "niedz", "ndz", "nd"],
+        ["monday", "mon", "poniedziałek", "pon", "pn"],
+        ["tuesday", "tue", "tues", "wtorek", "wt"],
+        ["wednesday", "wed", "środa", "śr"],
+        ["thursday", "thu", "thur", "thurs", "czwartek", "czw"],
+        ["friday", "fri", "piątek", "pt"],
+        ["saturday", "sat", "sobota", "sob"],
+    ]
+
+    /// A day as the model wrote it, without a weekday that agrees with it: "2026-11-27 (piątek)" is "2026-11-27".
+    /// Everything else stays as written, a weekday that contradicts its day too: which of the two is wrong is not
+    /// guessed, and the parser judges no other date (step 1.3 computes the day from the phrase).
+    private static func day(_ value: ActionsValue?, limit: Int) -> String? {
+        guard let text = nonEmpty(value, limit: limit) else { return nil }
+        let pattern = /(([0-9]{4})-([0-9]{2})-([0-9]{2}))(?:,? *\( *(\p{L}+)\.? *\)|,? +(\p{L}+)\.?)/
+        guard let match = text.wholeMatch(of: pattern), let name = match.5 ?? match.6,
+            let year = Int(match.2), let month = Int(match.3), let dayOfMonth = Int(match.4)
+        else { return text }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let components = DateComponents(calendar: calendar, year: year, month: month, day: dayOfMonth)
+        guard components.isValidDate, let date = calendar.date(from: components),
+            weekdayNames[calendar.component(.weekday, from: date) - 1].contains(name.lowercased())
+        else { return text }
+        return String(match.1)
     }
 
     /// The entries of a list of names: non-strings and empty entries are left out, and the first `limit` remain.

@@ -87,10 +87,10 @@ import Testing
         #expect(ActionsPrompt.system.contains("Use only an id and a type from the same line"))
     }
 
-    @Test func everyTasksLineIsListed() {
-        let block = ActionsPrompt.tasksBlock((1...600).map { "Zadanie numer \($0)." })
-        #expect(block.contains("\n21. Zadanie numer 21.\n"))
-        #expect(block.contains("600. Zadanie numer 600."))
+    @Test func theFirstTwentyTasksLinesAreListed() {
+        let block = ActionsPrompt.tasksBlock((1...21).map { "Zadanie numer \($0)." })
+        #expect(block.hasSuffix("\n20. Zadanie numer 20.\n</tasks>"))
+        #expect(!block.contains("Zadanie numer 21."))
     }
 
     @Test func theTargetListNeverCarriesABareHostOrAShortToken() {
@@ -175,6 +175,45 @@ import Testing
         // A task target the list drops (its id is not one) is not a tracker.
         let dropped = [ActionsFixtures.native("acme.atlassian.net", "Jira", .task)].map(\.promptTarget)
         #expect(ActionsPrompt.messages(ActionsFixtures.meeting(targets: dropped))[0].content == without)
+    }
+
+    /// Owner's decision: a tracker is a task tracker, never a CRM that also takes tasks.
+    @Test(arguments: ["jira", "jira.dc"])
+    func aTaskTrackerTakesAnotherSpeakersTicket(id: String) {
+        let text = system(targets: [ActionsFixtures.native(id, "Jira", .task)])
+        #expect(text.contains("list it as their task"))
+        #expect(text.contains("\"target\" is \"\(id)\" and no other app"))
+    }
+
+    @Test(arguments: ["hubspot", "salesforce"])
+    func aCRMThatTakesTasksIsNotATracker(id: String) {
+        let targets = [ActionsFixtures.native(id, "CRM", .task)]
+        #expect(system(targets: targets) == ActionsPrompt.system)
+        #expect(ActionsPrompt.allowedTargets(targets.map(\.promptTarget)) == [ConnectorID(rawValue: id): [.task]])
+    }
+
+    @Test func theTicketGoesOnlyToTheTrackersOfTheList() {
+        let text = system(targets: [
+            ActionsFixtures.native("hubspot", "HubSpot", .task),
+            ActionsFixtures.native("jira", "Jira", .task),
+            ActionsFixtures.native("jira.dc", "Jira Data Center", .task),
+            ActionsFixtures.native("salesforce", "Salesforce", .task),
+        ])
+        #expect(text.contains("\"target\" is \"jira\" or \"jira.dc\" and no other app"))
+    }
+
+    /// The catalogue's trackers have no target line before step 5.6, so the list itself is asked.
+    @Test func theCatalogueTrackersAreListedAndOtherAppsAreNot() {
+        for id in ["jira", "jira.dc", "mcp.linear", "mcp.asana"] {
+            #expect(ActionsPrompt.isTracker(ConnectorID(rawValue: id)), "\(id)")
+        }
+        for id in ["hubspot", "salesforce", "slack", "google", "microsoft", "mcp.zapier", "mcp.make"] {
+            #expect(!ActionsPrompt.isTracker(ConnectorID(rawValue: id)), "\(id)")
+        }
+    }
+
+    private func system(targets: [ActionTarget]) -> String {
+        ActionsPrompt.messages(ActionsFixtures.meeting(targets: targets.map(\.promptTarget)))[0].content
     }
 
     private func system(tracker: Bool) -> String {

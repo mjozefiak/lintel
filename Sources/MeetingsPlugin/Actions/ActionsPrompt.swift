@@ -30,6 +30,8 @@ enum ActionsPrompt {
     static let maxTargetLineLength = 80
     static let maxSpeakerLabelLength = 100
     static let maxTaskLineLength = 500
+    /// The Tasks lines listed (spec, step 1.4). A later line cannot be linked to an action.
+    static let maxTasks = 20
     static let calendarDays = 21
 
     /// One target as the prompt shows it: the connector's id, the app's name in Lintel's own list and the native
@@ -60,9 +62,8 @@ enum ActionsPrompt {
     // MARK: Messages
 
     static func messages(_ meeting: Meeting) -> [ChatMessage] {
-        let tracksTasks = targetList(meeting.targets).contains { $0.kinds.contains(.task) }
         return [
-            ChatMessage(role: "system", content: systemText(tracksTasks: tracksTasks)),
+            ChatMessage(role: "system", content: systemText(trackers: trackers(meeting.targets))),
             ChatMessage(role: "user", content: userText(meeting)),
         ]
     }
@@ -90,6 +91,20 @@ enum ActionsPrompt {
                 connectorID: id, appName: names[id] ?? safeAppName("", fallback: id.rawValue),
                 kinds: offeredKinds.filter { kinds[id]?.contains($0) == true })
         }
+    }
+
+    /// The apps that are task trackers (owner's decision). A CRM takes tasks too and is not one, and neither a
+    /// target nor its kinds tell the two apart, so a new tracker is added here.
+    private static let trackerIDs: Set<ConnectorID> = Set(
+        ["jira", "jira.dc", "mcp.linear", "mcp.asana"].map { ConnectorID(rawValue: $0) })
+
+    static func isTracker(_ id: ConnectorID) -> Bool {
+        trackerIDs.contains(id)
+    }
+
+    /// The listed targets that are task trackers and take a task, in the order of their lines.
+    static func trackers(_ targets: [ActionPromptTarget]) -> [ConnectorID] {
+        targetList(targets).filter { isTracker($0.connectorID) && $0.kinds.contains(.task) }.map(\.connectorID)
     }
 
     /// What `ActionsParser` accepts: each listed connector and the kinds its line showed.
@@ -134,9 +149,10 @@ enum ActionsPrompt {
         ).replacing("\"", with: "'")
     }
 
-    /// The `<tasks>` block: `1. Send the offer.` lines, all of them; the number is the index the model puts in `task`.
+    /// The `<tasks>` block: `1. Send the offer.` lines, the first `maxTasks`; the number is the index the model puts
+    /// in `task`.
     static func tasksBlock(_ tasks: [String]) -> String {
-        let lines = tasks.enumerated().compactMap { index, task -> String? in
+        let lines = tasks.prefix(maxTasks).enumerated().compactMap { index, task -> String? in
             let text = dataLine(task, limit: maxTaskLineLength)
             return text.isEmpty ? nil : "\(index + 1). \(text)"
         }
@@ -241,12 +257,15 @@ enum ActionsPrompt {
 
     // MARK: System
 
-    /// The system text when no listed target takes a task.
-    static let system = systemText(tracksTasks: false)
+    /// The system text when no task tracker is listed.
+    static let system = systemText(trackers: [])
 
-    /// `tracksTasks`: a listed target takes a task. Only then is another speaker's own promise of a ticket proposed,
-    /// as that person's task (spec, edge cases); the guard of step 1.3 sets the role `other` and the assignee.
-    static func systemText(tracksTasks: Bool) -> String {
+    /// `trackers`: the listed task trackers. Only with one is another speaker's own promise of a ticket proposed,
+    /// as that person's task in a tracker (spec, edge cases); the guard of step 1.3 sets the role `other` and the
+    /// assignee.
+    static func systemText(trackers: [ConnectorID]) -> String {
+        let tracksTasks = !trackers.isEmpty
+        let trackerChoice = trackers.map { "\"\($0.rawValue)\"" }.joined(separator: " or ")
         let others =
             tracksTasks
             ? "What OTHER people say THEY will do is never the user's action, even when they will send an e-mail "
@@ -256,9 +275,9 @@ enum ActionsPrompt {
         let exception = """
 
 
-            One exception to rules 1 and 3, because a target takes tasks: when another person promises a ticket or a \
-            task of their own ("I'll file a ticket", "Założę ticket") and rule 2 still holds, list it as their task: \
-            "type" is "task", "target" is a target that offers "task", "quote" and "speaker" are that person's line \
+            One exception to rules 1 and 3, because a task tracker is listed: when another person promises a ticket or \
+            a task of their own ("I'll file a ticket", "Założę ticket") and rule 2 still holds, list it as their task: \
+            "type" is "task", "target" is \(trackerChoice) and no other app, "quote" and "speaker" are that person's line \
             and label, and "assignee" is that same label. Their promise to send something, to write to somebody or \
             to arrange a meeting is still never an action. Check the other people's lines for such promises too.
             """

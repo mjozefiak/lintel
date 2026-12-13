@@ -109,7 +109,7 @@ import Testing
                "title": "\(long)", "text": "\(long)", "participants": [\(names)],
                "date": "\(long)", "time": "\(long)", "duration_min": 99999,
                "date_phrase": "\(long)", "time_phrase": "\(long)", "people_phrase": "\(long)",
-               "condition": "\(long)", "task": 100001}
+               "condition": "\(long)", "task": 21}
             ]}
             """
         let limits = ActionsParser.Limits()
@@ -131,17 +131,66 @@ import Testing
         #expect(proposal.participants.first == "Osoba 1")
     }
 
-    /// Only the bytes of the answer bound the actions: every one that fits is read.
-    @Test func everyValidActionUpToTheByteCapIsKept() throws {
-        let body = #"{"type":"mail","target":"google","quote":"q","speaker":"J"}"#
-        let limit = ActionsParser.Limits().maxAnswerLength
-        let count = (limit - #"{"actions":[]}"#.utf8.count) / (body.utf8.count + 1)
-        #expect(count > 3_000)
-        let answer = "{\"actions\":[" + Array(repeating: body, count: count).joined(separator: ",") + "]}"
-        #expect(answer.utf8.count > limit - 100 && answer.utf8.count <= limit)
+    /// The owner's numbers (spec, step 1.4).
+    @Test func theCapsAreTheOwnersNumbers() {
+        let limits = ActionsParser.Limits()
+        #expect(limits.maxQuoteLength == 500)
+        #expect(limits.maxTitleLength == 200)
+        #expect(limits.maxTextLength == 2_000)
+        #expect(limits.maxActions == 40)
+        #expect(limits.maxTaskNumber == 20)
+        #expect(ActionsPrompt.maxTasks == 20)
+    }
+
+    @Test func theActionsPastTheFortiethAreCountedAndNotRead() throws {
+        let good = action(type: "mail", target: "google", quote: "q")
+        let bad = action(type: "record", target: "hubspot", quote: "q")
+        let answer = "{\"actions\": [\(([bad] + Array(repeating: good, count: 43)).joined(separator: ","))]}"
         let parsed = try parse(answer)
-        #expect(parsed.proposals.count == count)
-        #expect(parsed.rejected == 0)
+        #expect(parsed.proposals.count == 40)
+        #expect(parsed.rejected == 1)
+        #expect(parsed.cut == 3)
+        let full = "{\"actions\": [\(Array(repeating: good, count: 40).joined(separator: ","))]}"
+        #expect(try parse(full).cut == 0)
+    }
+
+    @Test(arguments: [
+        ("2026-11-27 Friday", "2026-11-27"), ("2026-11-27 friday", "2026-11-27"),
+        ("2026-11-27 Fri", "2026-11-27"), ("2026-11-27 Fri.", "2026-11-27"),
+        ("2026-11-27, Friday", "2026-11-27"), ("2026-11-27 (Friday)", "2026-11-27"),
+        ("2026-11-27(Fri)", "2026-11-27"), ("2026-11-27 (piątek)", "2026-11-27"),
+        ("2026-11-27 Piątek", "2026-11-27"), ("2026-11-27 (pt.)", "2026-11-27"),
+        ("2026-11-23 poniedziałek", "2026-11-23"), ("2026-11-23 pon.", "2026-11-23"),
+        ("2026-11-24 wt", "2026-11-24"), ("2026-11-24 Tues", "2026-11-24"),
+        ("2026-11-25 (środa)", "2026-11-25"), ("2026-11-25 śr.", "2026-11-25"),
+        ("2026-11-26 czw.", "2026-11-26"), ("2026-11-26 Thu", "2026-11-26"),
+        ("2026-11-28 sobota", "2026-11-28"), ("2026-11-29 niedz.", "2026-11-29"),
+        ("2026-11-29 Sunday", "2026-11-29"),
+    ])
+    func aWeekdayThatAgreesWithTheDayIsCutOff(written: String, day: String) throws {
+        #expect(try days(written) == [day, day, day])
+    }
+
+    /// Nothing is guessed: these stay as the model wrote them, like any other date the parser does not judge.
+    @Test(arguments: [
+        "2026-11-27 Monday", "2026-11-27 (czwartek)", "2026-02-30 Monday", "2026-13-01 Friday",
+        "2026-11-27 morning", "2026-11-27 (Friday", "2026-11-27Friday", "2026-11-27 next Friday",
+        "Friday 2026-11-27", "piątek",
+    ])
+    func anyOtherDayStaysAsWritten(written: String) throws {
+        #expect(try days(written) == [written, written, written])
+    }
+
+    /// The `date` of an event and the `due` of a mail and of a task.
+    private func days(_ written: String) throws -> [String] {
+        let answer = """
+            {"actions": [
+              {"type": "event", "target": "google", "quote": "q", "speaker": "Ja", "date": "\(written)"},
+              {"type": "mail", "target": "google", "quote": "q", "speaker": "Ja", "due": "\(written)"},
+              {"type": "task", "target": "jira", "quote": "q", "speaker": "Ja", "due": "\(written)"}
+            ]}
+            """
+        return try parse(answer).proposals.compactMap { $0.date ?? $0.due }
     }
 
     @Test func aRejectedActionDoesNotStopTheOnesAfterIt() throws {
@@ -170,10 +219,10 @@ import Testing
         }
         #expect(try read("1440.0000000000001").durationMinutes == nil)
         #expect(try read("1439.9999999999999999").durationMinutes == nil)
-        for (literal, value) in [("1", 1), ("60.0", 60), ("6e1", 60), ("1e2", 100), ("1440", 1_440)] {
+        for (literal, value) in [("1", 1), ("20.0", 20), ("2e1", 20), ("21", 21), ("1e2", 100), ("1440", 1_440)] {
             let proposal = try read(literal)
             #expect(proposal.durationMinutes == value, "\(literal)")
-            #expect(proposal.task == value, "\(literal)")
+            #expect(proposal.task == (value <= 20 ? value : nil), "\(literal)")
         }
     }
 
