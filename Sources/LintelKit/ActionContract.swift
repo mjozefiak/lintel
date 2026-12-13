@@ -661,8 +661,9 @@ public protocol ActionSource: Sendable {
     func openAsDraft(_ key: ActionKey) async throws
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
-    /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks and holds like
-    /// `approve`.
+    /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks like `approve`
+    /// and holds as the connectors host answers for an automation (`ActionConnectors.hold(for:automation:)`). The
+    /// payload carries no account.
     func sendToAutomation(_ key: ActionKey, webhook: String) async throws -> ActionState
     /// Makes the manual "Save to <CRM>…" card of a meeting, with the notes' summary as an editable field.
     func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem
@@ -1004,9 +1005,11 @@ public protocol ActionConnectors: Sendable {
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec]
     /// The entries of a picker that match the request's query.
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice]
-    /// How long this draft waits, with Undo, before it is run; `nil` for no hold. The lengths belong to the connector
-    /// (`HoldPolicy` in the spec): a source asks here, and a plugin never keeps its own table of them.
-    func hold(for draft: ActionDraft) async -> Duration?
+    /// How long this draft waits, with Undo, before it is sent; `nil` for no hold. `automation` is the id of the
+    /// webhook the card goes to (`ActionAutomation.id`), `nil` for the card's own app. A send to an automation holds
+    /// 10 s (spec I21, I24), whatever the card's own app holds. The lengths belong to the connector (`HoldPolicy` in the
+    /// spec): a source asks here, and a plugin never keeps its own table of them.
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration?
     /// Sends what the user approved. A connector that changes something in the app before it runs the action awaits
     /// `context.reached` between the two.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution
@@ -1044,7 +1047,7 @@ public struct NoConnectors: ActionConnectors {
         throw .notConnected
     }
     /// It runs nothing, so nothing waits.
-    public func hold(for draft: ActionDraft) async -> Duration? { nil }
+    public func hold(for draft: ActionDraft, automation: String?) async -> Duration? { nil }
     public func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         .failed(.notConnected)
     }

@@ -67,7 +67,10 @@ private struct PlainConnectors: ActionConnectors {
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         request.picked.values.sorted { $0.id < $1.id }
     }
-    func hold(for draft: ActionDraft) async -> Duration? { .seconds(10) }
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
+        log.add("hold for \(automation ?? "the card's app")")
+        return automation == nil ? .seconds(6) : .seconds(10)
+    }
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("plain run")
         return .failed(.rejected)
@@ -104,7 +107,9 @@ private struct EnablingConnectors: ActionConnectors {
     func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         try await plain.choices(request)
     }
-    func hold(for draft: ActionDraft) async -> Duration? { await plain.hold(for: draft) }
+    func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
+        await plain.hold(for: draft, automation: automation)
+    }
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary { await plain.status(of: connector) }
     func changes() -> AsyncStream<Void> { plain.changes() }
     func openDraft(_ draft: ActionDraft) async -> ActionExecution { await plain.openDraft(draft) }
@@ -192,7 +197,16 @@ private struct EnablingConnectors: ActionConnectors {
     /// It runs nothing, so nothing waits.
     @Test func noConnectorsHoldsNothing() async {
         let connectors: any ActionConnectors = NoConnectors()
-        #expect(await connectors.hold(for: Self.suggestion) == nil)
+        #expect(await connectors.hold(for: Self.suggestion, automation: nil) == nil)
+        #expect(await connectors.hold(for: Self.suggestion, automation: "hook") == nil)
+    }
+
+    @Test func aHoldIsAskedForTheAutomationTheCardGoesTo() async {
+        let log = ActionLog()
+        let connectors: any ActionConnectors = PlainConnectors(log: log)
+        #expect(await connectors.hold(for: Self.suggestion, automation: nil) == .seconds(6))
+        #expect(await connectors.hold(for: Self.suggestion, automation: "hook-1") == .seconds(10))
+        #expect(log.all == ["hold for the card's app", "hold for hook-1"])
     }
 
     // MARK: Pickers
