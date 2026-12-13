@@ -965,21 +965,45 @@ public enum ActionSuggestionPreparation: Sendable, Equatable {
     case drop(DropReason)
 }
 
+/// What a picker asks a connector for. It is asked before any click, so besides what the user types into the picker it
+/// carries only what was picked in other pickers of the card.
+public struct ActionChoiceRequest: Sendable, Equatable {
+    public var connectorID: ConnectorID
+    public var kind: ActionKind
+    /// The field whose picker asks.
+    public var field: ActionFieldID
+    /// What the user typed into the picker; it can be a person's name.
+    public var query: String
+    /// The entries already picked in the card's other `choice` fields, by field, for a list that depends on one (the
+    /// components of the picked project); a `choices` field, with several picks, is not in it. Picked entries only,
+    /// never a text, date, person or quote. A picked entry can itself name a person (an assignee).
+    public var picked: [ActionFieldID: ActionChoice]
+
+    public init(
+        connectorID: ConnectorID, kind: ActionKind, field: ActionFieldID, query: String,
+        picked: [ActionFieldID: ActionChoice] = [:]
+    ) {
+        self.connectorID = connectorID
+        self.kind = kind
+        self.field = field
+        self.query = query
+        self.picked = picked
+    }
+}
+
 /// The connected apps, implemented by the shell. Plugins hand over a typed draft and get a typed result: no token,
 /// address of a server or network code ever reaches them.
 ///
 /// `execute` and `sendToAutomation` are called only after the user's click, when the hold has ended. `choices` sends its
-/// query, which can be a person's name, and `openDraft` hands the card to the mail app; every other method sends no
-/// content of a meeting.
+/// query, which can be a person's name, and the entries picked in the card's other pickers; `openDraft` hands the card
+/// to the mail app; every other method sends no content of a meeting.
 public protocol ActionConnectors: Sendable {
     /// What detection may propose: connected apps only, never a webhook.
     func targets() async -> [ActionTarget]
     /// The fields of a native card, in its order; empty for a kind the connector does not have.
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec]
-    /// The entries of a picker that match `query`.
-    func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice]
+    /// The entries of a picker that match the request's query.
+    func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice]
     /// How long this draft waits, with Undo, before it is run; `nil` for no hold. The lengths belong to the connector
     /// (`HoldPolicy` in the spec): a source asks here, and a plugin never keeps its own table of them.
     func hold(for draft: ActionDraft) async -> Duration?
@@ -1016,9 +1040,7 @@ public struct NoConnectors: ActionConnectors {
 
     public func targets() async -> [ActionTarget] { [] }
     public func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
-    public func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice] {
+    public func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
         throw .notConnected
     }
     /// It runs nothing, so nothing waits.

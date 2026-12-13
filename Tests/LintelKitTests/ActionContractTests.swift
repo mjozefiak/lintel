@@ -64,9 +64,9 @@ private struct PlainConnectors: ActionConnectors {
 
     func targets() async -> [ActionTarget] { [] }
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
-    func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice] { [] }
+    func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
+        request.picked.values.sorted { $0.id < $1.id }
+    }
     func hold(for draft: ActionDraft) async -> Duration? { .seconds(10) }
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         log.add("plain run")
@@ -101,9 +101,9 @@ private struct EnablingConnectors: ActionConnectors {
 
     func targets() async -> [ActionTarget] { await plain.targets() }
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }
-    func choices(
-        connector: ConnectorID, field: ActionFieldID, query: String
-    ) async throws(ActionFailure) -> [ActionChoice] { [] }
+    func choices(_ request: ActionChoiceRequest) async throws(ActionFailure) -> [ActionChoice] {
+        try await plain.choices(request)
+    }
     func hold(for draft: ActionDraft) async -> Duration? { await plain.hold(for: draft) }
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary { await plain.status(of: connector) }
     func changes() -> AsyncStream<Void> { plain.changes() }
@@ -181,9 +181,9 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(await connectors.preferredMailAccount() == nil)
         #expect(await connectors.fieldSpecs(kind: .mail, connector: google).isEmpty)
         #expect(await connectors.status(of: google) == ConnectionStatusSummary(state: .notConnected))
-        await #expect(throws: ActionFailure.notConnected) {
-            try await connectors.choices(connector: google, field: ActionFieldID(rawValue: "to"), query: "a")
-        }
+        let request = ActionChoiceRequest(
+            connectorID: google, kind: .mail, field: ActionFieldID(rawValue: "to"), query: "a")
+        await #expect(throws: ActionFailure.notConnected) { try await connectors.choices(request) }
         var changes = 0
         for await _ in connectors.changes() { changes += 1 }
         #expect(changes == 0)
@@ -193,6 +193,32 @@ private struct EnablingConnectors: ActionConnectors {
     @Test func noConnectorsHoldsNothing() async {
         let connectors: any ActionConnectors = NoConnectors()
         #expect(await connectors.hold(for: Self.suggestion) == nil)
+    }
+
+    // MARK: Pickers
+
+    @Test func aChoiceRequestKeepsWhatWasPickedOnTheCard() async throws {
+        let project = ActionChoice(id: "10001", title: "Sales", value: .number(10001))
+        let type = ActionChoice(id: "task", title: "Task")
+        let request = ActionChoiceRequest(
+            connectorID: ConnectorID(rawValue: "jira"), kind: .task, field: ActionFieldID(rawValue: "component"),
+            query: "bill",
+            picked: [ActionFieldID(rawValue: "project"): project, ActionFieldID(rawValue: "type"): type])
+        #expect(request.connectorID.rawValue == "jira")
+        #expect(request.kind == .task)
+        #expect(request.field.rawValue == "component")
+        #expect(request.query == "bill")
+        #expect(
+            request.picked == [ActionFieldID(rawValue: "project"): project, ActionFieldID(rawValue: "type"): type])
+        let connectors: any ActionConnectors = PlainConnectors(log: ActionLog())
+        #expect(try await connectors.choices(request) == [project, type])
+    }
+
+    @Test func aChoiceRequestStartsWithNothingPicked() {
+        let request = ActionChoiceRequest(
+            connectorID: ConnectorID(rawValue: "jira"), kind: .task, field: ActionFieldID(rawValue: "project"),
+            query: "")
+        #expect(request.picked.isEmpty)
     }
 
     // MARK: Approval
