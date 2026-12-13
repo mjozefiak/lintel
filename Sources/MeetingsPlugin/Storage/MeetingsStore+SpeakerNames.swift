@@ -314,9 +314,9 @@ extension MeetingsStore {
             try db.execute(
                 sql: "UPDATE meeting_name_evidence SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
                 arguments: [targetID, meetingID, sourceID])
-            // The actions too, or deleting the source below would leave them without a speaker. On a database a
-            // newer Lintel migrated no action row is written; deleting the source still detaches them through the
-            // foreign key.
+            // The actions too, or deleting the source below would leave them without a speaker. On a newer schema
+            // the app never updates or inserts action rows itself; deleting the source still clears their speaker
+            // reference through the foreign key.
             if try Self.actionsAreWritable(in: db) {
                 try db.execute(
                     sql: "UPDATE meeting_action SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",

@@ -255,10 +255,11 @@ import Testing
         try store.setTitle(meeting, title: "Still writable")
     }
 
-    /// The documented exception, checked on every path that would move an action: on a newer schema the library
-    /// still trashes, restores and merges, but no action row is updated (a trash does not cancel a hold, a merge
-    /// does not move an action) and nothing throws. A permanent delete still takes the row along.
-    @Test func aNewerSchemaLeavesEveryActionAloneUntilTheMeetingIsDeleted() throws {
+    /// The rule for a newer schema: the app never updates or inserts action rows itself; the foreign keys may still
+    /// delete rows with a permanently deleted meeting and clear a speaker or segment reference when that speaker or
+    /// segment is deleted. Checked on every path that would move an action: the trash, the restore, the speaker
+    /// merge, a second diarization and the permanent delete.
+    @Test func onANewerSchemaTheAppNeverWritesActionRowsAndOnlyForeignKeysChangeThem() throws {
         let directory = try TemporaryDirectory()
         let folder = directory.url.appending(path: "meetings")
         let first = try MeetingsStore.open(in: folder, keys: testKeys())
@@ -270,21 +271,20 @@ import Testing
         let content = NewActionContent(
             kind: .mail, connector: ConnectorID(rawValue: "google"), title: "Synthetic",
             fields: [StoredActionField(id: ActionFieldID(rawValue: "subject"), type: .text, value: .text("Offer"))])
+        func detected(by speaker: Int64) -> DetectedAction {
+            DetectedAction(
+                content: content,
+                evidence: ActionEvidence(
+                    quote: "I will send it", segmentID: segment, speakerID: speaker, speakerName: "Anna",
+                    speakerRole: .other),
+                taskRef: nil)
+        }
         _ = try first.beginDetection(meeting)
-        let uuid = try #require(
+        let uuids = try #require(
             try first.finishDetection(
-                meeting,
-                actions: [
-                    DetectedAction(
-                        content: content,
-                        evidence: ActionEvidence(
-                            quote: "I will send it", segmentID: segment, speakerID: source, speakerName: "Anna",
-                            speakerRole: .other),
-                        taskRef: nil)
-                ],
-                writer: "w", promptVersion: "p", at: .now
-            )?.first)
-        #expect(try first.holdAction(uuid, until: Date(timeIntervalSinceNow: 60), at: .now))
+                meeting, actions: [detected(by: source), detected(by: target)], writer: "w", promptVersion: "p",
+                at: .now))
+        _ = try first.holdAction(uuids[0], until: Date(timeIntervalSinceNow: 60), at: .now)
         try first.write {
             try $0.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v99-synthetic-later')")
         }
@@ -292,28 +292,45 @@ import Testing
 
         let store = try MeetingsStore.open(in: folder, keys: testKeys())
         defer { try? store.close() }
-        func stored() throws -> Row? {
-            try store.read {
-                try Row.fetchOne(
-                    $0, sql: "SELECT state, speaker_id, hold_until FROM meeting_action WHERE uuid = ?",
-                    arguments: [uuid])
+        /// Every column of both rows, so no write of the app goes unnoticed.
+        func stored() throws -> [[String: DatabaseValue]] {
+            try store.read { db in
+                try Row.fetchAll(db, sql: "SELECT * FROM meeting_action ORDER BY ordinal").map { row in
+                    Dictionary(uniqueKeysWithValues: row.map { ($0.0, $0.1) })
+                }
             }
         }
-        let held = try #require(try stored())
+        let before = try stored()
+        #expect(before.map { $0["state"] } == ["holding".databaseValue, "ready".databaseValue])
 
         #expect(try store.trash(uuid: "m", at: .now) != .missing)
-        #expect(try (stored()?["state"] as String?) == (held["state"] as String?))
-        #expect(try (stored()?["hold_until"] as Double?) == (held["hold_until"] as Double?))
+        #expect(try stored() == before)
         #expect(try store.restore(uuids: ["m"]).isEmpty)
         #expect(try store.trashAll(at: .now).moved == 1)
         #expect(try store.restore(uuids: ["m"]).isEmpty)
-        #expect(try (stored()?["state"] as String?) == (held["state"] as String?))
+        #expect(try stored() == before)
 
+        // The merge deletes the source speaker: the foreign key clears that one reference and nothing else moves.
+        var expected = before
         try store.mergeSpeaker(source, into: target, meetingID: meeting)
-        // No action was moved; deleting the source speaker detached it through the foreign key.
-        #expect(try (stored()?["speaker_id"] as Int64?) == nil)
+        expected[0]["speaker_id"] = .null
+        #expect(try stored() == expected)
+
+        // A second diarization replaces every speaker of the meeting, with the same effect on the other card.
+        try store.applySpeakerPlan(
+            SpeakerPlan(
+                mode: .diarized, speakers: [.init(label: "New", isSelf: false, channel: .system)],
+                assignments: [segment: 0]),
+            meetingID: meeting, diarizationModelID: "model")
+        expected[1]["speaker_id"] = .null
+        #expect(try stored() == expected)
+
+        // A deleted sentence clears its reference the same way.
+        try store.write { try $0.execute(sql: "DELETE FROM meeting_segment WHERE id = ?", arguments: [segment]) }
+        for index in expected.indices { expected[index]["quote_segment_id"] = .null }
+        #expect(try stored() == expected)
 
         try store.deleteMeetings([meeting])
-        #expect(try stored() == nil)
+        #expect(try stored().isEmpty)
     }
 }

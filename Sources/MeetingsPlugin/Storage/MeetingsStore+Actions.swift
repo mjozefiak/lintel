@@ -5,10 +5,12 @@ import LintelKit
 /// The post-meeting actions (migration `v6-actions`, spec `2026-12-09-post-meeting-actions`, Data Model). Every
 /// state transition is one `UPDATE` guarded by the states it may start from, like the notes in `+Notes`: a stale
 /// writer changes nothing and gets `false`. Whatever the user does to a card also needs its meeting to be live (not
-/// in Recently deleted); only what ends a call or a hold does not. On a database a newer Lintel migrated nothing here
-/// writes: every method throws `schemaNewer`, and the two paths elsewhere that would move an action skip their update
-/// instead (`MeetingsStore+Trash.swift`, `MeetingsStore+SpeakerNames.swift`). A permanent delete of a meeting still
-/// takes its action rows along through the foreign key. Titles, quotes and field values never reach a log.
+/// in Recently deleted); only what ends a call or a hold does not. The rule for a database a newer Lintel migrated:
+/// on a newer schema the app never updates or inserts action rows itself; the foreign keys may still delete rows with
+/// a permanently deleted meeting and clear a speaker or segment reference when that speaker or segment is deleted.
+/// So every writing method here throws `schemaNewer` there, and the trash and the speaker merge skip their action
+/// updates (`MeetingsStore+Trash.swift`, `MeetingsStore+SpeakerNames.swift`). The speaker merge and a second
+/// diarization (`MeetingsStore+Diarization.swift`) delete speakers. Titles, quotes and field values never reach a log.
 extension MeetingsStore {
     // MARK: Detection
 
