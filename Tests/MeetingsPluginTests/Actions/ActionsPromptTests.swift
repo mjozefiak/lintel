@@ -97,31 +97,43 @@ import Testing
         for leak in [
             "acme.atlassian.net", "acme.atlassian.net/browse", "jira.acme.io:8443", "10.1.2.3", "localhost:8080",
             "sk-abc123", "xoxb-1234-abcd", "ghp_a1b2", "token=abc", "AKIA1234ABCD", "abcdefghijklmnopqrstuvwxyz",
+            "sk-abcdef", "SK-abcdef", "(sk-abcdef)", "'sk-abcdef',", "xoxb-abcd", "ghp_abcdef", "abc-sk-def",
         ] {
             let targets = [ActionsFixtures.native("jira", "Jira \(leak)", .task)].map(\.promptTarget)
             #expect(ActionsPrompt.targetList(targets).map(\.appName) == ["Jira"], "\(leak)")
             let alone = [ActionsFixtures.native("jira", leak, .task)].map(\.promptTarget)
             #expect(ActionsPrompt.targetList(alone).map(\.appName) == ["jira"], "\(leak)")
         }
-        for name in ["Google", "Jira Data Center", "Microsoft 365", "Zapier suggestions", "Jira (Server)"] {
+        for name in [
+            "Google", "Jira Data Center", "Microsoft 365", "Zapier suggestions", "Jira (Server)", "Help-Desk",
+            "Task-force",
+        ] {
             let targets = [ActionsFixtures.native("jira", name, .task)].map(\.promptTarget)
             #expect(ActionsPrompt.targetList(targets).map(\.appName) == [name])
         }
     }
 
-    @Test func aConnectorIDIsPlainAndNotAHost() {
-        // The ids of the spec's catalogue.
+    @Test func onlyTheAppsOwnConnectorIDsPass() {
         for id in [
             "microsoft", "google", "calendar.mac", "mail.draft", "jira", "jira.dc", "slack", "hubspot",
-            "salesforce", "mcp.linear", "mcp.asana", "mcp.zapier", "mcp.zapier.suggestions", "mcp.make", "webhook",
+            "salesforce", "webhook",
         ] {
             #expect(ActionsPrompt.isConnectorID(id), "\(id)")
         }
+        // No `mcp.` name is listed until the catalogue arrives (step 5.6), and nothing else is an id by its shape.
         for id in [
-            "", "Jira", "jira dc", "acme.atlassian.net", "acme.io", "jira.acme.com", "mcp.zapier.com", "mcp..x",
-            "https://x", "a@b", "jira\n", String(repeating: "a", count: 65),
+            "", "Jira", "jira dc", "acme.atlassian.net", "acme.io", "jira.acme.com", "mcp.com", "mcp.zapier.com",
+            "mcp.linear", "mcp.", "sk-abc123", "sk-abcdef", "asana", "https://x", "a@b", "jira\n",
         ] {
             #expect(!ActionsPrompt.isConnectorID(id), "\(id)")
+        }
+    }
+
+    @Test func aTargetWithAnIDThatIsNotListedHasNoLine() {
+        for id in ["mcp.com", "sk-abc123", "sk-abcdef"] {
+            let targets = [ActionsFixtures.native(id, "Jira", .task)].map(\.promptTarget)
+            #expect(ActionsPrompt.targetList(targets).isEmpty, "\(id)")
+            #expect(!ActionsPrompt.userText(ActionsFixtures.meeting(targets: targets)).contains(id), "\(id)")
         }
     }
 

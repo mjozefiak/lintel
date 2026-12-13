@@ -189,23 +189,32 @@ enum ActionsPrompt {
 
     /// An app's name from `ActionPromptTarget.appName`, keeping only the words a name in Lintel's list is made of:
     /// short words without digits, or a short number ("Microsoft 365"). A URL, an address, a host or a token is none
-    /// of these, so the target list never carries one, even when the caller's name does.
+    /// of these, so the target list never carries one, even when the caller's name does. A word of letters can still
+    /// be a secret by its prefix (`sk-`, `xox`); `ghp_` and its like fail the word pattern on the underscore.
     static func safeAppName(_ name: String, fallback: String) -> String {
         let words = safeLine(name, limit: .max).split(whereSeparator: \.isWhitespace).filter { word in
             word.wholeMatch(of: /[\p{L}\p{M}&+'’()\-]{1,20}[.,:]?|[0-9]{1,4}/) != nil
+                && word.firstMatch(of: /(?i)(?:^|[^\p{L}])(?:sk-|xox)/) == nil
         }
         let text = NotesText.truncated(words.joined(separator: " "), limit: maxTargetLineLength)
         return text.isEmpty ? safeLine(fallback, limit: maxTargetLineLength) : text
     }
 
-    /// The connector ids are Lintel's own: lowercase, and dotted only in the forms below, so a host name
-    /// (`acme.atlassian.net`) is not one. A new dotted id has to be added here, or its target line is dropped.
+    /// A closed list: the shape of an id says nothing about whether it is a host or a token. An id that is not
+    /// listed loses its target line.
     static func isConnectorID(_ text: String) -> Bool {
-        guard text.wholeMatch(of: /[a-z0-9][a-z0-9._\-]{0,63}/) != nil else { return false }
-        return !text.contains(".") || dottedIDs.contains(text) || text.wholeMatch(of: /mcp\.[a-z0-9_\-]+/) != nil
+        connectorIDs.contains(text)
     }
 
-    private static let dottedIDs: Set<String> = ["calendar.mac", "jira.dc", "mail.draft", "mcp.zapier.suggestions"]
+    /// The names of the MCP catalogue, listed as `mcp.<name>`. Empty until step 5.6 fills it.
+    private static let mcpCatalogueNames: [String] = []
+
+    /// Lintel's own connectors (spec, `ConnectorDescriptor`) and the catalogue's.
+    private static let connectorIDs = Set(
+        [
+            "microsoft", "google", "calendar.mac", "mail.draft", "jira", "jira.dc", "slack", "hubspot",
+            "salesforce", "webhook",
+        ] + mcpCatalogueNames.map { "mcp.\($0)" })
 
     // MARK: System
 
