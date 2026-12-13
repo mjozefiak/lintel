@@ -53,8 +53,8 @@ enum ActionsAnswer {
     }
 
     /// Follows the arrays around the answer's object: the brackets, values and commas since a `[`, for as long as
-    /// they are JSON. Prose breaks off, so its brackets count for nothing. Every byte is read once: a string that
-    /// does not end holds no quote another string could open with.
+    /// they are JSON. Prose breaks off, so its brackets count for nothing. The time stays linear: a string holds no
+    /// unescaped quotation mark, so no other string opens inside it, also when it is read and then not taken.
     private struct OpenArrays {
         private enum Next { case valueOrClose, value, separator }
 
@@ -103,14 +103,18 @@ enum ActionsAnswer {
             var index = start + 1
             if bytes[start] == UInt8(ascii: "\"") {
                 var escaped = false
-                // A line break or the end of a reasoning block is never inside a string here.
-                while index < bytes.count, !isLineBreak(bytes[index]), !matches(closing, in: bytes, at: index) {
+                var holdsClosingTag = false
+                // A line break is never inside a JSON string.
+                while index < bytes.count, !isLineBreak(bytes[index]) {
+                    if matches(closing, in: bytes, at: index) { holdsClosingTag = true }
                     if escaped {
                         escaped = false
                     } else if bytes[index] == UInt8(ascii: "\\") {
                         escaped = true
                     } else if bytes[index] == UInt8(ascii: "\"") {
-                        return index + 1
+                        // The tag is content only of a whole string, one that the array goes on after. Otherwise it
+                        // ends a draft of the reasoning, and the quotation mark belongs to what follows.
+                        return !holdsClosingTag || continuesArray(bytes, from: index + 1) ? index + 1 : nil
                     }
                     index += 1
                 }
@@ -126,6 +130,13 @@ enum ActionsAnswer {
                 return start + literal.utf8.count
             }
             return nil
+        }
+
+        /// A `,` or a `]` comes next, spaces aside.
+        private func continuesArray(_ bytes: [UInt8], from start: Int) -> Bool {
+            var index = start
+            while index < bytes.count, isSpace(bytes[index]) { index += 1 }
+            return index < bytes.count && (bytes[index] == UInt8(ascii: ",") || bytes[index] == UInt8(ascii: "]"))
         }
     }
 

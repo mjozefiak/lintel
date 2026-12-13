@@ -319,6 +319,33 @@ import Testing
         }
     }
 
+    /// A reasoning tag inside a whole string of an array is its content: the array still is around the object.
+    @Test func aReasoningTagInsideAStringOfAnArrayDoesNotEndTheArray() {
+        for answer in [
+            #"["</think>",{"actions":[]},0]"#,
+            #"[0, "a </THINK> b", {"actions": []}, 0]"#,
+            "[\"</think>\"\n,{\"actions\":[]},0]",
+            #"[["</think>"], {"actions": []}, 0]"#,
+            #"[{"a": 1}, "\" </think>", {"actions": []}, 0]"#,
+        ] {
+            expectMalformed(answer)
+        }
+    }
+
+    @Test func aQuoteThatIsOnlyAReasoningTagIsKeptAsText() throws {
+        for tag in ["</think>", "<think>"] {
+            let parsed = try parse("{\"actions\": [\(action(type: "mail", target: "google", quote: tag))]}")
+            #expect(parsed.proposals.map(\.quote) == [tag])
+        }
+    }
+
+    /// Known limit: `["` in a sentence before the object, on the same line, reads as an array with a string that
+    /// runs into the object. The whole answer is refused, so no proposal is lost without a sign.
+    @Test func theProseBracketAndQuoteLimitationRefusesTheAnswer() {
+        let body = "{\"actions\": [\(action(type: "mail", target: "google", quote: "q"))]}"
+        expectMalformed("I ignored the literal [\" in the transcript. " + body)
+    }
+
     /// Brackets and quotation marks of a sentence are not an array around the object.
     @Test func bracketsInTheProseAreNotAnArrayAroundTheObject() throws {
         let body = "{\"actions\": [\(action(type: "mail", target: "google", quote: "q"))]}"
