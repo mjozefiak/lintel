@@ -474,24 +474,7 @@ extension ActionDateResolver {
     /// ("25:00"). The start of a range ("od dziewiątej do dwunastej") is its time. A word that only shares a stem with
     /// an hour ("piątek") is not one.
     static func clock(_ phrase: String) -> Set<Int> {
-        var words = ActionText.tokens(phrase)
-        // "3pm" and "p.m." as separate, whole words.
-        words = words.flatMap { word -> [String] in
-            guard let match = ActionRegex.fullMatch("(\\d{1,2}(?:[:.]\\d{2})?)(am|pm|h)", word), match.count > 2,
-                let time = match[1], let half = match[2]
-            else { return [word] }
-            return [time, half]
-        }
-        var joined: [String] = []
-        for word in words {
-            if word == "m", let last = joined.last, last == "a" || last == "p" {
-                joined[joined.count - 1] = last + "m"
-            } else {
-                joined.append(word)
-            }
-        }
-        words = joined
-
+        let words = wordsOfClock(phrase)
         var said: [Mention] = []
         var index = 0
         while index < words.count {
@@ -526,6 +509,33 @@ extension ActionDateResolver {
         // "14:00 rano" says two things, so it says nothing.
         if isMorning != (isAfternoon || isEvening) { readings = readings.filter { ($0 < 720) == isMorning } }
         return readings
+    }
+
+    /// Every time the text says, in every reading of each: what a written "8:15" may stand for.
+    static func saidTimes(_ text: String) -> Set<Int> {
+        let words = wordsOfClock(text)
+        return words.indices.reduce(into: []) { times, index in
+            if let mention = mention(in: words, at: index), mention.isValid { times.formUnion(mention.readings) }
+        }
+    }
+
+    private static func wordsOfClock(_ phrase: String) -> [String] {
+        // "3pm" and "p.m." as separate, whole words.
+        let words = ActionText.tokens(phrase).flatMap { word -> [String] in
+            guard let match = ActionRegex.fullMatch("(\\d{1,2}(?:[:.]\\d{2})?)(am|pm|h)", word), match.count > 2,
+                let time = match[1], let half = match[2]
+            else { return [word] }
+            return [time, half]
+        }
+        var joined: [String] = []
+        for word in words {
+            if word == "m", let last = joined.last, last == "a" || last == "p" {
+                joined[joined.count - 1] = last + "m"
+            } else {
+                joined.append(word)
+            }
+        }
+        return joined
     }
 
     /// Words that belong to a clock time beside them: the minutes, "wpół do", the part of the day, the other end of a

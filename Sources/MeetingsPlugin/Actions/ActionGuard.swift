@@ -447,8 +447,21 @@ struct ActionGuard: Sendable {
         return String(String.UnicodeScalarView(head[..<cut])).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A clock time in digits ("8:15", "o 8.15") is compared as a time, because "quarter past eight" says no fifteen.
+    /// Every other number must be said as a number.
     private func areNumbersSaid(in text: String) -> Bool {
-        ActionText.claimedNumbers(text, isEnglish: material.isEnglish).allSatisfy(material.numbers.contains)
+        let rest = NSMutableString(string: text)
+        let written =
+            "(?i)(?<![\\d:.,])\\d{1,2}:\\d{2}(?![\\d:])"
+            + "|(?<=\\b(?:o|at|na) )\\d{1,2}\\.\\d{2}(?![\\d.])"
+        // From the end, so that the ranges before stay where they are.
+        for match in ActionRegex.ranges(written, in: text).reversed() {
+            let time = (text as NSString).substring(with: match.range).replacingOccurrences(of: ".", with: ":")
+            guard let minutes = ActionDateResolver.minutes(time), material.times.contains(minutes) else { continue }
+            rest.replaceCharacters(in: match.range, with: " ")
+        }
+        let claimed = ActionText.claimedNumbers(rest as String, isEnglish: material.isEnglish)
+        return claimed.allSatisfy(material.numbers.contains)
     }
 
     // MARK: Quote and phrases
@@ -844,6 +857,8 @@ extension ActionGuard {
         let words: ActionText.Vocabulary
         let isEnglish: Bool
         let numbers: Set<Double>
+        /// Every clock time said, in minutes after midnight.
+        let times: Set<Int>
         /// The links of the user's own lines, exactly as they stand there.
         let ownLinks: Set<String>
         /// Speakers whose label is a real name.
@@ -895,6 +910,7 @@ extension ActionGuard {
             numbers = lines.reduce(into: []) {
                 $0.formUnion(ActionText.saidNumbers($1.text, isEnglish: isEnglish))
             }
+            times = lines.reduce(into: []) { $0.formUnion(ActionDateResolver.saidTimes($1.text)) }
             ownLinks = lines.reduce(into: []) { links, line in
                 // The text as it is stored: a link with a hidden character in it is not the one without.
                 let text = line.utterance.text
