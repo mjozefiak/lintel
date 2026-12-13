@@ -39,6 +39,8 @@ Add the `LintelKit` contracts that detection (Meetings), the cards (Notes) and t
 
 ## Progress
 
+PR: #393
+
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles.
 
 ### Phase 1: Contracts
