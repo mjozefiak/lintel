@@ -43,9 +43,9 @@ Add the `LintelKit` contracts that detection (Meetings), the cards (Notes) and t
 
 ### Phase 1: Contracts
 
-- [ ] 1.1 Add KeychainClient.updateGenericPassword with its default and the three clients
-- [ ] 1.2 Add ActionContract.swift with the plugin, context and route additions
+- [x] 1.1 Add KeychainClient.updateGenericPassword with its default and the three clients — 26fa6485
+- [x] 1.2 Add ActionContract.swift with the plugin, context and route additions — 21f43d05
 
 ### Phase 2: Docs
 
-- [ ] 2.1 Update BACKWARD_COMPATIBILITY.md section 1 and AGENTS.md
+- [x] 2.1 Update BACKWARD_COMPATIBILITY.md section 1 and AGENTS.md — ca99705f
