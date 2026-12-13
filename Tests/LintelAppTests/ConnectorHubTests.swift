@@ -1,0 +1,259 @@
+import Foundation
+import LintelConnectors
+import LintelKit
+import LintelTestSupport
+import Synchronization
+import Testing
+
+@testable import LintelApp
+
+private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+
+/// `ConnectorHub`: what plugins get behind `PluginContext.connectors`.
+@Suite struct ConnectorHubTests {
+    /// Remembers the drafts it is given; what it answers is up to the test.
+    nonisolated final class Record: Sendable {
+        struct State {
+            var drafts: [ActionDraft] = []
+            var status = ConnectionStatus.connected(nil)
+            var statusAfterExecute: ConnectionStatus?
+            var failure: ConnectorError?
+        }
+        let state = Mutex(State())
+        var drafts: [ActionDraft] { state.withLock { $0.drafts } }
+    }
+
+    nonisolated struct Spy<Real: Connector>: Connector {
+        static var descriptor: ConnectorDescriptor { Real.descriptor }
+        let record: Record
+
+        init(record: Record) { self.record = record }
+        init(environment: ConnectorEnvironment) { record = Record() }
+        func status() async -> ConnectionStatus { record.state.withLock { $0.status } }
+        func connect() async throws(ConnectorError) -> ConnectionStatus { await status() }
+        func disconnect() async {}
+        func targets() async throws(ConnectorError) -> [ConnectorTarget] {
+            Self.descriptor.kinds.map { .native($0) }
+        }
+        func fieldSpecs(for target: ConnectorTarget) -> [ActionFieldSpec] { [] }
+        func choices(for field: ActionFieldID, query: String) async throws(ConnectorError) -> [ActionChoice] {
+            if let failure = record.state.withLock({ $0.failure }) { throw failure }
+            return [ActionChoice(id: query, title: query)]
+        }
+        func execute(_ draft: ActionDraft) async throws(ConnectorError) -> ConnectorReceipt {
+            let failure = record.state.withLock { state in
+                state.drafts.append(draft)
+                state.status = state.statusAfterExecute ?? state.status
+                return state.failure
+            }
+            if let failure { throw failure }
+            return ActionReceipt(remoteID: Self.descriptor.id.rawValue, completedAt: .distantPast)
+        }
+    }
+
+    private static let mailID = ConnectorID(rawValue: "mail.draft")
+    private static let calendarID = ConnectorID(rawValue: "calendar.mac")
+    private let mail = Record()
+    private let calendar = Record()
+
+    private var hub: ConnectorHub {
+        ConnectorHub(
+            registry: ConnectorRegistry([
+                Spy<MailDraftConnector>(record: mail), Spy<CalendarOnThisMacConnector>(record: calendar),
+            ]))
+    }
+
+    private func draft(_ kind: LintelKit.ActionKind, _ connector: ConnectorID) -> ActionDraft {
+        ActionDraft(
+            kind: kind, connectorID: connector, target: .native(kind),
+            values: [
+                .init(id: .to, value: .people([ActionPerson(name: "Ingrid", address: "i@x.example", speakerID: "S7")]))
+            ])
+    }
+
+    // MARK: Routing
+
+    @Test func aDraftGoesToTheConnectorItNames() async {
+        let event = draft(.event, Self.calendarID)
+        #expect(
+            await hub.execute(event) == .done(ActionReceipt(remoteID: "calendar.mac", completedAt: .distantPast)))
+        #expect(calendar.drafts == [event])
+        #expect(mail.drafts.isEmpty)
+    }
+
+    @Test func anUnknownAppOrAnotherKindReachesNoConnector() async {
+        #expect(
+            await hub.execute(draft(.task, ConnectorID(rawValue: "jira"))) == .failed(.notConnected))
+        #expect(await hub.execute(draft(.mail, Self.calendarID)) == .failed(.unsupported))
+        #expect(await hub.execute(draft(.event, Self.mailID)) == .failed(.unsupported))
+        #expect(mail.drafts.isEmpty && calendar.drafts.isEmpty)
+    }
+
+    /// "Open as Draft" of an email for Google, and the invitation of an event, both go to the mail app.
+    @Test func openingADraftAlwaysGoesToTheMailApp() async {
+        let drafts = [draft(.mail, ConnectorID(rawValue: "google")), draft(.event, Self.calendarID)]
+        for draft in drafts {
+            #expect(
+                await hub.openDraft(draft) == .done(ActionReceipt(remoteID: "mail.draft", completedAt: .distantPast)))
+        }
+        #expect(mail.drafts == drafts)
+        #expect(calendar.drafts.isEmpty)
+    }
+
+    @Test func aConnectorsErrorIsTheCardsFailure() async throws {
+        calendar.state.withLock { $0.failure = .rejected(httpStatus: 400) }
+        #expect(await hub.execute(draft(.event, Self.calendarID)) == .failed(.rejected))
+        let field = ActionFieldID(rawValue: "x")
+        await #expect(throws: ActionFailure.rejected) {
+            try await hub.choices(connector: Self.calendarID, field: field, query: "a")
+        }
+        await #expect(throws: ActionFailure.notConnected) {
+            try await hub.choices(connector: ConnectorID(rawValue: "jira"), field: field, query: "a")
+        }
+        #expect(
+            try await hub.choices(connector: Self.mailID, field: field, query: "a")
+                == [ActionChoice(id: "a", title: "a")])
+    }
+
+    // MARK: What is offered
+
+    @Test func onlyConnectedAppsAreOffered() async {
+        #expect(
+            await hub.targets() == [
+                ActionTarget(connectorID: Self.mailID, appName: "Email", content: .native(.mail)),
+                ActionTarget(
+                    connectorID: Self.calendarID, appName: "Calendar on this Mac", content: .native(.event)),
+            ])
+        calendar.state.withLock { $0.status = .notConnected }
+        #expect(await hub.targets().map(\.connectorID) == [Self.mailID])
+    }
+
+    @Test func theStatusNamesTheAppWhenItIsKnown() async {
+        let account = ActionAccount(id: "1", connectorID: Self.mailID, appName: "Google", address: "a@x.example")
+        let states: [(ConnectionStatus, ConnectionStatusSummary.State, ActionAccount?)] = [
+            (.notConnected, .notConnected, nil), (.connected(account), .connected, account),
+            (.expired, .expired, nil), (.needsUpdate, .needsUpdate, nil),
+        ]
+        for (status, state, account) in states {
+            mail.state.withLock { $0.status = status }
+            #expect(
+                await hub.status(of: Self.mailID)
+                    == ConnectionStatusSummary(state: state, appName: "Email", account: account))
+        }
+        #expect(
+            await hub.status(of: ConnectorID(rawValue: "jira")) == ConnectionStatusSummary(state: .notConnected))
+    }
+
+    @Test func aRefusalDuringAnApproveIsAnnounced() async {
+        let hub = hub
+        let changes = hub.changes()
+        _ = await hub.execute(draft(.event, Self.calendarID))
+        calendar.state.withLock {
+            $0.statusAfterExecute = .notConnected
+            $0.failure = .forbidden
+        }
+        let other = hub.changes()
+        _ = await hub.execute(draft(.event, Self.calendarID))
+        for stream in [changes, other] {
+            var iterator = stream.makeAsyncIterator()
+            #expect(await iterator.next() != nil)
+        }
+    }
+
+    // MARK: Nothing about the meeting
+
+    /// The context of an automation is the only value that tells where an action came from, and no connector gets it.
+    /// The speaker a person came from is gone from the draft, too.
+    @Test func noConnectorGetsAnythingAboutTheMeeting() async {
+        let context = ActionAutomationContext(
+            actionTitle: "MARK-title", meetingTitle: "MARK-meeting", meetingDate: .distantPast,
+            source: .init(quote: "MARK-quote", speaker: "MARK-speaker"))
+        let mailDraft = draft(.mail, Self.mailID)
+        #expect(
+            await hub.sendToAutomation(mailDraft, context: context, automation: "hook") == .failed(.notConnected))
+        #expect(mail.drafts.isEmpty && calendar.drafts.isEmpty)
+
+        _ = await hub.execute(mailDraft)
+        _ = await hub.openDraft(mailDraft)
+        _ = await hub.execute(draft(.event, Self.calendarID))
+        let given = mail.drafts + calendar.drafts
+        #expect(given.count == 3)
+        for draft in given {
+            var text = ""
+            dump(draft, to: &text)
+            #expect(text.contains("i@x.example"), "the dump shows the draft's values")
+            #expect(!text.contains("MARK") && !text.contains("S7"))
+            // A field added to the draft later has to be looked at here.
+            #expect(
+                Mirror(reflecting: draft).children.compactMap(\.label)
+                    == ["kind", "connectorID", "target", "values", "account"])
+        }
+    }
+
+    // MARK: Wiring
+
+    /// A QA run has the real connectors over fakes: nothing of the tester's is opened or changed.
+    @Test func aQARunUsesTheFakes() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "lintel-hub-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = try AppEnvironment.qa(QAOptions(dataRoot: root))
+        let start = Date(timeIntervalSince1970: 1_799_744_400)
+        let event = ActionDraft(
+            kind: .event, connectorID: Self.calendarID, target: .native(.event),
+            values: [.init(id: .when, value: .timeRange(.init(start: start, end: start + 60)))])
+        guard case .done(let receipt) = await environment.connectors.execute(event) else {
+            Issue.record("the fake calendar takes the event")
+            return
+        }
+        #expect(receipt.remoteID == "qa-event")
+        guard case .done = await environment.connectors.openDraft(event) else {
+            Issue.record("the fake mail app takes the invitation")
+            return
+        }
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "invitations").path)
+        #expect(files.count == 1, "the file stays under the QA data root")
+    }
+
+    @Test func pluginsGetTheEnvironmentsConnectors() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "lintel-hub-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let environment = try AppEnvironment.qa(QAOptions(dataRoot: root))
+        let manifest = try #require(PluginRegistry.all.first).manifest
+        #expect(environment.makeContext(for: manifest).connectors is ConnectorHub)
+    }
+
+    // MARK: Texts and entitlement
+
+    @Test func theConnectorsTextsAreInTheCatalog() throws {
+        let data = try Data(contentsOf: repositoryRoot.appending(path: "Resources/Localizable.xcstrings"))
+        let catalog = try JSONDecoder().decode(StringCatalogTests.Catalog.self, from: data)
+        let registry = ConnectorRegistry(
+            environment: ConnectorEnvironment(
+                mail: QAMailComposer(), calendar: QACalendarStore(), invitations: InvitationFolder()))
+        var texts: [LocalizedStringResource] = []
+        for connector in registry.connectors {
+            let descriptor = type(of: connector).descriptor
+            texts += [descriptor.copy.name, descriptor.copy.via]
+            if let help = descriptor.copy.help { texts.append(help) }
+            for spec in descriptor.kinds.flatMap({ connector.fieldSpecs(for: .native($0)) }) {
+                if case .localized(let label) = spec.label { texts.append(label) }
+            }
+        }
+        #expect(texts.count == 14)
+        for text in texts {
+            let english = catalog.strings[text.key]?.localizations?["en"]?.stringUnit?.value
+            #expect(english == String(localized: text), "\(text.key)")
+            #expect(catalog.strings[text.key]?.localizations?["pl"] != nil, "\(text.key)")
+        }
+    }
+
+    @Test func bothSignaturesMayUseTheCalendar() throws {
+        for name in ["Lintel", "Lintel-adhoc"] {
+            let data = try Data(contentsOf: repositoryRoot.appending(path: "Resources/\(name).entitlements"))
+            let entitlements = try #require(
+                try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+            #expect(entitlements["com.apple.security.personal-information.calendars"] as? Bool == true, "\(name)")
+        }
+    }
+}
