@@ -286,6 +286,28 @@ final class ScriptedGenerator: NotesGenerating, @unchecked Sendable {
         #expect(!kept("Spotkanie jest o 22:56."))
     }
 
+    /// A model can write any digits: a time or a decimal too large to compute with is refused. It never traps the
+    /// app's one process (risk R7), and it is never read as the smaller time left when the huge field is skipped.
+    @Test(arguments: [
+        "10:9223372036854775807",
+        "10:9223372036854775800",
+        "9223372036854775807:30",
+        "9223372036854775807:9223372036854775807",
+        "10:00:9223372036854775807",
+        "10:99999999999999999999",
+        "99999999999999999999:10",
+        // A decimal whose last digit is not ASCII: that part is unreadable, the two left are summed.
+        "1-9223372036854775807.５",
+    ])
+    func aHugeTimeIsRefusedWithoutTrapping(_ time: String) {
+        let guardian = NotesFactGuard(utterances: [
+            NotesUtterance(startMs: 0, speaker: "Marek", text: "Widzimy się o dziesiątej.")
+        ])
+        let checked = guardian.check(NotesDraftParser.parse("OPEN | Spotkanie jest o \(time).").draft)
+        #expect(checked.draft.open.isEmpty)
+        #expect(checked.report.droppedByRule[.numbers] == 1)
+    }
+
     /// A compound Polish ordinal names one hour ("dwudziestej pierwszej" is 21), and a number and a date are
     /// written by a model as digits: "półtora" as 1.5, "piętnastego marca" as 15.03. None of them may be removed.
     @Test func fractionsDatesAndCompoundHoursStandWhenSaid() {
@@ -349,6 +371,27 @@ final class ScriptedGenerator: NotesGenerating, @unchecked Sendable {
         let noon = "Spotkanie jest kwadrans do pierwszej."
         #expect(kept(noon, "Spotkanie jest o 12:45."))
         #expect(!kept(noon, "Spotkanie jest o 12:30."))
+        // A compound hour is two words ("dwudziestej pierwszej" is 21).
+        let compound = "Widzimy się wpół do dwudziestej pierwszej."
+        #expect(kept(compound, "Spotkanie jest o 20:30."))
+        #expect(!kept(compound, "Spotkanie jest o 19:30."))
+        #expect(!kept(compound, "Spotkanie jest o 7:30."))
+        let compoundQuarter = "Widzimy się za kwadrans dwudziesta druga."
+        #expect(kept(compoundQuarter, "Spotkanie jest o 21:45."))
+        #expect(!kept(compoundQuarter, "Spotkanie jest o 19:45."))
+        let compoundPast = "Widzimy się kwadrans po dwudziestej pierwszej."
+        #expect(kept(compoundPast, "Spotkanie jest o 21:15."))
+        #expect(!kept(compoundPast, "Spotkanie jest o 20:15."))
+        // The two words are one hour only inside one clause: an ordinal after a full stop or a comma opens the next.
+        let sentenceBreak = "Widzimy się wpół do dwudziestej. Trzecia sprawa to budżet."
+        #expect(kept(sentenceBreak, "Spotkanie jest o 19:30."))
+        #expect(!kept(sentenceBreak, "Spotkanie jest o 22:30."))
+        let commaBreak = "Widzimy się za kwadrans dwudziesta, druga sprawa to budżet."
+        #expect(kept(commaBreak, "Spotkanie jest o 19:45."))
+        #expect(!kept(commaBreak, "Spotkanie jest o 21:45."))
+        // "pół do" names an hour with an ordinal or digits, never with a count ("pół do dwóch tygodni").
+        #expect(!kept("Skracamy o pół do dwóch tygodni.", "Spotkanie jest o 1:30."))
+        #expect(kept("Widzimy się wpół do 11.", "Spotkanie jest o 10:30."))
     }
 
     /// A quotation mark or a bracket before the first word does not make that word a name: a line that opens
@@ -825,5 +868,52 @@ enum ExampleSeparation {
                 #expect(!text.contains(forbidden), "\(name) contains \(forbidden)")
             }
         }
+    }
+}
+
+/// `NotesNumberForms` reads the transcript's numbers inside the notes guard, which runs in the app's one process:
+/// a speech-recognition repetition loop or a long digit string must never trap (risk R7), and a sequence that does
+/// not fit in an `Int` is dropped instead of being recorded.
+@Suite struct NotesNumberFormsTests {
+    private static func values(_ text: String) -> Set<Int> {
+        NotesNumberForms.spokenValues(NotesText.words(text))
+    }
+
+    @Test func aDigitTooLargeForThousandsIsDroppedWithoutTrapping() {
+        let values = Self.values("9223372036854775807 tysięcy")
+        #expect(values == Set([Int.max]))
+    }
+
+    @Test func aDigitTooLargeForMillionsIsDroppedWithoutTrapping() {
+        let values = Self.values("9223372036854775807 milionów")
+        #expect(values == Set([Int.max]))
+    }
+
+    @Test func aDroppedSequenceDoesNotStopTheNextOne() {
+        let values = Self.values("9223372036854775807 tysięcy dwa tysiące")
+        #expect(values == Set([Int.max, 2, 2_000]))
+    }
+
+    @Test func tenRepeatedHundredsDoNotTrap() {
+        #expect(NotesNumberForms.spokenValues(Array(repeating: "hundred", count: 10)) == Set([100]))
+    }
+
+    @Test func aLongRunOfThousandsDoesNotTrap() {
+        let values = Self.values(String(repeating: "tysiąc ", count: 10_000))
+        #expect(values == Set([10_000_000]))
+    }
+
+    @Test func spokenHoursIgnoresADigitThatFitsNoHour() {
+        #expect(NotesNumberForms.spokenHours(["9223372036854775807"]).isEmpty)
+    }
+
+    @Test(
+        arguments: [
+            ("28 tysięcy", Set([28, 28_000])),
+            ("two hundred", Set([200])),
+            ("trzy miliony", Set([3_000_000])),
+        ])
+    func ordinaryNumbersKeepTheirValues(example: (String, Set<Int>)) {
+        #expect(Self.values(example.0) == example.1, Comment(rawValue: example.0))
     }
 }

@@ -5,9 +5,9 @@ import Foundation
 /// Pure and without DNS. Accepted: `localhost` (rewritten to `127.0.0.1` by Lintel itself, so neither DNS
 /// nor `/etc/hosts` is asked), a dotted-decimal `127.x.x.x` and `[::1]`, over plain `http`. Everything else is
 /// refused: other hosts, mapped (`::ffff:`), numeric and octal IP forms, `user@host` tricks and other schemes.
-enum LoopbackPolicy {
+public enum LoopbackPolicy {
     /// The URL to use, with `localhost` rewritten, or `nil` when the address is not loopback.
-    static func validated(_ url: URL) -> URL? {
+    public static func validated(_ url: URL) -> URL? {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         guard components.scheme?.lowercased() == "http" else { return nil }
         guard components.user == nil, components.password == nil else { return nil }
@@ -26,10 +26,10 @@ enum LoopbackPolicy {
         return components.url
     }
 
-    static func isAllowed(_ url: URL) -> Bool { validated(url) != nil }
+    public static func isAllowed(_ url: URL) -> Bool { validated(url) != nil }
 
     /// Parses the text of a settings field: with or without `http://`.
-    static func parse(_ text: String) -> URL? {
+    public static func parse(_ text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let withScheme = trimmed.contains("://") ? trimmed : "http://" + trimmed

@@ -118,6 +118,9 @@ public protocol LintelPlugin: AnyObject {
     /// active plugin's recorder to the Notes section, which logs a second one once. Added with the notes
     /// explorer; the default has none.
     var liveRecorder: (any LiveRecorder)? { get }
+    /// The actions this plugin found in its recordings, read by the Notes section (`ActionSource`). Added with
+    /// post-meeting actions; the default has none.
+    var actionSources: [any ActionSource] { get }
     /// Notes only (step 4.6): how many copies of `owner`'s recordings the plugin keeps because the user edited or
     /// commented on them, so that Clear Library, Clear History, Erase Data and Delete in the owner can say so.
     /// Added with the Notes workspace; the default is 0.
@@ -172,6 +175,7 @@ extension LintelPlugin {
     public var noteSources: [any NoteSource] { [] }
     public var trashSources: [any TrashSource] { [] }
     public var liveRecorder: (any LiveRecorder)? { nil }
+    public var actionSources: [any ActionSource] { [] }
     public func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int { 0 }
     public func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool { true }
     public func eraseData() async throws {}
