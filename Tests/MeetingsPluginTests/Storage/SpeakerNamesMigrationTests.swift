@@ -55,7 +55,7 @@ import Testing
         let queue = try previousDatabase()
         try MeetingsStore.migrator.migrate(queue)
         let applied = try queue.read { try MeetingsStore.migrator.appliedIdentifiers($0) }
-        #expect(applied == Set(Self.earlier + ["v5-speaker-names"]))
+        #expect(applied == Set(Self.earlier + ["v5-speaker-names", "v6-actions"]))
 
         let rows = try speakers(queue)
         let expected: [Int64: (String, Bool, String)] = [
@@ -179,8 +179,9 @@ import Testing
         #expect(index?.lowercased().contains("on meeting_name_evidence(meeting_id)") == true)
     }
 
-    @Test func theMigrationIsRegisteredLastAfterTrash() {
-        #expect(MeetingsStore.migrator.migrations == Self.earlier + ["v5-speaker-names"])
+    @Test func theMigrationIsRegisteredRightAfterTrash() {
+        let names = MeetingsStore.migrator.migrations
+        #expect(Array(names.prefix(Self.earlier.count + 1)) == Self.earlier + ["v5-speaker-names"])
     }
 
     /// The rollback note: an older build, whose migrator has never heard of `v5-speaker-names`, opens the migrated
