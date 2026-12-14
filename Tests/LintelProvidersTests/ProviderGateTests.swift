@@ -83,8 +83,13 @@ import Testing
                         trace.end("\(index)")
                     }
                 })
-            // Arrival order is the order of submission: the previous task holds the slot or waits in the queue.
-            guard await queued(gate, index, "task \(index) arrived") else { return abort() }
+            // Arrival order is the order of submission: the previous task holds the slot or waits in the queue. For
+            // task 0 the queue is empty before it arrives too, so wait until it holds the slot.
+            if index == 0 {
+                guard await entered[0].wait(guard: .seconds(10), "task 0 to hold the slot") else { return abort() }
+            } else {
+                guard await queued(gate, index, "task \(index) arrived") else { return abort() }
+            }
         }
         for index in 0..<5 {
             // Only the oldest waiter may be handed the slot.
@@ -146,10 +151,11 @@ import Testing
                 await releaseHolder.wait()
             }
         }
-        let cancelled = Job<Void> {
-            guard await holderEntered.wait(guard: .seconds(10), "the holder to hold the slot") else { return }
-            try await gate.withSlot(.claudeCode) { trace.begin("cancelled") }
+        // Before anyone else asks: a task created later may still reach the gate first.
+        guard await holderEntered.wait(guard: .seconds(10), "the holder to hold the slot") else {
+            return holder.cancel()
         }
+        let cancelled = Job<Void> { try await gate.withSlot(.claudeCode) { trace.begin("cancelled") } }
         let next = Job<Void> { try await gate.withSlot(.claudeCode) { trace.begin("next") } }
         func abort() { for job in [holder, cancelled, next] { job.cancel() } }
         guard await queued(gate, 2, "cancelled and next") else { return abort() }
