@@ -66,7 +66,9 @@ alive() { kill -0 "$1" 2>/dev/null; }
 
 # Lists the NAMES of tests that have a "started" line and no "passed/failed/skipped" line. Lines of
 # parameterized test cases ("Test case passing ... argument") and "recorded an issue" lines are
-# ignored, so neither argument values nor issue text ever reach the list.
+# ignored, so neither argument values nor issue text ever reach the list. A parameterized test's
+# result line carries a " with N test case(s)" suffix ("with N arguments" in some swift-testing
+# versions), which is removed so the name matches its "started" line.
 unfinished_tests() {
   # The pty makes swift test colour its output, so the ANSI escapes are removed first.
   tr -d '\r' <"$1" | sed -e "s/$(printf '\033')\\[[0-9;]*[A-Za-z]//g" | awk '
@@ -76,6 +78,7 @@ unfinished_tests() {
       if (!match(a, end_re)) return ""
       a = substr(a, 1, RSTART - 1)
       if (match(a, / → /)) a = substr(a, 1, RSTART - 1)
+      sub(/ with [0-9]+ (test cases?|arguments?)$/, "", a)
       return a
     }
     /^[^A-Za-z]*Test case passing / { next }

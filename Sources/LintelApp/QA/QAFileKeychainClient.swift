@@ -21,9 +21,10 @@ nonisolated final class QAFileKeychainClient: KeychainClient {
 
     private static func key(_ service: String, _ account: String) -> String { "\(service)\u{0}\(account)" }
 
-    private func persist(_ items: [String: Data]) {
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: url, options: .atomic)
+    private func persist(_ items: [String: Data]) { try? write(items) }
+
+    private func write(_ items: [String: Data]) throws {
+        try JSONEncoder().encode(items).write(to: url, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
@@ -50,6 +51,20 @@ nonisolated final class QAFileKeychainClient: KeychainClient {
             return true
         }
         guard removed else { throw KeychainError.itemNotFound }
+    }
+
+    func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        let failure = items.withLock { items -> KeychainError? in
+            let key = Self.key(service, account)
+            guard items[key] != nil else { return .itemNotFound }
+            var updated = items
+            updated[key] = data
+            // The new value counts only once it is on disk, or a relaunch would bring the old one back.
+            guard (try? write(updated)) != nil else { return .unexpected(status: errSecIO) }
+            items = updated
+            return nil
+        }
+        if let failure { throw failure }
     }
 }
 #endif

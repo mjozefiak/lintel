@@ -28,12 +28,18 @@ public struct WorkspaceRoute: Hashable, Sendable {
         public static let showDictionary = "showDictionary"
         /// Shows the Recently deleted view (the sidebar row and the Settings → Privacy & data pointer row).
         public static let showRecentlyDeleted = "showRecentlyDeleted"
+        /// Shows the Actions inbox; the id is an action key's raw value, or empty for the inbox alone.
+        public static let showActions = "showActions"
     }
 
     /// The route that opens the Dictionary page; the id is empty.
     public static let showDictionary = WorkspaceRoute(kind: Kind.showDictionary, id: "")
     /// The route that opens the Recently deleted view; the id is empty.
     public static let showRecentlyDeleted = WorkspaceRoute(kind: Kind.showRecentlyDeleted, id: "")
+    /// The route that opens the Actions inbox, with that action's card open when a key is given.
+    public static func showActions(_ key: ActionKey?) -> WorkspaceRoute {
+        WorkspaceRoute(kind: Kind.showActions, id: key?.rawValue ?? "")
+    }
 }
 
 /// What the shell tells a section's sidebar block each time it draws it.

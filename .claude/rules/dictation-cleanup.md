@@ -8,8 +8,7 @@ paths:
   - "Sources/DictationPlugin/TermCheck.swift"
   - "Sources/DictationPlugin/Provider*.swift"
   - "Sources/DictationPlugin/DictationProviders.swift"
-  - "Sources/DictationPlugin/Loopback*.swift"
-  - "Sources/DictationPlugin/EndpointProbe.swift"
+  - "Sources/LintelSpeech/Loopback/**"
   - "Sources/DictationPlugin/Tidy*.swift"
   - "Sources/DictationPlugin/DictationSettings.swift"
   - "Sources/DictationPlugin/DictationSession.swift"
@@ -19,7 +18,7 @@ paths:
   - "Tests/DictationPluginTests/*Eval*.swift"
   - "Tests/DictationPluginTests/FullLevelTests.swift"
   - "Tests/DictationPluginTests/TermCheckTests.swift"
-  - "Tests/DictationPluginTests/LoopbackTests.swift"
+  - "Tests/LintelSpeechTests/Loopback*.swift"
   - "Tests/DictationPluginTests/Fixtures/cleanup/**"
   - "scripts/dictation-eval/**"
 ---
@@ -44,7 +43,7 @@ Standard plus the layout of a message (a spoken greeting and sign-off on their o
 
 ## Formatting with a server (Phase 2)
 
-Phase 2 formatting: `LoopbackPolicy` (pure; only `127.x.x.x`, `[::1]`, `localhost` rewritten to `127.0.0.1`, plain `http`), `LoopbackTransport` (ephemeral session, no proxy/cache/cookies, redirects refused, every URL checked), `EndpointProbe` (`GET /v1/models` on 11434, 1234, 9931 and the Settings address), `Segmenter` (chunks of about 40 to at most 60 words), `TextFormatter` (`RawFormatter`, `LocalLLMFormatter`), `CleanupPrompt` (versioned, snapshot-tested), `FormatterGuard`; a chunk the model cannot clean comes back raw, and `dictation.pasteLastRaw` pastes the raw transcript of the last dictation (kept in memory only).
+Phase 2 formatting: `LoopbackPolicy` (pure; only `127.x.x.x`, `[::1]`, `localhost` rewritten to `127.0.0.1`, plain `http`), `LoopbackTransport` (ephemeral session, no proxy/cache/cookies, redirects refused, every URL checked) and `EndpointProbe` (`GET /v1/models` on 11434, 1234, 9931 and the Settings address), all three in `Sources/LintelSpeech/Loopback/` (the plugin only uses them), `Segmenter` (chunks of about 40 to at most 60 words), `TextFormatter` (`RawFormatter`, `LocalLLMFormatter`), `CleanupPrompt` (versioned, snapshot-tested), `FormatterGuard`; a chunk the model cannot clean comes back raw, and `dictation.pasteLastRaw` pastes the raw transcript of the last dictation (kept in memory only).
 
 ## Built-in LLM (Phase 4)
 
