@@ -1,0 +1,22 @@
+# id: pl19-podcast
+# lang: pl
+# date: 2026-12-10
+# self: Witold
+# title: Redakcja podcastu o śnie
+
+[00:00] Seweryn: Witold, następny odcinek mamy o śnie. Gościa jeszcze nie mamy?
+[00:12] Seweryn: Halina z katedry UBB zgłaszała się po tamtym odcinku, pisała z adresu halina@ubb.example.
+[00:26] Witold: Świetnie, napiszę do niej maila z zaproszeniem na odcinek o śnie, chcę odpowiedź do piątku.
+[00:38] Ruta: Ja zmontuję trailer nowego odcinka, zdążę do środy.
+[00:48] Witold: Studio zarezerwuję na wtorek o dziewiątej rano, próba dźwięku przed nagraniem.
+[01:00] Seweryn: Może zrobimy odcinek na żywo z publicznością przed Nowym Rokiem?
+[01:11] Witold: Nie, live z publicznością odpada, za dużo organizacji przed świętami.
+[01:22] Ada: Gdyby sprzęt nagłośnieniowy wrócił z serwisu do czwartku, to bym nagrała czołówkę u siebie w domu.
+[01:34] Ruta: Serwis oddaje sprzęt dopiero w styczniu.
+[01:44] Witold: Wrzucę brief odcinka na Slacka zespołu do jutra rano.
+[01:56] Witold: Zamówię catering na samo nagranie, co najmniej.
+[02:06] Ada: Catering jest już zorganizowany, kawiarnia Aromat bierze to na siebie.
+[02:16] Witold: To odkładam, nie zamawiam nic.
+[02:26] Seweryn: Pytania do Haliny kto pisze?
+[02:36] Witold: Ja przygotuję listę pytań do wywiadu, dostaniesz ją przed nagraniem.
+[02:47] Witold: Może jeszcze zrobię notatki z tej książki o śnie, zobaczę, nie obiecuję.

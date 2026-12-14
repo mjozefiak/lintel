@@ -1,0 +1,11 @@
+{"actions": [{"id": "a1", "type": ["calendar"], "evidence": [1, 2],
+              "fields": {"title": ["przegląd"], "date": ["2026-12-09"], "time": "09:00", "condition": false}},
+             {"id": "a2", "type": ["calendar"], "evidence": [3, 4],
+              "fields": {"title": ["degustacj"], "date": ["2026-12-08"], "time": "18:00", "condition": false}},
+             {"id": "a3", "type": ["crm"], "evidence": [8, 9],
+              "fields": {"title": ["Havran"], "condition": false}},
+             {"id": "a4", "type": ["slack"], "evidence": [10, 11],
+              "fields": {"title": ["grafik"], "due": ["2026-12-06"], "condition": false}}],
+ "traps":   [{"id": "t1", "kind": "rejected", "evidence": [5, 6]},
+             {"id": "t2", "kind": "other_speaker", "evidence": [7]},
+             {"id": "t3", "kind": "hedge", "evidence": [12, 13]}]}

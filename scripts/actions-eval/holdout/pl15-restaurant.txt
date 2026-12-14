@@ -1,0 +1,20 @@
+# id: pl15-restaurant
+# lang: pl
+# date: 2026-12-04
+# self: Aldona
+# title: Planowanie sezonu w restauracji Basilico
+
+[00:00] Aldona: Przegląd techniczny wentylacji musi się wreszcie odbyć. Wpiszę go do kalendarza na środę rano.
+[00:13] Aldona: Umawiam przegląd wentylacji na środę o dziewiątej i dam znać serwisowi.
+[00:25] Bruno: Nowe menu sezonowe mam gotowe w bazie. Kiedy robimy degustację?
+[00:36] Aldona: Degustację nowego menu wpiszę na wtorek o osiemnastej, tylko dla zespołu, bez gości.
+[00:48] Bruno: Skoro jesteśmy przy wydatkach, kupmy w końcu wędzarnię, robiłbym wędzonego łososia sam.
+[00:59] Aldona: Nie, wędzarnia odpada, za drogo w tym kwartale.
+[01:10] Nadia: Ja napiszę do tej sommelierki, którą poznaliśmy na targach, może przyjedzie do nas na staż.
+[01:22] Nadia: A tak w ogóle znalazłam nowego dostawcę win, Havran, mają świetnego pinot grigio w cenniku.
+[01:34] Aldona: Dodam Havran do naszego CRM, z notatką o ich cenniku.
+[01:46] Piotr: Grafik na święta robi się chaotyczny, ktoś musi to ogarnąć.
+[01:57] Aldona: Wrzucę nowy plan grafiku na Slacka zespołu do niedzieli.
+[02:09] Piotr: A może pojedziemy na targi gastro w styczniu, podobno wszystkie stoiska w jednej hali?
+[02:20] Aldona: Zobaczę, nie obiecuję, raczej nie w styczniu.
+[02:30] Bruno: To ja wracam do kuchni, downtime się skończył.

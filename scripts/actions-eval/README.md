@@ -32,6 +32,21 @@ traps. Utterance ids count from 1 in file order. No real meeting or owner data i
 `filler-pl.lines` and `filler-en.lines` are neutral lines (no promise, day, hour, number or name) for the length
 test (`--pad N` puts N of them after every utterance and renumbers the gold).
 
+## Holdout (`holdout/`)
+
+Twelve more fictional meetings (8 Polish, 4 English), the same `<id>.txt` + `<id>.gold.json` format, written
+**without knowledge of the detection prompt** by a separate agent to remove the in-sample bias of the corpus above
+(new industries and layouts: an accounting office, an architecture studio, a restaurant, a dental clinic, an
+online ceramics shop, a charity gala, a podcast studio, a property manager, a landscaping studio, a research lab,
+a fitness studio and a hotel events team). 51 actions (every type, calendar events with and without guests) and
+49 traps (every kind). Load it with `corpus.load_all(corpus.HERE + "/holdout")`; `test_holdout.py` checks the
+format and the minimum coverage. `padded()` needs the filler lines from `corpus/`.
+
+The prompt knows three action types (`email`, `calendar`, `jira`). The holdout also holds `task`, `slack` and `crm`
+actions, written blind; the prompt is not extended for them. `--corpus holdout` therefore scores only gold actions of
+the prompt's types (`prompt.TYPES`), does not count the others as missed, and classifies a proposal made on their
+utterances as `excluded_type` (left out of precision). The holdout's traps are scored in full.
+
 ## Running
 
 ```sh
@@ -42,8 +57,17 @@ python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8
 # Claude Code CLI, with the ADR 0011 isolation flags (the argv of ProviderDescriptor.claudeCode)
 python3 -I scripts/actions-eval/run.py --provider claude --model sonnet --prompt v2 --runs 3 --out <dir>
 
+# the holdout corpus (only prompt-known action types are scored)
+python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8091 --prompt v2 --runs 3 \
+  --corpus holdout --out <dir>
+
 # length test (start llama-server with -c 32768 for it)
 python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8093 --prompt v2 --pad 8 --runs 1 --out <dir>
+
+# latency and memory of the server: pass its process id
+llama-server -m "<model>.gguf" --host 127.0.0.1 --port 8093 -c 32768 -ngl 99 -np 1 --cache-ram 0 & SERVER=$!
+python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8093 --prompt v2 --pad 8 --runs 3 \
+  --server-pid $SERVER --out <dir>
 
 # score stored answers again after a guard or scorer change (no model call; pass the same --pad)
 python3 -I scripts/actions-eval/run.py --rescore <dir>/<tag>
@@ -60,6 +84,18 @@ again and skips the meetings already answered. The Claude child gets `-p --model
 folders), `HOME`, `USER`, `LANG`, `CLAUDE_CONFIG_DIR` and `TMPDIR` in its environment. It uses the subscription of the
 account in `CLAUDE_CONFIG_DIR`.
 
+Every summary prints the latency over all calls of the configuration (median, 90th percentile, maximum). With
+`--server-pid` it also prints the server's peak memory: `rss` counts the memory-mapped weights, `footprint_peak` is
+the kernel's peak for the whole life of the process and leaves clean mapped weights out (buffers and context only).
+`-np 1 --cache-ram 0` keeps runs 2 and 3 from restoring a cached prompt, which would make them look faster.
+
+## Candidate models (`models.json`)
+
+The local models measured in `.ai/specs/research/2026-12-13-actions-local-models.md`: repository, revision, file,
+size and SHA-256 of each GGUF, and the pinned llama.cpp release. `not_runnable` marks a model that release cannot
+load. The model files are never in the repository: download them over HTTPS at the pinned revision and check the
+SHA-256.
+
 ## Parts
 
 | File | What it does |
@@ -71,4 +107,5 @@ account in `CLAUDE_CONFIG_DIR`.
 | `guard.py` | the field guard: quote in one utterance, speaker from that line, persons, e-mail addresses, date, time, numbers |
 | `score.py` | matching to gold (type + quote in the evidence), trap classes, per-field checks |
 | `run.py` | calls the model, stores answers, scores raw and guarded output, median of runs |
+| `memory.py` | memory of another process (`proc_pid_rusage`, macOS only) |
 | `compare.py` | report tables over stored runs |

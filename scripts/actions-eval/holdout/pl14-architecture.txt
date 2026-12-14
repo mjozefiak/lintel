@@ -1,0 +1,19 @@
+# id: pl14-architecture
+# lang: pl
+# date: 2026-12-03
+# self: Zofia
+# title: Prezentacja koncepcji dla inwestora Nordwind
+
+[00:00] Michał: Zofia, musimy pokazać Nordwindowi poprawioną koncepcję biurowca. Umów prezentację z inwestorem na przyszły tydzień.
+[00:19] Zofia: Dobrze, umawiam prezentację koncepcji w siedzibie Nordwindu na przyszły czwartek o jedenastej, wyślę zaproszenie Ryszardowi i Tobie, Michał.
+[00:36] Kinga: Ja dopracuję model trójwymiarowy, zdążę do wtorku.
+[00:46] Michał: Kinga, super. A dokumentacja dla inwestora, kto ją przygotowuje?
+[00:58] Zofia: Wyślę Ryszardowi kadrę projektu jutro rano, żeby zdążył ją przejrzeć przed czwartkiem.
+[01:11] Michał: Gdyby nasz radca prawny zdążył przejrzeć aneks do środy, to bym wysłał go Nordwindowi jeszcze przed prezentacją.
+[01:24] Zofia: Radca jest na urlopie do końca grudnia, aneks poczekają.
+[01:34] Zofia: Przygotuję też wydruki A1 na prezentację, wydrukuję je u nas w pracowni.
+[01:47] Kinga: Nasza ploter od tygodnia psuje się w połowie wydruku.
+[01:56] Zofia: To wydruki A1 jednak zlecę drukarni, nie będę ich robić sama.
+[02:09] Michał: Zofia, a co z rzutami technicznymi do pozwolenia na budowę?
+[02:21] Zofia: Dokończę je w weekend i w poniedziałek oddaję komplet do biura.
+[02:33] Michał: W takim razie widzimy się w czwartek u inwestora. Dziękuję, panie.
