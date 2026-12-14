@@ -184,7 +184,7 @@ jobs:
 
       # One run for every suite that has to pass under the Thread Sanitizer: PluginHost, the Notes writers and
       # registry, FileIndex and FilesPlugin, the model leases, the window engine, the provider process runner and
-      # the notes provider, the connectors' transport and sign-in, the actions queue, and the shared test support (latches and clocks).
+      # the notes provider, the connectors' transport and sign-in, the queue of the meetings' actions, and the shared test support (latches and clocks).
       # The filter is the union of what used to be seven steps, so the sanitizer build and the test bundle are made
       # once. CIWorkflowTests keeps the list.
       - name: Test under Thread Sanitizer
