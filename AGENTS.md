@@ -2,7 +2,7 @@
 
 Instructions for coding agents (and humans) working in this repository.
 
-**Area detail lives in `.claude/rules/`.** Claude Code loads a rule file only when its Read, Edit or Write tool opens a file that matches the rule file's `paths`; `cat`, `grep`, `sed` and `git diff` load nothing. If the rule files of an area were not loaded for you (in Codex they never are), open every file linked in its row before you change or review that area. Each fact has one owner: this file or one rule file.
+**Area detail lives in `.claude/rules/`.** Claude Code loads a rule file when its Read, Edit or Write tool opens a file that matches the rule file's `paths`. A plain `cat`, `sed` or `grep` of one file usually does it too, but do not rely on it; `git diff`, `git show` and piped commands load nothing. If the rule files of an area were not loaded for you (in Codex they never are), open every file linked in its row before you change or review that area. Each fact has one owner: this file or one rule file.
 
 ## Project overview
 
