@@ -32,6 +32,8 @@ import Testing
     /// Keys with no pane control, each with the reason. The prototype figure `set-meetings` shows no control for
     /// any of them either (step 5.2).
     static let exempt: [String: String] = [
+        "actionsEnabled":
+            "the switch comes with the Settings rows of post-meeting actions (Phase 2); gate off until then",
         "qaProviderStatus": "DEBUG-only QA key (--qa-setting): forces the provider's status; release builds ignore it",
         "qaAccountName": "DEBUG-only QA key (--qa-setting): an invented account name for screenshots",
         "qaProviderBinary": "DEBUG-only QA key (--qa-setting): the answer of Choose File…, an invented path",

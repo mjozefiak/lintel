@@ -26,6 +26,8 @@ enum ActionStoreError: Error, Equatable {
     /// Undo from `done` deletes the event through EventKit; only an event this app created locally with no invited
     /// guests carries that proof in its receipt.
     case notALocalEvent
+    /// An account id cannot hold a NUL.
+    case accountWithNUL
     /// A finished card cannot both have gone to a webhook and be an event this app created locally.
     case contradictoryReceipt
 }
@@ -104,6 +106,8 @@ struct StoredAction: Equatable, Sendable {
     var uuid: String
     var meetingID: Int64
     var meetingUUID: String
+    var meetingTitle: String?
+    var meetingStartedAt: Date
     var ordinal: Int
     var kind: ActionKind
     var connector: ConnectorID
@@ -120,7 +124,8 @@ struct StoredAction: Equatable, Sendable {
     /// Where the quoted sentence is now; `nil` when the transcript no longer has it.
     var quoteStartMs: Int?
     var speakerID: Int64?
-    /// The speaker's name now, or the name at detection when there is no speaker row; `nil` for a manual card.
+    /// The speaker's name now. Without a speaker row it is who the transcript gives the quoted sentence to, or else
+    /// the name at detection; `nil` for a manual card.
     var speakerName: String?
     var speakerRole: ActionSpeaker.Role?
     /// The answer to "Who will do it?": a speaker id, or `self`.

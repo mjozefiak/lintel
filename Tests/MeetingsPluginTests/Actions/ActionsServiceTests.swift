@@ -1,0 +1,815 @@
+import Foundation
+import LintelKit
+import LintelSpeech
+import LintelTestSupport
+import Testing
+
+@testable import LintelProviders
+@testable import MeetingsPlugin
+
+/// Spec `2026-12-09-post-meeting-actions`, step 1.5: the queue, its one job and every way it ends.
+@MainActor
+@Suite struct ActionsServiceTests {
+    @Test func storedNotesStartOneDetectionOffTheMainActorAndItsResultIsStored() async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(rig.detector.meetings == [id])
+        #expect(!rig.detector.ranOnMain)
+        #expect(try rig.status(id) == .ok)
+        #expect(try rig.actions(id).map(\.title) == ["Send the Zielony offer"])
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == .ready(count: 1))
+        let writer = try rig.store.read { try String.fetchOne($0, sql: "SELECT actions_writer FROM meeting") }
+        #expect(writer == "cli:claude-code/sonnet")
+    }
+
+    /// The constant of the build.
+    @Test func theReleaseGateIsOff() throws {
+        #expect(!ActionsReleaseGate.enabled)
+        let rig = try ActionsRig()
+        #expect(!ActionsService.Dependencies(library: rig.library, settings: rig.settings).isReleased)
+        #expect(ActionsService.Dependencies(library: rig.library, settings: rig.settings).detector == nil)
+    }
+
+    enum Missing: CaseIterable { case gate, detector, theSwitch, start, choice }
+
+    @Test(arguments: Missing.allCases)
+    func withoutOneConditionNothingIsQueuedAndNothingIsWritten(_ missing: Missing) async throws {
+        var settings = ProviderFixtures.chosen
+        if missing == .theSwitch { settings["plugins.meetings.actionsEnabled"] = .bool(false) }
+        if missing == .choice { settings["plugins.meetings.notesProvider"] = nil }
+        let rig = try ActionsRig(
+            settings: settings, released: missing != .gate, detects: missing != .detector)
+        if missing != .start { await rig.service.start() }
+        let id = try await rig.meeting()
+        let failed = try await rig.meeting()
+        _ = try rig.store.beginDetection(failed)
+        try rig.store.settleDetection(failed, as: .failed)
+        let before = try ActionsRig.dump(rig.store)
+        rig.notesStored(id)
+        #expect(!rig.service.isBusy)
+        #expect(await rig.service.retry(failed) == false)
+        #expect(!rig.service.isBusy)
+        #expect(rig.detector.started.count == 0)
+        #expect(try ActionsRig.dump(rig.store) == before)
+    }
+
+    @Test func notesWrittenOnThisMacQueueNothing() async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting(provider: nil)
+        rig.service.notesStored(id, origin: .builtIn)
+        #expect(!rig.service.isBusy)
+        // Also when the origin and the row disagree.
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(rig.detector.started.count == 0)
+        #expect(try rig.status(id) == ActionsStatus.none)
+    }
+
+    enum Unfit: CaseIterable {
+        case trashed, deleted, stale, notesRunning, notesFailed, detected, failedBefore, processing
+    }
+
+    @Test(arguments: Unfit.allCases)
+    func aMeetingThatDoesNotFitAnyMoreIsDroppedWithoutAWrite(_ unfit: Unfit) async throws {
+        let notes: NotesStatus =
+            switch unfit {
+            case .stale: .stale
+            case .notesRunning: .running
+            case .notesFailed: .failed
+            default: .ok
+            }
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting(notes: notes)
+        switch unfit {
+        case .trashed: _ = try rig.store.trash(uuid: rig.uuid(id), at: .now)
+        case .deleted: try rig.store.deleteMeetings([id])
+        case .detected:
+            _ = try rig.store.beginDetection(id)
+            _ = try rig.store.finishDetection(id, actions: [], writer: "w", promptVersion: "p", at: .now)
+        case .failedBefore:
+            _ = try rig.store.beginDetection(id)
+            try rig.store.settleDetection(id, as: .failed)
+        case .processing: try rig.store.setStatus(id, status: .processing)
+        default: break
+        }
+        let before = try ActionsRig.dump(rig.store)
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(rig.detector.started.count == 0)
+        #expect(try ActionsRig.dump(rig.store) == before)
+    }
+
+    @Test func jobsRunOneAtATimeInTheirOrderAndAMeetingIsQueuedOnce() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let ids = [try await rig.meeting(), try await rig.meeting(), try await rig.meeting()]
+        for id in [ids[1], ids[0], ids[2], ids[0]] { rig.notesStored(id) }
+        await rig.detector.started.wait(atLeast: 1)
+        #expect(rig.service.queuedMeetings == [ids[0], ids[2]])
+        release.open()
+        await rig.settle()
+        #expect(rig.detector.meetings == [ids[1], ids[0], ids[2]])
+        #expect(rig.detector.mostAtOnce == 1)
+    }
+
+    enum Stop: CaseIterable { case trash, delete, theSwitch, anotherModel, noProvider, shutDown, close }
+
+    private func stop(_ stop: Stop, _ id: Int64, in rig: ActionsRig) async throws {
+        switch stop {
+        case .trash:
+            _ = try rig.store.trash(uuid: rig.uuid(id), at: .now)
+            rig.service.libraryChanged()
+        case .delete:
+            try rig.store.deleteMeetings([id])
+            rig.service.libraryChanged()
+        case .theSwitch:
+            rig.harness.settings.setValue(.bool(false), forKey: "plugins.meetings.actionsEnabled")
+        case .anotherModel:
+            rig.harness.settings.setValue(.string("opus"), forKey: "plugins.meetings.notesProviderModel")
+            rig.service.selectionChanged()
+        case .noProvider:
+            rig.settings.clearNotesProvider()
+            rig.service.selectionChanged()
+        case .shutDown: await rig.service.shutDown()
+        case .close: rig.library.close()
+        }
+    }
+
+    /// The detector is never opened: a stop that did not reach the job would leave the test waiting. The switch has no
+    /// control yet and so no event: its job ends with the answer, which is not stored.
+    @Test(arguments: Stop.allCases)
+    func aRunningJobIsStoppedAndLeavesNothing(_ kind: Stop) async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        let uuid = try rig.uuid(id)
+        rig.notesStored(id)
+        await rig.detector.started.wait(atLeast: 1)
+        #expect(try rig.status(id) == .running)
+        #expect(rig.service.board.status(of: uuid) == .finding)
+        try await stop(kind, id, in: rig)
+        if kind == .theSwitch { release.open() }
+        await rig.settle()
+        await rig.detector.ended.wait(atLeast: 1)
+        #expect(rig.service.board.status(of: uuid) == .none)
+        if kind == .close { rig.library.open() }
+        let store = try #require(rig.library.store)
+        #expect(try store.actionsStatus(of: id) == (kind == .delete ? nil : ActionsStatus.none))
+        #expect(try store.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM meeting_action") } == 0)
+    }
+
+    @Test(arguments: Stop.allCases)
+    func aQueuedJobIsStoppedBeforeItStarts(_ kind: Stop) async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let first = try await rig.meeting()
+        let id = try await rig.meeting()
+        rig.notesStored(first)
+        rig.notesStored(id)
+        await rig.detector.started.wait(atLeast: 1)
+        try await stop(kind, id, in: rig)
+        release.open()
+        await rig.settle()
+        #expect(rig.detector.meetings == [first])
+        if kind == .close { rig.library.open() }
+        let store = try #require(rig.library.store)
+        #expect(try store.actionsStatus(of: id) == (kind == .delete ? nil : ActionsStatus.none))
+    }
+
+    /// The trash wins over a result that was on its way, also when the service was not told about it yet.
+    @Test func aResultForAMeetingThatWasTrashedMeanwhileIsNotStored() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.detector.started.wait(atLeast: 1)
+        _ = try rig.store.trash(uuid: rig.uuid(id), at: .now)
+        release.open()
+        await rig.settle()
+        _ = try rig.store.restore(uuids: [rig.uuid(id)])
+        #expect(try rig.status(id) == ActionsStatus.none)
+        #expect(try rig.actions(id).isEmpty)
+    }
+
+    /// Another meeting's trash says nothing about the running job.
+    @Test func aChangeOfAnotherMeetingStopsNothing() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        let other = try await rig.meeting()
+        let queued = try await rig.meeting()
+        for meeting in [id, other, queued] { rig.notesStored(meeting) }
+        await rig.detector.started.wait(atLeast: 1)
+        _ = try rig.store.trash(uuid: rig.uuid(other), at: .now)
+        rig.service.libraryChanged()
+        rig.service.libraryChanged()
+        await waitForQueue(rig, [queued])
+        release.open()
+        await rig.settle()
+        #expect(rig.detector.meetings == [id, queued])
+        #expect(try rig.status(id) == .ok)
+    }
+
+    private func waitForQueue(_ rig: ActionsRig, _ ids: [Int64]) async {
+        #expect(await waitFor("the queue") { rig.service.queuedMeetings == ids })
+    }
+
+    @Test func afterShutDownNothingIsAcceptedUntilTheNextStart() async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting()
+        await rig.service.shutDown()
+        rig.notesStored(id)
+        #expect(!rig.service.isBusy)
+        await rig.service.start()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == .ok)
+    }
+
+    /// A job that ignores its cancellation does not hold up the quit, and its late result goes nowhere.
+    @Test func aJobThatDoesNotStopIsLeftBehind() async throws {
+        let release = Flag()
+        let clock = LintelTestSupport.TestClock()
+        let detector = FakeDetector { material, _ in
+            _ = await Task.detached { await release.wait() }.value
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let rig = try ActionsRig(detector) { $0.sleep = clock.sleeper }
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        let stopping = Task { await rig.service.shutDown() }
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(5))
+        await stopping.value
+        #expect(!rig.service.isBusy)
+        let changes = rig.changes.get()
+        rig.library.close()
+        release.set()
+        await detector.ended.wait(atLeast: 1)
+        rig.library.open()
+        #expect(try rig.status(id) == ActionsStatus.none)
+        #expect(try rig.actions(id).isEmpty)
+        #expect(rig.changes.get() == changes)
+    }
+
+    /// The job an earlier start left behind ends while the next start runs its own: it neither frees the queue nor takes
+    /// a job from it.
+    @Test func aJobLeftBehindDoesNotTouchTheQueueOfTheNextStart() async throws {
+        let late = Flag()
+        let release = LintelTestSupport.Latch()
+        let clock = LintelTestSupport.TestClock()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            if calls.increment() == 1 {
+                _ = await Task.detached { await late.wait() }.value
+            } else {
+                guard await release.wait() else { throw .cancelled }
+            }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let rig = try ActionsRig(detector) { $0.sleep = clock.sleeper }
+        await rig.service.start()
+        let ids = [try await rig.meeting(), try await rig.meeting(), try await rig.meeting()]
+        rig.notesStored(ids[0])
+        await detector.started.wait(atLeast: 1)
+        let stopping = Task { await rig.service.shutDown() }
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(5))
+        await stopping.value
+
+        await rig.service.start()
+        rig.notesStored(ids[1])
+        rig.notesStored(ids[2])
+        await detector.started.wait(atLeast: 2)
+        let changes = rig.changes.get()
+        late.set()
+        #expect(await waitFor("the late job to settle") { (try? rig.status(ids[0])) == ActionsStatus.none })
+        #expect(rig.service.queuedMeetings == [ids[2]])
+        #expect(rig.changes.get() == changes)
+        release.open()
+        await rig.settle()
+        #expect(detector.meetings == ids)
+        #expect(try rig.status(ids[0]) == ActionsStatus.none)
+        #expect(try rig.status(ids[1]) == .ok && rig.status(ids[2]) == .ok)
+    }
+
+    @Test(arguments: [
+        ActionsDetectionFailure.writerUnavailable, .timedOut, .writerFailed, .unusableAnswer,
+    ])
+    func aFailureIsSettledAndCanBeRetried(_ failure: ActionsDetectionFailure) async throws {
+        let fails = Shared(true)
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            if fails.get() { throw failure }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == .failed)
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == .failed)
+        // New notes do not try again by themselves, the user does.
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(detector.started.count == 1)
+        fails.update { $0 = false }
+        #expect(await rig.service.retry(id))
+        await rig.settle()
+        #expect(try rig.status(id) == .ok)
+        #expect(await rig.service.retry(id) == false)
+    }
+
+    /// A retry that is stopped leaves the card that offers it.
+    @Test func aStoppedRetryIsFailedAgain() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        #expect(await rig.service.retry(id))
+        await rig.detector.started.wait(atLeast: 1)
+        rig.settings.clearNotesProvider()
+        rig.service.selectionChanged()
+        await rig.settle()
+        #expect(try rig.status(id) == .failed)
+    }
+
+    @Test func aRetryNeedsTheProviderThatWroteTheNotes() async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting(provider: nil)
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        #expect(await rig.service.retry(id) == false)
+        #expect(rig.detector.started.count == 0)
+    }
+
+    @Test func aTrashedMeetingCannotBeTriedAgain() async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting()
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        _ = try rig.store.trash(uuid: rig.uuid(id), at: .now)
+        #expect(await rig.service.retry(id) == false)
+        #expect(!rig.service.isBusy)
+    }
+
+    @Test func aRefusedAuthorizationIsNoFailure() async throws {
+        let rig = try ActionsRig(FakeDetector { _, _ throws(ActionsDetectionFailure) in throw .notAuthorized })
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == ActionsStatus.none)
+    }
+
+    /// The speakers were assigned again while the job ran: its result points at rows that are gone.
+    @Test func aSecondFinalizationWhileAJobRunsEndsFailedAndTheRetryReadsTheNewSpeakers() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.detector.started.wait(atLeast: 1)
+        let segment = try #require(try rig.store.segmentRefs(meetingID: id).first).id
+        try rig.store.applySpeakerPlan(
+            SpeakerPlan(
+                mode: .diarized, speakers: [.init(label: "Mówca 1", isSelf: false, channel: .system)],
+                assignments: [segment: 0]),
+            meetingID: id, diarizationModelID: "d")
+        release.open()
+        await rig.settle()
+        #expect(try rig.status(id) == .failed)
+        #expect(try rig.actions(id).isEmpty)
+        #expect(await rig.service.retry(id))
+        await rig.settle()
+        #expect(try rig.actions(id).map(\.speakerName) == ["Mówca 1"])
+    }
+
+    /// New notes of the same meeting wait for the running job: after a result they start nothing, after a job that was
+    /// put back they do.
+    @Test(arguments: [true, false])
+    func newNotesWhileAJobRunsStartAnotherOnlyWhenItLeftNothing(stored: Bool) async throws {
+        let release = LintelTestSupport.Latch()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            let first = calls.increment() == 1
+            await release.wait()
+            if first, !stored { throw .notAuthorized }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        rig.notesStored(id)
+        rig.notesStored(id)
+        #expect(rig.service.queuedMeetings.isEmpty)
+        release.open()
+        await rig.settle()
+        #expect(detector.started.count == (stored ? 1 : 2))
+        #expect(try rig.actions(id).count == 1)
+        #expect(try rig.status(id) == .ok)
+    }
+
+    @Test func aMeetingWithoutActionsIsEmptyAndNotLookedAtAgain() async throws {
+        let rig = try ActionsRig(FakeDetector { _, _ in ActionsDetection(actions: [], promptVersion: "actions1") })
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == .empty)
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == .empty)
+        #expect(rig.detector.started.count == 1)
+    }
+
+    /// While the gate is off not even the stored statuses are shown.
+    @Test func withTheGateOffTheBoardStaysEmpty() async throws {
+        let rig = try ActionsRig(released: false)
+        let id = try await rig.meeting()
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        await rig.service.start()
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == .none)
+    }
+
+    /// A cut answer (`ActionsDetection.isPartial`) keeps the actions it has; without any it never says "no actions".
+    @Test(arguments: [true, false])
+    func aCutAnswerIsNeverNoActions(hasActions: Bool) async throws {
+        let rig = try ActionsRig(
+            FakeDetector { material, _ in
+                var detection = ActionsFixtureSet.detection(for: material)
+                detection.isPartial = true
+                if !hasActions { detection.actions = [] }
+                return detection
+            })
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == (hasActions ? .ok : .failed))
+        #expect(try rig.actions(id).count == (hasActions ? 1 : 0))
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == (hasActions ? .ready(count: 1) : .failed))
+    }
+
+    /// The board answers for the meetings of earlier launches, and a newer schema only makes jobs impossible.
+    @Test(arguments: [false, true])
+    func startReadsTheStoredStatuses(newerSchema: Bool) async throws {
+        let rig = try ActionsRig()
+        let id = try await rig.meeting()
+        let untouched = try await rig.meeting()
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        if newerSchema {
+            try rig.store.write {
+                try $0.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v99-synthetic-later')")
+            }
+        }
+        await rig.service.start()
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == .failed)
+        #expect(try rig.service.board.status(of: rig.uuid(untouched)) == .none)
+        let before = try ActionsRig.dump(rig.store)
+        rig.notesStored(untouched)
+        await rig.settle()
+        #expect(try rig.status(untouched) == (newerSchema ? ActionsStatus.none : .ok))
+        #expect(rig.detector.started.count == (newerSchema ? 0 : 1))
+        if newerSchema { #expect(try ActionsRig.dump(rig.store) == before) }
+    }
+}
+
+/// `ActionsAuthorization` and the one way to a process, over a fake process: "0 processes without a chosen provider".
+@MainActor
+@Suite struct ActionsAuthorizationTests {
+    /// A detector that sends one request, as part 2 will.
+    private func detector(_ process: CountingProviderProcess, gate: ProviderGate = ProviderGate()) -> FakeDetector {
+        let runner = ProviderFixtures.runner(process, gate: gate)
+        return FakeDetector { material, authorization throws(ActionsDetectionFailure) in
+            _ = try await ActionsProviderCall(runner: runner, authorization: authorization)
+                .run([ChatMessage(role: "user", content: material.document.segments.first?.text ?? "x")])
+            return ActionsFixtureSet.detection(for: material)
+        }
+    }
+
+    @Test func aChosenProviderGetsOneRequestWithTheChosenModel() async throws {
+        let process = CountingProviderProcess(answer: "{}")
+        let rig = try ActionsRig(detector(process))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(process.contentRuns == 1)
+        #expect(process.specs.first?.arguments.contains("sonnet") == true)
+        #expect(try rig.status(id) == .ok)
+    }
+
+    enum Change: CaseIterable { case none, gate, theSwitch, noChoice, provider, model, trash, delete, closed }
+
+    @Test(arguments: Change.allCases)
+    func theAnswerIsReadAgainAtEveryQuestion(_ change: Change) async throws {
+        let rig = try ActionsRig()
+        let id = try await rig.meeting()
+        let process = CountingProviderProcess(answer: "{}")
+        let settings = rig.settings
+        let store = rig.store
+        let writer: ActionsWriter = .provider(
+            change == .provider
+                ? NotesProviderSelection(provider: ProviderID(rawValue: "other"), model: "sonnet")
+                : ActionsFixtureSet.selection)
+        let authorization = ActionsAuthorization(
+            writer: writer, isOn: { change != .gate && settings.actionsEnabled },
+            currentSelection: { settings.notesProviderSelection },
+            isMeetingLive: { ((try? store.liveMeetings(among: [id])) ?? []).contains(id) })
+        var expected = ProviderDecision.allowed
+        switch change {
+        case .none: break
+        case .gate: expected = .denied(.featureOff)
+        case .theSwitch:
+            rig.harness.settings.setValue(.bool(false), forKey: "plugins.meetings.actionsEnabled")
+            expected = .denied(.featureOff)
+        case .noChoice:
+            settings.clearNotesProvider()
+            expected = .denied(.noConsent)
+        case .provider: expected = .denied(.otherProvider)
+        case .model:
+            rig.harness.settings.setValue(.string("opus"), forKey: "plugins.meetings.notesProviderModel")
+            expected = .denied(.otherModel)
+        case .trash:
+            _ = try store.trash(uuid: rig.uuid(id), at: .now)
+            expected = .denied(.withdrawn)
+        case .delete:
+            try store.deleteMeetings([id])
+            expected = .denied(.withdrawn)
+        case .closed:
+            rig.library.close()
+            expected = .denied(.withdrawn)
+        }
+        #expect(authorization.decision() == expected)
+        guard change != .provider else { return }
+        let call = ActionsProviderCall(
+            runner: ProviderFixtures.runner(process, gate: ProviderGate()), authorization: authorization)
+        if change == .none {
+            _ = try await call.run([ChatMessage(role: "user", content: "x")])
+        } else {
+            await #expect(throws: ActionsDetectionFailure.notAuthorized) {
+                _ = try await call.run([ChatMessage(role: "user", content: "x")])
+            }
+        }
+        #expect(process.contentRuns == (change == .none ? 1 : 0))
+    }
+
+    /// The request waits behind another one of the provider, and the meeting goes to Recently deleted meanwhile,
+    /// without the service being told: the question at the start of the process says no.
+    @Test func aMeetingTrashedWhileItsRequestWaitsStartsNothing() async throws {
+        let gate = ProviderGate()
+        let process = CountingProviderProcess(answer: "{}")
+        let rig = try ActionsRig(detector(process, gate: gate))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        let holding = LintelTestSupport.Latch()
+        let release = LintelTestSupport.Latch()
+        let holder = Task {
+            try await gate.withSlot(ProviderID.claudeCode) {
+                holding.open()
+                await release.wait()
+            }
+        }
+        await holding.wait()
+        rig.notesStored(id)
+        #expect(await pollUntil("the request to wait") { await gate.queuedCount == 1 })
+        _ = try rig.store.trash(uuid: rig.uuid(id), at: .now)
+        release.open()
+        try await holder.value
+        await rig.settle()
+        #expect(process.contentRuns == 0)
+        #expect(try rig.status(id) == ActionsStatus.none)
+    }
+
+    @Test func everyProviderErrorIsOneOfTheClosedFailures() {
+        let expected: [(ProviderError, ActionsDetectionFailure)] = [
+            (.notAuthorized(.noConsent), .notAuthorized), (.isolationNotVerified, .writerUnavailable),
+            (.isolationProblem(["x"]), .writerUnavailable), (.unsupportedProvider, .writerUnavailable),
+            (.invalidModel, .writerUnavailable), (.invalidRequest, .writerUnavailable),
+            (.notInstalled, .writerUnavailable), (.timedOut, .timedOut), (.cancelled, .cancelled),
+            (.outputTooLarge, .writerFailed), (.failed(.rateLimited), .writerFailed), (.launchFailed, .writerFailed),
+        ]
+        for (error, failure) in expected { #expect(ActionsProviderCall.failure(of: error) == failure) }
+        #expect(ActionsProviderCall.failure(of: CancellationError()) == .cancelled)
+    }
+}
+
+/// `NotesService` and `ActionsService` together, and the plugin as the app builds it.
+@MainActor
+@Suite struct ActionsTriggerTests {
+    private struct Joined {
+        let notes: NotesServiceRig
+        let actions: ActionsService
+        let detector: FakeDetector
+        let process: CountingProviderProcess
+        let origins: Shared<[StoredNotesOrigin]>
+
+        @MainActor func settle() async {
+            _ = await notes.settle()
+            _ = await waitFor("the actions jobs") { !actions.isBusy }
+        }
+    }
+
+    private func joined(
+        released: Bool, settings: [String: SettingValue] = ProviderFixtures.chosen,
+        process: CountingProviderProcess = CountingProviderProcess(), detector: FakeDetector? = nil
+    ) throws -> Joined {
+        let runner = ProviderFixtures.runner(process, gate: ProviderGate())
+        // Sends one request of its own, so a detection that runs shows in the process count.
+        let detector =
+            detector
+            ?? FakeDetector { material, authorization throws(ActionsDetectionFailure) in
+                _ = try await ActionsProviderCall(runner: runner, authorization: authorization)
+                    .run([ChatMessage(role: "user", content: "x")])
+                return ActionsFixtureSet.detection(for: material)
+            }
+        let origins = Shared<[StoredNotesOrigin]>([])
+        var actions: ActionsService?
+        let notes = try NotesServiceRig(
+            settings: settings, providerRunner: runner,
+            adjust: { dependencies, library in
+                let service = ActionsService(
+                    .init(library: library, settings: dependencies.settings, detector: detector, isReleased: released))
+                actions = service
+                dependencies.notesStored = { id, origin in
+                    origins.update { $0.append(origin) }
+                    service.notesStored(id, origin: origin)
+                }
+                dependencies.selectionChanged = { service.selectionChanged() }
+            })
+        return Joined(
+            notes: notes, actions: try #require(actions), detector: detector, process: process, origins: origins)
+    }
+
+    private func start(_ joined: Joined) async throws -> Int64 {
+        await joined.actions.start()
+        await joined.notes.start()
+        let id = try await joined.notes.addMeeting()
+        joined.notes.library.meetingReady(id)
+        return id
+    }
+
+    /// The release gate's promise: Claude chosen, notes stored, and still no second request and no write.
+    @Test func withTheGateOffStoredNotesStartNothing() async throws {
+        // The exact model the CLI reports goes into the note's mark; the actions are told the one the user chose.
+        let process = CountingProviderProcess { _, _ in
+            ProviderFixtures.output(
+                answer: ProviderFixtures.draft, modelUsage: ["claude-sonnet-5-5": ["inputTokens": 1]])
+        }
+        let joined = try joined(released: false, process: process)
+        let id = try await start(joined)
+        await joined.settle()
+        #expect(joined.origins.get() == [.provider(ActionsFixtureSet.selection)])
+        #expect(try joined.notes.record(id).status == .ok)
+        #expect(joined.process.contentRuns == 1, "the notes only")
+        #expect(joined.detector.started.count == 0)
+        let store = joined.notes.store
+        #expect(try store.actionsStatus(of: id) == ActionsStatus.none)
+        #expect(try store.actions(meetingID: id).isEmpty)
+        #expect(try store.read { try String.fetchOne($0, sql: "SELECT actions_writer FROM meeting") } == nil)
+    }
+
+    @Test func withTheGateOnTheDetectionFollowsTheNotes() async throws {
+        let joined = try joined(released: true)
+        let id = try await start(joined)
+        await joined.settle()
+        #expect(joined.process.contentRuns == 2)
+        #expect(try joined.notes.store.actionsStatus(of: id) == .ok)
+    }
+
+    /// `ProviderNotesMatrixTests` for the actions: the built-in model wrote the notes.
+    @Test func withoutAChosenProviderNoProcessStartsForTheActions() async throws {
+        let joined = try joined(released: true, settings: ["plugins.meetings.notesEnabled": .bool(true)])
+        let id = try await start(joined)
+        await joined.settle()
+        #expect(joined.origins.get() == [.builtIn])
+        #expect(joined.process.contentRuns == 0 && joined.process.probeRuns == 0)
+        #expect(joined.detector.started.count == 0)
+        #expect(try joined.notes.store.actionsStatus(of: id) == ActionsStatus.none)
+    }
+
+    @Test func failedNotesTellNobody() async throws {
+        let joined = try joined(
+            released: true, process: CountingProviderProcess(answer: "no format at all"))
+        let id = try await start(joined)
+        await joined.settle()
+        #expect(try joined.notes.record(id).status == .failed)
+        #expect(joined.origins.get().isEmpty)
+        #expect(joined.detector.started.count == 0)
+    }
+
+    /// A rename while the notes are written makes them stale: only the second, current result is told.
+    @Test func staleNotesTellNobodyUntilTheyAreWrittenAgain() async throws {
+        let calls = CountLatch()
+        let release = LintelTestSupport.Latch()
+        let process = CountingProviderProcess { _, _ in
+            calls.increment()
+            await release.wait()
+            return ProviderFixtures.output(answer: ProviderFixtures.draft)
+        }
+        let joined = try joined(released: true, process: process, detector: FakeDetector())
+        let id = try await start(joined)
+        await calls.wait(atLeast: 1)
+        let speaker = try #require(try joined.notes.document(id).speakers.first).id
+        try await joined.notes.perform { try $0.renameSpeaker(speaker, label: "Ewa Testowa") }
+        release.open()
+        await joined.settle()
+        #expect(calls.count == 2)
+        #expect(joined.origins.get().count == 1)
+        #expect(joined.detector.started.count == 1)
+    }
+
+    /// The running request is stopped with the choice, as the notes' one is.
+    @Test func leavingTheProviderStopsARunningDetection() async throws {
+        let never = LintelTestSupport.Latch()
+        let joined = try joined(released: true, detector: .held(by: never))
+        let id = try await start(joined)
+        await joined.detector.started.wait(atLeast: 1)
+        joined.notes.settings.clearNotesProvider()
+        joined.notes.service.selectionChanged()
+        await joined.settle()
+        #expect(try joined.notes.store.actionsStatus(of: id) == ActionsStatus.none)
+    }
+
+    private func plugin(_ process: CountingProviderProcess) throws -> (MeetingsPlugin, MeetingsHarness) {
+        let harness = try MeetingsHarness(settings: ProviderFixtures.chosen)
+        var system = MeetingsSystem.quiet
+        system.makeProviderRunner = { _, _ in ProviderFixtures.runner(process, gate: ProviderGate()) }
+        return (MeetingsPlugin(context: harness.context, authorizer: nil, system: system), harness)
+    }
+
+    /// The app's own wiring, with Claude chosen.
+    @Test func thePluginAsItShipsRunsNoDetectionAndOffersNoActions() async throws {
+        let process = CountingProviderProcess()
+        let (plugin, _) = try plugin(process)
+        try await plugin.activate()
+        let store = try #require(plugin.library.store)
+        let id = try store.insertMeeting(uuid: "m", startedAt: .now, speechModelID: "m", status: .ready)
+        for utterance in NotesFixtures.meeting() {
+            try store.insertSegment(
+                meetingID: id, channel: .system, startMs: utterance.startMs, endMs: utterance.startMs + 2_000,
+                text: utterance.text)
+        }
+        let before = try ActionsRig.dump(store)
+        plugin.library.meetingReady(id)
+        #expect(await waitFor("the notes") { !plugin.notes.isBusy })
+        #expect(try store.notesStatus(of: id) == .ok)
+        #expect(!plugin.actions.isBusy)
+        #expect(process.contentRuns == 1, "the notes only")
+        #expect(try ActionsRig.dump(store) == before)
+        #expect(plugin.actionSources.isEmpty)
+        await plugin.deactivate()
+    }
+
+    /// The second lock: whatever the gate says, no type of the app finds actions and the plugin names none.
+    @Test func noDetectorExistsInTheApp() throws {
+        for file in TestPaths.meetingsSourceFiles() {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(text.firstMatch(of: /:[^\n{]*\bActionsDetecting\b[^\n{]*\{/) == nil, "\(file.lastPathComponent)")
+        }
+        let facade = try String(contentsOf: TestPaths.meetingsSource(named: "MeetingsPlugin.swift"), encoding: .utf8)
+        #expect(facade.contains("ActionsService.Dependencies(library: library, settings: settings, changed:"))
+        #expect(!facade.contains("detector: any") && !facade.contains("isReleased:"))
+    }
+
+    /// Counts and closed codes only: every value a log line of the actions takes is on this list.
+    @Test func theLogLinesOfTheActionsCarryNoContent() throws {
+        let allowed: Set<String> = ["count", "code", "report.detections", "report.reopened", "report.unknown"]
+        for name in ["ActionsService.swift", "ActionsRecovery.swift"] {
+            let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)
+            let values = text.matches(of: /\\\(([^,()]+), privacy: \.public\)/).map { String($0.1) }
+            #expect(!values.isEmpty && Set(values).isSubset(of: allowed), "\(name): \(values)")
+            #expect(
+                text.components(separatedBy: "\\(").count - 1 == values.count, "\(name): an interpolation elsewhere")
+        }
+        for name in [
+            "MeetingActionSource.swift", "MeetingActionMapping.swift", "ActionsAuthorization.swift",
+            "ActionsDetecting.swift", "MeetingsStore+Detection.swift",
+        ] {
+            let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)
+            #expect(!text.contains("logger") && !text.contains("print(") && !text.contains("Logger("), "\(name)")
+        }
+    }
+}

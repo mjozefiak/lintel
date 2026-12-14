@@ -24,6 +24,7 @@ import Testing
         "ConnectorTokenSessionTests", "ConnectorTokenSessionGapTests", "ConnectorTokenSessionRaceTests",
         "ConnectorTokenSessionSpentTests",
         "OAuthTokenRefresherTests",
+        "ActionsServiceTests", "ActionsAuthorizationTests", "ActionsTriggerTests",
         "LintelTestSupportTests",
     ]
 
