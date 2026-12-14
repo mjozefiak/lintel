@@ -505,6 +505,11 @@ import Testing
             lines + [(marta, "Ofertę wyślę samemu Tomkowi.")],
             [mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]]), toTomek2])
         #expect(twice.actions.map { $0.names("to") } == [["Tomek", "Ola"], ["Tomek"]])
+        // Also when both stand in one line.
+        let inOneLine = try detect(
+            [(marta, "Wyślę ofertę Tomkowi i Oli, a potem ofertę wyślę samemu Tomkowi.")],
+            [mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]]), toTomek2])
+        #expect(inOneLine.actions.map { $0.names("to") } == [["Tomek", "Ola"], ["Tomek"]])
     }
 
     /// In other words than the first line, so that it is found in its own.
