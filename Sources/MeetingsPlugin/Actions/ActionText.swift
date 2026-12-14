@@ -659,7 +659,7 @@ enum ActionText {
     static func saidNumbers(_ text: String, isEnglish: Bool) -> Set<Double> {
         var result = spokenNumbers(text, ignoring: isEnglish ? [] : pronouns)
         let words = tokens(numberText(text))
-        result.formUnion(digitMagnitudes(words))
+        result.formUnion(digitMagnitudes(words).map(\.product))
         result.formUnion(NotesNumberForms.spokenHours(words).map(Double.init))
         return result.filter { $0 <= largestExact }
     }
@@ -668,16 +668,22 @@ enum ActionText {
     static func claimedNumbers(_ text: String, isEnglish: Bool) -> [Double] {
         let ignored = isEnglish ? englishOtherMeanings : pronouns.union(["second"])
         let words = NumberWords(numberText(text), ignoring: ignored)
-        return digitNumbers(text) + words.values(skipOne: true).wholes + digitMagnitudes(words.words)
+        let magnified = digitMagnitudes(words.words)
+        // "25 tys." claims 25 000 and no 25 of its own: "25 000" says it.
+        var digits = digitNumbers(text)
+        for number in magnified {
+            if let index = digits.firstIndex(of: number.digits) { digits.remove(at: index) }
+        }
+        return digits + words.values(skipOne: true).wholes + magnified.map(\.product)
     }
 
     /// A number in digits with its magnitude word ("28 tysięcy").
-    private static func digitMagnitudes(_ words: [String]) -> [Double] {
+    private static func digitMagnitudes(_ words: [String]) -> [(digits: Double, product: Double)] {
         words.indices.dropFirst().compactMap { index in
             guard let magnitude = words[index] == "hundred" ? 100 : magnitudes[words[index]],
                 words[index - 1].allSatisfy({ $0.isNumber || $0 == "." }), let digits = Double(words[index - 1])
             else { return nil }
-            return digits * magnitude
+            return (digits, digits * magnitude)
         }
     }
 }

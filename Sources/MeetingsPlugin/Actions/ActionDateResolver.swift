@@ -547,15 +547,22 @@ extension ActionDateResolver {
 
     /// Every time the text says, in every reading of each: what a written "8:15" may stand for. The hour inside a whole
     /// expression is not one of its own: "wpół do trzeciej" says no three o'clock.
-    static func saidTimes(_ text: String) -> Set<Int> {
-        let (words, breaks) = wordsOfClock(text)
+    ///
+    /// `rangeEnds` reads the end of a range as a time of its own too: "from 2 pm to 3", "2 till 3 pm", "z 14 do 15".
+    static func saidTimes(_ text: String, rangeEnds: Bool = false) -> Set<Int> {
+        var (words, breaks) = wordsOfClock(text)
         var times: Set<Int> = []
         var index = 0
+        func isRangeWord(_ word: String) -> Bool { ["to", "till", "until", "do"].contains(word) }
         while index < words.count {
             if let mention = mention(in: words, at: index, breaks: breaks), mention.isValid {
                 times.formUnion(mention.readings)
-                index = max(mention.end, index + 1)
+                // A range reads as its start, so go on from its "to". "Quarter to nine" names its hour and is no range.
+                let inside = (index + 1)..<max(index + 1, min(mention.end, words.count))
+                let joiner = rangeEnds && mention.hourWords == nil ? words[inside].firstIndex(where: isRangeWord) : nil
+                index = joiner ?? inside.upperBound
             } else {
+                if rangeEnds, isRangeWord(words[index]) { words[index] = "at" }
                 index += 1
             }
         }
@@ -588,13 +595,12 @@ extension ActionDateResolver {
     static func isOldTime(_ minutes: Int, in sentence: String) -> Bool {
         let (words, breaks) = wordsOfClock(sentence)
         func isMoving(_ word: String) -> Bool { ActionRegex.fullMatch(movingWords, word) != nil }
+        func isChanging(_ word: String) -> Bool { ActionRegex.fullMatch(changingWords, word) != nil }
         // "Re-schedule" is two words.
-        guard
+        let isMove =
             words.contains(where: isMoving)
-                || zip(words, words.dropFirst()).contains(where: {
-                    $0 == "re" && $1.hasPrefix("schedul")
-                })
-        else { return false }
+            || zip(words, words.dropFirst()).contains(where: { $0 == "re" && $1.hasPrefix("schedul") })
+        guard isMove || words.contains(where: isChanging) else { return false }
         /// The time said from this word on, read as an hour also without "at" before it. A bare number that counts
         /// something or is a day of a month is none.
         func time(at start: Int) -> Mention? {
@@ -619,10 +625,19 @@ extension ActionDateResolver {
         }
         func word(at index: Int) -> String { words.indices.contains(index) ? words[index] : "" }
         func isMeeting(_ index: Int) -> Bool { ActionRegex.fullMatch(movedThings, word(at: index)) != nil }
+        /// What changes after this word is a meeting or its hour: "change the 2 pm call", "zmienię godzinę".
+        func changesMeeting(_ index: Int) -> Bool {
+            var next = index + 1
+            while determiners.contains(word(at: next)) { next += 1 }
+            if next < words.count, let found = time(at: next) { next = found.end }
+            return isMeeting(next) || ActionRegex.fullMatch(hourNouns, word(at: next)) != nil
+        }
 
         /// Hours of the old times, on a 12-hour clock: "from 2 to 3 pm" moves what was at 14:00.
         var old: Set<Int> = []
         var new: Set<Int> = []
+        /// "Spotkanie o 14 zmienimy": the meeting stands before the word that changes it.
+        var isChangedAfter = false
         var next = 0
         for index in words.indices where index >= next {
             let joiner = words[index]
@@ -652,22 +667,32 @@ extension ActionDateResolver {
                 next = found.end
             } else if ["at", "o"].contains(joiner), isMeeting(index - 1), let found = time(after: index),
                 // "Przełożę spotkanie o 14", but not "I'll change the slides before the call at 3".
-                words[max(0, index - 4)..<index - 1].contains(where: isMoving)
-                    || isMoving(word(at: found.end))
+                words[max(0, index - 4)..<index - 1].contains(where: { isMoving($0) || isChanging($0) })
+                    || isMoving(word(at: found.end)) || isChanging(word(at: found.end))
             {
                 old.insert(found.minutes % 720)
                 next = found.end
+                if isChanging(word(at: found.end)) { isChangedAfter = true }
             }
         }
-        return old.contains(minutes % 720) && !new.contains(minutes)
+        // "Change" and "zmienić" change many things ("zmienię hasło od 22 do 23"): alone they move an hour only when
+        // the sentence says where to, or what changes is the meeting.
+        let isMeant =
+            isMove || isChangedAfter || !new.isEmpty || words.contains("instead") || words.contains("zamiast")
+            || words.indices.contains { isChanging(words[$0]) && changesMeeting($0) }
+        return isMeant && old.contains(minutes % 720) && !new.contains(minutes)
     }
 
     private static let movingWords =
-        "mov(?:e|es|ed|ing)|push(?:es|ed|ing)?|shift(?:s|ed|ing)?|reschedul(?:e|es|ed|ing)|chang(?:e|es|ed|ing)"
+        "mov(?:e|es|ed|ing)|push(?:es|ed|ing)?|shift(?:s|ed|ing)?|reschedul(?:e|es|ed|ing)"
         + "|bump(?:s|ed|ing)?|switch(?:es|ed|ing)?|delay(?:s|ed|ing)?|postpon(?:e|es|ed|ing)"
-        // "Przesunąć", "przełożyć", "przenieść", "zmienić" in their forms.
-        + "|przesun\\w*|przesuw\\w*|przeloz\\w*|przeklad\\w*|przenies\\w*|przenios\\w*|przenos\\w*|zmien\\w*"
-        + "|zmian\\w*"
+        // "Przesunąć", "przełożyć", "przenieść" in their forms.
+        + "|przesun\\w*|przesuw\\w*|przeloz\\w*|przeklad\\w*|przenies\\w*|przenios\\w*|przenos\\w*"
+    private static let changingWords = "chang(?:e|es|ed|ing)|zmien\\w*|zmian\\w*"
+    private static let hourNouns = "time|hour|godzin\\w*"
+    private static let determiners: Set<String> = [
+        "the", "a", "our", "my", "your", "their", "this", "that", "to", "ten", "te", "ta", "nasz", "nasze", "nasza",
+    ]
     private static let plannedWords = "scheduled|planned|booked|set|zaplanowan\\w*|umowion\\w*|ustawion\\w*"
     private static let movedThings = meetingWords + "|meetings|slot|termin\\w*|wizyt\\w*|rozmow\\w*"
     private static let timeFillers: Set<String> = [

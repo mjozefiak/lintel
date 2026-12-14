@@ -197,6 +197,29 @@ import Testing
         Said("I'll move the call scheduled at 2 pm.", "at 2 pm", model: "14:00"),
         Said("I'll move the call set for 2 pm to 3.", "2 pm", model: "14:00"),
         Said("I'll re-schedule it from 2 to 3 pm.", "from 2 to 3 pm", model: "15:00"),
+        Said("I'll postpone the 2:30 call.", "2:30", model: "14:30"),
+        Said("It was at 2 p.m. so I'll move it to 4 p.m.", "at 2 p.m.", model: "14:00"),
+        // No word of moving that the list knows: the model read the other end of the range.
+        Said("I'll bring the demo forward from 4 pm to 2 pm.", "from 4 pm to 2 pm", model: "14:00"),
+        Said("I'll bring the call forward from 3 to 2 pm.", "from 3 to 2 pm", model: "14:00"),
+        Said("I'll put the meeting back from 2 pm to 3 pm.", "from 2 pm to 3 pm", model: "15:00"),
+        Said("I'll update the invite from 2 to 3 pm.", "from 2 to 3 pm", model: "15:00"),
+        Said("I'll update the invite from 2 pm to 3.", "from 2 pm to 3", model: "15:00"),
+        Said("I'll update the invite, 2 till 3 pm.", "2 till 3 pm", model: "15:00"),
+        Said("Zaktualizuję zaproszenie z 14 do 15.", "z 14 do 15", model: "15:00"),
+        Said("I'll edit the invite from 2 to 3 pm.", "from 2 to 3 pm", model: "15:00"),
+        Said("I'll adjust the invite from 2 pm to 3 pm.", "from 2 pm to 3 pm", model: "15:00"),
+        Said("I'll correct the time from 2 pm to 3 pm.", "from 2 pm to 3 pm", model: "15:00"),
+        Said("I'll pull the call in from 11 am to 10 am.", "from 11 am to 10 am", model: "10:00"),
+        Said("I'll move the call. From 2 to 3 pm.", "From 2 to 3 pm", model: "15:00"),
+        // "Change" and "zmienić" where the meeting or its hour is what changes, or with "instead".
+        Said("I'll change the 2 pm call.", "2 pm", model: "14:00"),
+        Said("I'll change the time of our 2 pm.", "2 pm", model: "14:00"),
+        Said("Zmienię spotkanie o 14.", "o 14", model: "14:00"),
+        Said("Zmienię godzinę spotkania o 14.", "o 14", model: "14:00"),
+        Said("Spotkanie o 14 zmienimy.", "o 14", model: "14:00"),
+        Said("Zróbmy to o 15 zamiast o 14, zmienię zaproszenie.", "o 14", model: "14:00"),
+        Said("Zmiana planów, zamiast o 10 będzie o 12, dam znać.", "o 10", model: "10:00"),
         // Acceptable as empty: the sentence also moves to a room.
         Said("I'll move to room 5 and call from 2 to 3 pm.", "from 2 to 3 pm", model: "14:00"),
     ])
@@ -210,6 +233,7 @@ import Testing
         Said("Zarezerwuję salę od 14 do 15.", "od 14 do 15", "14:00", model: "14:00"),
         Said("I'll move the 2 pm call to 3 pm.", "3 pm", "15:00", model: "15:00"),
         Said("I'll move it to 3 pm.", "to 3 pm", "15:00", model: "15:00"),
+        Said("I'll move it to 3 pm, it was 3 am by mistake.", "to 3 pm", "15:00", model: "15:00"),
         Said("I'll move it to 3 pm for 2 hours.", "to 3 pm", "15:00", model: "15:00"),
         Said("I'll move the meeting to 3 pm for 2 of us.", "to 3 pm", "15:00", model: "15:00"),
         Said("I'll move the demo to the 16th at 3 pm.", "at 3 pm", "15:00", model: "15:00"),
@@ -226,6 +250,14 @@ import Testing
         Said("Zmienię to na 14:30.", "na 14:30", "14:30"),
         Said("Spotkanie zaplanowane na 14 przesunę na 15.", "na 15", "15:00", model: "15:00"),
         Said("Spotkanie jest zaplanowane na 14.", "na 14", "14:00", model: "14:00"),
+        // "Change" and "zmienić" of something else move no hour.
+        Said("Zmienię link do spotkania o 14.", "o 14", "14:00", model: "14:00"),
+        Said("Zmienię salę na spotkanie o 14.", "o 14", "14:00", model: "14:00"),
+        Said("Zmienimy to na spotkaniu o 14.", "o 14", "14:00", model: "14:00"),
+        Said("Zmienię hasło od 22 do 23, wtedy nikt nie pracuje.", "od 22 do 23", "22:00", model: "22:00"),
+        Said("The 2 pm call stays, I'll change the room.", "2 pm", "14:00", model: "14:00"),
+        // The "to" of a quarter starts no range: its nine is no hour of its own.
+        Said("I'll call at quarter to 9 am.", "at quarter to 9 am", "08:45", model: "09:00"),
     ])
     func aTimeThatIsNotAnOldOneStays(_ said: Said) {
         #expect(time(said) == said.meant)

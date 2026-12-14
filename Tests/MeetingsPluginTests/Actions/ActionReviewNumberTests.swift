@@ -46,6 +46,8 @@ import Testing
         // Amounts grouped with a space or a no-break space are one number.
         Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 500 zł"),
         Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 12 zł"),
+        Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 12 tys. zł"),
+        Titled("Wyślę ofertę na 25 000 zł.", "Oferta 25 zł"),
         Titled("Wyślę ofertę na 1 250 zł.", "Oferta 250 zł"),
         Titled("Wyślę ofertę na 1\u{00A0}250 zł.", "Oferta 250 zł"),
         Titled("Wyślę fakturę na 12\u{202F}500 złotych.", "Faktura 500 zł"),
@@ -76,6 +78,10 @@ import Testing
         Titled("Wyślę minus pięć procent.", "Rabat 5%"),
         Titled("I'll quote three point five percent.", "Quote 3.5%"),
         Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 12 500 zł"),
+        // Digits with a magnitude claim their product only.
+        Titled("Wyślę ofertę na 25 000 zł.", "Oferta 25 tys. zł"),
+        Titled("Wyślę ofertę na 25 000 zł.", "Oferta 25k zł"),
+        Titled("Wyślę ofertę na 25 000 zł.", "Oferta 25 tysięcy zł"),
         Titled("Wyślę ofertę na 1\u{00A0}250 zł.", "Oferta 1250 zł"),
         // Two numbers with a space that groups nothing are still two.
         Titled("Pokój 3 20 osób, zarezerwuję.", "Pokój 3"),

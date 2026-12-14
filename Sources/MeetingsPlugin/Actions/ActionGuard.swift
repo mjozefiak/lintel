@@ -683,6 +683,12 @@ struct ActionGuard: Sendable {
                     action.time = ActionDateResolver.time(given)
                 }
             }
+            // "From 2 to 3 pm" for 15:00: the model read the other end of what was said, so nothing says which.
+            if let given, let time = action.time.flatMap(ActionDateResolver.minutes), time % 720 != given % 720,
+                ActionDateResolver.saidTimes(said.text, rangeEnds: true).contains(given)
+            {
+                action.time = nil
+            }
             // A sentence that moves a meeting says the old time too.
             if let time = action.time.flatMap(ActionDateResolver.minutes),
                 sentences(of: said, joiningHalves: true).contains(where: {
@@ -815,13 +821,7 @@ struct ActionGuard: Sendable {
         let tokens = material.lines[quote.line].folded.tokens
         return (quote.position...(quote.position + quote.count - name.count)).compactMap { start in
             let range = start..<start + name.count
-            // "Give it to will do" gives Will nothing. A capital letter is enough here: the assignment rules read the
-            // rest, and "Mark will file it" is Mark.
-            let isSaid = zip(range, name).allSatisfy { index, part in
-                material.isHeard(tokens[index], as: part)
-                    && (!Material.wordNames.contains(tokens[index]) || material.lines[quote.line].isCapitalised(index))
-            }
-            return isSaid ? range : nil
+            return zip(tokens[range], name).allSatisfy { material.isHeard($0, as: $1) } ? range : nil
         }
     }
 

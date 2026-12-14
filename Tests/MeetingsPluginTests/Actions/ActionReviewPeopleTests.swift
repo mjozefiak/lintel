@@ -236,26 +236,6 @@ import Testing
         #expect(recipient(named)?.address == "guest@firma.example")
     }
 
-    /// The same for who does the task: a word in small letters gets none, and a sentence that gives the task to a name
-    /// still does.
-    @Test(arguments: [
-        ("Give it to will do.", "Will", "Natalia"),
-        ("Will, can you file the ticket?", "Will", "Will"),
-        ("Mark will file the ticket.", "Mark", "Mark"),
-    ])
-    func anOrdinaryWordDoesNoTask(_ line: String, _ name: String, _ kept: String) {
-        let checker = ActionGuard(
-            meeting: ActionGuard.Meeting(
-                date: ActionTestFixtures.day(2026, 12, 9),
-                speakers: [
-                    ActionTestFixtures.speaker("natalia", "Natalia", isSelf: true, channel: .mic),
-                    ActionTestFixtures.speaker("other", name),
-                ],
-                utterances: [ActionTestFixtures.utterance(1, "Natalia", line)]))
-        let result = checker.check([proposal(line, title: "Ticket", assignee: name)]).kept.first
-        #expect(result?.proposal.assignee?.name == kept)
-    }
-
     /// The English rule also where the guests' names are collected (a mutation that survived): "Paula Smith" is not
     /// Paul Smith.
     @Test func anotherCaseOfAGuestsNameIsAnotherPersonInEnglish() {

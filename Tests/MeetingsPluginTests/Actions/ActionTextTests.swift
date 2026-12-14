@@ -147,7 +147,7 @@ import Testing
         #expect(ActionText.claimedNumbers("zero point four", isEnglish: true) == [0.4])
         #expect(ActionText.claimedNumbers("two and three", isEnglish: true) == [2, 3])
         #expect(ActionText.claimedNumbers("dwadzieścia osiem tysięcy", isEnglish: false) == [28_000])
-        #expect(ActionText.claimedNumbers("28 tysięcy", isEnglish: false) == [28, 28_000])
+        #expect(ActionText.claimedNumbers("28 tysięcy", isEnglish: false) == [28_000])
     }
 
     @Test func aWholeMatchEndsAtTheVeryEnd() {
