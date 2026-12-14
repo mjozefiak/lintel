@@ -125,6 +125,34 @@ import Testing
         #expect(try demos("Przeglądu z Tomkiem jednak nie umówię", "Tomek") == 0)
     }
 
+    @Test func aTicketTakenBackForOnePersonLeavesTheOneOfAnother() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Założę ticket na eksport i przypiszę Tomkowi."),
+            (marta, "Ticketu na eksport dla Oli jednak nie założę."),
+            (marta, "Ticketu na eksport dla Tomka jednak nie założę."),
+        ]
+        let ticket = Fixture.action(
+            "task", "jira", "Założę ticket na eksport i przypiszę Tomkowi", title: "Eksport", ["assignee": "Tomek"])
+        func left(_ quote: String, _ name: String) throws -> Int {
+            try detect(lines, [ticket], [withdrawal("task", "Eksport", quote, to: [name])]).actions.count
+        }
+        #expect(try left("Ticketu na eksport dla Oli jednak nie założę", "Ola") == 1)
+        #expect(try left("Ticketu na eksport dla Tomka jednak nie założę", "Tomek") == 0)
+    }
+
+    /// A mention without a recipient is for the person named before it; a card that names nobody is for nobody known.
+    @Test func aMentionWithoutARecipientIsForTheOneBeforeIt() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Wyślę ofertę Tomkowi."), (marta, "Ofertę wyślę w piątek."),
+            (marta, "Tomkowi jednak nie wyślę oferty."),
+        ]
+        let later = mail("Ofertę wyślę w piątek", "Oferta")
+        let back = withdrawal("mail", "Oferta", "Tomkowi jednak nie wyślę oferty", to: ["Tomek"])
+        #expect(try detect(lines, [toTomek, later], [back]).actions.isEmpty)
+        let unnamed = try detect(lines, [later], [back])
+        #expect(unnamed.actions.count == 1 && unnamed.counts.idleWithdrawals == 1)
+    }
+
     /// One mail for two people, taken back for one of them.
     @Test func onePersonOfTwoIsTakenOffTheCard() throws {
         let lines: [(Int64?, String)] = [
@@ -440,12 +468,12 @@ import Testing
     }
 
     @Test func theUserIsNoGuestUnderTheFirstNameEither() throws {
-        func guests(_ line: String, others: String = "Tomek") throws -> [String] {
+        func guests(_ line: String, others: String, invited: [ActionGuard.Guest] = []) throws -> [String] {
             var speakers = Fixture.speakers
             speakers[0].label = "Marta Kowalska"
             speakers[2].label = others
             let document = Fixture.document([(tomek, "Marta, umów nas."), (marta, line)], speakers: speakers)
-            return try Fixture.pipeline(document).detect([
+            return try Fixture.pipeline(document, guests: invited).detect([
                 Fixture.answer([event(line, "Spotkanie", ["participants": ["Marta", "Tomek"]])])
             ]).actions.first?.names("guests") ?? []
         }
@@ -453,6 +481,9 @@ import Testing
         // Another Marta may be meant.
         #expect(try guests("Umówię nas z Tomkiem w piątek", others: "Marta Nowak") == ["Marta", "Tomek"])
         #expect(try guests("Umówię nas z Martą i Tomkiem", others: "Ola") == ["Marta", "Tomek"])
+        let invited = ActionGuard.Guest(name: "Marta Nowak", address: "marta@firma.example")
+        #expect(
+            try guests("Umówię nas z Tomkiem w piątek", others: "Ola", invited: [invited]) == ["Marta", "Tomek"])
     }
 
     @Test func oneQuoteWithAListInsideTheOtherIsOneCard() throws {
@@ -469,6 +500,20 @@ import Testing
         #expect(try lists(["Tomek", "Ola"], ["Tomek"]) == [["Tomek", "Ola"]])
         #expect(try lists(["Ola"], ["Tomek", "Ola"]) == [["Tomek", "Ola"]])
         #expect(try lists(["Tomek"], ["Ola"]) == [["Tomek"], ["Ola"]])
+        // Said twice, the second time for one of them: two promises.
+        let twice = try detect(
+            lines + [(marta, "Ofertę wyślę samemu Tomkowi.")],
+            [mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]]), toTomek2])
+        #expect(twice.actions.map { $0.names("to") } == [["Tomek", "Ola"], ["Tomek"]])
+    }
+
+    /// In other words than the first line, so that it is found in its own.
+    private var toTomek2: [String: Any] { mail("Ofertę wyślę samemu Tomkowi", "Oferta", ["to": ["Tomek"]]) }
+
+    @Test func actionsPastTheCapAreCounted() throws {
+        let outcome = try detect(twoOffers, Array(repeating: toTomek, count: 43))
+        #expect(outcome.actions.count == 1)
+        #expect(outcome.counts.cutActions == 3 && outcome.counts.unreadActions == 0 && outcome.counts.merged == 39)
     }
 
     @Test func anyCutAnswerMakesTheWholePartial() throws {

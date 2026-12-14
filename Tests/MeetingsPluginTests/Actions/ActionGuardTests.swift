@@ -686,10 +686,10 @@ import Testing
                 ActionSpeaker.Candidate(id: ActionGuard.userCandidateID, name: SpeakerLabels.me, isSelf: true),
                 ActionSpeaker.Candidate(id: "3", name: "Iwona"), ActionSpeaker.Candidate(id: "4", name: "Adam"),
             ])
-        // Nobody in the room is marked as the user, so it may be the user's own voice: it is asked, Iwona first.
-        let named = role(room, "Iwona", .diarized)
+        // Nobody in the room is marked as the user, so it may be the user's own voice: it is asked, Ewa first.
+        let named = role(room, "Ewa", .diarized)
         #expect(named?.role == .unsure)
-        #expect(named?.candidates.map(\.name).prefix(2) == [SpeakerLabels.me, "Iwona"])
+        #expect(named?.candidates.map(\.name) == [SpeakerLabels.me, "Ewa", "Iwona"])
         // A call with one other person: one voice on the system track, however it is called.
         let call = [
             ActionTestFixtures.speaker("ja", "Ja", isSelf: true, channel: .mic),
