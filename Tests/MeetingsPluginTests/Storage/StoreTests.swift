@@ -21,7 +21,7 @@ private let day: TimeInterval = 86_400
         }
         for name in [
             "meeting", "meeting_speaker", "meeting_segment", "meeting_fts", "meeting_notes_fts",
-            "meeting_name_evidence",
+            "meeting_name_evidence", "meeting_action",
         ] {
             #expect(names.contains(name), "missing \(name)")
         }
@@ -42,7 +42,8 @@ private let day: TimeInterval = 86_400
                 "speaker_mode", "languages", "speech_model_id", "diarization_model_id", "audio_state",
                 "notes_markdown", "notes_status", "notes_prompt_version", "notes_model", "notes_dropped_count",
                 "notes_generated_at", "resume_attempts", "audio_gap", "consent_text_copied_at",
-                "notes_provider", "notes_provider_model", "notes_awaiting_model", "deleted_at",
+                "notes_provider", "notes_provider_model", "notes_awaiting_model", "deleted_at", "actions_status",
+                "actions_writer", "actions_prompt_version", "actions_seen_at",
             ])
         let speakerColumns = try store.read { db in
             try Row.fetchAll(db, sql: "PRAGMA table_info(meeting_speaker)").map { $0["name"] as String }
@@ -60,7 +61,7 @@ private let day: TimeInterval = 86_400
         #expect(
             applied == [
                 "v1-meetings", "v2-consent", "v3-notes-provider", "v4-notes-awaiting-model", "v4-trash",
-                "v5-speaker-names",
+                "v5-speaker-names", "v6-actions",
             ])
         #expect(try store.meetingCount() == 0)
 
@@ -134,7 +135,7 @@ private let day: TimeInterval = 86_400
         #expect(
             applied == [
                 "v1-meetings", "v2-consent", "v3-notes-provider", "v4-notes-awaiting-model", "v4-trash",
-                "v5-speaker-names",
+                "v5-speaker-names", "v6-actions",
             ])
         let counts = try queue.read { db in
             [

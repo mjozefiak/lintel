@@ -11,7 +11,7 @@ import Testing
         // The one allowed mention is the warning in docs/qa.md that names the forbidden command.
         let allowed = "(without `.QA`)"
         var offenders: [String] = []
-        let targets = ["docs", "scripts", ".ai", "AGENTS.md", "SDLC.md"]
+        let targets = ["docs", "scripts", ".ai", "AGENTS.md", ".claude/rules", "SDLC.md"]
         for target in targets {
             let base = root.appending(path: target)
             var isDirectory: ObjCBool = false
