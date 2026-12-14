@@ -276,6 +276,64 @@ private final class SourceRig {
         #expect(rig.connectors.forbidden.get().isEmpty)
     }
 
+    /// An event whose length was not said is stored with its day or its start (`ActionDate`), and calendars take a start
+    /// and an end: the time is shown and counts as missing, whatever the row says and also where it may stay empty.
+    @Test(arguments: [ActionReadiness.ready, .needsYou], [true, false])
+    func aTimeWithoutItsEndIsStillMissing(readiness: ActionReadiness, isRequired: Bool) async throws {
+        let when = ActionFieldID(rawValue: "when")
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let range = ActionValue.timeRange(ActionTimeRange(start: start, end: start.addingTimeInterval(1800)))
+        let rig = try SourceRig(
+            DrawOnlyConnectors(specs: [
+                ActionFieldSpec(id: when, label: .verbatim("When"), type: .timeRange, isRequired: isRequired),
+                ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: .text),
+            ]))
+        let unfinished: [(ActionFieldType, ActionValue)] = [
+            (.date, .date(.day(year: 2026, month: 12, day: 18))), (.dateTime, .date(.dateTime(start))),
+        ]
+        let title = StoredActionField(id: subject, type: .text, value: .text("Demo"))
+        let keys = try rig.detect(
+            unfinished.map { type, value in
+                rig.detected(
+                    kind: .event, readiness: readiness,
+                    fields: [StoredActionField(id: when, type: type, value: value), title])
+            })
+        for (key, (_, value)) in zip(keys, unfinished) {
+            let card = try await rig.card(key)
+            #expect(card.state == .needsYou)
+            #expect(
+                card.fields.first?.type == .timeRange && card.fields.first?.value == value, "what is known is shown")
+            #expect(try await rig.card(key).revision == card.revision)
+            #expect(try await rig.source.approve(key, revision: card.revision, shownAccountID: nil) == .needsYou)
+            // Another field does not finish it, and the same value is refused.
+            #expect(try await rig.source.edit(key, field: subject, value: .text("New")).state == .needsYou)
+            #expect(try rig.store.action(uuid: key.id)?.state == .needsYou)
+            await #expect(throws: MeetingActionSourceError.invalidArgument) {
+                try await rig.source.edit(key, field: when, value: value)
+            }
+            #expect(try await rig.source.edit(key, field: when, value: range).state == .ready)
+            #expect(try rig.store.action(uuid: key.id)?.state == .ready)
+            let emptied = try await rig.source.edit(key, field: when, value: .empty)
+            #expect(emptied.state == (isRequired ? .needsYou : .ready))
+        }
+    }
+
+    /// A day is not yet a day with an hour; a whole value of the field's type is enough.
+    @Test func onlyATimeWithLessThanItsFieldTakesIsUnfinished() {
+        let day = ActionValue.date(.day(year: 2026, month: 12, day: 18))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let moment = ActionValue.date(.dateTime(start))
+        let range = ActionValue.timeRange(ActionTimeRange(start: start, end: start))
+        let cases: [(ActionFieldType, ActionValue, Bool)] = [
+            (.timeRange, day, true), (.timeRange, moment, true), (.timeRange, range, false), (.dateTime, day, true),
+            (.dateTime, moment, false), (.date, day, false), (.timeRange, .empty, false),
+        ]
+        for (type, value, expected) in cases {
+            let field = ActionField(id: subject, label: .verbatim("When"), type: type, value: value)
+            #expect(field.isUnfinishedTime == expected, "\(type.rawValue)")
+        }
+    }
+
     /// Nobody can say what is missing without the app's fields, so a card that asks goes on asking.
     @Test func aCardThatAsksStaysSoWhileItsAppIsUnknown() async throws {
         let rig = try SourceRig()

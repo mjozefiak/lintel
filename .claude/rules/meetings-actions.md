@@ -31,7 +31,7 @@ Two locks, and both stay until their step: `ActionsReleaseGate.enabled` is `fals
 
 ## Card source
 
-`MeetingActionSource` reads and edits only. `approve` and `sendToAutomation` answer `notConnected` (the card's own state for a stale revision, a card under way or one that still asks), and it asks `ActionConnectors` only for what a card is drawn from. `MeetingActionMapping` is pure: names are the speakers' current ones, an owner who is gone is an open question again, and the revision covers everything the card shows and sends. Every change is announced through `changed()`.
+`MeetingActionSource` reads and edits only. `approve` and `sendToAutomation` answer `notConnected` (the card's own state for a stale revision, a card under way or one that still asks), and it asks `ActionConnectors` only for what a card is drawn from. `MeetingActionMapping` is pure: names are the speakers' current ones, an owner who is gone is an open question again, a time with less than its field takes (a day or a start where the app needs a start and an end) is shown and keeps the card at `needsYou`, and the revision covers everything the card shows and sends. Every change is announced through `changed()`.
 
 ## Content
 
