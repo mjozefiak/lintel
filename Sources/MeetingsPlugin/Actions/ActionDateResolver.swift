@@ -506,11 +506,11 @@ extension ActionDateResolver {
     /// ("25:00"). The start of a range ("od dziewiątej do dwunastej") is its time. A word that only shares a stem with
     /// an hour ("piątek") is not one.
     static func clock(_ phrase: String) -> Set<Int> {
-        let words = wordsOfClock(phrase)
+        let (words, breaks) = wordsOfClock(phrase)
         var said: [Mention] = []
         var index = 0
         while index < words.count {
-            guard let mention = mention(in: words, at: index) else {
+            guard let mention = mention(in: words, at: index, breaks: breaks) else {
                 index += 1
                 continue
             }
@@ -543,31 +543,69 @@ extension ActionDateResolver {
         return readings
     }
 
-    /// Every time the text says, in every reading of each: what a written "8:15" may stand for.
+    /// Every time the text says, in every reading of each: what a written "8:15" may stand for. The hour inside a whole
+    /// expression is not one of its own: "wpół do trzeciej" says no three o'clock.
     static func saidTimes(_ text: String) -> Set<Int> {
-        let words = wordsOfClock(text)
-        return words.indices.reduce(into: []) { times, index in
-            if let mention = mention(in: words, at: index), mention.isValid { times.formUnion(mention.readings) }
+        let (words, breaks) = wordsOfClock(text)
+        var times: Set<Int> = []
+        var index = 0
+        while index < words.count {
+            if let mention = mention(in: words, at: index, breaks: breaks), mention.isValid {
+                times.formUnion(mention.readings)
+                index = max(mention.end, index + 1)
+            } else {
+                index += 1
+            }
+        }
+        return times
+    }
+
+    /// A clock phrase that names another hour than the one it means: "wpół do trzeciej", "quarter to nine".
+    struct Shifted {
+        /// Its words and, among them, those of the hour it names.
+        var words: Range<Int>
+        var hour: Range<Int>
+        var readings: Set<Int>
+    }
+
+    /// The phrases of this kind among folded words, so that their hour is not counted as a number of its own.
+    static func shiftedHours(_ words: [String]) -> [Shifted] {
+        words.indices.compactMap { index in
+            guard let mention = mention(in: words, at: index, breaks: []), let hour = mention.hourWords else {
+                return nil
+            }
+            return Shifted(words: mention.start..<mention.end, hour: hour, readings: mention.readings)
         }
     }
 
-    private static func wordsOfClock(_ phrase: String) -> [String] {
+    /// The words of a clock phrase, and the places where a clause ends before one.
+    private static func wordsOfClock(_ phrase: String) -> ([String], Set<Int>) {
+        // "3-4 pm" is a range, and its hyphen is gone with the other punctuation.
+        let ranged = ActionRegex.replacing(
+            "(?<![\\d:.\\-–—])(\\d{1,2}(?:[:.]\\d{2})?)\\s*[-–—]\\s*(\\d{1,2}(?:[:.]\\d{2})?)(?![\\d\\-–—])",
+            in: phrase, with: "$1 to $2")
+        let (tokens, ends) = clauseWords(ranged)
         // "3pm" and "p.m." as separate, whole words.
-        let words = ActionText.tokens(phrase).flatMap { word -> [String] in
-            guard let match = ActionRegex.fullMatch("(\\d{1,2}(?:[:.]\\d{2})?)(am|pm|h)", word), match.count > 2,
+        var words: [String] = []
+        var breaks: Set<Int> = []
+        for (index, token) in tokens.enumerated() {
+            var parts = [token]
+            if let match = ActionRegex.fullMatch("(\\d{1,2}(?:[:.]\\d{2})?)(am|pm|h)", token), match.count > 2,
                 let time = match[1], let half = match[2]
-            else { return [word] }
-            return [time, half]
-        }
-        var joined: [String] = []
-        for word in words {
-            if word == "m", let last = joined.last, last == "a" || last == "p" {
-                joined[joined.count - 1] = last + "m"
-            } else {
-                joined.append(word)
+            {
+                parts = [time, half]
+            }
+            if index > 0, ends.contains(index - 1) { breaks.insert(words.count) }
+            for word in parts {
+                if word == "m", let last = words.last, last == "a" || last == "p" {
+                    words[words.count - 1] = last + "m"
+                    breaks.remove(words.count)
+                } else {
+                    words.append(word)
+                }
             }
         }
-        return joined
+        return (words, breaks)
     }
 
     /// Words that belong to a clock time beside them: the minutes, "wpół do", the part of the day, the other end of a
@@ -585,7 +623,7 @@ extension ActionDateResolver {
         "past",
         "to", "from", "between", "and", "at", "am", "pm", "p", "m", "clock", "oclock", "in", "the", "morning",
         "afternoon",
-        "evening", "tonight", "noon", "midday",
+        "evening", "tonight", "noon", "midday", "after", "before", "trzy", "kwadranse", "oh", "zero",
     ]
     /// The hour after one of these is a limit, not the time.
     private static let movedStarts: Set<String> = ["po", "przed", "after", "before"]
@@ -605,6 +643,8 @@ extension ActionDateResolver {
         var start: Int
         var end: Int
         var isValid = true
+        /// The words of the hour the phrase names, when it means another one.
+        var hourWords: Range<Int>?
 
         var readings: Set<Int> { is24Hour ? [minutes] : [minutes % 720, minutes % 720 + 720] }
 
@@ -620,30 +660,43 @@ extension ActionDateResolver {
         }
     }
 
-    private static func mention(in words: [String], at index: Int) -> Mention? {
-        guard let mention = unmarkedMention(in: words, at: index) else { return nil }
+    private static func mention(in words: [String], at index: Int, breaks: Set<Int>) -> Mention? {
+        guard let mention = unmarkedMention(in: words, at: index, breaks: breaks) else { return nil }
         return words.indices.contains(mention.end) ? mention.marked(by: words[mention.end]) : mention
     }
 
-    private static func unmarkedMention(in words: [String], at index: Int) -> Mention? {
+    private static func unmarkedMention(in words: [String], at index: Int, breaks: Set<Int>) -> Mention? {
         func word(_ offset: Int) -> String { words.indices.contains(index + offset) ? words[index + offset] : "" }
+        let unclear = Mention(start: index, end: index + 1, isValid: false)
         /// A time before or after the full hour: "wpół do trzeciej" is 2:30.
         func relative(_ offset: Int, _ minutes: Int) -> Mention? {
             guard let (hour, end) = hour(in: words, at: index + offset) else { return nil }
             guard (0...24).contains(hour) else { return Mention(start: index, end: end, isValid: false) }
             let total = hour * 60 + minutes
             return Mention(
-                minutes: (total + 1440) % (hour > 12 ? 1440 : 720), is24Hour: hour > 12, start: index, end: end)
+                minutes: (total + 1440) % (hour > 12 ? 1440 : 720), is24Hour: hour > 12, start: index, end: end,
+                hourWords: minutes < 0 ? index + offset..<end : nil)
         }
 
         switch word(0) {
         case "wpol", "pol":
             if word(1) == "do" { return relative(2, -30) }
+            // "O pół dziewiątej" leaves the "do" out.
+            if polishHour(words, at: index + 1) != nil { return relative(1, -30) }
         case "half":
             if word(1) == "past" { return relative(2, 30) }
         case "kwadrans", "quarter":
             if ["po", "past", "after"].contains(word(1)) { return relative(2, 15) }
             if ["do", "to"].contains(word(1)) { return relative(2, -15) }
+            // "Kwadrans na dziewiątą" is 8:15. "Na kwadrans na dziewiątą" is a visit of a quarter of an hour, or a
+            // meeting at that time: nothing says which.
+            if word(0) == "kwadrans", word(1) == "na", let time = relative(2, -45) {
+                return word(-1) == "na" ? unclear : time
+            }
+        case "trzy":
+            if word(1) == "kwadranse", word(2) == "na", let time = relative(3, -15) {
+                return word(-1) == "na" ? unclear : time
+            }
         case "za":
             if word(1) == "kwadrans" { return relative(2, -15) }
             if let minute = minuteValue(words, at: index + 1), minute.value < 30 {
@@ -656,11 +709,19 @@ extension ActionDateResolver {
                 ? nil : Mention(minutes: 720, is24Hour: true, start: index, end: index + 1)
         default: break
         }
+        if let range = digitRange(in: words, at: index) { return range }
         if !rangeStarts.contains(word(-1)), let minute = minuteValue(words, at: index),
             [5, 10, 20, 25].contains(minute.value),
             ["past", "to"].contains(word(minute.end - index))
         {
-            return relative(minute.end - index + 1, word(minute.end - index) == "past" ? minute.value : -minute.value)
+            let joiner = word(minute.end - index)
+            // "Ten to eleven" may be a booking from ten to eleven, unless a word says it is a moment.
+            if joiner == "to", !timeCues.contains(word(-1)),
+                let (hour, _) = hour(in: words, at: minute.end + 1), minute.value < hour
+            {
+                return Mention(start: index, end: minute.end + 2, isValid: false)
+            }
+            return relative(minute.end - index + 1, joiner == "past" ? minute.value : -minute.value)
         }
 
         if let match = ActionRegex.fullMatch("(\\d{1,2})[:.](\\d{2})", word(0)), match.count > 2,
@@ -671,22 +732,89 @@ extension ActionDateResolver {
                 end: index + 1, isValid: hour < 24 && minute < 60)
         }
         guard let (hour, hourEnd) = hour(in: words, at: index) else { return nil }
-        let isCued =
-            polishHour(words, at: index) != nil || hourCues.contains(word(-1))
-            || ["am", "pm", "h", "clock", "oclock"].contains(word(hourEnd - index))
-            || (word(hourEnd - index) == "o" && word(hourEnd - index + 1) == "clock")
-        guard isCued else { return nil }
+        /// The word at this place of the list, in the same clause.
+        func next(_ place: Int) -> String {
+            words.indices.contains(place) && !breaks.contains(place) ? words[place] : ""
+        }
+        // "Na 15 minut" and "2 godziny" say how long, not when.
+        let isOrdinalHour = polishHour(words, at: index) != nil
+        if !isOrdinalHour, isDurationUnit(next(hourEnd)) { return nil }
+
         var end = hourEnd
         var minutes = 0
-        if let minute = minuteValue(words, at: end), minute.value >= 10 || word(end - index).hasPrefix("0") {
+        var isOpen = false
+        if ["zero", "oh"].contains(next(end)), let unit = unitValue(next(end + 1)) {
+            // "Zero pięć" and "oh five".
+            minutes = unit
+            end += 2
+        } else if !breaks.contains(end), let minute = minuteValue(words, at: end),
+            minute.value >= 10 || words[end].hasPrefix("0")
+        {
             minutes = minute.value
             end = minute.end
+        } else if let unit = unitValue(next(end)), !isDurationUnit(next(end + 1)) {
+            // "O czternastej pięć" may be 14:05, or five of something at two.
+            if next(end + 1).hasPrefix("minut") { minutes = unit } else { isOpen = true }
+        } else if next(end) == "i" && next(end + 1) == "pol" || next(end) == "and" && next(end + 2) == "half" {
+            isOpen = true
         }
+        // "At nine or ten", "o drugiej, może trzeciej": another hour is offered instead.
+        if ["or", "albo", "lub", "czy", "maybe", "moze"].contains(words.indices.contains(end) ? words[end] : ""),
+            self.hour(in: words, at: end + 1) != nil, !isDurationUnit(next(end + 2))
+        {
+            isOpen = true
+        }
+        let isCued =
+            isOrdinalHour || hourCues.contains(word(-1))
+            || [hourEnd, end].contains { ["am", "pm", "h", "clock", "oclock"].contains(next($0)) }
+            || (next(hourEnd) == "o" && next(hourEnd + 1) == "clock") || isPartOfDay(words, at: end)
+        guard isCued else { return nil }
         return Mention(
             minutes: hour * 60 + minutes, is24Hour: hour == 0 || hour > 12 || word(0).hasPrefix("0"), start: index,
             end: end,
-            isValid: hour < 24)
+            isValid: hour < 24 && !isOpen)
     }
+
+    /// "5 to 6 pm", "14 do 15", "3-4 pm": a range in digits starts at its first hour and is never minutes before the
+    /// second one. With "from" or "od" before it, it is read as two times.
+    private static func digitRange(in words: [String], at index: Int) -> Mention? {
+        func word(_ offset: Int) -> String { words.indices.contains(index + offset) ? words[index + offset] : "" }
+        func clockTime(_ text: String) -> (minutes: Int, is24Hour: Bool)? {
+            guard let match = ActionRegex.fullMatch("(\\d{1,2})(?:[:.](\\d{2}))?", text), match.count > 2,
+                let hourText = match[1], let hour = Int(hourText), hour < 24
+            else { return nil }
+            let minute = match[2].flatMap(Int.init) ?? 0
+            return minute < 60 ? (hour * 60 + minute, hour == 0 || hour > 12 || hourText.hasPrefix("0")) : nil
+        }
+        guard ["to", "do", "till", "until"].contains(word(1)), let first = clockTime(word(0)),
+            let last = clockTime(word(2)),
+            !["od", "from", "between", "wpol", "pol", "za", "kwadrans", "quarter", "half"].contains(word(-1)),
+            !isDurationUnit(word(3))
+        else { return nil }
+        // "11 to 1 pm" starts before noon and "12 to 1 pm" at noon; any other range that runs backwards is unknown.
+        let isAtNoon = ["am", "pm"].contains(word(3)) && first.minutes / 60 == 12
+        return Mention(
+            minutes: first.minutes, is24Hour: first.is24Hour, start: index, end: index + 3,
+            isValid: first.minutes < last.minutes || isAtNoon)
+    }
+
+    private static func isDurationUnit(_ word: String) -> Bool {
+        ActionRegex.fullMatch("minut\\w*|mins?|godzin\\w*|hours?|hrs?", word) != nil
+    }
+
+    private static func unitValue(_ word: String) -> Int? {
+        let value = word.count == 1 && word.allSatisfy(\.isNumber) ? Int(word) : ActionText.cardinal(word)
+        return value.flatMap { (0...9).contains($0) ? $0 : nil }
+    }
+
+    /// "8 rano", "8 wieczorem", "3 po południu", "8 in the morning".
+    private static func isPartOfDay(_ words: [String], at index: Int) -> Bool {
+        let tail = words.dropFirst(index).prefix(3).joined(separator: " ")
+        return ActionRegex.fullMatch(
+            "(?:rano|wieczorem|popoludniu|po poludniu|in the (?:morning|afternoon|evening))(?: .*)?", tail) != nil
+    }
+
+    private static let timeCues: Set<String> = ["at", "around", "about", "by", "for", "until", "till", "before", "s"]
 
     /// The hour that starts at this word and the index after it.
     static func hour(in words: [String], at index: Int) -> (Int, Int)? {
@@ -699,7 +827,9 @@ extension ActionDateResolver {
 
     /// "Czternastej" is 14, "dwudziestej pierwszej" 21; a weekday or another ordinal is no hour.
     private static func polishHour(_ words: [String], at index: Int) -> (Int, Int)? {
-        guard let hour = NotesNumberForms.spokenHours([words[index]]).first else { return nil }
+        guard words.indices.contains(index), let hour = NotesNumberForms.spokenHours([words[index]]).first else {
+            return nil
+        }
         if hour == 20, words.indices.contains(index + 1),
             let unit = NotesNumberForms.spokenHours([words[index + 1]]).first, unit < 4
         {
