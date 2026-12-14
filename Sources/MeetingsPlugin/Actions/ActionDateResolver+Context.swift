@@ -1,0 +1,207 @@
+/// The words around a day: those that move it to another day, so that the phrase gives none, and those of its sentence
+/// that take it back. An empty date is filled in by the user; a wrong one goes unnoticed.
+extension ActionDateResolver {
+    /// The folded words of a text, and the words a clause ends after.
+    static func clauseWords(_ text: String) -> (words: [String], breaks: Set<Int>) {
+        let folded = ActionText.folded(text)
+        let breaks = folded.ranges.indices.dropLast().filter { index in
+            folded.gap(before: index + 1, in: text).contains {
+                $0 == "\n" || !$0.properties.isWhitespace && !"'’-".unicodeScalars.contains($0)
+            }
+        }
+        return (folded.tokens, Set(breaks))
+    }
+
+    /// The words as one string with a space at both ends, and "|" where a clause ends, so that no pattern of words
+    /// that belong together matches across it.
+    static func marked(_ words: [String], breaks: Set<Int>) -> String {
+        " "
+            + words.enumerated().map { breaks.contains($0.offset) ? $0.element + " |" : $0.element }
+            .joined(separator: " ") + " "
+    }
+
+    // MARK: Words that move a day
+
+    /// "A week from Friday", "Friday week", "every other Friday", "the Monday after Christmas", "po świętach w
+    /// piątek", "between Monday and Wednesday".
+    static func movesTheDay(_ words: [String]) -> Bool {
+        let text = " " + words.joined(separator: " ") + " "
+        let count = "(?:a|one|two|three|\\d{1,2}|couple of|few)"
+        let period = "swietach|swietami|nowym roku|christmas|new year|easter|holidays"
+        let patterns = [
+            " \(count) weeks? (?:from|on) (?:next |this )?(?:\(dayWords)) ",
+            " (?:tydzien|tygodnie|tygodni) od (?:\(dayWords)) ",
+            " (?:\(weekdayWords)) week ",
+            " (?:co|every|each|kazd\\w*) (?:other |second |drugi\\w* |trzeci\\w* )?(?:\(weekdayWords)) ",
+            " (?:po|przed|after|before) (?:the )?(?:\(period)) (?:(?:w|we|on|the) )?(?:\(weekdayWords)) ",
+            " (?:between|miedzy|pomiedzy) (?:the )?(?:\(dayWords)) ",
+        ]
+        if patterns.contains(where: { ActionRegex.contains($0, in: text) }) { return true }
+        // "After" or "before" behind a weekday, unless an hour or a part of that day follows.
+        let fillers: Set<String> = ["zaraz", "tuz", "jeszcze", "od", "razu", "right", "just", "straight", "shortly"]
+        return words.indices.contains { index in
+            guard isWeekday(words[index]) else { return false }
+            var next = index + 1
+            while next < words.count, fillers.contains(words[next]) { next += 1 }
+            guard next < words.count, ["po", "przed", "after", "before"].contains(words[next]) else { return false }
+            // "The Monday after the demo" is another Monday than "on Monday after the demo".
+            let isThatOne = index > 0 && words[index - 1] == "the"
+            return !isTimeOfDay(words, at: next + 1, orMeeting: !isThatOne)
+        }
+    }
+
+    /// Whether what stands here is a part of the weekday itself: an hour, lunch, or with `orMeeting` a meeting.
+    private static func isTimeOfDay(_ words: [String], at index: Int, orMeeting: Bool) -> Bool {
+        var index = index
+        if index < words.count, ["the", "a", "our", "my", "this"].contains(words[index]) { index += 1 }
+        guard index < words.count else { return false }
+        let next = index + 1 < words.count ? words[index + 1] : ""
+        // "After 3 days" and "after 20 December" are other days.
+        if isMonthName(next) || ActionRegex.fullMatch("days?|dni|weeks?|tygodni\\w*", next) != nil { return false }
+        let parts =
+            "poludni\\w*|popoludni\\w*|polnocy|noon|midday|midnight|obied\\w*|obiad\\w*|lunch\\w*|pracy|work|prostu"
+            + "|godzin\\w*|kwadrans\\w*|\\d{1,2}(?:[.:]\\d{2})?(?:am|pm|h)?"
+        return ActionRegex.fullMatch(parts, words[index]) != nil || hour(in: words, at: index) != nil
+            || orMeeting && ActionRegex.fullMatch(meetingWords, words[index]) != nil
+    }
+
+    static let meetingWords =
+        "spotkani\\w*|zebrani\\w*|standup\\w*|daily|meeting|call\\w*|demo|retro\\w*|sync|planning\\w*|weekend\\w*"
+
+    /// A month with no day of it beside: "w piątek w styczniu", "a Monday in January". The weekday is not the next one
+    /// then, and nothing says which.
+    static func namesAMonthAlone(_ words: [String]) -> Bool {
+        let before: Set<String> = [
+            "in", "of", "next", "this", "w", "we", "przyszlego", "przyszlym", "tego", "tym",
+        ]
+        return words.enumerated().contains { index, word in
+            guard isMonthName(word) else { return false }
+            let previous = index > 0 ? words[index - 1] : ""
+            // "Friday I may call" and "w piątek Maja przyjdzie" name no month.
+            if ["may", "maj", "maja"].contains(word) { return ["in", "of", "next", "this"].contains(previous) }
+            return word.hasSuffix("u") || word == "lutym" || word == "listopadzie" || before.contains(previous)
+        }
+    }
+
+    // MARK: The next week
+
+    /// The weekdays a phrase puts into the next week ("Friday next week", "za tydzień w piątek"), by weekday.
+    func daysOfNextWeek(in marked: String) -> [Int: ActionDay] {
+        var result: [Int: ActionDay] = [:]
+        let next = "next week|w przyszlym tygodniu|w nastepnym tygodniu|za tydzien|in a week|in one week"
+        let later = meetingDay.adding(days: 7)
+        for (index, pattern) in (Self.plWeekdays + Self.enWeekdays).enumerated() {
+            let regex =
+                " (?:\(next)|a week from now) (?:(?:on|w|we|the) )?(?:\(pattern)) | (?:\(pattern)) (?:\(next)) "
+            guard ActionRegex.contains(regex, in: marked) else { continue }
+            result[index % 7] = later.adding(days: index % 7 - later.weekday)
+        }
+        return result
+    }
+
+    // MARK: A date in digits
+
+    /// "3.12" and "do 3.1" are dates; "wersję 2.1" and "release 3.12" are not.
+    static func isNumericDate(_ words: [String], at index: Int, month: String, hasYear: Bool) -> Bool {
+        if hasYear { return true }
+        guard index > 0 else { return true }
+        let previous = words[index - 1]
+        let versions =
+            "wersj\\w*|version\\w*|v|release\\w*|build\\w*|ios|android|python|punkt\\w*|rozdzial\\w*|chapter|section"
+        if ActionRegex.fullMatch(versions, previous) != nil { return false }
+        // With one digit for the month only a word that introduces a date makes it one.
+        let introducers: Set<String> = [
+            "od", "dnia", "dniu", "till", "until", "from", "termin", "terminu", "deadline", "due", "date", "data",
+            "dzien",
+        ]
+        return month.count == 2 || belongsToDate(previous) || isDay(previous) || introducers.contains(previous)
+    }
+
+    // MARK: The sentence
+
+    /// Whether the sentence that holds the phrase leaves this date in doubt: it takes the day back in words of
+    /// correction ("Friday, no, Monday", "w czwartek, a konkretnie dwudziestego ósmego"), it gives a range of days, or
+    /// it has a "may" that may be no month. A day that is only a reason or a purpose ("bo piętnastego mam urlop")
+    /// changes nothing.
+    func isDoubted(_ date: ActionDay, by sentence: String) -> Bool {
+        guard !Self.isDoubtfulMay(sentence) else { return true }
+        let (words, breaks) = Self.clauseWords(sentence)
+        let day =
+            "(?:(?:poniedzial|wtor|srod|czwart|piat|sobot|niedziel)\\w*|monday|tuesday|wednesday|thursday|friday"
+            + "|saturday|sunday|tomorrow|today|jutr\\w*|\\d{1,2}(?:st|nd|rd|th)|\\w+(?:ego|nastym|dziestym))"
+        let range = " (?:between|miedzy|pomiedzy) (?:the )?\(day) (?:and|a|i) (?:(?:the|w|we) )?\(day) "
+        if ActionRegex.contains(range, in: " " + words.joined(separator: " ") + " ") { return true }
+
+        let corrections: Set<String> = [
+            "mean", "meant", "actually", "rather", "sorry", "wait", "instead", "specifically", "exactly", "precisely",
+            "konkretnie", "wlasciwie", "raczej", "jednak", "najlepiej", "lepiej", "czyli", "znaczy", "tzn", "tj",
+            "zamiast", "poprawka", "dokladnie",
+        ]
+        let reasons: Set<String> = [
+            "bo", "poniewaz", "gdyz", "zeby", "aby", "because", "since", "so", "as", "cause", "cuz",
+        ]
+        var previous: Int?
+        for mention in mentions(in: words, breaks: breaks) {
+            if let previous, previous <= mention.words.lowerBound, mention.day != date {
+                let between = words[previous..<mention.words.lowerBound]
+                // "Friday, no, let's do Monday": a "no" that stands by itself.
+                let isCorrected =
+                    between.contains(where: corrections.contains)
+                    || between.indices.contains { ["no", "nie"].contains(words[$0]) && breaks.contains($0) }
+                    || Self.isSaidAgain(words, at: mention.words.lowerBound, after: previous)
+                if isCorrected, !between.contains(where: reasons.contains) {
+                    return true
+                }
+            }
+            previous = mention.words.upperBound
+        }
+        return false
+    }
+
+    /// "No", "nie", "that is" and "to będzie" take a day back only right before the other one: "Friday, no, Monday",
+    /// but not "nie czekam do piątku" or "that is due Monday".
+    private static func isSaidAgain(_ words: [String], at day: Int, after previous: Int) -> Bool {
+        var index = day - 1
+        while index >= previous, ["w", "we", "na", "do", "on", "the", "by", "at", "a", "to"].contains(words[index]) {
+            index -= 1
+        }
+        guard index >= previous else { return false }
+        if ["no", "nie", "not"].contains(words[index]) { return true }
+        let pair = words[max(index - 1, 0)...index].joined(separator: " ")
+        return ["that is", "that s", "which is", "which s", "to jest", "to bedzie", "it is", "it s"].contains(pair)
+    }
+
+    /// Every day a sentence names, in order.
+    private func mentions(in words: [String], breaks: Set<Int>) -> [(words: Range<Int>, day: ActionDay)] {
+        var result: [(words: Range<Int>, day: ActionDay)] = []
+        var taken: Set<Int> = []
+        for (index, word) in words.enumerated() {
+            guard let month = Self.monthIndexOfWord(word) else { continue }
+            var own: Set<Int> = []
+            let days =
+                Self.days(before: index, in: words, taking: &own) + Self.days(after: index, in: words, taking: &own)
+            taken.formUnion(own)
+            for said in days {
+                if let date = year(for: month, day: said, base: meetingDay) {
+                    result.append((min(index, own.min() ?? index)..<max(index, own.max() ?? index) + 1, date))
+                }
+            }
+        }
+        for bare in Self.bareDays(in: words, except: taken, breaks: breaks) where bare.isCertain {
+            if let date = next(dayOfMonth: bare.day) { result.append((bare.start..<bare.start + 1, date)) }
+        }
+        for (index, word) in words.enumerated() where Self.isDay(word) {
+            let date: ActionDay? =
+                switch word {
+                case "tomorrow", "jutro", "jutra": meetingDay.adding(days: 1)
+                case "pojutrze": meetingDay.adding(days: 2)
+                case "today", "dzis", "dzisiaj": meetingDay
+                default:
+                    (Self.plWeekdays + Self.enWeekdays).firstIndex { ActionRegex.fullMatch($0, word) != nil }
+                        .map { Self.nextWeekday(base: meetingDay, weekday: $0 % 7) }
+                }
+            if let date { result.append((index..<index + 1, date)) }
+        }
+        return result.sorted { $0.words.lowerBound < $1.words.lowerBound }
+    }
+}
