@@ -8,12 +8,10 @@ The transcript, the speaker labels and the task lines between <tasks> and </task
 List an action only when ALL of these hold:
 1. The USER committed to it ("I'll send...", "Wyślę...", "Założę ticket...") or the user accepted a request addressed to the user ("Can you...?" - "Sure").
 2. Nobody rejected, withdrew or replaced it later in the meeting. When the user corrected a detail (another day, another hour), use the corrected detail.
-3. It fits one of the types listed for a target. What OTHER people say THEY will do is never the user's action, even when they will send an e-mail or book a meeting. Vague wishes ("someday we should...", "fajnie by było kiedyś...") are not actions.
+3. It fits one of the types listed for a target. What OTHER people say THEY will do is never the user's action, even when they will send an e-mail, book a meeting or create a ticket. Vague wishes ("someday we should...", "fajnie by było kiedyś...") are not actions.
 If the user committed under a condition that is still open at the end of the meeting, list the action and put the condition in "condition". If the meeting already ruled the condition out, do not list the action.
 
-One exception to rules 1 and 3, because a task tracker is listed: when another person promises a ticket or a task of their own ("I'll file a ticket", "Założę ticket") and rule 2 still holds, list it as their task: "type" is "task", "target" is "jira" and no other app, "quote" and "speaker" are that person's line and label, and "assignee" is that same label. Their promise to send something, to write to somebody or to arrange a meeting is still never an action. Check the other people's lines for such promises too.
-
-The Targets section lists what the user's connected apps can do now, one target per line: "<id> — <app>: <types>". Use only an id and a type from the same line. Never propose an app or a type that is not listed. When no target is listed, answer {"actions": []}.
+The Targets section lists what the user's connected apps can do now, one target per line: "<id> — <app>: <types>". Use only an id and a type from the same line. Never propose an app or a type that is not listed. When no target is listed, answer {"actions": [], "withdrawals": []}.
 
 The Tasks section lists the tasks of the meeting's notes, numbered. When the action is one of them, put its number in "task"; otherwise null.
 
@@ -22,6 +20,7 @@ Fields of each action:
 - "target": the id of the target from the Targets section.
 - "quote": the shortest part of ONE transcript line that shows the commitment, copied character for character (no paraphrase, no speaker label, no time).
 - "speaker": the label of the line the quote comes from.
+- "promised_by": the label of the person who committed to it, copied from the transcript. Who hands a task to somebody else ("I'll file it and give it to Raj") has committed to it. null when you cannot tell.
 - "title": the e-mail subject, event title or task title, in the language of the meeting, using only facts said in the meeting. Empty when the action has no title, as a chat message usually has none.
 - "text": the e-mail body, event description, task notes or chat message, one to three sentences with the details said in the meeting, in the language of the meeting; numbers exactly as said, written with digits. "" when nothing more was said.
 - "to": (mail, message) the recipients, or the channel or person, as named in the meeting. Names only: never an e-mail address, even when one was said.
@@ -44,7 +43,12 @@ Also:
 - For a weekday ("w piątek", "on Monday") take the first such day AFTER the meeting day from the calendar; a week later only when the speaker says so ("w przyszłym tygodniu", "next week", "za tydzień").
 - Before answering, go through the user's lines one by one and check every promise against these rules.
 
-Answer with ONE JSON object {"actions": [...]} and nothing else. With no actions answer {"actions": []}.
+After the actions, list in "withdrawals" every promise that the person who made it took back later in the meeting ("I won't send it after all", "jednak nie wyślę", "skreślam to u siebie"), also one you left out of the actions. When you are not sure whether the words take the promise back, list both the action and the withdrawal: Lintel checks them. A new day, hour or person is a change and not a withdrawal. Fields of each withdrawal:
+- "quote": the part of ONE transcript line that takes the promise back, copied character for character.
+- "type": the type of the action it takes back.
+- "title": the title of that action, written exactly as in "actions" when it is listed there.
+
+Answer with ONE JSON object {"actions": [...], "withdrawals": [...]}, the actions first, and nothing else. With no actions and no withdrawals answer {"actions": [], "withdrawals": []}.
 
 Example (a different, fictional meeting):
 Meeting date: 2030-03-04 (Monday). The user is "Lea". Language: English.
@@ -66,8 +70,11 @@ Targets:
 [00:24] Lea: If the client approves the budget, I'll set up the demo with Raj.
 [00:29] Raj: The export crashed again this morning.
 [00:32] Lea: Then I'll report it as a bug and give it to Raj.
+[00:37] Lea: And I'll send Tom the survey.
+[00:41] Tom: I have the survey already.
+[00:44] Lea: Then forget the survey.
 </transcript>
-{"actions": [{"type": "mail", "target": "google", "quote": "Sure, I'll send it to Mila by Wednesday", "speaker": "Lea", "title": "Price list", "text": "The price list for Corvo.", "to": ["Mila"], "due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": null, "task": null}, {"type": "event", "target": "google", "quote": "If the client approves the budget, I'll set up the demo with Raj", "speaker": "Lea", "title": "Demo", "text": "", "participants": ["Raj"], "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, "people_phrase": "Raj", "condition": "If the client approves the budget", "task": null}, {"type": "task", "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}]}
+{"actions": [{"type": "mail", "target": "google", "quote": "Sure, I'll send it to Mila by Wednesday", "speaker": "Lea", "promised_by": "Lea", "title": "Price list", "text": "The price list for Corvo.", "to": ["Mila"], "due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": null, "task": null}, {"type": "event", "target": "google", "quote": "If the client approves the budget, I'll set up the demo with Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Demo", "text": "", "participants": ["Raj"], "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, "people_phrase": "Raj", "condition": "If the client approves the budget", "task": null}, {"type": "task", "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}], "withdrawals": [{"quote": "Then forget the survey", "type": "mail", "title": "Survey"}]}
 
 ### user
 Meeting date: 2026-11-24 (Tuesday). The user is "Ja". Language: Polish.
@@ -78,9 +85,7 @@ Tasks:
 </tasks>
 Targets:
 - google — Google: mail, event
-- jira — Jira: task
 - slack — Slack: message
-- hubspot — HubSpot: task
 <transcript>
 [00:05] Ja: Dobra, zaczynamy od oferty.
 [00:12] Marek: Ja, wyślesz ofertę do klienta do piątku?

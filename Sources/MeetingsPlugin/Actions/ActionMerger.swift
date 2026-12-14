@@ -8,6 +8,10 @@ import LintelKit
 /// model proposed, and two speakers with the same label stay two people. A promise whose speaker is not certain, or
 /// one without a title, is merged only with the same quote found twice (overlapping windows).
 ///
+/// **Different recipients stay different cards**, also with the same title: "Oferta" for Ola and "Oferta" for Tomek are
+/// two emails. A mention that names no recipient belongs to the one said last before it. A withdrawal takes all of them
+/// back, unless its words name the recipient of some.
+///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
 /// named earlier stays the assignee until a later quote gives the task to somebody, its own speaker included. A
@@ -28,20 +32,25 @@ struct ActionMerger: Sendable {
                 title: ActionText.fold(withdrawal.title))
             withdrawn[key, default: []].append(withdrawal)
         }
-        var all: [Key: [(offset: Int, action: ActionGuard.Guarded)]] = [:]
+        var all: [Key: [Mention]] = [:]
         for (offset, action) in actions.enumerated() { all[key(of: action), default: []].append((offset, action)) }
-        var groups: [Key: [(offset: Int, action: ActionGuard.Guarded)]] = [:]
+        var groups: [[Mention]] = []
         for (key, mentions) in all {
-            // The last words that took one of the mentions back; every mention that ended before them went with it.
-            let end = (withdrawn[key] ?? []).filter { withdrawal in
-                mentions.contains {
-                    Moment(after: $0.action) <= Moment(of: withdrawal) && withdrawal.refers(to: $0.action)
-                }
-            }.map(Moment.init(of:)).max()
-            let left = mentions.filter { mention in end.map { Moment(after: mention.action) > $0 } ?? true }
-            if !left.isEmpty { groups[key] = left }
+            let cards = byRecipients(mentions)
+            for card in cards {
+                // The last words that took one of the mentions back; every mention that ended before them went with it.
+                let end = (withdrawn[key] ?? []).filter { withdrawal in
+                    let named = cards.count > 1 ? cards.filter { withdrawal.names(oneOf: recipients(of: $0)) } : []
+                    guard named.isEmpty || withdrawal.names(oneOf: recipients(of: card)) else { return false }
+                    return card.contains {
+                        Moment(after: $0.action) <= Moment(of: withdrawal) && withdrawal.refers(to: $0.action)
+                    }
+                }.map(Moment.init(of:)).max()
+                let left = card.filter { mention in end.map { Moment(after: mention.action) > $0 } ?? true }
+                if !left.isEmpty { groups.append(left) }
+            }
         }
-        let merged = groups.values.compactMap { group -> (offset: Int, action: ActionGuard.Guarded)? in
+        let merged = groups.compactMap { group -> Mention? in
             // Latest first; of one quote proposed twice, the later proposal.
             let mentions = group.sorted {
                 let (left, right) = (Moment(of: $0.action), Moment(of: $1.action))
@@ -53,6 +62,59 @@ struct ActionMerger: Sendable {
         }
         return merged.sorted { $0.offset < $1.offset }.map(\.action)
     }
+
+    private typealias Mention = (offset: Int, action: ActionGuard.Guarded)
+
+    // MARK: Recipients
+
+    /// The mentions of one title, a list per card: those with the same recipients, each with the mentions after it that
+    /// name none. Mentions before the first recipient go to that one's card.
+    private static func byRecipients(_ mentions: [Mention]) -> [[Mention]] {
+        let ordered = mentions.sorted {
+            let (left, right) = (Moment(of: $0.action), Moment(of: $1.action))
+            return left == right ? $0.offset < $1.offset : left < right
+        }
+        var cards: [[Mention]] = []
+        var current = 0
+        for mention in ordered {
+            let people = mention.action.proposal.to
+            if cards.isEmpty {
+                cards.append([mention])
+            } else if people.isEmpty {
+                cards[current].append(mention)
+            } else if let card = cards.firstIndex(where: {
+                let known = recipients(of: $0)
+                return known.isEmpty || areSame(known, people)
+            }) {
+                cards[card].append(mention)
+                current = card
+            } else {
+                cards.append([mention])
+                current = cards.count - 1
+            }
+        }
+        return cards
+    }
+
+    private static func recipients(of card: [Mention]) -> [ActionPerson] {
+        card.first { !$0.action.proposal.to.isEmpty }?.action.proposal.to ?? []
+    }
+
+    /// Every person of one list is in the other.
+    private static func areSame(_ first: [ActionPerson], _ second: [ActionPerson]) -> Bool {
+        func holds(_ people: [ActionPerson], _ person: ActionPerson) -> Bool {
+            let name = ActionText.fullName(person.name)
+            return people.contains { other in
+                if let id = person.speakerID, let otherID = other.speakerID { return id == otherID }
+                let otherName = ActionText.fullName(other.name)
+                // "Ola" and "Ola Nowak", "Tomek" and "Tomkowi".
+                return ActionText.couldName(name, otherName) || ActionText.couldName(otherName, name)
+            }
+        }
+        return first.allSatisfy { holds(second, $0) } && second.allSatisfy { holds(first, $0) }
+    }
+
+    // MARK: Fields
 
     /// Takes what the later mention does not speak about from an earlier one.
     private static func fill(_ later: inout ActionGuard.Guarded, from earlier: ActionGuard.Guarded) {
@@ -71,6 +133,9 @@ struct ActionMerger: Sendable {
             $0.time = old.time
             $0.timePhrase = old.timePhrase
         }
+        take(.duration, ifMissing: later.proposal.durationMinutes == nil) {
+            $0.durationMinutes = old.durationMinutes
+        }
         take(.to, ifMissing: later.proposal.to.isEmpty) {
             $0.to = old.to
             $0.toEmails = old.toEmails
@@ -80,6 +145,7 @@ struct ActionMerger: Sendable {
         take(.condition, ifMissing: later.proposal.condition == nil) { $0.condition = old.condition }
         // A promise that depended on something still does, whether its words could be kept or not.
         if earlier.isConditional { later.isConditional = true }
+        if earlier.hadContact { later.hadContact = true }
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
         // The speaker by default is no news: a person named earlier is still the one who does it.
         take(.assignee, ifMissing: !later.isAssigneeNamed) {

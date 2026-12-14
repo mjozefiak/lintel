@@ -14,13 +14,27 @@ struct NotesUtterance: Equatable, Sendable {
     /// empty and the meeting was diarized: with channels the "Ja" speaker is the whole microphone, which can
     /// hold several people. A label the user changed is kept.
     static func make(from document: MeetingDocument, selfName: String? = nil) -> [NotesUtterance] {
-        let ownerName = selfName.map(sanitized) ?? ""
-        let useOwnerName = !ownerName.isEmpty && document.speakerMode == .diarized
-        let names = Dictionary(
-            document.speakers.map { speaker -> (Int64, String) in
-                if useOwnerName, speaker.isSelf, speaker.label == SpeakerLabels.me { return (speaker.id, ownerName) }
-                return (speaker.id, sanitized(speaker.label))
-            }, uniquingKeysWith: { first, _ in first })
+        sourced(from: document, selfName: selfName).map(\.utterance)
+    }
+
+    /// One segment of the transcript inside an utterance: its stored ids and its words as they stand there.
+    struct Part: Equatable, Sendable {
+        var segmentID: Int64
+        var speakerID: Int64?
+        var channel: AudioChannel
+        var text: String
+    }
+
+    /// An utterance and the segments it was joined from, in their order; at least one.
+    struct Sourced: Equatable, Sendable {
+        var utterance: NotesUtterance
+        var parts: [Part]
+    }
+
+    /// The same utterances as `make`, each with its segments, for a reader that has to point back at the transcript
+    /// (the evidence of an action).
+    static func sourced(from document: MeetingDocument, selfName: String? = nil) -> [Sourced] {
+        let names = speakerNames(in: document, selfName: selfName)
         let ordered = document.segments.enumerated().sorted {
             ($0.element.startMs, $0.element.id, $0.offset) < ($1.element.startMs, $1.element.id, $1.offset)
         }
@@ -29,9 +43,26 @@ struct NotesUtterance: Equatable, Sendable {
             guard !text.isEmpty else { return nil }
             let name = segment.speakerID.flatMap { names[$0] }.flatMap { $0.isEmpty ? nil : $0 }
             return Piece(
-                startMs: segment.startMs, endMs: max(segment.endMs, segment.startMs), speaker: name ?? "?", text: text)
+                startMs: segment.startMs, endMs: max(segment.endMs, segment.startMs), speaker: name ?? "?", text: text,
+                parts: [
+                    Part(segmentID: segment.id, speakerID: segment.speakerID, channel: segment.channel, text: text)
+                ])
         }
-        return cleaned(raw).map { NotesUtterance(startMs: $0.startMs, speaker: $0.speaker, text: $0.text) }
+        return cleaned(raw).map {
+            Sourced(
+                utterance: NotesUtterance(startMs: $0.startMs, speaker: $0.speaker, text: $0.text), parts: $0.parts)
+        }
+    }
+
+    /// The name each speaker has on the lines of `make`, by the stored id.
+    static func speakerNames(in document: MeetingDocument, selfName: String?) -> [Int64: String] {
+        let ownerName = selfName.map(sanitized) ?? ""
+        let useOwnerName = !ownerName.isEmpty && document.speakerMode == .diarized
+        return Dictionary(
+            document.speakers.map { speaker -> (Int64, String) in
+                if useOwnerName, speaker.isSelf, speaker.label == SpeakerLabels.me { return (speaker.id, ownerName) }
+                return (speaker.id, sanitized(speaker.label))
+            }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: Cleaning
@@ -42,6 +73,7 @@ struct NotesUtterance: Equatable, Sendable {
         var endMs: Int
         var speaker: String
         var text: String
+        var parts: [Part]
     }
 
     /// Two segments of one speaker closer than this are one utterance (the recognizer cuts a sentence every
@@ -75,6 +107,7 @@ struct NotesUtterance: Equatable, Sendable {
             {
                 last.text += " " + piece.text
                 last.endMs = max(last.endMs, piece.endMs)
+                last.parts += piece.parts
                 kept[kept.count - 1] = last
             } else {
                 kept.append(piece)

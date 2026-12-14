@@ -1,0 +1,198 @@
+import Foundation
+import LintelKit
+import LintelSpeech
+
+/// The detection of a meeting's actions without the model: what the writer is asked, and what its answer becomes (spec
+/// `2026-12-09-post-meeting-actions`, step 1.5). `ActionsPrompt` → the writer, outside → `ActionsParser` →
+/// `ActionsAdapter` → `ActionGuard` → `ActionMerger` → the records of `MeetingsStore.finishDetection`.
+///
+/// Pure: no store, clock, process, network or log, so a failure or a count can carry nothing of the meeting. It is not
+/// bound to an actor, and checking a long meeting takes a while, so it never belongs on the main one.
+///
+/// **Another person's promise** stays only as their own task in a tracker the prompt listed (`ActionsPrompt.trackers`,
+/// the one list); everything else they promised is dropped, whatever the model made of it.
+struct ActionsPipeline: Sendable {
+    struct Material: Sendable {
+        var document: MeetingDocument
+        /// "Your name" of the Meetings settings.
+        var selfName: String?
+        /// `ActionTarget.promptTarget` of every `connectors.targets()`.
+        var targets: [ActionPromptTarget]
+        /// The zone whose days and hours the meeting speaks in.
+        var timeZone: TimeZone
+        /// The guests of the meeting's invite (`MeetingInviteReader`, step 2.6), the user not among them.
+        var guests: [ActionGuard.Guest] = []
+    }
+
+    /// What the writer answered to one request.
+    struct Answer: Sendable {
+        var text: String
+        /// `GenerationResult.stoppedByTokenLimit`.
+        var stoppedByTokenLimit = false
+    }
+
+    struct Outcome: Equatable, Sendable {
+        var actions: [DetectedAction]
+        /// An answer was cut by the token limit, so actions (or the words that took one back) may be missing.
+        var isPartial = false
+        var counts = Counts()
+    }
+
+    /// Numbers only, so they can be logged.
+    struct Counts: Equatable, Sendable {
+        /// Actions the parser refused or did not read.
+        var unreadActions = 0
+        var withdrawals = 0
+        /// Withdrawals the parser or the guard did not believe.
+        var refusedWithdrawals = 0
+        var report = ActionGuard.Report()
+        /// Other people's promises that are no task of theirs in a listed tracker.
+        var othersDropped = 0
+        /// Mentions that became part of another card or were taken back.
+        var merged = 0
+    }
+
+    private let material: Material
+    private let lines: [NotesUtterance.Sourced]
+    private let tasks: [String]
+    /// The labels as the prompt writes them, so the model's copies compare equal.
+    private let labels: [Int64: String]
+    private let userLabel: String
+
+    init(_ material: Material) {
+        self.material = material
+        lines = NotesUtterance.sourced(from: material.document, selfName: material.selfName).map { line in
+            var line = line
+            line.utterance.speaker = ActionsPrompt.speakerLabel(line.utterance.speaker)
+            line.utterance.text = ActionsPrompt.withoutTasksTags(line.utterance.text)
+            return line
+        }
+        tasks = ActionTaskLines.lines(in: material.document.notesMarkdown)
+        let labels = NotesUtterance.speakerNames(in: material.document, selfName: material.selfName)
+            .mapValues(ActionsPrompt.speakerLabel)
+        self.labels = labels
+        let own = material.document.speakers.first(where: \.isSelf).flatMap { labels[$0.id] }
+        let name = own ?? ActionsPrompt.speakerLabel(material.selfName ?? "")
+        userLabel = name.isEmpty ? SpeakerLabels.me : name
+    }
+
+    /// Nothing was said, or no connected app takes an action: there is nothing to ask the writer.
+    var isEmpty: Bool { lines.isEmpty || ActionsPrompt.targetList(material.targets).isEmpty }
+
+    /// How many lines the transcript has (`messages(lines:)`).
+    var lineCount: Int { lines.count }
+
+    // MARK: The request
+
+    /// The request for the whole meeting, or for a part of its lines. **The local context variant of the spec
+    /// ("Local context", windows of 8192 tokens against one request of 16384) is chosen here, by the caller:** one call
+    /// without `lines`, or one per window. `detect` takes the answers of all of them either way, and every answer is
+    /// checked against the whole transcript.
+    func messages(lines range: Range<Int>? = nil) -> [ChatMessage] {
+        let shown = range.map { lines[$0.clamped(to: lines.indices)] } ?? lines[...]
+        return ActionsPrompt.messages(
+            ActionsPrompt.Meeting(
+                startedAt: material.document.startedAt, timeZone: material.timeZone, speakerLabel: userLabel,
+                language: NotesLanguage.dominant(in: lines.map(\.utterance.text).joined(separator: " ")),
+                tasks: tasks, targets: material.targets, utterances: shown.map(\.utterance)))
+    }
+
+    // MARK: The answer
+
+    /// The cards of the meeting, from the answer to every request, in the order of the requests. One unusable answer
+    /// fails the whole: a part of the meeting nobody looked at would look like one without actions.
+    func detect(_ answers: [Answer]) throws(ActionsParser.Failure) -> Outcome {
+        var outcome = Outcome(actions: [])
+        var proposals: [ActionsParser.Proposal] = []
+        var reported: [ActionsParser.Withdrawal] = []
+        for answer in answers {
+            let parsed = try ActionsParser.parse(
+                answer.text, targets: material.targets, stoppedByTokenLimit: answer.stoppedByTokenLimit)
+            proposals += parsed.proposals
+            reported += parsed.withdrawals
+            outcome.counts.unreadActions += parsed.rejected + parsed.cut
+            outcome.counts.withdrawals += parsed.withdrawals.count + parsed.rejectedWithdrawals
+            if parsed.answerWasCut { outcome.isPartial = true }
+        }
+
+        let checker = ActionGuard(meeting: guardMeeting)
+        let adapter = ActionsAdapter(
+            userLabel: userLabel,
+            otherLabels: material.document.speakers.filter { !$0.isSelf }.compactMap { labels[$0.id] }, tasks: tasks)
+        let checked = checker.check(proposals.map(adapter.proposal))
+        let trackers = Set(ActionsPrompt.trackers(material.targets))
+        let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
+        let withdrawals = reported.compactMap {
+            checker.withdrawal(kind: $0.kind, title: $0.title, quote: $0.quote)
+        }
+        let merged = ActionMerger.merge(kept, withdrawing: withdrawals)
+
+        outcome.actions = merged.compactMap(record)
+        outcome.counts.report = checked.report
+        outcome.counts.othersDropped = checked.kept.count - kept.count
+        outcome.counts.refusedWithdrawals = outcome.counts.withdrawals - withdrawals.count
+        outcome.counts.merged = kept.count - merged.count
+        return outcome
+    }
+
+    /// What the user promised, or somebody who may be the user. Of another person only what they said they will do
+    /// themselves, as a task in a tracker.
+    private static func isAllowed(_ action: ActionGuard.Guarded, trackers: Set<ConnectorID>) -> Bool {
+        guard action.speaker.role == .other else { return true }
+        guard action.proposal.kind == .task, let target = action.proposal.target, trackers.contains(target) else {
+            return false
+        }
+        return action.proposal.assignee.map { $0.speakerID != nil && $0.speakerID == action.ownerID } ?? true
+    }
+
+    // MARK: The meeting for the guard
+
+    private var guardMeeting: ActionGuard.Meeting {
+        ActionGuard.Meeting(
+            date: ActionDay.day(of: material.document.startedAt, timeZone: material.timeZone),
+            speakerMode: material.document.speakerMode,
+            speakers: material.document.speakers.map {
+                ActionGuard.Speaker(
+                    id: String($0.id), label: labels[$0.id] ?? "", isSelf: $0.isSelf, channel: $0.channel)
+            },
+            utterances: lines.enumerated().map { index, line in
+                ActionGuard.Utterance(
+                    id: index + 1, speakerID: Self.common(line.parts.map(\.speakerID)).map { String($0) },
+                    speaker: line.utterance.speaker, text: line.utterance.text,
+                    channel: Self.common(line.parts.map(\.channel)))
+            },
+            inviteGuests: material.guests)
+    }
+
+    /// The one value all parts of a line have. Two speakers with one name can share a line; then it is nobody's.
+    private static func common<Value: Hashable>(_ values: [Value?]) -> Value? {
+        let distinct = Set(values)
+        return distinct.count == 1 ? distinct.first ?? nil : nil
+    }
+
+    // MARK: Records
+
+    private func record(_ action: ActionGuard.Guarded) -> DetectedAction? {
+        guard let content = ActionCardContent.content(of: action, timeZone: material.timeZone) else { return nil }
+        return DetectedAction(
+            content: content,
+            evidence: ActionEvidence(
+                quote: action.proposal.quote, segmentID: segment(of: action),
+                // Only a speaker who is certain: the row's name would answer "Who will do it?" by itself.
+                speakerID: action.ownerID.flatMap { Int64($0) }, speakerName: action.speaker.name,
+                speakerRole: action.speaker.role),
+            taskRef: action.proposal.task.flatMap { ActionTaskLines.reference(to: $0, in: tasks) })
+    }
+
+    /// The segment the quote begins in.
+    private func segment(of action: ActionGuard.Guarded) -> Int64? {
+        guard lines.indices.contains(action.utterance - 1) else { return nil }
+        let parts = lines[action.utterance - 1].parts
+        var end = 0
+        for part in parts {
+            end += ActionText.tokens(ActionsPrompt.withoutTasksTags(part.text)).count
+            if action.position < end { return part.segmentID }
+        }
+        return parts.last?.segmentID
+    }
+}

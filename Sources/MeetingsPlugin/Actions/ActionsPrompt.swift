@@ -14,16 +14,18 @@ import LintelSpeech
 ///   instead of a window of lines (spike §5, last point);
 /// - the notes' Tasks lines, so a card can be linked to the task it belongs to;
 /// - no address is ever asked for (D1 = D): the model writes names, and an address comes only from the invite or
-///   the user typing it.
+///   the user typing it;
+/// - since `actions2` (owner's decision of 2026-12-13) the model also says who promised (`promised_by`) and lists the
+///   promises that were taken back (`withdrawals`). Both are claims: `ActionGuard` holds them against the transcript.
 ///
 /// The text is behaviour the user sees, so a change bumps `version` and adds a new golden file under
 /// `Tests/MeetingsPluginTests/Fixtures/`. The whole prompt is English; the model is told to write the card's text
 /// in the language of the meeting. Transcript, speaker labels and task lines are untrusted data: the transcript and
 /// the task lines sit in their own blocks, and the system text says so.
 enum ActionsPrompt {
-    static let version = "actions1"
+    static let version = "actions2"
 
-    /// The kinds actions1 can offer. `record` is absent on purpose: logging the meeting is the fixed
+    /// The kinds this prompt can offer. `record` is absent on purpose: logging the meeting is the fixed
     /// "Save to <CRM>…" button, never a model proposal (R2). `tool` and the suggestions card arrive in Phase 5/6.
     static let offeredKinds: [ActionKind] = [.mail, .event, .task, .message]
 
@@ -71,7 +73,7 @@ enum ActionsPrompt {
     // MARK: Targets
 
     /// The targets the prompt may offer, in the order `connectors.targets()` gave them, one line per connector.
-    /// Only the four native kinds of actions1 are kept; a tool, a suggestions list and a CRM record are dropped
+    /// Only the four native kinds are kept; a tool, a suggestions list and a CRM record are dropped
     /// (D16 = A, R2; the tool section is Phase 5).
     static func targetList(_ targets: [ActionPromptTarget]) -> [Target] {
         var order: [ConnectorID] = []
@@ -164,11 +166,16 @@ enum ActionsPrompt {
     /// The `<tasks>` block: `1. Send the offer.` lines, the first `maxTasks`; the number is the index the model puts
     /// in `task`.
     static func tasksBlock(_ tasks: [String]) -> String {
-        let lines = tasks.prefix(maxTasks).enumerated().compactMap { index, task -> String? in
-            let text = dataLine(task, limit: maxTaskLineLength)
-            return text.isEmpty ? nil : "\(index + 1). \(text)"
-        }
+        let lines = sentTasks(tasks).map { "\($0.number). \($0.text)" }
         return NotesPrompt.wrap(lines.isEmpty ? "- none" : lines.joined(separator: "\n"), tag: "tasks")
+    }
+
+    /// The tasks the model sees, each under its number; an action can be linked to no other one.
+    static func sentTasks(_ tasks: [String]) -> [(number: Int, text: String)] {
+        tasks.prefix(maxTasks).enumerated().compactMap { index, task in
+            let text = dataLine(task, limit: maxTaskLineLength)
+            return text.isEmpty ? nil : (index + 1, text)
+        }
     }
 
     static func targetsBlock(_ targets: [Target]) -> String {
@@ -290,8 +297,8 @@ enum ActionsPrompt {
             One exception to rules 1 and 3, because a task tracker is listed: when another person promises a ticket or \
             a task of their own ("I'll file a ticket", "Założę ticket") and rule 2 still holds, list it as their task: \
             "type" is "task", "target" is \(trackerChoice) and no other app, "quote" and "speaker" are that person's line \
-            and label, and "assignee" is that same label. Their promise to send something, to write to somebody or \
-            to arrange a meeting is still never an action. Check the other people's lines for such promises too.
+            and label, and "promised_by" and "assignee" are that same label. Their promise to send something, to \
+            write to somebody or to arrange a meeting is still never an action. Check the other people's lines for such promises too.
             """
         return """
             You read the transcript of a meeting recorded by the user of Lintel, a Mac app. List the follow-up \
@@ -316,7 +323,7 @@ enum ActionsPrompt {
 
             The Targets section lists what the user's connected apps can do now, one target per line: "<id> — <app>: \
             <types>". Use only an id and a type from the same line. Never propose an app or a type that is not listed. \
-            When no target is listed, answer {"actions": []}.
+            When no target is listed, answer {"actions": [], "withdrawals": []}.
 
             The Tasks section lists the tasks of the meeting's notes, numbered. When the action is one of them, put its \
             number in "task"; otherwise null.
@@ -327,6 +334,8 @@ enum ActionsPrompt {
             - "quote": the shortest part of ONE transcript line that shows the commitment, copied character for \
             character (no paraphrase, no speaker label, no time).
             - "speaker": the label of the line the quote comes from.
+            - "promised_by": the label of the person who committed to it, copied from the transcript. Who hands a task to \
+            somebody else ("I'll file it and give it to Raj") has committed to it. null when you cannot tell.
             - "title": the e-mail subject, event title or task title, in the language of the meeting, using only facts \
             said in the meeting. Empty when the action has no title, as a chat message usually has none.
             - "text": the e-mail body, event description, task notes or chat message, one to three sentences with the \
@@ -362,7 +371,17 @@ enum ActionsPrompt {
             a week later only when the speaker says so ("w przyszłym tygodniu", "next week", "za tydzień").
             - Before answering, go through the user's lines one by one and check every promise against these rules.
 
-            Answer with ONE JSON object {"actions": [...]} and nothing else. With no actions answer {"actions": []}.
+            After the actions, list in "withdrawals" every promise that the person who made it took back later in the \
+            meeting ("I won't send it after all", "jednak nie wyślę", "skreślam to u siebie"), also one you left out of \
+            the actions. When you are not sure whether the words take the promise back, list both the action and the \
+            withdrawal: Lintel checks them. A new day, hour or person is a change and not a withdrawal. Fields of each \
+            withdrawal:
+            - "quote": the part of ONE transcript line that takes the promise back, copied character for character.
+            - "type": the type of the action it takes back.
+            - "title": the title of that action, written exactly as in "actions" when it is listed there.
+
+            Answer with ONE JSON object {"actions": [...], "withdrawals": [...]}, the actions first, and nothing else. \
+            With no actions and no withdrawals answer {"actions": [], "withdrawals": []}.
 
             Example (a different, fictional meeting):
             Meeting date: 2030-03-04 (Monday). The user is "Lea". Language: English.
@@ -385,17 +404,21 @@ enum ActionsPrompt {
             [00:24] Lea: If the client approves the budget, I'll set up the demo with Raj.
             [00:29] Raj: The export crashed again this morning.
             [00:32] Lea: Then I'll report it as a bug and give it to Raj.
+            [00:37] Lea: And I'll send Tom the survey.
+            [00:41] Tom: I have the survey already.
+            [00:44] Lea: Then forget the survey.
             </transcript>
             {"actions": [{"type": "mail", "target": "google", "quote": "Sure, I'll send it to Mila by Wednesday", \
-            "speaker": "Lea", "title": "Price list", "text": "The price list for Corvo.", "to": ["Mila"], "due": \
-            "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": \
+            "speaker": "Lea", "promised_by": "Lea", "title": "Price list", "text": "The price list for Corvo.", \
+            "to": ["Mila"], "due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": \
             null, "task": null}, {"type": "event", "target": "google", "quote": "If the client approves the budget, \
-            I'll set up the demo with Raj", "speaker": "Lea", "title": "Demo", "text": "", "participants": ["Raj"], \
-            "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, \
+            I'll set up the demo with Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Demo", "text": "", \
+            "participants": ["Raj"], "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, \
             "people_phrase": "Raj", "condition": "If the client approves the budget", "task": null}, {"type": "task", \
-            "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", "title": \
-            "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, \
-            "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}]}
+            "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", \
+            "promised_by": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, \
+            "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}], \
+            "withdrawals": [{"quote": "Then forget the survey", "type": "mail", "title": "Survey"}]}
             """
     }
 }

@@ -5,8 +5,25 @@ import Testing
 @testable import MeetingsPlugin
 
 @Suite struct ActionsPromptTests {
-    @Test func theVersionIsActionsOneUntilThePromptChanges() {
-        #expect(ActionsPrompt.version == "actions1")
+    @Test func theVersionIsActionsTwoUntilThePromptChanges() {
+        #expect(ActionsPrompt.version == "actions2")
+    }
+
+    /// `actions2`: the model says who promised and which promises were taken back, after the actions, because the
+    /// parser reads a cut answer only when `actions` is its first key.
+    @Test func thePromptAsksWhoPromisedAndForWithdrawals() throws {
+        for trackers in [[], [ConnectorID(rawValue: "jira")]] {
+            let text = ActionsPrompt.systemText(trackers: trackers)
+            #expect(text.contains("- \"promised_by\": the label of the person who committed to it"))
+            #expect(text.contains("{\"actions\": [...], \"withdrawals\": [...]}, the actions first"))
+            #expect(!text.contains("{\"actions\": []}"))
+            let example = try #require(text.components(separatedBy: "</transcript>\n").last)
+            let parsed = try ActionsParser.parse(example, targets: ActionsFixtures.targets)
+            #expect(parsed.proposals.map(\.promisedBy) == ["Lea", "Lea", "Lea"])
+            #expect(parsed.rejected == 0)
+            #expect(
+                parsed.withdrawals == [.init(kind: .mail, title: "Survey", quote: "Then forget the survey")])
+        }
     }
 
     @Test func theUserTextCarriesTheDateTheLanguageTheCalendarTasksTargetsAndTranscript() {
@@ -324,7 +341,7 @@ import Testing
 
     /// The text of the prompts is a contract: a change shows here and bumps `ActionsPrompt.version`. One golden
     /// file for targets without a tracker, one for targets that take a task.
-    @Test(arguments: [("prompt-actions-v1.txt", false), ("prompt-actions-v1-tracker.txt", true)])
+    @Test(arguments: [("prompt-actions-v2.txt", false), ("prompt-actions-v2-tracker.txt", true)])
     func thePromptMatchesTheGoldenFile(name: String, tracker: Bool) throws {
         let targets = ActionsFixtures.targets.filter { tracker || $0.content != .native(.task) }
         let messages = ActionsPrompt.messages(ActionsFixtures.meeting(targets: targets))

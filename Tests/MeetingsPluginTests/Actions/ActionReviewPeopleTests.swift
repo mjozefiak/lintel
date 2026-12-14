@@ -135,14 +135,15 @@ import Testing
         #expect(merged.first?.proposal.date == ActionTestFixtures.day(2026, 12, 11))
     }
 
-    /// Finding 9, a question for the owner: two recipients under one title are one card, as the spec's key says.
-    @Test func twoPromisesWithOneTitleAreOneCardToday() {
+    /// Finding 9, a question for the owner: two recipients under one title are two cards until it is answered, so no
+    /// promise is lost without a sign.
+    @Test func twoPromisesWithOneTitleAreTwoCards() {
         let lines = ["Wyślę raport Annie w piątek.", "Wyślę raport Tomkowi w poniedziałek."]
         let kept = meeting(lines).check([
             proposal(lines[0], title: "Wysłać raport", to: ["Anna"], datePhrase: "w piątek"),
             proposal(lines[1], title: "Wysłać raport", to: ["Tomek"], datePhrase: "w poniedziałek"),
         ]).kept
-        #expect(ActionMerger.merge(kept).map { $0.proposal.to.map(\.name) } == [["Tomek"]])
+        #expect(ActionMerger.merge(kept).map { $0.proposal.to.map(\.name) } == [["Anna"], ["Tomek"]])
     }
 
     // MARK: Names and addresses

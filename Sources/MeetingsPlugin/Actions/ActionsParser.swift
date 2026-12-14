@@ -9,11 +9,14 @@ import LintelKit
 /// - the answer is one JSON object `{"actions": [...]}`; anything else is the typed failure `.malformed`;
 /// - of an answer the token limit cut, the actions that are complete are read and the result says it was cut
 ///   (`Parsed.answerWasCut`, `ActionsAnswer.completeActions`); the unfinished one is left out whole;
+/// - `"withdrawals"` lists the promises that were taken back. It may be missing, and a wrong entry costs only itself:
+///   the actions are read without it. The parser believes none of them, `ActionGuard.withdrawal` decides;
 /// - an action with a type or a target the prompt did not list is rejected, and so is one without its quote or
 ///   speaker (a detected card always has both, `ActionItem`);
 /// - every string is one line, except `text`, which keeps its line breaks with at most one empty line in a row;
 /// - every string is cut to its field's cap, every list and the actions themselves to their count, so a model answer
-///   can never grow a card without bound; unknown keys are ignored and a wrong-typed value leaves its field empty;
+///   can never grow a card without bound; unknown keys are ignored and a wrong-typed value leaves its field empty (of
+///   a day or a time the proposal says that something was given, `unreadable`);
 /// - a day written with its weekday ("2026-11-27 Friday") is read as the day;
 /// - an arbitrarily large or deeply nested answer is refused before it is parsed, so it cannot spend memory or
 ///   overflow the stack.
@@ -28,6 +31,7 @@ enum ActionsParser {
         /// Brackets and braces nested deeper than this are refused; the format needs at most four levels.
         var maxDepth = 32
         var maxActions = 40
+        var maxWithdrawals = 40
         var maxQuoteLength = 500
         var maxTitleLength = 200
         var maxTextLength = 2_000
@@ -48,6 +52,8 @@ enum ActionsParser {
         var target: ConnectorID
         var quote: String
         var speaker: String
+        /// Who committed to it, when the model said so. A claim like `speaker`; the guard holds it against the line.
+        var promisedBy: String?
         var title: String
         /// The body of a mail, the description of an event or task, or the text of a message.
         var text: String?
@@ -65,14 +71,26 @@ enum ActionsParser {
         var condition: String?
         /// The 1-based number of the notes' task the action belongs to.
         var task: Int?
+        /// `date` (a day or its phrase) and `time` (an hour or its phrase) that were given as something else than text.
+        var unreadable: Set<ActionGuard.Field> = []
+    }
+
+    /// A promise the model says was taken back: the words that did it, and the kind and title of the action.
+    struct Withdrawal: Equatable, Sendable {
+        var kind: ActionKind
+        var title: String
+        var quote: String
     }
 
     struct Parsed: Equatable, Sendable {
         var proposals: [Proposal]
+        var withdrawals: [Withdrawal] = []
         /// Actions the format refused: unknown type or target, wrong shape, no quote or no speaker.
         var rejected = 0
         /// Actions not read because `Limits.maxActions` proposals were already kept.
         var cut = 0
+        /// Withdrawals the format refused, or past `Limits.maxWithdrawals`.
+        var rejectedWithdrawals = 0
         /// The token limit ended the answer before its object closed, so actions may be missing.
         var answerWasCut = false
     }
@@ -109,18 +127,41 @@ enum ActionsParser {
                 parsed.rejected += 1
             }
         }
+        if case .array(let withdrawals)? = object["withdrawals"] {
+            for value in withdrawals {
+                if parsed.withdrawals.count < limits.maxWithdrawals,
+                    let withdrawal = withdrawal(from: value, limits: limits)
+                {
+                    parsed.withdrawals.append(withdrawal)
+                } else {
+                    parsed.rejectedWithdrawals += 1
+                }
+            }
+        }
         return parsed
+    }
+
+    // MARK: One withdrawal
+
+    private static func withdrawal(from value: ActionsValue, limits: Limits) -> Withdrawal? {
+        guard case .object(let object) = value, let kind = kind(object["type"]),
+            let quote = nonEmpty(object["quote"], limit: limits.maxQuoteLength),
+            let title = nonEmpty(object["title"], limit: limits.maxTitleLength)
+        else { return nil }
+        return Withdrawal(kind: kind, title: title, quote: quote)
     }
 
     // MARK: One action
 
+    private static func kind(_ value: ActionsValue?) -> ActionKind? {
+        guard let text = string(value) else { return nil }
+        return ActionsPrompt.offeredKinds.first { $0.rawValue == text }
+    }
+
     private static func proposal(
         from value: ActionsValue, allowed: [ConnectorID: Set<ActionKind>], limits: Limits
     ) -> Proposal? {
-        guard case .object(let object) = value else { return nil }
-        guard let kindText = string(object["type"]),
-            let kind = ActionsPrompt.offeredKinds.first(where: { $0.rawValue == kindText })
-        else { return nil }
+        guard case .object(let object) = value, let kind = kind(object["type"]) else { return nil }
         guard let targetText = string(object["target"]), ActionsPrompt.isConnectorID(targetText) else {
             return nil
         }
@@ -132,6 +173,7 @@ enum ActionsParser {
 
         var proposal = Proposal(
             kind: kind, target: target, quote: quote, speaker: speaker,
+            promisedBy: nonEmpty(object["promised_by"], limit: limits.maxNameLength),
             title: nonEmpty(object["title"], limit: limits.maxTitleLength) ?? "",
             text: body(object["text"], limit: limits.maxTextLength), to: [], participants: [],
             assignee: nil, date: nil, due: nil, time: nil, durationMinutes: nil, datePhrase: nil,
@@ -159,10 +201,21 @@ enum ActionsParser {
         proposal.peoplePhrase = nonEmpty(object["people_phrase"], limit: limits.maxPhraseLength)
         proposal.condition = nonEmpty(object["condition"], limit: limits.maxConditionLength)
         proposal.task = number(object["task"], in: 1...limits.maxTaskNumber)
+        let dayKey = kind == .event ? "date" : "due"
+        if isUnreadable(object[dayKey]) || isUnreadable(object["date_phrase"]) { proposal.unreadable.insert(.date) }
+        if isUnreadable(object["time"]) || isUnreadable(object["time_phrase"]) { proposal.unreadable.insert(.time) }
         return proposal
     }
 
     // MARK: Values
+
+    /// Something was given, and not as text. `null` and the two booleans say nothing.
+    private static func isUnreadable(_ value: ActionsValue?) -> Bool {
+        switch value {
+        case .number, .array, .object: true
+        case .string, .other, nil: false
+        }
+    }
 
     /// A JSON value as a trimmed string. Anything but a JSON string (a number, an object, null) is not a string and
     /// gives `nil`.

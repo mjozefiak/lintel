@@ -52,8 +52,9 @@ enum ActionsAnswer {
         return Data(bytes[found])
     }
 
-    /// For an answer the token limit cut before its object closed: `{"actions":[...]}` of the actions that closed,
-    /// in their order, without the unfinished one; `nil` when none closed. Stricter about the wrapping than
+    /// For an answer the token limit cut before its object closed: `{"actions":[...],"withdrawals":[...]}` of the
+    /// actions and withdrawals that closed, in their order, without the unfinished one; `nil` when no action closed.
+    /// The withdrawals are read only when they come right after the actions. Stricter about the wrapping than
     /// `object`, because a draft can look like the start of an answer: after reasoning, the answer has to begin with
     /// the object itself, spaces and a code fence aside, no reasoning tag may follow, and after a closed `actions`
     /// only spaces or a `,` may. The time is linear.
@@ -90,35 +91,44 @@ enum ActionsAnswer {
             !(root..<bytes.count).contains(where: { matches(opening, in: bytes, at: $0) })
         else { return nil }
 
-        var actions: [UInt8] = []
-        var afterComma = false
-        while true {
-            skipSpaces()
-            guard index < bytes.count else { break }
-            if bytes[index] == UInt8(ascii: "]") {
-                guard !afterComma else { return nil }
-                break
-            }
-            guard bytes[index] == UInt8(ascii: "{") else { return nil }
-            // The action the limit ended in.
-            guard case .object(let end) = scan(bytes, from: index, maxDepth: maxDepth) else { break }
-            if !actions.isEmpty { actions.append(UInt8(ascii: ",")) }
-            actions += bytes[index..<end]
-            index = end
-            afterComma = take(",")
-            if !afterComma {
+        /// The objects that closed in the array whose `[` was taken, up to its end or to the cut; `nil` for anything
+        /// else in it.
+        func closedObjects() -> [UInt8]? {
+            var objects: [UInt8] = []
+            var afterComma = false
+            while true {
                 skipSpaces()
-                guard index >= bytes.count || bytes[index] == UInt8(ascii: "]") else { return nil }
-                break
+                guard index < bytes.count else { break }
+                if bytes[index] == UInt8(ascii: "]") {
+                    guard !afterComma else { return nil }
+                    break
+                }
+                guard bytes[index] == UInt8(ascii: "{") else { return nil }
+                // The object the limit ended in.
+                guard case .object(let end) = scan(bytes, from: index, maxDepth: maxDepth) else { break }
+                if !objects.isEmpty { objects.append(UInt8(ascii: ",")) }
+                objects += bytes[index..<end]
+                index = end
+                afterComma = take(",")
+                if !afterComma {
+                    skipSpaces()
+                    guard index >= bytes.count || bytes[index] == UInt8(ascii: "]") else { return nil }
+                    break
+                }
             }
+            return objects
         }
+        guard let actions = closedObjects() else { return nil }
+        var withdrawals: [UInt8] = []
         // After a closed array only a next key may come; other text makes the array a draft.
         if take("]") {
             skipSpaces()
             guard index >= bytes.count || bytes[index] == UInt8(ascii: ",") else { return nil }
+            if take(","), take("\"withdrawals\""), take(":"), take("[") { withdrawals = closedObjects() ?? [] }
         }
         guard !actions.isEmpty else { return nil }
-        return Data("{\"actions\":[".utf8) + actions + Data("]}".utf8)
+        return Data("{\"actions\":[".utf8) + actions + Data("],\"withdrawals\":[".utf8) + withdrawals
+            + Data("]}".utf8)
     }
 
     /// Follows the arrays around the answer's object: the brackets, values and commas since a `[`, for as long as

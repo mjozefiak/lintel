@@ -40,8 +40,11 @@ class CorpusTests(unittest.TestCase):
                 self.assertTrue(set(a["type"]) <= {"email", "calendar", "jira"}, m.id)
                 for name in a["fields"]:
                     self.assertIn(name, score.FIELDS, m.id)
-                self.assertTrue(any(m.utterances[e - 1].speaker == m.self_label for e in a["evidence"]),
-                                "%s %s: the user must speak in the evidence" % (m.id, a["id"]))
+                speakers = {m.utterances[e - 1].speaker for e in a["evidence"]}
+                # A colleague's own ticket is their task in a connected tracker (spec, edge cases): one speaker, the assignee.
+                own_ticket = a["type"] == ["jira"] and a["fields"].get("assignee") == sorted(speakers)
+                self.assertTrue(m.self_label in speakers or own_ticket,
+                                "%s %s: the user or the ticket's assignee must speak in the evidence" % (m.id, a["id"]))
             for t in m.gold.get("traps", []):
                 self.assertIn(t["kind"], ("other_speaker", "rejected", "condition_failed", "vague", "withdrawn", "hedge"))
 

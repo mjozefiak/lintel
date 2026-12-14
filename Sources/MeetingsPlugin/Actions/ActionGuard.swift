@@ -16,6 +16,8 @@ import LintelKit
 ///   first name, when only the first name was said and nobody else in the meeting has it (owner's decision of
 ///   2026-12-13). The model's own addresses are never used, and no text field keeps one, however it is written
 ///   (`ActionContacts`).
+/// - who promised is the line's speaker. When the model says that another speaker did ("Ola założy ticket" in Tomek's
+///   line), the quote is no promise of the person it is taken from, and the action is dropped.
 /// - the assignee is the line's speaker, unless the quote itself gives the task to somebody (`ActionAssignment`).
 /// - a link is kept only when it is, whole and character for character, a link of one line whose resolved speaker is the
 ///   user (V5). It is never shortened or rewritten.
@@ -23,6 +25,7 @@ import LintelKit
 ///   model's date is never used: a phrase with two readings ("w przyszły wtorek") gives none. The model's time only
 ///   chooses between the readings of its phrase ("o trzeciej" is 3:00 or 15:00); any other time, or none, leaves the
 ///   field empty (owner's decision of 2026-12-13).
+/// - the length of an event is kept only when it was said as a length ("godzinę", "for 30 minutes", `ActionDuration`).
 /// - a condition is kept only in the words of the transcript. One the model put in its own words is not shown, but the
 ///   action stays and is marked conditional: the card shows the quote (owner's decision of 2026-12-13).
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
@@ -107,6 +110,8 @@ struct ActionGuard: Sendable {
         var time: String?
         /// The words of the transcript that give the time.
         var timePhrase: String?
+        /// The length of an event.
+        var durationMinutes: Int?
         var condition: String?
         /// Link values of the card; V5 keeps only those said by the user.
         var links: [String] = []
@@ -114,13 +119,21 @@ struct ActionGuard: Sendable {
         var task: Int?
         /// The quote's line, set by the guard.
         var sourceIndex: Int?
+        /// The app the model chose for it, one of those the prompt listed (`ActionsParser`). The guard passes it on.
+        var target: ConnectorID?
+        /// The label of the person the model says has promised it. Only a reason to drop the action, never a name on it.
+        var promisedBy: String?
+        /// Fields that were given in a form nobody can read ("2026-11-31", a number for a phrase, the user as the
+        /// recipient): empty here, and refused unless the transcript itself gives a value.
+        var unreadable: Set<Field> = []
 
         init(
             kind: ActionKind, quote: String, speaker: String, title: String, description: String = "",
             assignee: ActionPerson? = nil, to: [ActionPerson] = [], participants: [ActionPerson] = [],
             toEmails: [String] = [], date: ActionDay? = nil, datePhrase: String? = nil, time: String? = nil,
-            timePhrase: String? = nil, condition: String? = nil, links: [String] = [], task: Int? = nil,
-            sourceIndex: Int? = nil
+            timePhrase: String? = nil, durationMinutes: Int? = nil, condition: String? = nil, links: [String] = [],
+            task: Int? = nil, sourceIndex: Int? = nil, target: ConnectorID? = nil, promisedBy: String? = nil,
+            unreadable: Set<Field> = []
         ) {
             self.kind = kind
             self.quote = quote
@@ -135,10 +148,14 @@ struct ActionGuard: Sendable {
             self.datePhrase = datePhrase
             self.time = time
             self.timePhrase = timePhrase
+            self.durationMinutes = durationMinutes
             self.condition = condition
             self.links = links
             self.task = task
             self.sourceIndex = sourceIndex
+            self.target = target
+            self.promisedBy = promisedBy
+            self.unreadable = unreadable
         }
     }
 
@@ -150,6 +167,7 @@ struct ActionGuard: Sendable {
         case participants
         case date
         case time
+        case duration
         case condition
         case links
     }
@@ -173,6 +191,8 @@ struct ActionGuard: Sendable {
         /// The promise depends on something. `condition` has the speaker's words for it, or is `nil` when the model gave
         /// only its own: then the quote shows it.
         var isConditional = false
+        /// An address or a link was taken out of the fields.
+        var hadContact = false
     }
 
     /// A promise taken back, with its evidence. Only `withdrawal(kind:title:quote:)` makes one, so `ActionMerger` never
@@ -202,6 +222,15 @@ struct ActionGuard: Sendable {
         func refers(to action: Guarded) -> Bool {
             ActionAssignment.refers(evidence, toTitle: action.proposal.title, quote: action.proposal.quote)
         }
+
+        /// The words say one of these names, in some grammatical case ("oferty Ani nie wyślę").
+        func names(oneOf people: [ActionPerson]) -> Bool {
+            people.contains { person in
+                ActionText.fullName(person.name).contains { part in
+                    evidence.contains { ActionText.isForm($0, of: part) }
+                }
+            }
+        }
     }
 
     /// The length caps of rule 8, in Unicode scalars (a letter can carry any number of marks).
@@ -222,6 +251,7 @@ struct ActionGuard: Sendable {
     enum Finding: String, Sendable, CaseIterable {
         case droppedQuote = "dropped_quote"
         case droppedTitleNumber = "dropped_title_number"
+        case droppedPromiser = "dropped_promiser"
         case speakerFixed = "speaker_fixed"
         case personRemoved = "person_removed"
         case emailRemoved = "email_removed"
@@ -230,6 +260,7 @@ struct ActionGuard: Sendable {
         case dateRemoved = "date_removed"
         case timeFixed = "time_fixed"
         case timeRemoved = "time_removed"
+        case durationRemoved = "duration_removed"
         case descriptionNumber = "description_number"
         case conditionUnquoted = "condition_unquoted"
     }
@@ -239,6 +270,7 @@ struct ActionGuard: Sendable {
         var kept = 0
         var droppedQuote = 0
         var droppedTitleNumber = 0
+        var droppedPromiser = 0
         var speakerFixed = 0
         var personRemoved = 0
         var emailRemoved = 0
@@ -247,6 +279,7 @@ struct ActionGuard: Sendable {
         var dateRemoved = 0
         var timeFixed = 0
         var timeRemoved = 0
+        var durationRemoved = 0
         var descriptionNumber = 0
         var conditionUnquoted = 0
 
@@ -254,6 +287,7 @@ struct ActionGuard: Sendable {
             switch finding {
             case .droppedQuote: droppedQuote += 1
             case .droppedTitleNumber: droppedTitleNumber += 1
+            case .droppedPromiser: droppedPromiser += 1
             case .speakerFixed: speakerFixed += 1
             case .personRemoved: personRemoved += 1
             case .emailRemoved: emailRemoved += 1
@@ -262,6 +296,7 @@ struct ActionGuard: Sendable {
             case .dateRemoved: dateRemoved += 1
             case .timeFixed: timeFixed += 1
             case .timeRemoved: timeRemoved += 1
+            case .durationRemoved: durationRemoved += 1
             case .descriptionNumber: descriptionNumber += 1
             case .conditionUnquoted: conditionUnquoted += 1
             }
@@ -304,6 +339,9 @@ struct ActionGuard: Sendable {
         guard let quote = matchQuote(proposal.quote) else { return (nil, [.droppedQuote]) }
         let line = material.lines[quote.line]
         let speaker = speakerInfo(for: quote)
+        if speaker.role != .unsure, isPromise(ofAnotherThan: line.speaker, claim: proposal.promisedBy) {
+            return (nil, [.droppedPromiser])
+        }
         var findings: [Finding] = []
         var refused: Set<Field> = []
         var isConditional = false
@@ -313,7 +351,8 @@ struct ActionGuard: Sendable {
 
         var action = Proposal(
             kind: proposal.kind, quote: Self.capped(Self.oneLine(shownQuote(quote)), Caps.quote), speaker: speaker.name,
-            title: "", task: proposal.task.flatMap { $0 > 0 ? $0 : nil }, sourceIndex: line.utterance.id)
+            title: "", task: proposal.task.flatMap { $0 > 0 ? $0 : nil }, sourceIndex: line.utterance.id,
+            target: proposal.target)
 
         action.title = clean(proposal.title, cap: Caps.title, findings: &findings)
         if ActionContacts.isNothingElse(in: Self.stripped(proposal.title, cap: Caps.title)) {
@@ -333,7 +372,11 @@ struct ActionGuard: Sendable {
         if action.description.isEmpty, !Self.isBlank(proposal.description) { refused.insert(.description) }
 
         action.to = people(proposal.to, findings: &findings)
-        if action.to.isEmpty, !proposal.to.isEmpty || !proposal.toEmails.isEmpty { refused.insert(.to) }
+        if action.to.isEmpty,
+            !proposal.to.isEmpty || !proposal.toEmails.isEmpty || proposal.unreadable.contains(.to)
+        {
+            refused.insert(.to)
+        }
         action.participants = people(proposal.participants, findings: &findings)
         if action.participants.isEmpty, !proposal.participants.isEmpty { refused.insert(.participants) }
         // An address without its person says nothing about who it is (D1).
@@ -360,6 +403,14 @@ struct ActionGuard: Sendable {
 
         setDate(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
         setTime(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
+        if let minutes = proposal.durationMinutes {
+            if material.durations.contains(minutes) {
+                action.durationMinutes = minutes
+            } else {
+                findings.append(.durationRemoved)
+                refused.insert(.duration)
+            }
+        }
 
         if let condition = proposal.condition, !Self.isBlank(condition) {
             // In the speaker's own words or not at all: the model's paraphrase is never put on a card.
@@ -375,8 +426,17 @@ struct ActionGuard: Sendable {
         let guarded = Guarded(
             proposal: action, speaker: speaker, utterance: line.utterance.id, position: quote.position,
             length: quote.count, ownerID: speaker.role == .unsure ? nil : line.speaker?.id, refused: refused,
-            isAssigneeNamed: assignee.isNamed, isConditional: isConditional)
+            isAssigneeNamed: assignee.isNamed, isConditional: isConditional,
+            hadContact: findings.contains { $0 == .emailRemoved || $0 == .linkRemoved })
         return (guarded, findings)
+    }
+
+    /// The claim names exactly another speaker of the meeting. One that names nobody here says nothing.
+    private func isPromise(ofAnotherThan speaker: Speaker?, claim: String?) -> Bool {
+        guard let speaker, let claim else { return false }
+        let words = Set(ActionText.fullName(Self.stripped(claim, cap: Caps.name)))
+        guard !words.isEmpty, words != Set(ActionText.fullName(speaker.label)) else { return false }
+        return meeting.speakers.contains { Set(ActionText.fullName($0.label)) == words }
     }
 
     /// A promise the meeting took back ("…jednak wyśle dział obsługi, nie ja"), when the quote is in the transcript, its
@@ -652,8 +712,9 @@ struct ActionGuard: Sendable {
             }
         }
         if action.date == nil {
-            if proposal.date != nil { findings.append(.dateRemoved) }
-            if proposal.date != nil || proposal.datePhrase.map(Self.isBlank) == false { refused.insert(.date) }
+            let hasGiven = proposal.date != nil || proposal.unreadable.contains(.date)
+            if hasGiven { findings.append(.dateRemoved) }
+            if hasGiven || proposal.datePhrase.map(Self.isBlank) == false { refused.insert(.date) }
         } else if action.date != proposal.date {
             findings.append(.dateFixed)
         }
@@ -664,7 +725,7 @@ struct ActionGuard: Sendable {
         refused: inout Set<Field>
     ) {
         let given = proposal.time.flatMap { ActionDateResolver.minutes(Self.stripped($0, cap: Caps.phrase)) }
-        let hasGiven = proposal.time.map(Self.isBlank) == false
+        let hasGiven = proposal.time.map(Self.isBlank) == false || proposal.unreadable.contains(.time)
         if let said = saidPhrase(proposal.timePhrase, cap: Caps.phrase, line: line),
             !ActionContacts.isPresent(in: said.text)
         {
@@ -972,6 +1033,8 @@ extension ActionGuard {
         let numbers: Set<Double>
         /// Every clock time said, in minutes after midnight.
         let times: Set<Int>
+        /// Every length of time said, in minutes.
+        let durations: Set<Int>
         /// The links of the user's own lines, exactly as they stand there.
         let ownLinks: Set<String>
         /// Speakers whose label is a real name.
@@ -1032,6 +1095,7 @@ extension ActionGuard {
                     ActionText.saidNumbers(ActionGuard.withoutShiftedHours($1.text), isEnglish: isEnglish))
             }
             times = lines.reduce(into: []) { $0.formUnion(ActionDateResolver.saidTimes($1.text)) }
+            durations = lines.reduce(into: []) { $0.formUnion(ActionDuration.said(in: $1.folded.tokens)) }
             ownLinks = lines.reduce(into: []) { links, line in
                 // The text as it is stored: a link with a hidden character in it is not the one without.
                 let text = line.utterance.text

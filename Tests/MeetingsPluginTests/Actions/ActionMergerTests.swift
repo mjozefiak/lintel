@@ -288,4 +288,72 @@ import Testing
         let untitled = [mail("Wyślę ankietę, a", title: ""), mail("potem zadzwonię", title: "")]
         #expect(ActionMerger.merge(checker.check(untitled + untitled).kept).count == 2)
     }
+
+    // MARK: Recipients
+
+    /// One title for two people is two emails; the same people in another case or order are the same email.
+    @Test func differentRecipientsAreDifferentCards() {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę Tomkowi."), ("marta", "Wyślę ankietę Kubie i Tomkowi."),
+            ("marta", "Ankietę wyślę jutro."), ("marta", "Ankietę wyślę Tomkowi w piątek."),
+            ("marta", "Ankietę dostanie Tomek i Kuba, wyślę."),
+        ])
+        func merged(_ proposals: [ActionGuard.Proposal]) -> [ActionGuard.Guarded] {
+            ActionMerger.merge(checker.check(proposals).kept)
+        }
+        let tomek = mail("Wyślę ankietę Tomkowi", to: ["Tomek"])
+        let both = mail("Wyślę ankietę Kubie i Tomkowi", to: ["Kuba", "Tomek"])
+        let tomorrow = mail("Ankietę wyślę jutro", datePhrase: "jutro")
+        let friday = mail("Ankietę wyślę Tomkowi w piątek", to: ["Tomkowi"], datePhrase: "w piątek")
+        let again = mail("Ankietę dostanie Tomek i Kuba, wyślę", to: ["Tomek", "Kuba"])
+
+        let cards = merged([tomek, both, tomorrow, friday, again])
+        #expect(cards.map { Set($0.proposal.to.map(\.name)) } == [["Tomkowi"], ["Tomek", "Kuba"]])
+        // "Jutro" was said after the mail to both, so it is that one's day.
+        #expect(cards.map(\.proposal.date) == [day(2026, 11, 20), day(2026, 11, 19)])
+        // A mention before the first recipient, whatever the order of the answer.
+        #expect(merged([both, tomorrow]).count == 1)
+        #expect(merged([friday, tomorrow]).map(\.proposal.date) == [day(2026, 11, 20)])
+    }
+
+    /// A withdrawal that names a recipient takes back that card only, one that names nobody takes them all.
+    @Test func aWithdrawalMayNameItsRecipient() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę Tomkowi."), ("marta", "Wyślę ankietę Kubie."),
+            ("marta", "Ankiety Kubie jednak nie wyślę."), ("marta", "Ankiety nie wyślę."),
+        ])
+        let kept = checker.check([
+            mail("Wyślę ankietę Tomkowi", to: ["Tomek"]), mail("Wyślę ankietę Kubie", to: ["Kuba"]),
+        ]).kept
+        func left(_ quote: String) throws -> [[String]] {
+            let withdrawal = try #require(checker.withdrawal(kind: .mail, title: "Ankieta", quote: quote))
+            return ActionMerger.merge(kept, withdrawing: [withdrawal]).map { $0.proposal.to.map(\.name) }
+        }
+        #expect(try left("Ankiety Kubie jednak nie wyślę") == [["Tomek"]])
+        #expect(try left("Ankiety nie wyślę") == [])
+    }
+
+    /// The app and the length of a meeting travel like the rest: the latest word, or the one before it.
+    @Test func theTargetAndTheLengthTravel() {
+        let checker = guardOver([
+            ("marta", "Umówię ankietę na godzinę."), ("marta", "Ankietę umówię w piątek."),
+            ("marta", "Ankietę umówię na 45 minut, zobacz https://x.example"),
+        ])
+        var long = mail("Umówię ankietę na godzinę", kind: .event)
+        (long.target, long.durationMinutes) = (ConnectorID(rawValue: "google"), 60)
+        var later = mail("Ankietę umówię w piątek", kind: .event)
+        later.target = ConnectorID(rawValue: "microsoft")
+        var wrong = mail("Ankietę umówię na 45 minut", description: "https://y.example", kind: .event)
+        wrong.durationMinutes = 50
+
+        let two = ActionMerger.merge(checker.check([long, later]).kept)
+        #expect(two.map(\.proposal.target?.rawValue) == ["microsoft"])
+        #expect(two.map(\.proposal.durationMinutes) == [60])
+        #expect(two.map(\.hadContact) == [false])
+        let checked = checker.check([long, wrong, later])
+        #expect(checked.report.durationRemoved == 1)
+        let three = ActionMerger.merge(checked.kept)
+        #expect(three.map(\.proposal.durationMinutes) == [nil])
+        #expect(three.map(\.hadContact) == [true])
+    }
 }

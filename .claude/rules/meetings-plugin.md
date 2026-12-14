@@ -10,7 +10,11 @@ Read first: `Sources/MeetingsPlugin/`, `Tests/MeetingsPluginTests/`, `.ai/specs/
 
 ## Layout
 
-Both targets are split by domain into `Recording/`, `Capture/`, `Spool/`, `Diarization/`, `Names/` (speaker names, spec `2026-11-25-meeting-speaker-names`), `Storage/`, `Notes/`, `Actions/` (the prompt and parser of post-meeting actions, spec `2026-12-09-post-meeting-actions`, step 1.4; nothing calls them yet), `Suggestions/`, `Export/` and `UI/` (tests also `Support/`); the plugin facade (`MeetingsPlugin*.swift`, `MeetingsRuntime`, `MeetingsSettings`) stays at the root. File names are unique across folders; source-scanning tests find files through `TestPaths`.
+Both targets are split by domain into `Recording/`, `Capture/`, `Spool/`, `Diarization/`, `Names/` (speaker names, spec `2026-11-25-meeting-speaker-names`), `Storage/`, `Notes/`, `Actions/` (post-meeting actions, spec `2026-12-09-post-meeting-actions`), `Suggestions/`, `Export/` and `UI/` (tests also `Support/`); the plugin facade (`MeetingsPlugin*.swift`, `MeetingsRuntime`, `MeetingsSettings`) stays at the root. File names are unique across folders; source-scanning tests find files through `TestPaths`.
+
+## Detecting actions (`Actions/ActionsPipeline`)
+
+The pure detection: `ActionsPrompt` (`actions2`) → the writer, outside → `ActionsParser` → `ActionsAdapter` → `ActionGuard` → `ActionMerger` → `[DetectedAction]` (fields named in `ActionCardContent`). No store, clock, process, network or logger in it; only `ActionsPipeline.Counts` and the closed failure may be logged. Every claim of the model (speaker, `promised_by`, a withdrawal, a day, a length) is checked against the transcript, and what cannot be confirmed stays empty or drops the card. Another person's promise stays only as their own task in a tracker of `ActionsPrompt.trackers`. A value that was given and cannot be read is marked (`Proposal.unreadable`), never treated as missing. A change of the prompt's text bumps `ActionsPrompt.version` and its golden files. Nothing calls it yet.
 
 ## Registration, manifest and store
 
