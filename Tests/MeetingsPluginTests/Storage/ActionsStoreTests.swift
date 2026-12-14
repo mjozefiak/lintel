@@ -776,11 +776,14 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.read(uuid).proposed == Self.fields)
         #expect(try library.read(uuid).fields == Self.fields)
 
-        // Every field gets another field's value, so an edit that was lost would show.
+        // Every field gets another field's value, so an edit that was lost would show. One that this build cannot edit
+        // keeps its own.
         let values = Self.values.map(\.1)
-        let shifted = Array(values.dropFirst() + values.prefix(1))
-        for (field, value) in zip(Self.fields, shifted) {
-            #expect(try library.store.editActionField(uuid, field: field.id, value: value))
+        var shifted = Array(values.dropFirst() + values.prefix(1))
+        for (index, field) in Self.fields.enumerated() {
+            let isKnown = field.type != .unsupported
+            #expect(try library.store.editActionField(uuid, field: field.id, value: shifted[index]) == isKnown)
+            if !isKnown { shifted[index] = field.value }
         }
         let edited = try library.read(uuid)
         #expect(edited.fields.map(\.value) == shifted)

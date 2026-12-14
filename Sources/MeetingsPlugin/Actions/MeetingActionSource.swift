@@ -93,35 +93,34 @@ final class MeetingActionSource: ActionSource {
 
     @discardableResult
     func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem {
-        try await change(key) { card in
-            guard let target = card.item.fields.first(where: { $0.id == field }), target.isEditable,
-                target.accepts(value)
+        try await change(key) { item in
+            guard let target = item.fields.first(where: { $0.id == field }), target.isEditable, target.accepts(value)
             else { throw MeetingActionSourceError.invalidArgument }
-        } write: { store, uuid in
-            try store.editActionField(uuid, field: field, value: value)
+        } write: { card in
+            try card.edit(field, to: value)
         }
     }
 
     @discardableResult
     func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem {
-        try await change(key) { card in
+        try await change(key) { item in
             // Only a speaker who is not certain has candidates.
-            guard card.item.speaker?.candidates.contains(where: { $0.id == candidateID }) == true else {
+            guard item.speaker?.candidates.contains(where: { $0.id == candidateID }) == true else {
                 throw MeetingActionSourceError.invalidArgument
             }
-        } write: { store, uuid in
-            try store.chooseActionOwner(uuid, owner: candidateID)
+        } write: { card in
+            try card.chooseOwner(candidateID)
         }
     }
 
     @discardableResult
     func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem {
-        try await change(key) { card in
-            guard card.item.accountChoices.contains(where: { $0.id == accountID }) else {
+        try await change(key) { item in
+            guard item.accountChoices.contains(where: { $0.id == accountID }) else {
                 throw MeetingActionSourceError.invalidArgument
             }
-        } write: { store, uuid in
-            try store.chooseActionAccount(uuid, accountID: accountID)
+        } write: { card in
+            try card.chooseAccount(accountID)
         }
     }
 
@@ -193,7 +192,6 @@ final class MeetingActionSource: ActionSource {
     // MARK: Private
 
     private struct Card: Sendable {
-        var stored: StoredAction
         var item: ActionItem
         var specs: [ActionFieldSpec]
     }
@@ -268,11 +266,13 @@ final class MeetingActionSource: ActionSource {
             let context = forms[form] ?? ActionCardContext()
             let item = MeetingActionMapping.item(
                 action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID)
-            result.append(Card(stored: action, item: item, specs: context.specs))
+            result.append(Card(item: item, specs: context.specs))
         }
         return result
     }
 
+    /// The accounts are all `ActionConnectors` names without a lookup in an app: the one of the card's app and the
+    /// preferred one. With more mail apps connected a chosen account can be missing.
     private func context(kind: ActionKind, connector: ConnectorID) async -> ActionCardContext {
         let status = await connectors.status(of: connector)
         var accounts: [ActionAccount] = []
@@ -287,27 +287,47 @@ final class MeetingActionSource: ActionSource {
             accounts: accounts)
     }
 
-    /// One change of a card: `check` reads the card as it is, `write` is guarded again by the store, and the answer is
-    /// the card afterwards. A card that now has everything it needs becomes `ready` in the database too, and one that
-    /// lost something `needsYou`.
+    /// One change of a card. What the connected app says of its fields is asked first; the rest is one transaction:
+    /// `check` sees the card as it is then, `write` is guarded again by the store, and the answer is the card afterwards.
+    /// A card that now has everything it needs becomes `ready` in the database too, and one that lost something
+    /// `needsYou`. So whatever throws here has changed nothing, and two changes never store a state made from each
+    /// other's past.
     private func change(
-        _ key: ActionKey, check: (Card) throws -> Void,
-        write: @escaping @Sendable (MeetingsStore, String) throws -> Bool
+        _ key: ActionKey, check: @escaping @Sendable (ActionItem) throws -> Void,
+        write: @escaping @Sendable (ActionCardChange) throws -> Bool
     ) async throws -> ActionItem {
         let store = try openStore
         let uuid = try uuid(of: key)
-        let before = try await card(key)
-        guard before.stored.isEditable else { throw MeetingActionSourceError.notEditable }
-        try check(before)
-        guard try await Self.perform(in: store, { try write($0, uuid) }) else {
-            throw MeetingActionSourceError.notEditable
+        let form = try await Self.perform(in: store) { store in
+            guard let action = try store.action(uuid: uuid) else { throw MeetingActionSourceError.notFound }
+            return (kind: action.kind, connector: action.connector)
         }
-        // Whatever happens next, the change is stored.
-        defer { changed() }
-        let after = try await card(key)
-        if let readiness = MeetingActionMapping.newReadiness(of: after.stored, shown: after.item.state) {
-            _ = try await Self.perform(in: store) { try $0.setActionReadiness(uuid, readiness) }
+        let context = await context(kind: form.kind, connector: form.connector)
+        let (selfName, pluginID) = (settings.selfName, pluginID)
+        let item = try await Self.perform(in: store) { store in
+            try store.changeAction(uuid) { card in
+                func read() throws -> (action: StoredAction, item: ActionItem) {
+                    guard let (action, speakers) = try card.read() else { throw MeetingActionSourceError.notFound }
+                    return (
+                        action,
+                        MeetingActionMapping.item(
+                            action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID)
+                    )
+                }
+                let before = try read()
+                guard before.action.isEditable else { throw MeetingActionSourceError.notEditable }
+                try check(before.item)
+                guard try write(card) else { throw MeetingActionSourceError.notEditable }
+                let after = try read()
+                if let readiness = MeetingActionMapping.newReadiness(of: after.action, shown: after.item.state),
+                    try !card.setReadiness(readiness)
+                {
+                    throw MeetingActionSourceError.notEditable
+                }
+                return after.item
+            }
         }
-        return after.item
+        changed()
+        return item
     }
 }

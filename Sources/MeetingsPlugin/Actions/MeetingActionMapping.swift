@@ -6,14 +6,13 @@ import LintelKit
 struct ActionCardContext: Sendable {
     var specs: [ActionFieldSpec] = []
     var appName: String?
+    /// The mail accounts the connected apps name (`MeetingActionSource.context`): not every connected one, so a chosen
+    /// account that is missing here may still be connected, unless this is empty.
     var accounts: [ActionAccount] = []
 }
 
 /// Turns a stored action into the card the Notes section draws. Pure.
 enum MeetingActionMapping {
-    /// The answer to "Who will do it?" that means the user, for a meeting in which no speaker is marked as them.
-    static let selfCandidateID = "self"
-
     static func item(
         _ action: StoredAction, speakers: [MeetingsStore.SpeakerRow], context: ActionCardContext, selfName: String?,
         pluginID: PluginID
@@ -21,8 +20,10 @@ enum MeetingActionMapping {
         let fields = fields(action, speakers: speakers, specs: context.specs)
         let speaker = speaker(action, speakers: speakers, selfName: selfName)
         let layout = layout(action)
-        let state = state(action, fields: fields, speaker: speaker, specs: context.specs)
-        let account = action.edits.account.flatMap { id in context.accounts.contains { $0.id == id } ? id : nil }
+        // The user's choice, whatever the preference says by now; an account the apps do not name is never replaced.
+        let account = action.edits.account
+        var state = state(action, fields: fields, speaker: speaker, specs: context.specs)
+        if state == .ready, account != nil, context.accounts.isEmpty { state = .notConnected }
         let revision = revision(action, fields: fields, speaker: speaker, account: account)
         let key = ActionKey(pluginID: pluginID, id: action.uuid)
         let noteKey = NoteKey(pluginID: pluginID, id: action.meetingUUID)
@@ -58,14 +59,16 @@ enum MeetingActionMapping {
     {
         action.fields.map { field in
             let value = named(field.value, speakers: speakers)
+            let isKnown = field.isKnown
             guard let spec = specs.first(where: { $0.id == field.id }) else {
                 return ActionField(
                     id: field.id, label: .verbatim(field.id.rawValue), type: field.type, value: value,
-                    isEditable: field.type != .unsupported)
+                    isEditable: isKnown)
             }
             return ActionField(
                 id: field.id, label: spec.label, type: spec.type, value: value, isRequired: spec.isRequired,
-                isEditable: spec.isEditable, isVendorAI: spec.isVendorAI, hint: spec.hint,
+                isEditable: spec.isEditable && spec.type.isKnown && isKnown, isVendorAI: spec.isVendorAI,
+                hint: spec.hint,
                 constraints: spec.constraints)
         }
     }
@@ -96,17 +99,17 @@ enum MeetingActionMapping {
         guard let name = action.speakerName else { return nil }
         let role = action.speakerRole ?? .unsure
         guard role == .unsure else { return ActionSpeaker(name: name, role: role) }
-        var candidates = speakers.map {
-            ActionSpeaker.Candidate(id: String($0.id), name: $0.label, isSelf: $0.isSelf)
-        }
-        let marked = candidates.first(where: \.isSelf)
-        if marked == nil {
-            candidates.append(.init(id: selfCandidateID, name: selfName ?? SpeakerLabels.me, isSelf: true))
-        }
-        let answer = action.chosenOwner == selfCandidateID ? marked?.id ?? selfCandidateID : action.chosenOwner
+        let candidates = ActionGuard.owners(
+            among: speakers.map {
+                ActionGuard.Speaker(id: String($0.id), label: $0.label, isSelf: $0.isSelf, channel: $0.channel)
+            },
+            channel: speakers.first { $0.id == action.speakerID }?.channel ?? action.quoteChannel, userName: selfName)
+        // "self" was the answer before a speaker was marked as the user.
+        let user = candidates.first(where: \.isSelf)?.id
+        let answer = action.chosenOwner == ActionGuard.userCandidateID ? user : action.chosenOwner
         return ActionSpeaker(
             name: name, role: role, candidates: candidates,
-            // An answer that names nobody of this meeting (the speaker is gone) is no answer.
+            // An answer that names nobody who can be chosen now (the speaker is gone) is no answer.
             chosenCandidateID: candidates.contains { $0.id == answer } ? answer : nil)
     }
 
@@ -141,11 +144,11 @@ enum MeetingActionMapping {
 
     private static func needsUser(fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec]) -> Bool {
         if let speaker, speaker.role == .unsure, speaker.chosenCandidateID == nil { return true }
+        // Also in a field that may stay empty, and without the app's fields: what was said of the time must not be left
+        // out without a word.
+        if fields.contains(where: \.isUnfinishedTime) { return true }
         return specs.contains { spec in
-            let field = fields.first { $0.id == spec.id }
-            // Also in a field that may stay empty: what was said of the time must not be left out without a word.
-            if field?.isUnfinishedTime == true { return true }
-            return spec.isRequired && field?.value.isMissing ?? true
+            spec.isRequired && fields.first { $0.id == spec.id }?.value.isMissing ?? true
         }
     }
 

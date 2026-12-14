@@ -1190,19 +1190,26 @@ struct ActionGuard: Sendable {
         meeting.speakerMode != .diarized || meeting.speakers.count { $0.channel == channel } > 1
     }
 
-    /// "Who will do it?": always the user, then at most two named speakers of that channel, the one who said it first.
     private func candidates(channel: AudioChannel?, first: Speaker? = nil) -> [ActionSpeaker.Candidate] {
-        let user = meeting.speakers.first(where: \.isSelf)
-        let userName = user.map { Self.displayName($0.label) } ?? ""
+        Self.owners(among: meeting.speakers, channel: channel, first: first)
+    }
+
+    /// "Who will do it?": always the user, then at most two named speakers of that channel, the one who said it first.
+    /// The one rule: a stored card (`MeetingActionMapping`) asks here too, with the speakers as they are called by
+    /// then. `userName` is for a meeting in which no speaker is marked as the user.
+    static func owners(
+        among speakers: [Speaker], channel: AudioChannel?, userName: String? = nil, first: Speaker? = nil
+    ) -> [ActionSpeaker.Candidate] {
+        let user = speakers.first(where: \.isSelf)
+        let name = user.map { displayName($0.label) } ?? userName ?? ""
         var result = [
             ActionSpeaker.Candidate(
-                id: user?.id ?? Self.userCandidateID, name: userName.isEmpty ? SpeakerLabels.me : userName, isSelf: true
-            )
+                id: user?.id ?? userCandidateID, name: name.isEmpty ? SpeakerLabels.me : name, isSelf: true)
         ]
         guard let channel else { return result }
-        let named = material.namedSpeakers.filter { !$0.isSelf && $0.channel == channel }
+        let named = speakers.filter { !$0.isSelf && $0.channel == channel && !NotesGuard.isGenericLabel($0.label) }
         for speaker in named.filter({ $0.id == first?.id }) + named.filter({ $0.id != first?.id }) {
-            let name = Self.displayName(speaker.label)
+            let name = displayName(speaker.label)
             // A label that is nothing but an address is no name to choose.
             if !name.isEmpty { result.append(ActionSpeaker.Candidate(id: speaker.id, name: name)) }
             if result.count == 3 { break }

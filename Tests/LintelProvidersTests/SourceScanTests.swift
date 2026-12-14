@@ -87,9 +87,14 @@ import Testing
         let run = try #require(runner.range(of: "public func run("))
         let probes = try #require(runner.range(of: "// MARK: probes"))
         let body = String(runner[run.lowerBound..<probes.lowerBound])
-        let authorization = try #require(body.range(of: "await authorization()"))
-        let content = try #require(body.range(of: "runContent("))
-        #expect(authorization.lowerBound < content.lowerBound, "authorization must be asked before the start")
+        let questions = body.ranges(of: "try await Self.check(authorization, provider: id)")
+        try #require(questions.count == 2)
+        let binary = try #require(body.range(of: "prepareBinary("))
+        let spec = try #require(body.range(of: "makeSpec("))
+        let content = try #require(body.range(of: "await system.process.runContent("))
+        #expect(questions[0].lowerBound < binary.lowerBound, "nothing is started for a run that is refused")
+        #expect(spec.lowerBound < questions[1].lowerBound && questions[1].lowerBound < content.lowerBound)
+        #expect(!body[questions[1].upperBound..<content.lowerBound].contains("await "), "nothing waits in between")
     }
 
     @Test func theLoggerGetsOnlyCodesCountsAndIds() throws {
