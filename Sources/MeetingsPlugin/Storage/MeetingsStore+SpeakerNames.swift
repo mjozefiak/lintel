@@ -283,6 +283,8 @@ extension MeetingsStore {
     /// evidence of `sourceID` moves to `targetID`, the refused names of both are kept on the target, `sourceID`
     /// is deleted and the notes become `stale`. The target keeps its name; when either speaker was the user's own
     /// (`is_self`), the target is the user's own afterwards (one self speaker per meeting), with the label it had.
+    /// On a database a newer Lintel migrated the actions are left alone (no row is written); deleting the source
+    /// speaker still detaches them through their foreign key.
     func mergeSpeaker(_ sourceID: Int64, into targetID: Int64, meetingID: Int64) throws {
         try write { db in
             guard sourceID != targetID else { throw MergeRefusal.notFound }
@@ -312,6 +314,17 @@ extension MeetingsStore {
             try db.execute(
                 sql: "UPDATE meeting_name_evidence SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
                 arguments: [targetID, meetingID, sourceID])
+            // The actions too, or deleting the source below would leave them without a speaker. On a newer schema
+            // the app never updates or inserts action rows itself; deleting the source still clears their speaker
+            // reference through the foreign key.
+            if try Self.actionsAreWritable(in: db) {
+                try db.execute(
+                    sql: "UPDATE meeting_action SET speaker_id = ? WHERE meeting_id = ? AND speaker_id = ?",
+                    arguments: [targetID, meetingID, sourceID])
+                try db.execute(
+                    sql: "UPDATE meeting_action SET chosen_owner = ? WHERE meeting_id = ? AND chosen_owner = ?",
+                    arguments: [String(targetID), meetingID, String(sourceID)])
+            }
             let rejected = Self.addingNames(
                 Self.decodeNames(source["rejected_names"]), to: Self.decodeNames(target["rejected_names"]))
             try db.execute(
@@ -359,6 +372,11 @@ extension MeetingsStore {
         let keepsSelf: Bool
         /// The meeting's segments this speaker had.
         let segments: Set<Int64>
+        /// The actions of this speaker and those whose "Who will do it?" answer is this speaker, filled only for a
+        /// carried name or "To ja": they are read before the delete, which clears the first reference and strands the
+        /// second.
+        var actionIDs: [Int64] = []
+        var ownedActionIDs: [Int64] = []
     }
 
     /// The speakers whose name, rejected names or "To ja" must survive a new plan, with their segments. In
@@ -405,9 +423,18 @@ extension MeetingsStore {
             let rejectedNames = decodeNames(rejected)
             guard keepsName || keepsSelf || !rejectedNames.isEmpty else { return nil }
             let id: Int64 = row["id"]
-            return CarriedName(
+            var carried = CarriedName(
                 speakerID: id, label: label, source: source, status: status, rejectedNames: rejectedNames,
                 keepsName: keepsName, keepsSelf: keepsSelf, segments: segments[id] ?? [])
+            if keepsName || keepsSelf, try actionsAreWritable(in: db) {
+                carried.actionIDs = try Int64.fetchAll(
+                    db, sql: "SELECT id FROM meeting_action WHERE meeting_id = ? AND speaker_id = ?",
+                    arguments: [meetingID, id])
+                carried.ownedActionIDs = try Int64.fetchAll(
+                    db, sql: "SELECT id FROM meeting_action WHERE meeting_id = ? AND chosen_owner = ?",
+                    arguments: [meetingID, String(id)])
+            }
+            return carried
         }
     }
 
@@ -415,7 +442,10 @@ extension MeetingsStore {
     /// the speaker rows do not). A carried speaker that shares no segment with any new one is dropped with its row.
     /// The plan decides who the microphone's owner is unless the user did: the speaker matched to the user's choice
     /// is made "me" like "To ja" does it (`makeSelf`). Restoring a name never turns the plan's own pick into that
-    /// choice: it stays `applied`.
+    /// choice: it stays `applied`. An action follows a carried name or "To ja" to the speaker that gets it: the
+    /// answer to "Who will do it?" always, its speaker only when the quoted sentence is that speaker's now (or it
+    /// quotes none). Otherwise, and without that speaker, it is left as the delete left it, never given to another
+    /// name.
     static func carryNames(
         _ carried: [CarriedName], to newIDs: [Int64], assignments: [Int64: Int], meetingID: Int64, in db: Database
     ) throws {
@@ -438,8 +468,25 @@ extension MeetingsStore {
                 try makeSelf(speakerID: id, label: label, meetingID: meetingID, in: db)
             }
         }
-        for (index, carriedIndex) in matched.names where carried[carriedIndex].keepsName {
+        for (index, carriedIndex) in matched.names {
             let old = carried[carriedIndex]
+            // The segments are already linked to the new speakers, so a split voice is seen here.
+            for action in old.actionIDs {
+                try db.execute(
+                    sql: """
+                        UPDATE meeting_action SET speaker_id = ?
+                        WHERE id = ? AND (quote_segment_id IS NULL
+                            OR quote_segment_id IN (SELECT id FROM meeting_segment WHERE speaker_id = ?))
+                        """,
+                    arguments: [newIDs[index], action, newIDs[index]])
+            }
+            for action in old.ownedActionIDs {
+                try db.execute(
+                    sql: "UPDATE meeting_action SET chosen_owner = ? WHERE id = ?",
+                    arguments: [String(newIDs[index]), action])
+            }
+            // "To ja" alone has moved above and names nobody.
+            guard old.keepsName else { continue }
             // Without the flag a name stored as `self` is the user's; a `user` name is never `applied` except on
             // the plan's own pick, which the statement below writes.
             let source =
