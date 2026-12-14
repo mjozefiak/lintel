@@ -184,13 +184,13 @@ jobs:
 
       # One run for every suite that has to pass under the Thread Sanitizer: PluginHost, the Notes writers and
       # registry, FileIndex and FilesPlugin, the model leases, the window engine, the provider process runner and
-      # the notes provider, the connectors' transport and sign-in, and the shared test support (latches and clocks).
+      # the notes provider, the connectors' transport and sign-in, the actions queue, and the shared test support (latches and clocks).
       # The filter is the union of what used to be seven steps, so the sanitizer build and the test bundle are made
       # once. CIWorkflowTests keeps the list.
       - name: Test under Thread Sanitizer
         if: steps.changes.outputs.docs_only != 'true'
         timeout-minutes: 28
-        run: scripts/test-with-watchdog.sh --limit 1500 --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "PluginHostTests|RecoveryOrderingTests|PluginServicesTests|NotesPluginTests|FilesPluginTests|SpeechEngineLeaseTests|LLMLeaseTests|ModelManagerRegistryTests|ModelManagerQueueTests|DictationSessionLeaseTests|WindowEngineTests|WindowEngineConcurrencyTests|EventFlowTests|EngineStopTests|StopBudgetTests|EchoAndJournalOrderTests|RecoveryTests|StartStopRaceTests|WaiterLeakTests|LayoutStrategyTests|ToyStrategyTests|TilingEngineTests|ZoneEngineTests|ZoneDragControllerTests|ZoneDragSignalTests|LintelProvidersTests|ProviderNotesMatrixTests|ProviderNotesGeneratorTests|ConnectorTransportTests|LoopbackRedirectListenerTests|OAuthPKCEClientTests|OAuthPKCEReachTests|ConnectorTokenSessionTests|ConnectorTokenSessionGapTests|ConnectorTokenSessionRaceTests|ConnectorTokenSessionSpentTests|OAuthTokenRefresherTests|LintelTestSupportTests"
+        run: scripts/test-with-watchdog.sh --limit 1500 --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "PluginHostTests|RecoveryOrderingTests|PluginServicesTests|NotesPluginTests|FilesPluginTests|SpeechEngineLeaseTests|LLMLeaseTests|ModelManagerRegistryTests|ModelManagerQueueTests|DictationSessionLeaseTests|WindowEngineTests|WindowEngineConcurrencyTests|EventFlowTests|EngineStopTests|StopBudgetTests|EchoAndJournalOrderTests|RecoveryTests|StartStopRaceTests|WaiterLeakTests|LayoutStrategyTests|ToyStrategyTests|TilingEngineTests|ZoneEngineTests|ZoneDragControllerTests|ZoneDragSignalTests|LintelProvidersTests|ProviderNotesMatrixTests|ProviderNotesGeneratorTests|ConnectorTransportTests|LoopbackRedirectListenerTests|OAuthPKCEClientTests|OAuthPKCEReachTests|ConnectorTokenSessionTests|ConnectorTokenSessionGapTests|ConnectorTokenSessionRaceTests|ConnectorTokenSessionSpentTests|OAuthTokenRefresherTests|ActionsServiceTests|ActionsAuthorizationTests|ActionsTriggerTests|LintelTestSupportTests"
 
       - name: Format lint
         timeout-minutes: 3

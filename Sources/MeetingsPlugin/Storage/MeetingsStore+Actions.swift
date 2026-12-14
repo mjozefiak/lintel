@@ -42,8 +42,8 @@ extension MeetingsStore {
     }
 
     /// Stores a detection result, `running` → `ok`, or → `empty` without actions, in one transaction: either all of
-    /// it is stored or nothing. Returns the new actions' uuids in card order, `nil` when the meeting is gone or its
-    /// actions were not being detected.
+    /// it is stored or nothing. Returns the new actions' uuids in card order, `nil` when the meeting is gone or in
+    /// Recently deleted, or its actions were not being detected.
     func finishDetection(
         _ meetingID: Int64, actions: [DetectedAction], writer: String, promptVersion: String, at date: Date
     ) throws -> [String]? {
@@ -52,7 +52,7 @@ extension MeetingsStore {
             try db.execute(
                 sql: """
                     UPDATE meeting SET actions_status = ?, actions_writer = ?, actions_prompt_version = ?
-                    WHERE id = ? AND actions_status = 'running'
+                    WHERE id = ? AND actions_status = 'running' AND deleted_at IS NULL
                     """,
                 arguments: [status.rawValue, writer, promptVersion, meetingID])
             guard db.changesCount == 1 else { return nil }
@@ -227,10 +227,12 @@ extension MeetingsStore {
         }
     }
 
-    /// The account picked on the card.
+    /// The account picked on the card. An id with a NUL is refused: SQLite's JSON would cut it there and keep
+    /// another id than the one that was picked.
     @discardableResult
     func chooseActionAccount(_ uuid: String, accountID: String) throws -> Bool {
-        try updateEdits(uuid) { _ in ("'$.account', ?", accountID) }
+        guard !accountID.utf8.contains(0) else { throw ActionStoreError.accountWithNUL }
+        return try updateEdits(uuid) { _ in ("'$.account', ?", accountID) }
     }
 
     /// The answer to "Who will do it?" (a speaker id or `self`), only for a card whose speaker is unsure.
@@ -595,12 +597,13 @@ extension MeetingsStore {
 
     /// Every read starts here: only live meetings. More conditions follow with `AND`.
     private static let selectActions = """
-        SELECT a.*, m.uuid AS meeting_uuid, m.started_at AS meeting_started_at,
-            s.label AS speaker_label, g.start_ms AS quote_start_ms
+        SELECT a.*, m.uuid AS meeting_uuid, m.started_at AS meeting_started_at, m.title AS meeting_title,
+            s.label AS speaker_label, q.label AS quote_speaker_label, g.start_ms AS quote_start_ms
         FROM meeting_action a
         JOIN meeting m ON m.id = a.meeting_id
         LEFT JOIN meeting_speaker s ON s.id = a.speaker_id
         LEFT JOIN meeting_segment g ON g.id = a.quote_segment_id
+        LEFT JOIN meeting_speaker q ON q.id = g.speaker_id
         WHERE m.deleted_at IS NULL
         """
 
@@ -623,7 +626,7 @@ extension MeetingsStore {
             edits = stored
         }
         // The inbox is ordered by it: a meeting without a readable start has no place in it.
-        let _: Double = try columns.value("meeting_started_at")
+        let meetingStart: Double = try columns.value("meeting_started_at")
         let flagsJSON: String = try columns.value("flags_json")
         // Read as "no flags", a damaged column would drop the guard's warnings from a card that can be approved.
         let flags = try JSONDecoder().decode(ActionFlags.self, from: Data(flagsJSON.utf8))
@@ -638,6 +641,9 @@ extension MeetingsStore {
             taskRef = ActionTaskRef(ordinal: taskOrdinal, textHash: taskHash)
         }
         let speakerLabel: String? = try columns.optional("speaker_label")
+        // Without its own speaker (a second diarization split the voice) the card names who the transcript gives the
+        // quoted sentence to now, never the name one half of the voice took along.
+        let quoteSpeakerLabel: String? = try columns.optional("quote_speaker_label")
         let speakerName: String? = try columns.optional("speaker_name")
         let failure: String? = try columns.optional("failure")
         let role: String? = try columns.optional("speaker_role")
@@ -645,6 +651,8 @@ extension MeetingsStore {
         return StoredAction(
             id: try columns.value("id"), uuid: try columns.value("uuid"),
             meetingID: try columns.value("meeting_id"), meetingUUID: try columns.value("meeting_uuid"),
+            meetingTitle: try columns.optional("meeting_title"),
+            meetingStartedAt: Date(timeIntervalSince1970: meetingStart),
             ordinal: try columns.value("ordinal"), kind: ActionKind(rawValue: try columns.value("kind")),
             connector: ConnectorID(rawValue: try columns.value("connector")),
             toolName: try columns.optional("tool_name"),
@@ -654,7 +662,7 @@ extension MeetingsStore {
             title: try columns.value("title"),
             quote: try columns.optional("quote"), quoteSegmentID: try columns.optional("quote_segment_id"),
             quoteStartMs: try columns.optional("quote_start_ms"), speakerID: try columns.optional("speaker_id"),
-            speakerName: speakerLabel ?? speakerName,
+            speakerName: speakerLabel ?? quoteSpeakerLabel ?? speakerName,
             speakerRole: role.flatMap(ActionSpeaker.Role.init(rawValue:)),
             chosenOwner: try columns.optional("chosen_owner"), taskRef: taskRef, proposed: proposed.fields,
             edits: edits, flags: flags,
@@ -667,13 +675,17 @@ extension MeetingsStore {
 
 /// The columns of one `meeting_action` row, converted from what SQLite stores. GRDB's typed subscript is never used
 /// for them: on a mismatched type it converts in a cursor's row and traps in a copied one, and the reads use both.
-private struct ActionColumns {
+struct ActionColumns {
     struct Unreadable: Error {}
 
     let row: Row
 
+    /// A text has to be stored as `TEXT`. GRDB also reads a BLOB of valid UTF-8 as one, but SQLite never finds it
+    /// by that text: a card with such a uuid would be listed and could not be opened.
     func value<Value: DatabaseValueConvertible>(_ column: String) throws -> Value {
-        guard let value = Value.fromDatabaseValue(row[column] as DatabaseValue) else { throw Unreadable() }
+        let stored = row[column] as DatabaseValue
+        if Value.self == String.self, case .blob = stored.storage { throw Unreadable() }
+        guard let value = Value.fromDatabaseValue(stored) else { throw Unreadable() }
         return value
     }
 

@@ -15,6 +15,9 @@ public struct ProviderFeatureID: RawRepresentable, Hashable, Sendable {
     public init(rawValue: String) { self.rawValue = rawValue }
 
     public static let meetingsNotes = ProviderFeatureID(rawValue: "meetings.notes")
+    /// Finding the follow-ups of a meeting (spec `2026-12-09-post-meeting-actions`, step 1.5): a second request with
+    /// the transcript, after the notes.
+    public static let meetingsActions = ProviderFeatureID(rawValue: "meetings.actions")
     /// The tidying of a dictated chunk (spec `2026-11-25-dictation-cleanup-levels`, Phase 5).
     public static let dictationCleanup = ProviderFeatureID(rawValue: "dictation.cleanup")
 }
