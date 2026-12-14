@@ -1,6 +1,7 @@
 """Unit tests of the actions-detection spike harness: `python3 -I -m unittest discover scripts/actions-eval`."""
 
 import datetime
+import json
 import os
 import sys
 import unittest
@@ -9,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import corpus  # noqa: E402
 import guard  # noqa: E402
+import memory  # noqa: E402
 import prompt  # noqa: E402
 import run  # noqa: E402
 import score  # noqa: E402
@@ -230,6 +232,103 @@ class ScoreTests(unittest.TestCase):
         self.assertEqual(run.parse_answer('```json\n{"actions": [{"type": "jira"}]}\n```'), ([{"type": "jira"}], True))
         self.assertEqual(run.parse_answer("no json"), ([], False))
         self.assertEqual(run.parse_answer('{"actions": []}'), ([], True))
+
+
+class MeasurementTests(unittest.TestCase):
+    def test_percentile90(self):
+        self.assertEqual(run.percentile90([]), 0.0)
+        self.assertEqual(run.percentile90([4.0]), 4.0)
+        self.assertAlmostEqual(run.percentile90([float(n) for n in range(1, 12)]), 10.0)
+
+    def test_latency_is_taken_over_every_call_of_every_run(self):
+        value = run.latency([{"seconds": [1.0, 2.0, 3.0]}, {"seconds": [4.0, 5.0]}])
+        self.assertEqual((value["calls"], value["median"], value["max"]), (5, 3.0, 5.0))
+
+    def test_peak_memory_of_a_run_comes_from_its_answers(self):
+        self.assertEqual(memory.peak({"rss": 3, "footprint_peak": 1}, None), {"rss": 3, "footprint_peak": 1})
+        meetings = corpus.load_all()[:2]
+        answers = {meetings[0].id: {"text": '{"actions": []}', "memory": {"rss": 5, "footprint_peak": 9}},
+                   meetings[1].id: {"text": '{"actions": []}', "memory": {"rss": 7, "footprint_peak": 8}, "cut": True}}
+        result = run.score_run(meetings, answers)
+        self.assertEqual(result["memory"], {"rss": 7, "footprint_peak": 9})
+        self.assertEqual(result["cut"], 1)
+        self.assertEqual(run.score_run(meetings[:1], {meetings[0].id: {"text": ""}})["memory"], {})
+
+    def test_the_sampler_keeps_the_peak_and_survives_a_server_that_ends(self):
+        values = iter([{"rss": 2}, {"rss": 6}])
+
+        def read():
+            try:
+                return next(values)
+            except StopIteration:
+                raise OSError("gone")
+
+        with memory.Sampler(read, interval=0.001) as sampler:
+            sampler._thread.join(10)
+        self.assertEqual(sampler.value, {"rss": 6})
+
+    @unittest.skipUnless(sys.platform == "darwin", "proc_pid_rusage is macOS only")
+    def test_usage_reads_a_real_process(self):
+        value = memory.usage(os.getpid())
+        self.assertGreater(value["rss"], 1000000)
+        self.assertGreater(value["footprint_peak"], 1000000)
+
+
+class CandidateListTests(unittest.TestCase):
+    def test_every_candidate_is_pinned(self):
+        with open(os.path.join(corpus.HERE, "models.json"), encoding="utf-8") as f:
+            models = json.load(f)["models"]
+        self.assertEqual(len(set(m["id"] for m in models)), len(models))
+        for m in models:
+            self.assertRegex(m["revision"], "^[0-9a-f]{40}$")
+            self.assertTrue(m["quantisation"] and m["license"] and m["files"], m["id"])
+            for file in m["files"]:
+                self.assertRegex(file["sha256"], "^[0-9a-f]{64}$")
+                self.assertTrue(file["path"].endswith(".gguf") and file["size"] > 0)
+
+
+class HoldoutScoringTests(unittest.TestCase):
+    """The holdout holds `task`, `slack` and `crm` actions the prompt does not know; only prompt types are scored."""
+
+    def setUp(self):
+        self.m = corpus.load("pl13-accounting", corpus.HERE + "/holdout")
+
+    def test_prompt_types_are_the_scored_types(self):
+        self.assertEqual(prompt.TYPES, ("email", "calendar", "jira"))
+        system = prompt.system_text("v2")
+        for name in prompt.TYPES:
+            self.assertIn('"%s"' % name, system)
+        holdout_types = set()
+        for m in corpus.load_all(corpus.HERE + "/holdout"):
+            for a in m.gold["actions"]:
+                holdout_types.update(a["type"])
+        self.assertTrue(holdout_types - set(prompt.TYPES), "the holdout must hold types outside the prompt")
+
+    def test_only_known_types_are_scored_and_others_are_excluded(self):
+        actions = [
+            {"type": "email", "quote": "Wyślę Stalmaxowi maila z przypomnieniem o zaległej fakturze",
+             "speaker": "Rafał", "title": "Przypomnienie", "to": ["Stalmax"], "due": "2026-12-07"},
+            {"type": "jira", "quote": "przygotuję zestawienie niezapłaconych faktur", "speaker": "Rafał",
+             "title": "Zestawienie"},
+        ]
+        s = score.score_meeting(self.m, actions, prompt.TYPES)
+        self.assertEqual((s["gold"], s["excluded_gold"]), (2, 1))
+        self.assertEqual(s["classes"], ["match", "excluded_type"])
+        self.assertEqual((s["tp"], s["fp"], s["fn"]), (1, 0, 1))
+        t = score.total([s])
+        self.assertAlmostEqual(t["precision"], 1.0)  # the excluded proposal is not a false positive
+        self.assertAlmostEqual(t["recall"], 0.5)  # a1 (`task`) is not counted as missed
+        self.assertEqual(t["classes"]["excluded_type"], 1)
+
+    def test_without_scope_every_gold_action_counts(self):
+        s = score.score_meeting(self.m, [], None)
+        self.assertEqual((s["gold"], s["excluded_gold"], s["fn"]), (3, 0, 3))
+
+    def test_load_corpus_and_allowed_types(self):
+        self.assertEqual(len(run.load_corpus("holdout")), 12)
+        self.assertEqual(len(run.load_corpus("spike")), 16)
+        self.assertEqual(run.allowed_types("holdout"), prompt.TYPES)
+        self.assertIsNone(run.allowed_types("spike"))
 
 
 if __name__ == "__main__":

@@ -20,15 +20,37 @@ def pad_of(tag):
     return int(match.group(1)) if match else 0
 
 
-def load(tag_dir, meetings):
-    meetings = [corpus.padded(m, pad_of(os.path.basename(tag_dir.rstrip("/")))) for m in meetings]
+def corpus_of(tag_dir):
+    """The corpus a stored run was made on (`summary.json`'s `corpus`; older runs: the `-holdout` tag suffix)."""
+    path = os.path.join(tag_dir, "summary.json")
+    if os.path.exists(path):
+        import json
+        with open(path, encoding="utf-8") as f:
+            name = json.load(f).get("corpus")
+        if name:
+            return name
+    return "holdout" if os.path.basename(tag_dir.rstrip("/")).endswith("-holdout") else "spike"
+
+
+def in_scope(gold_action, known):
+    return known is None or bool(set(gold_action["type"]) & set(known))
+
+
+def load(tag_dir, name):
+    meetings = run.load_corpus(name, pad_of(os.path.basename(tag_dir.rstrip("/"))))
     run_dirs = sorted(d for d in os.listdir(tag_dir) if d.startswith("run"))
-    return [run.score_run(meetings, run.load_answers(os.path.join(tag_dir, d), meetings)) for d in run_dirs]
+    known = run.allowed_types(name)
+    return [run.score_run(meetings, run.load_answers(os.path.join(tag_dir, d), meetings), known)
+            for d in run_dirs]
 
 
 def main(paths):
-    meetings = corpus.load_all()
-    tags = [(os.path.basename(p.rstrip("/")), load(p, meetings)) for p in paths]
+    names = [corpus_of(p) for p in paths]
+    if len(set(names)) != 1:
+        raise SystemExit("all tags of one comparison must be on the same corpus: %s" % names)
+    name = names[0]
+    meetings = run.load_corpus(name)
+    tags = [(os.path.basename(p.rstrip("/")), load(p, name)) for p in paths]
     rows = [
         ("Precision (after guard)", "precision", "%.2f"), ("Recall", "recall", "%.2f"), ("F1", "f1", "%.2f"),
         ("Precision (raw)", "precision_raw", "%.2f"), ("Recall (raw)", "recall_raw", "%.2f"),
@@ -51,8 +73,11 @@ def main(paths):
 
     print("| Gold action | " + " | ".join(t for t, _ in tags) + " |")
     print("|---|" + "---|" * len(tags))
+    known = run.allowed_types(name)
     for m_index, m in enumerate(meetings):
         for g in m.gold["actions"]:
+            if not in_scope(g, known):
+                continue
             cells = []
             for _, runs in tags:
                 found = sum(1 for r in runs if g["id"] not in r["per_meeting_guarded"][m_index]["missed"])

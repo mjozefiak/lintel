@@ -1,0 +1,21 @@
+# id: pl16-dental
+# lang: pl
+# date: 2026-12-07
+# self: Cecylia
+# title: Poranna odprawa w klinice stomatologicznej Dentia
+
+[00:00] Olek: Autoklaw znowu rzuca błędem po każdym cyklu, sterylizacja stoi od rana.
+[00:14] Cecylia: Zakładam zgłoszenie serwisowe na awarię autoklawu, opiszę błąd z ekranu.
+[00:27] Cecylia: Gdyby serwis przyjmował zgłoszenia dziś, to bym poprosiła jeszcze o części na jutro.
+[00:39] Viola: Serwis Medicom odbiera zgłoszenia dopiero od jutra rana.
+[00:50] Cecylia: Viola, kto ogarnia przypomnienia dla pacjentów o wizytach kontrolnych?
+[01:01] Viola: Możemy wysłać maile z systemu, ale treść trzeba najpierw napisać.
+[01:12] Cecylia: Napiszę treść przypomnienia o wizycie kontrolnej i wyślę ją pacjentom do piątku.
+[01:24] Viola: A grafik dyżurów na święta? Ja go przygotuję, mam już notatki od wszystkich.
+[01:36] Cecylia: Zadzwonię jeszcze do hurtowni w sprawie materiałów opatrunkowych w środę.
+[01:47] Viola: Ja już dziś rano zamówiłam wszystko, materiały przyjadą we wtorek.
+[01:58] Cecylia: To nie dzwonię, temat zamknięty.
+[02:08] Cecylia: Jeszcze szkolenie z resuscytacji, Idalia ze szkoły Medicom mogłaby je poprowadzić w piątek w południe.
+[02:21] Cecylia: Umawiam szkolenie z resuscytacji na piątek na dwunastą i wyślę Idalii zaproszenie, dołączy cały zespół.
+[02:34] Cecylia: I przygotuję listę sprzętu do inwentaryzacji, do końca przyszłego tygodnia.
+[02:45] Olek: Wpiszę sobie wszystko do notatnika w recepcji, żeby nikt nie zapomniał.

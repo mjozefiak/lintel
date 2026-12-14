@@ -1,0 +1,23 @@
+# id: en05-landscaping
+# lang: en
+# date: 2026-12-07
+# self: Cole
+# title: Landscape studio weekly
+
+[00:00] Ruth: Maribel from the Harborside homeowners association e-mailed again, she wrote from maribel@harborview.example. She wants the revised planting plan.
+[00:22] Cole: I'll send Maribel the revised planting plan by Wednesday.
+[00:36] Ruth: She also asked for a site walkthrough before the work starts.
+[00:48] Cole: I'll set up the site walkthrough with Maribel and Dean on Thursday at ten and send them both invites.
+[01:03] Dean: The irrigation controller at the Fairview site is dead, nothing turns on in zone three.
+[01:17] Cole: I'll file a ticket for the broken irrigation controller at Fairview and assign it to you, Dean.
+[01:30] Ruth: I'll call the stone supplier about the backordered pavers myself, today after lunch.
+[01:42] Dean: For the Pondview job, maybe we rent a mini excavator for a week instead of digging by hand?
+[01:56] Cole: No, no excavator rental this month, the budget won't take it.
+[02:08] Cole: If the nursery still has the Japanese maples, I'll order six for the Harborside front beds.
+[02:20] Dean: They sold out last week, I checked on Friday.
+[02:31] Ruth: What about the winter maintenance checklist for the clients?
+[02:42] Cole: I'll put together the winter maintenance checklist by Friday.
+[02:54] Cole: I might also draft that newsletter about fall pruning, we'll see, I'm not promising anything this month.
+[03:06] Cole: And I'll print the bound copies of the plan for the Harborside board.
+[03:17] Ruth: They told us they went fully paperless this year, no printouts.
+[03:28] Cole: Then I'm not printing anything, scratch that.
