@@ -690,6 +690,8 @@ enum ActionText {
 /// It errs on the side of taking out too much: a removed word is typed back on the card, a leaked address is not
 /// taken back. Known limits, which stay in the text:
 /// - neither the sign nor the dot is there: "ola firma pl";
+/// - no dot and no ending: "anna at gmail", "anna na gmailu", "anna małpa firma" (only the `providers` are read
+///   without one, and only after the sign or "małpa");
 /// - other words for the signs: "ola przy firma punkt pl", "ola monkey firma period com", or the names of the letters:
 ///   "de o te com";
 /// - everything in one word: "olaatfirmadotcom";
@@ -771,6 +773,8 @@ enum ActionContacts {
         "prof",
         "etc", "eg", "ie", "vs", "mr", "mrs", "ms", "st", "no", "wg", "ds",
     ]
+    /// Mail providers that are said without their ending: "anna małpa gmail".
+    private static let providers: Set<String> = ["gmail", "outlook", "wp", "onet", "o2", "icloud"]
     /// After a bare "at" only these: "at the net" is ordinary English.
     private static let certainDomains: Set<String> = ["pl", "com"]
     /// Longer endings that are domains also when written with a capital ("firma.Online").
@@ -1201,6 +1205,15 @@ enum ActionContacts {
         private func domainEnd(after at: Int, isCertain: Bool) -> Int? {
             var next = at + 1
             var words = 0
+            // A provider by itself, unless its ending follows ("gmail kropka com", "wp pl"). "Look at Gmail" is no
+            // address, so only the sign and "małpa" count here.
+            if isCertain, let provider = word(next), ActionContacts.providers.contains(provider), !isDot(next + 1),
+                !(tokens.indices.contains(next + 1) && tokens[next + 1].kind == .dot
+                    && ending(at: next + 2, in: ActionContacts.spokenDomains) != nil),
+                ending(at: next + 1, in: ActionContacts.bareDomains) == nil
+            {
+                return next + 1
+            }
             while next < tokens.count {
                 if words > 0, words <= (isCertain ? 4 : 2),
                     let end = ending(at: next, in: isCertain ? bareDomains : certainDomains)
