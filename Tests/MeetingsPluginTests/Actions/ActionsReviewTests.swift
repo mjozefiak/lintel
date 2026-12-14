@@ -580,6 +580,7 @@ extension ActionsReviewTests {
         ("Wyślę ofertę Tomkowi i Oli.", true), ("Ola, dobra, wyślę ofertę.", true), ("Olu, wyślę ofertę.", true),
         ("Dobra, wyślę ofertę, Ola pytała.", true), ("Dobra, wyślę ofertę w piątek.", true),
         ("Dobra, wyślę ofertę PDF.", true), ("Powiedz Oli. Wyślę ofertę.", true),
+        ("Dobra, wyślę ofertę. Oli wyślę raport.", true),
         ("Wyślę ofertę Oli.", false), ("Wyślę ofertę, ale Oli.", false), ("Oli wyślę ofertę.", false),
         ("Tomek, wyślę ofertę Oli.", false), ("Wyślę ofertę dla Oli.", false),
         // Nobody of the meeting, and on no other card.
@@ -655,6 +656,11 @@ extension ActionsReviewTests {
         #expect(
             try recipients(lines, [offer], [withdrawal("mail", "Oferta", "nie wyślę oferty", to: ["Ola"])])
                 == [["Ola"]])
+        // Nothing is promised after it.
+        #expect(
+            try recipients(
+                [lines[0], lines[1], lines[3]], [offer], [withdrawal("mail", "Oferta", "nie wyślę oferty", to: ["Ola"])]
+            ) == [])
     }
 
     // MARK: B. Only the people the words name
@@ -694,7 +700,7 @@ extension ActionsReviewTests {
     @Test(arguments: [
         "Tomkowi i Oli oferty jednak nie wyślę.", "Tomkowi, Oli, jednak nie wyślę oferty.",
         "Jednak nie wyślę oferty.", "Tomek, jednak nie wyślę wam oferty.", "Olu, jednak nie wyślę oferty.",
-        "Ofertę jednak wyśle Ola, nie ja.",
+        "Ofertę jednak wyśle Ola, nie ja.", "Oferty od Oli jednak nie wyślę.",
     ])
     func theWholePromiseIsTakenBack(_ line: String) throws {
         let offer = mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]])
@@ -706,6 +712,7 @@ extension ActionsReviewTests {
         ("I won't send the report to Tomek and Ola.", [[String]]()), ("I won't send the report.", []),
         ("Tomek, I won't send the report.", []), ("I won't send the report to Tomek, Ola, and Kate.", []),
         ("I won't send the report to Tomek.", [["Ola"]]), ("I won't send Ola's report.", []),
+        ("I won't send the report to our Ola.", [["Tomek"]]),
     ])
     func theWordsDecideInEnglish(_ line: String, _ left: [[String]]) throws {
         let report = mail("I'll send the report to Tomek and Ola", "Report", ["to": ["Tomek", "Ola"]])
@@ -742,6 +749,22 @@ extension ActionsReviewTests {
         let client = mail("Wyślę też ofertę klientowi", "Oferta", ["to": ["klient"]])
         let back = withdrawal("mail", "Oferta", "Jednak klientowi nie wyślę oferty", to: [String]())
         #expect(try recipients(lines, [toTomek, client], [back]) == [["Tomek"]])
+    }
+
+    /// The ending does not always say it, and then the word before the name does.
+    @Test func theWordBeforeANameThatKeepsItsEndingCounts() throws {
+        let lines = ["Wyślę ofertę do Tomka i do Hugo.", "Do Hugo jednak oferty nie wyślę."]
+        let offer = mail("Wyślę ofertę do Tomka i do Hugo", "Oferta", ["to": ["Tomek", "Hugo"]])
+        let back = withdrawal("mail", "Oferta", "Do Hugo jednak oferty nie wyślę", to: [String]())
+        #expect(try recipients(lines, [offer], [back]) == [["Tomek"]])
+    }
+
+    /// A short name is also an ordinary word when it is written small.
+    @Test func aShortWordInSmallLettersIsNoName() throws {
+        let lines = ["I'll send the report to Tomek and Penn.", "I won't send the report with penn data."]
+        let report = mail("I'll send the report to Tomek and Penn", "Report", ["to": ["Tomek", "Penn"]])
+        let back = withdrawal("mail", "Report", "I won't send the report with penn data", to: [String]())
+        #expect(try recipients(lines, [report], [back]) == [])
     }
 
     /// Two people with one first name: the surname says which.
@@ -802,6 +825,25 @@ extension ActionsReviewTests {
         #expect(named.content.readiness == .needsYou)
         let clean = try card("Workshop about the report.")
         #expect(clean.names("guests") == ["Tomek"] && clean.content.readiness == .ready)
+    }
+
+    /// Promised to both again, so Ola is on the card and the text about her is right.
+    @Test func theTextStaysWhenThePersonIsBackOnTheCard() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Wyślę ofertę Tomkowi i Oli."), (marta, "Oli jednak oferty nie wyślę."),
+            (marta, "Dobra, ofertę dostaną Tomek i Ola, wyślę ją obojgu."),
+        ]
+        let people: [String: Any] = ["to": ["Tomek", "Ola"], "text": "Cześć Tomku i Olu."]
+        let cards = try detect(
+            lines,
+            [
+                mail("Wyślę ofertę Tomkowi i Oli", "Oferta", people),
+                mail("ofertę dostaną Tomek i Ola, wyślę ją obojgu", "Oferta", people),
+            ], [withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: ["Ola"])]
+        ).actions
+        #expect(cards.map { $0.names("to") } == [["Tomek", "Ola"]])
+        #expect(cards.map { $0.value("body") } == [.longText("Cześć Tomku i Olu.")])
+        #expect(cards.map(\.content.readiness) == [.ready])
     }
 
     /// The text of an older or of a later mention is held to the same.
@@ -949,6 +991,21 @@ extension ActionsReviewTests {
                     ])
             ])
         #expect(outcome.actions.map { $0.content.fields[1].type } == [isSaid ? .timeRange : .dateTime])
+    }
+
+    /// The dot of "Mr." ends no sentence, also when the hour is in another line.
+    @Test func theDotOfATitleEndsNoSentence() throws {
+        let outcome = try detect(
+            [(tomek, "At 10 works for me."), (marta, "I'll book a call with Mr. Tomek on Friday for an hour.")],
+            [
+                event(
+                    "I'll book a call", "Call",
+                    [
+                        "date": "2026-12-11", "date_phrase": "on Friday", "time": "10:00", "time_phrase": "At 10",
+                        "duration_min": 60,
+                    ])
+            ])
+        #expect(outcome.actions.map { $0.content.fields[1].type } == [.timeRange])
     }
 
     /// The line that gave the hour is held to the same.
