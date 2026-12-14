@@ -105,16 +105,16 @@ struct ActionDateResolver: Sendable {
         meetingDay = ActionDay.day(of: meetingDate, timeZone: timeZone)
     }
 
-    private static let plWeekdays = [
-        "poniedzial(?:ek|ku|kowe|kowy|kowego|kowym)",
-        "wtor(?:ek|ku|kowe|kowy|kowego|kowym)",
+    static let plWeekdays = [
+        "poniedzial(?:ek|ku|kiem|kowe|kowy|kowego|kowym)",
+        "wtor(?:ek|ku|kiem|kowe|kowy|kowego|kowym)",
         "srod(?:a|e|y|zie|owe|owy|owego|owym)",
-        "czwart(?:ek|ku|kowe|kowy|kowego|kowym)",
-        "piat(?:ek|ku|kowe|kowy|kowego|kowym)",
+        "czwart(?:ek|ku|kiem|kowe|kowy|kowego|kowym)",
+        "piat(?:ek|ku|kiem|kowe|kowy|kowego|kowym)",
         "sobot(?:a|e|y|nie|nia)",
         "niedziel(?:a|e|i)",
     ]
-    private static let enWeekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    static let enWeekdays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     private static let plMonthStems = [
         "stycz", "lut", "mar", "kwie", "maj", "czerw", "lip", "sierp", "wrze", "pazdz", "listopad", "grud",
     ]
@@ -148,7 +148,7 @@ struct ActionDateResolver: Sendable {
     }
 
     /// The nearest such date not long before the meeting (a December date said in November is this year).
-    private func year(for month: Int, day: Int, base: ActionDay) -> ActionDay? {
+    func year(for month: Int, day: Int, base: ActionDay) -> ActionDay? {
         for year in [base.year, base.year + 1] {
             guard let candidate = ActionDay(year: year, month: month, day: day) else { continue }
             if candidate >= base.adding(days: -31) { return candidate }
@@ -157,7 +157,7 @@ struct ActionDateResolver: Sendable {
     }
 
     /// The next such weekday, strictly after the base (`do piątku` on a Wednesday is this Friday).
-    private static func nextWeekday(base: ActionDay, weekday: Int) -> ActionDay {
+    static func nextWeekday(base: ActionDay, weekday: Int) -> ActionDay {
         var delta = (weekday - base.weekday) % 7
         if delta <= 0 { delta += 7 }
         return base.adding(days: delta)
@@ -179,7 +179,7 @@ struct ActionDateResolver: Sendable {
 
     /// The days said right before the month at `index`: "3", "trzeciego", "twenty first", "3rd of", "3 lub 4". Their
     /// words are added to `taken`.
-    private static func days(before index: Int, in words: [String], taking taken: inout Set<Int>) -> [Int] {
+    static func days(before index: Int, in words: [String], taking taken: inout Set<Int>) -> [Int] {
         var result: [Int] = []
         var end = index - 1
         if end >= 0, words[end] == "of" { end -= 1 }
@@ -203,7 +203,7 @@ struct ActionDateResolver: Sendable {
 
     /// The days said right after it: "December 3rd", "December the 3rd", "December third or fourth". An hour is no day
     /// ("3 December 10 am").
-    private static func days(after index: Int, in words: [String], taking taken: inout Set<Int>) -> [Int] {
+    static func days(after index: Int, in words: [String], taking taken: inout Set<Int>) -> [Int] {
         var result: [Int] = []
         var start = index + 1
         if start < words.count, words[start] == "the" { start += 1 }
@@ -267,8 +267,8 @@ struct ActionDateResolver: Sendable {
 
     // MARK: Phrases
 
-    private static let weekdayWords = (plWeekdays + enWeekdays).joined(separator: "|")
-    private static let dayWords =
+    static let weekdayWords = (plWeekdays + enWeekdays).joined(separator: "|")
+    static let dayWords =
         weekdayWords + "|tomorrow|today|jutro|jutra|jutrze\\w*|pojutrze|dzis|dzisiaj|\\d{1,2}\\.\\d{1,2}(?:\\.\\d{4})?"
         + "|(?:(?:\\d{1,2}|\\w+(?:ego|im|ym)) ){1,2}\(plMonthPattern)"
         + "|(?:(?:\\d{1,2}(?:st|nd|rd|th)?|twenty|thirty|\\w+(?:st|nd|rd|th)) )*(?:of )?\(enMonthPattern)"
@@ -302,7 +302,8 @@ struct ActionDateResolver: Sendable {
                 out.insert(date)
             }
         }
-        let text = " " + ActionText.fold(ActionRegex.replacing(isoDate, in: phrase, with: " ")) + " "
+        let (words, breaks) = Self.clauseWords(ActionRegex.replacing(isoDate, in: phrase, with: " "))
+        let text = " " + words.joined(separator: " ") + " "
 
         func day(_ offset: Int) {
             out.insert(meetingDay.adding(days: offset))
@@ -319,13 +320,18 @@ struct ActionDateResolver: Sendable {
             rest = nextDay
         }
         let open = ActionRegex.replacing(Self.countedWeeks, in: rest, with: " _")
-        if Self.openQualifiers.contains(where: { ActionRegex.contains($0, in: open) }) { return [] }
+        if Self.openQualifiers.contains(where: { ActionRegex.contains($0, in: open) }) || Self.movesTheDay(words) {
+            return []
+        }
         if ActionRegex.contains(
             " (dzis|dzisiaj|dzisiejsz\\w*|wieczorem|today|tonight|end of (the )?day|eod|this evening) ", in: text)
         {
             day(0)
         }
-        if ActionRegex.contains(" (za tydzien|in a week|a week from now|in one week) ", in: text) {
+        let shifted = daysOfNextWeek(in: Self.marked(words, breaks: breaks))
+        if shifted.isEmpty,
+            ActionRegex.contains(" (za tydzien|in a week|a week from now|in one week) ", in: text)
+        {
             day(7)
         }
         if ActionRegex.contains(" (za dwa tygodnie|in two weeks|in 2 weeks|za 2 tygodnie) ", in: text) {
@@ -340,7 +346,6 @@ struct ActionDateResolver: Sendable {
             out.insert(meetingDay.adding(days: meetingDay.daysInMonth - meetingDay.day))
         }
 
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
         let years = years(in: words)
         var taken: Set<Int> = []
         var monthDays: [(month: Int, day: Int)] = []
@@ -351,28 +356,60 @@ struct ActionDateResolver: Sendable {
                 + Self.days(after: index, in: words, taking: &taken)
             monthDays += days.map { (month, $0) }
         }
+        monthDays += Self.numberedMonths(in: words, breaks: breaks, taking: &taken)
+
+        // 3 grudnia / trzeciego grudnia / 3.12 / December 1st / 1 December / December first, with a year or without
+        var dated: Set<ActionDay> = []
+        func add(month: Int, day: Int) {
+            if years.isEmpty {
+                if let date = year(for: month, day: day, base: meetingDay) { dated.insert(date) }
+            } else {
+                // "2000 osób 3 grudnia": a number that is no year near the meeting leaves the year open.
+                guard years.allSatisfy((meetingDay.year - 1...meetingDay.year + 20).contains) else { return }
+                for year in years { if let date = ActionDay(year: year, month: month, day: day) { dated.insert(date) } }
+            }
+        }
+        for said in monthDays { add(month: said.month, day: said.day) }
+        var hasNumericDate = false
+        for (index, word) in words.enumerated() {
+            guard let match = ActionRegex.fullMatch("(\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{4}))?", word), match.count > 3,
+                let dayText = match[1], let day = Int(dayText), let monthText = match[2], let month = Int(monthText),
+                Self.isNumericDate(words, at: index, month: monthText, hasYear: match[3] != nil)
+            else { continue }
+            hasNumericDate = true
+            if let yearText = match[3], let year = Int(yearText) {
+                if let date = ActionDay(year: year, month: month, day: day) { dated.insert(date) }
+            } else {
+                add(month: month, day: day)
+            }
+        }
+        out.formUnion(dated)
+
         let weekdayPatterns = Self.plWeekdays + Self.enWeekdays
         let weekdays = Set(
             weekdayPatterns.indices.filter { ActionRegex.contains(" (?:\(weekdayPatterns[$0])) ", in: text) }
                 .map { $0 % 7 })
-        let bare = Self.bareDays(in: words, except: taken).filter { $0.isCertain || !weekdays.isEmpty }
+        if !weekdays.isEmpty, monthDays.isEmpty, !hasNumericDate, Self.namesAMonthAlone(words) { return [] }
+        let bare = Self.bareDays(in: words, except: taken, breaks: breaks)
+            .filter { $0.isCertain || !weekdays.isEmpty }
         if !bare.isEmpty {
             guard years.isEmpty, let dates = dates(of: bare, in: words, weekdays: weekdays) else { return [] }
             out.formUnion(dates)
         }
-        // A weekday beside a day of the month names that day ("Thursday the twenty-eighth"), not one of its own.
-        let namedWeekdays = bare.isEmpty ? weekdayPatterns : []
+        // A weekday beside its own full date ("Friday, December 18th") names that day, and so does one beside a day of
+        // the month ("Thursday the twenty-eighth"): neither has a nearest day of its own.
+        let offersAnother = words.contains { Self.alternatives.contains($0) && $0 != "nie" && $0 != "not" }
+        let isNamedByDate = !offersAnother && !dated.isEmpty && Set(dated.map(\.weekday)) == weekdays
+        let namedWeekdays = bare.isEmpty && !isNamedByDate ? weekdayPatterns : []
 
-        let weekWindows = [
-            (1, "za tydzien|in a week|in one week|a week from now"),
-            (2, "za dwa tygodnie|za 2 tygodnie|in two weeks|in 2 weeks|two weeks from now"),
-        ]
-        for (weeks, phrases) in weekWindows {
-            for (index, pattern) in namedWeekdays.enumerated() {
-                guard ActionRegex.contains(" (?:\(phrases)) (?:\\w+ )?(?:\(pattern)) ", in: text) else { continue }
-                let later = meetingDay.adding(days: 7 * weeks)
-                out.insert(later.adding(days: (index % 7) - later.weekday))
-            }
+        for (index, pattern) in namedWeekdays.enumerated() {
+            guard
+                ActionRegex.contains(
+                    " (?:za dwa tygodnie|za 2 tygodnie|in two weeks|in 2 weeks|two weeks from now) (?:\\w+ )?"
+                        + "(?:\(pattern)) ", in: text)
+            else { continue }
+            let later = meetingDay.adding(days: 14)
+            out.insert(later.adding(days: (index % 7) - later.weekday))
         }
 
         let saysNextWeek = ActionRegex.contains("(w przyszlym tygodniu|next week)", in: text)
@@ -380,6 +417,10 @@ struct ActionDateResolver: Sendable {
             let weekday = index % 7
             let regex = " (\(Self.nextPattern) )?(?:\\w+ )?(?:\(pattern)) "
             for match in ActionRegex.allMatches(regex, in: text) {
+                if let later = shifted[weekday] {
+                    out.insert(later)
+                    continue
+                }
                 let first = Self.nextWeekday(base: meetingDay, weekday: weekday)
                 out.insert(first)
                 if saysNextWeek || (match.count > 1 && match[1] != nil) {
@@ -387,51 +428,16 @@ struct ActionDateResolver: Sendable {
                 }
             }
         }
-
-        // 3 grudnia / trzeciego grudnia / 3.12 / December 1st / 1 December / December first, with a year or without
-        func add(month: Int, day: Int) {
-            if years.isEmpty {
-                if let date = year(for: month, day: day, base: meetingDay) { out.insert(date) }
-            } else {
-                // "2000 osób 3 grudnia": a number that is no year near the meeting leaves the year open.
-                guard years.allSatisfy((meetingDay.year - 1...meetingDay.year + 20).contains) else { return }
-                for year in years { if let date = ActionDay(year: year, month: month, day: day) { out.insert(date) } }
-            }
-        }
-        for said in monthDays { add(month: said.month, day: said.day) }
-        for match in ActionRegex.allMatches(" (\\d{1,2})\\.(\\d{1,2})(?:\\.(\\d{4}))?(?= )", in: text) {
-            guard match.count > 2, let dayText = match[1], let day = Int(dayText), let monthText = match[2],
-                let month = Int(monthText)
-            else { continue }
-            if match.count > 3, let yearText = match[3], let year = Int(yearText) {
-                if let date = ActionDay(year: year, month: month, day: day) { out.insert(date) }
-            } else {
-                add(month: month, day: day)
-            }
-        }
         return out
     }
 
-    /// Whether the sentence that holds the phrase leaves this date in doubt: it names a day of a month that is not the
-    /// date's ("Thursday, I mean the 28th"), or a "may" that may be no month. The phrase was read from a part of it.
-    func isDoubted(_ date: ActionDay, by sentence: String) -> Bool {
-        guard !Self.isDoubtfulMay(sentence) else { return true }
-        // Clause by clause: in "the 28th, okay?" the word after the comma is no noun of the number.
-        return sentence.split(whereSeparator: { ",()–—".contains($0) }).contains { clause in
-            let words = ActionText.tokens(String(clause))
-            var taken: Set<Int> = []
-            for (index, word) in words.enumerated() where Self.monthIndexOfWord(word) != nil {
-                _ = Self.days(before: index, in: words, taking: &taken)
-                _ = Self.days(after: index, in: words, taking: &taken)
-            }
-            return Self.bareDays(in: words, except: taken).contains { $0.isCertain && $0.day != date.day }
-        }
-    }
+    /// Words after which the next one says what "after" or "before" is about.
+    private static let linkingWords: Set<String> = ["po", "przed", "after", "before", "the", "nowym"]
 
     /// The word after one of these says what the number is ("the 2nd draft", "28th of Jan", "28 XI"), so a phrase is
     /// read together with it.
     static func isReadWithTheNextWord(_ word: String) -> Bool {
-        word == "of" || ActionText.ordinalValue([word]) != nil
+        word == "of" || linkingWords.contains(word) || ActionText.ordinalValue([word]) != nil
             || ActionRegex.fullMatch("\\d{1,2}(?:st|nd|rd|th)?", word) != nil
     }
 
@@ -464,11 +470,14 @@ struct ActionDateResolver: Sendable {
         "month", "months", "day", "days", "after", "before", "po", "przed", "dzien", "dni", "pozniej", "later", "last",
         "every", "each", "co", "rok", "roku", "lat", "lata", "year", "years", "tysiace", "thousand", "twenty",
         "biezacego", "go", "dnia", "following", "previous", "coming",
+        // What moves a weekday: "a week from Friday", "every other Friday", "po nowym roku", "right after".
+        "od", "other", "between", "miedzy", "pomiedzy", "zaraz", "tuz", "razu", "right", "just", "straight",
+        "shortly", "christmas", "easter", "holidays", "new", "swietach", "swietami", "nowym",
         // What names the same day again: "w czwartek, czyli dwudziestego ósmego", "Thursday, which is the 28th".
         "czyli", "tj", "to", "znaczy", "jest", "bedzie", "which", "that", "is", "s",
     ])
 
-    private static func monthIndexOfWord(_ word: String) -> Int? {
+    static func monthIndexOfWord(_ word: String) -> Int? {
         guard ActionRegex.fullMatch(plMonthPattern + "|" + enMonthPattern, word) != nil else { return nil }
         return monthIndex(word)
     }
@@ -680,7 +689,7 @@ extension ActionDateResolver {
     }
 
     /// The hour that starts at this word and the index after it.
-    private static func hour(in words: [String], at index: Int) -> (Int, Int)? {
+    static func hour(in words: [String], at index: Int) -> (Int, Int)? {
         guard words.indices.contains(index) else { return nil }
         if let hour = polishHour(words, at: index) { return hour }
         let word = words[index]

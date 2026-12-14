@@ -533,7 +533,7 @@ struct ActionGuard: Sendable {
     /// Empty when the places are too many to be evidence of one reading.
     private func contexts(
         of phrase: Said, belongs: (String) -> Bool, isReading: (String) -> Bool = { _ in false },
-        takesNext: (String) -> Bool = { _ in false }
+        takesNext: (String) -> Bool = { _ in false }, takesPrevious: (String) -> Bool = { _ in false }
     ) -> Set<String> {
         guard phrase.isComplete else { return [] }
         let reach = 7
@@ -563,11 +563,17 @@ struct ActionGuard: Sendable {
             {
                 high += 1
             }
-            // One more word, when nothing but a space or a hyphen stands before it.
-            if high > 0, high < tokens.count, takesNext(tokens[high - 1]),
-                material.gap(line: place.line, before: high).allSatisfy({ $0.isWhitespace || $0 == "-" })
-            {
+            // One or two more words, when nothing but a space or a hyphen stands before each: "after the release".
+            for _ in 0..<2 {
+                guard high > 0, high < tokens.count, takesNext(tokens[high - 1]),
+                    material.gap(line: place.line, before: high).allSatisfy({ $0.isWhitespace || $0 == "-" })
+                else { break }
                 high += 1
+            }
+            if low > 0, takesPrevious(tokens[low]),
+                material.gap(line: place.line, before: low).allSatisfy(\.isWhitespace)
+            {
+                low -= 1
             }
             result.insert(material.text(line: place.line, words: low..<high))
             // A phrase said in this many ways ("w") is no evidence of one day.
@@ -606,7 +612,9 @@ struct ActionGuard: Sendable {
             action.datePhrase = said.text
             let readings = contexts(
                 of: said, belongs: ActionDateResolver.belongsToDate, isReading: ActionDateResolver.isDay,
-                takesNext: ActionDateResolver.isReadWithTheNextWord
+                takesNext: ActionDateResolver.isReadWithTheNextWord,
+                // "Wersję 2.1" is no date, and only the word before the number says it.
+                takesPrevious: { ActionRegex.fullMatch("\\d{1,2}\\.\\d{1,2}", $0) != nil }
             ).map(resolver.resolve)
             let days = readings.reduce(into: Set<ActionDay>()) { $0.formUnion($1) }
             // A place where the neighbours leave the day open ("nie w piątek") makes it open.
@@ -1407,7 +1415,7 @@ struct ActionAssignment {
     }
 
     /// The stems of the verbs a task is promised with.
-    private static func isTaskVerb(_ word: String) -> Bool { verbStem(word) != nil }
+    static func isTaskVerb(_ word: String) -> Bool { verbStem(word) != nil }
 
     private static func verbStem(_ word: String) -> String? {
         guard word.count >= 4 else { return nil }

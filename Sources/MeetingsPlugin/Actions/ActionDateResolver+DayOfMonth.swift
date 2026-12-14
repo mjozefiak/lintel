@@ -13,6 +13,10 @@ extension ActionDateResolver {
         var isBesideNumber = false
         /// Said as a number and not as an ordinal ("28", not "28th"), so it may count something ("do 30 osób").
         var isPlainNumber = false
+        /// Said as a Polish ordinal ("piętnastego", "28-go").
+        var isPolish = false
+        /// Nothing says whether it is a day or a count ("w czwartek 28 spotkanie"), so the phrase gives no date.
+        var isUnclear = false
     }
 
     /// A month the resolver does not read: cut short ("28th of Jan") or in Roman figures ("28 XI").
@@ -25,8 +29,9 @@ extension ActionDateResolver {
     private static let tens: Set<String> = [
         "twenty", "thirty", "dwudziesty", "dwudziestego", "trzydziesty", "trzydziestego",
     ]
-    /// "May" and "maja" are also a verb and a name ("the 28th may work", "do piętnastego, Maja"). After a comma, or
-    /// before what only a verb stands before, the word may be no month, and then the day is not certain.
+    /// "May" and "maja" are also a verb and a name ("the 28th may work", "do piętnastego Maja pomoże"). After a comma,
+    /// before a word the verb could stand before, or written with the capital letter of a name, the word may be no
+    /// month, and then the day is not certain.
     static func isDoubtfulMay(_ phrase: String) -> Bool {
         let english =
             "first|second|third|(?:four|fif|six|seven|eigh|nin|ten|eleven|twelf|\\p{L}+teen|twentie|thirtie)th"
@@ -36,21 +41,90 @@ extension ActionDateResolver {
         let number = "(?:\\d{1,2}(?:st|nd|rd|th|-?go)?|\(english)|\(polish))"
         let pattern = [
             "\\b\(number)\\s*[,;:.]\\s*(?:may|maja)\\b",
-            "\\b\(number)\\s+may\\s+(?:be|not|work|have|need|suit|also|well|still|i|we|you|he|she|they|it)\\b",
+            // "28 May at 3" and "28 May 2027" are dates; "the 28th may clash" is not.
+            "\\b\(number)\\s+may\\s+(?!(?:at|around)\\b)\\p{L}",
             "(?:^|[,;:.!?])\\s*maja\\s*,\\s*\(polish)\\b",
         ].joined(separator: "|")
-        return ActionRegex.contains("(?i)(?:\(pattern))", in: phrase)
+        // The month is written in lower case in Polish, a person's name is not.
+        let name = "(?<![\\p{L}\\p{N}])(?i:\(number))\\s+Maja\\b"
+        return ActionRegex.contains("(?i)(?:\(pattern))", in: phrase) || ActionRegex.contains(name, in: phrase)
     }
 
-    /// What is often counted with an ordinal: "the second half", "the 25th anniversary", "drugiego sprintu".
+    // MARK: What follows a number
+
+    /// What is counted or ordered with a number: "the second half", "drugiego dnia", "czwartego kwartału".
     private static let ordinalNouns =
-        "week|half|quarter|one|floor|draft|version|round|stage|phase|sprint|edition|time|thing|anniversary|birthday"
-        + "|tydzien|tygodniu|raz|razu|pietr\\w*|etap\\w*|sprint\\w*|wersj\\w*|rund\\w*|faz\\w*|edycj\\w*|rocznic\\w*"
-        + "|urodzin\\w*"
+        "week|weeks|day|days|month|months|year|years|half|quarter|one|floor|draft|version|round|stage|phase|sprint"
+        + "|edition|time|thing|anniversary|birthday|meeting|call|sync|standup|demo|review|release|milestone|deadline"
+        + "|tydzien|tygodni\\w*|dnia|miesiac\\w*|miesiec\\w*|roku|lat|lata|kwartal\\w*|spotkani\\w*|raz|razu"
+        + "|pietr\\w*|etap\\w*|sprint\\w*|wersj\\w*|rund\\w*|faz\\w*|edycj\\w*|rocznic\\w*|urodzin\\w*"
     /// Words after a day that are neither date nor clock words: "do piętnastego włącznie".
     private static let afterADay: Set<String> = [
-        "wlacznie", "najpozniej", "latest", "bm", "godz", "godzine", "godzinie", "godziny",
+        "wlacznie", "najpozniej", "latest", "earliest", "bm", "godz", "godzine", "godzinie", "godziny",
     ]
+    /// Words no number counts: they begin something else after "the 28th".
+    private static let englishAfterADay: Set<String> = [
+        "a", "about", "after", "again", "also", "an", "and", "any", "are", "around", "as", "at", "be", "because",
+        "been", "before", "but", "by", "can", "cannot", "could", "d", "did", "do", "does", "for", "from", "had",
+        "has", "have", "he", "her", "here", "him", "his", "how", "i", "if", "in", "instead", "into", "is", "it",
+        "its", "just", "let", "ll", "m", "may", "maybe", "me", "might", "must", "my", "no", "not", "now", "of", "off",
+        "ok", "okay", "on", "once", "only", "or", "our", "out", "over", "please", "re", "s", "shall", "she", "should",
+        "since", "so", "still", "than", "thanks", "that", "the", "their", "them", "then", "there", "these", "they",
+        "this", "those", "though", "through", "till", "to", "too", "unless", "until", "up", "us", "ve", "was", "we",
+        "were", "what", "when", "where", "which", "while", "who", "will", "with", "would", "yet", "you", "your",
+        // Verbs said right after a day, also those that end like a plural.
+        "add", "book", "bring", "call", "check", "come", "comes", "create", "deliver", "ends", "file", "finish",
+        "fits", "get", "gets", "give", "go", "goes", "handle", "join", "looks", "make", "means", "meet", "move",
+        "need", "needs", "plan", "post", "prepare", "put", "schedule", "see", "seems", "send", "set", "share",
+        "ship", "sign", "sounds", "starts", "submit", "suits", "take", "try", "update", "want", "work", "works",
+        "write",
+    ]
+    private static let polishAfterADay: Set<String> = [
+        "a", "albo", "ale", "bez", "bo", "chyba", "czy", "da", "dla", "do", "i", "ja", "jak", "jednak", "jest", "juz",
+        "lub", "ma", "mam", "mamy", "mozemy", "mozna", "musimy", "musze", "my", "na", "nad", "nie", "niz", "o", "od",
+        "on", "ona", "one", "oni", "oraz", "po", "pod", "powinien", "powinna", "przed", "przez", "przy", "sa", "sie",
+        "tak", "tez", "to", "trzeba", "tylko", "u", "w", "we", "wiec", "z", "za", "ze", "zeby", "aby", "tu", "tam",
+        // "Dwudziestego ósmego tego miesiąca": whose month it is, not what is counted.
+        "tego", "biezacego", "przyszlego", "nastepnego",
+    ]
+    /// Things that are counted, as far as a plain number beside a weekday goes: "w czwartek 17 osób".
+    private static let countedThings =
+        "\\w+ow|osob\\w*|sztuk\\w*|krzes\\w*|faktur\\w*|ofert\\w*|raport\\w*|klient\\w*|zamowien\\w*|stron\\w*"
+        + "|miejsc\\w*|zadan\\w*|paczek|procent|zl|zlotych|euro|people|guests|staff|percent|\\p{L}{3,}s"
+
+    private enum Follower {
+        /// The number stays a day.
+        case keeps
+        /// The number counts or orders this word.
+        case counts
+        case unclear
+    }
+
+    private static func follower(_ word: String, then next: String?, of day: BareDay) -> Follower {
+        if ActionRegex.fullMatch(ordinalNouns, word) != nil { return .counts }
+        // "The first two items"; "on the 28th 3 pm".
+        if word.allSatisfy(\.isNumber) || ActionText.cardinal(word) != nil {
+            return next.map(["am", "pm", "o", "oclock", "clock"].contains) != false ? .keeps : .unclear
+        }
+        if afterADay.contains(word) || englishAfterADay.contains(word) && !day.isPolish { return .keeps }
+        if day.isPlainNumber {
+            if polishAfterADay.contains(word) || belongsToDate(word) || belongsToClock(word) || isDay(word) {
+                return .keeps
+            }
+            // A verb of the first person plural or of the past ("mamy", "robimy", "miałem"), or of a task.
+            if ActionRegex.fullMatch("\\w+(?:emy|imy|ymy|lem|lam)", word) != nil || ActionAssignment.isTaskVerb(word) {
+                return .keeps
+            }
+            return ActionRegex.fullMatch(countedThings, word) != nil ? .counts : .unclear
+        }
+        if belongsToDate(word) || belongsToClock(word) || isDay(word) || isMonthName(word) { return .keeps }
+        if !day.isPolish { return word.hasSuffix("ly") ? .keeps : .unclear }
+        // A noun that agrees with "piętnastego" ends in -a or -u, an adjective before it in -ego; a word borrowed
+        // whole may end in -o. Nothing else can be what is counted.
+        if polishAfterADay.contains(word) { return .keeps }
+        return ["a", "u", "o", "ego"].contains { word.hasSuffix($0) } ? .counts : .keeps
+    }
+
     /// A number of 23 or less before one of these is an hour.
     private static let afterAnHour: Set<String> = [
         "am", "pm", "h", "o", "oclock", "rano", "wieczorem", "in", "po", "popoludniu", "godz",
@@ -59,15 +133,27 @@ extension ActionDateResolver {
     private static let countedUnits =
         "tygodni\\w*|weeks?|dni|days?|miesiac\\w*|miesiec\\w*|months?|minut\\w*|godzin\\w*|hours?"
 
-    /// The days of a month among the words that no month name and no year takes (`taken`).
-    static func bareDays(in words: [String], except taken: Set<Int>) -> [BareDay] {
+    /// The days of a month among the words that no month name and no year takes (`taken`). A clause ends after each
+    /// word of `breaks`.
+    static func bareDays(in words: [String], except taken: Set<Int>, breaks: Set<Int>) -> [BareDay] {
         var result: [BareDay] = []
         var index = 0
         while index < words.count {
             let found = taken.contains(index) ? nil : bareDay(in: words, at: index)
             if var day = found?.day, let end = found?.end, (1...31).contains(day.day) {
-                // "Do drugiego etapu", "do 30 osób": the word after the number makes it something else than a day.
-                if end < words.count, !canFollow(words[end], day) { day.isCertain = false }
+                var follows = Follower.keeps
+                if end < words.count, !breaks.contains(end - 1) {
+                    let next = end + 1 < words.count && !breaks.contains(end) ? words[end + 1] : nil
+                    follows = follower(words[end], then: next, of: day)
+                }
+                // "W czwartek 17 osób" counts people; "do drugiego etapu" orders a stage, which may only be read
+                // beside the weekday it agrees with.
+                if follows == .counts, day.isPlainNumber {
+                    index = end
+                    continue
+                }
+                if follows != .keeps { day.isCertain = false }
+                day.isUnclear = follows == .unclear && day.isPlainNumber
                 day.isBesideNumber = [index - 1, end].contains {
                     words.indices.contains($0) && words[$0].allSatisfy(\.isNumber)
                 }
@@ -78,12 +164,35 @@ extension ActionDateResolver {
         return result
     }
 
-    /// Any word may follow "the 28th" ("on the 28th for the board", "do dwudziestego ósmego wyślę"). After "the 2nd"
-    /// and after a plain number only a word of a date or a clock keeps it a day.
-    private static func canFollow(_ word: String, _ day: BareDay) -> Bool {
-        guard ActionRegex.fullMatch(ordinalNouns, word) == nil else { return false }
-        if belongsToDate(word) || belongsToClock(word) || isDay(word) || afterADay.contains(word) { return true }
-        return !day.isPlainNumber && day.day > 3
+    /// "Piętnastego pierwszego" is 15 January: a day and the number of its month, both as Polish ordinals. The words
+    /// of each pair are added to `taken`.
+    static func numberedMonths(
+        in words: [String], breaks: Set<Int>, taking taken: inout Set<Int>
+    ) -> [(month: Int, day: Int)] {
+        var result: [(month: Int, day: Int)] = []
+        var index = 0
+        while index < words.count {
+            guard !taken.contains(index), let found = bareDay(in: words, at: index), found.day.isPolish,
+                !found.day.isPlainNumber, (1...31).contains(found.day.day), found.end < words.count,
+                !taken.contains(found.end), !breaks.contains(found.end - 1), words[found.end].hasSuffix("ego"),
+                let month = ActionText.polishOrdinal(words[found.end]), month <= 12
+            else {
+                index += 1
+                continue
+            }
+            let end = found.end + 1
+            // "Do piętnastego pierwszego etapu" numbers no month.
+            if end < words.count, !breaks.contains(end - 1),
+                follower(words[end], then: nil, of: found.day) != .keeps
+            {
+                index += 1
+                continue
+            }
+            result.append((month, found.day.day))
+            taken.formUnion(index..<end)
+            index = end
+        }
+        return result
     }
 
     private static func bareDay(in words: [String], at index: Int) -> (day: BareDay, end: Int)? {
@@ -91,19 +200,22 @@ extension ActionDateResolver {
         let next = index + 1 < words.count ? words[index + 1] : ""
         let previous = index > 0 ? words[index - 1] : ""
         let followsWeekday = isWeekday(previous)
-        func found(_ day: Int, words count: Int = 1, isCertain: Bool = true, isPlainNumber: Bool = false) -> (
-            day: BareDay, end: Int
-        ) {
-            (BareDay(day: day, start: index, isCertain: isCertain, isPlainNumber: isPlainNumber), index + count)
+        func found(
+            _ day: Int, words count: Int = 1, isCertain: Bool = true, isPlainNumber: Bool = false,
+            isPolish: Bool = false
+        ) -> (day: BareDay, end: Int) {
+            let bare = BareDay(
+                day: day, start: index, isCertain: isCertain, isPlainNumber: isPlainNumber, isPolish: isPolish)
+            return (bare, index + count)
         }
 
         if let match = ActionRegex.fullMatch("(\\d{1,2})(?:st|nd|rd|th|ego|go)", word), match.count > 1,
             let day = match[1].flatMap(Int.init)
         {
-            return found(day)
+            return found(day, isPolish: word.hasSuffix("go"))
         }
         if word.count <= 2, word.allSatisfy(\.isNumber), let day = Int(word) {
-            if polishSuffixes.contains(next) { return found(day, words: 2) }
+            if polishSuffixes.contains(next) { return found(day, words: 2, isPolish: true) }
             if ActionRegex.fullMatch(countedUnits, next) != nil || (day <= 23 && afterAnHour.contains(next)) {
                 return nil
             }
@@ -116,10 +228,11 @@ extension ActionDateResolver {
         let compound = tens.contains(word) ? ActionText.ordinalValue([word, next]) : nil
         // "Dwa tysiące dwudziestego siódmego" is a year: its words are passed over, as no day.
         if ["tysiace", "tysiecy", "thousand"].contains(previous) { return found(0, words: compound == nil ? 1 : 2) }
-        if let compound { return found(compound, words: 2) }
+        if let compound { return found(compound, words: 2, isPolish: word.hasSuffix("go")) }
         if let day = ActionText.polishOrdinal(word) {
             // "Do piętnastego" is a day; "drugi etap" mostly is not.
-            return word.hasSuffix("ego") ? found(day) : followsWeekday ? found(day, isCertain: false) : nil
+            return word.hasSuffix("ego")
+                ? found(day, isPolish: true) : followsWeekday ? found(day, isCertain: false, isPolish: true) : nil
         }
         if let day = ActionText.englishOrdinal(word) {
             if previous == "the" { return found(day) }
@@ -133,7 +246,7 @@ extension ActionDateResolver {
     func dates(of bare: [BareDay], in words: [String], weekdays: Set<Int>) -> Set<ActionDay>? {
         var result: Set<ActionDay> = []
         for day in bare {
-            guard !day.isBesideNumber, !Self.isMoved(wordsBefore: words[..<day.start]),
+            guard !day.isBesideNumber, !day.isUnclear, !Self.isMoved(wordsBefore: words[..<day.start]),
                 let date = next(dayOfMonth: day.day)
             else {
                 return nil
@@ -175,7 +288,7 @@ extension ActionDateResolver {
     }
 
     /// The first date with this day of the month that is not before the meeting. A month without it is passed over.
-    private func next(dayOfMonth day: Int) -> ActionDay? {
+    func next(dayOfMonth day: Int) -> ActionDay? {
         var year = meetingDay.year
         var month = meetingDay.month
         for _ in 0...12 {
