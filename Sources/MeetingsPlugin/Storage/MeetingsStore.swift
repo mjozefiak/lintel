@@ -68,6 +68,9 @@ final class MeetingsStore: Sendable {
 
     private let database: DatabaseQueue
     private let closed = Mutex(false)
+    /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
+    /// process is settled by `recoverInterruptedDetection` before anyone has the store.
+    let detectionHolds = Mutex<[Int64: DetectionHold]>([:])
     /// The capture counters next to the database (`open(in:)`); every delete prunes the entries of the meetings
     /// it removed, so no counters outlive their meeting. `nil` for a store built on a bare queue.
     let captureCounters: CaptureCountersStore?

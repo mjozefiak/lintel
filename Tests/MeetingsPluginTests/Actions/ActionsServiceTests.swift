@@ -313,11 +313,15 @@ import Testing
         rig.notesStored(ids[1])
         rig.notesStored(ids[2])
         await detector.started.wait(atLeast: 2)
+        let uuid = try rig.uuid(ids[0])
+        #expect(rig.service.board.status(of: uuid) == .finding)
         let changes = rig.changes.get()
         late.set()
         #expect(await waitFor("the late job to settle") { (try? rig.status(ids[0])) == ActionsStatus.none })
+        // The database says "none": the board of this start says so too, and it is announced.
+        #expect(await waitFor("the board to follow") { rig.service.board.status(of: uuid) == .none })
+        #expect(await waitFor("the announcement") { rig.changes.get() == changes + 1 })
         #expect(rig.service.queuedMeetings == [ids[2]])
-        #expect(rig.changes.get() == changes)
         release.open()
         await rig.settle()
         #expect(detector.meetings == ids)
@@ -622,6 +626,20 @@ import Testing
         #expect(try rig.status(id) == ActionsStatus.none)
     }
 
+    /// The log and the provider's queue tell an actions request from one for notes by it.
+    @Test func theRequestIsOneOfTheActions() {
+        let authorization = ActionsAuthorization(
+            writer: .provider(ActionsFixtureSet.selection), isOn: { true },
+            currentSelection: { ActionsFixtureSet.selection }, isMeetingLive: { true })
+        let request = ActionsProviderCall(
+            runner: ProviderFixtures.runner(CountingProviderProcess(), gate: ProviderGate()),
+            authorization: authorization
+        ).request([ChatMessage(role: "user", content: "x")])
+        #expect(request.feature == .meetingsActions)
+        #expect(request.lane == .background)
+        #expect(request.provider == .claudeCode && request.model == "sonnet")
+    }
+
     @Test func everyProviderErrorIsOneOfTheClosedFailures() {
         let expected: [(ProviderError, ActionsDetectionFailure)] = [
             (.notAuthorized(.noConsent), .notAuthorized), (.isolationNotVerified, .writerUnavailable),
@@ -677,6 +695,12 @@ import Testing
                     service.notesStored(id, origin: origin)
                 }
                 dependencies.selectionChanged = { service.selectionChanged() }
+                // Two runs never finish at the same moment.
+                let runs = Shared(0)
+                dependencies.now = {
+                    runs.update { $0 += 1 }
+                    return Date(timeIntervalSince1970: 1_800_000_000 + Double(runs.get()))
+                }
             })
         return Joined(
             notes: notes, actions: try #require(actions), detector: detector, process: process, origins: origins)
@@ -770,6 +794,160 @@ import Testing
         joined.notes.service.selectionChanged()
         await joined.settle()
         #expect(try joined.notes.store.actionsStatus(of: id) == ActionsStatus.none)
+    }
+
+    enum DuringDetection: CaseIterable { case regenerated, renamed, toMe, writtenOnThisMac }
+
+    /// The notes the job was made from are not the meeting's current ones any more when it ends: its result is dropped,
+    /// the meeting goes back to where it was, and the job of the newer notes runs.
+    @Test(arguments: DuringDetection.allCases)
+    func aResultForNotesThatAreNoLongerCurrentIsNotStored(_ change: DuringDetection) async throws {
+        let release = LintelTestSupport.Latch()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ in
+            let call = calls.increment()
+            await release.wait()
+            var detection = ActionsFixtureSet.detection(for: material)
+            detection.actions[0].content.title = "Run \(call)"
+            return detection
+        }
+        let joined = try joined(released: true, detector: detector)
+        let id = try await start(joined)
+        await detector.started.wait(atLeast: 1)
+        let speaker = try #require(try joined.notes.document(id).speakers.first).id
+        switch change {
+        case .regenerated:
+            joined.notes.service.regenerate(id)
+            _ = await joined.notes.settle()
+            #expect(joined.origins.get().count == 2)
+        case .renamed: try await joined.notes.perform { try $0.renameSpeaker(speaker, label: "Ewa Testowa") }
+        case .toMe:
+            try await joined.notes.perform { store in
+                try store.write { try $0.execute(sql: "UPDATE meeting SET speaker_mode = 'diarized'") }
+                _ = try store.markSelf(speakerID: speaker)
+            }
+        case .writtenOnThisMac:
+            joined.notes.service.writeOnThisMac(id)
+            _ = await joined.notes.settle()
+            #expect(joined.origins.get().last == .builtIn)
+        }
+        release.open()
+        await joined.settle()
+        let store = joined.notes.store
+        if change == .regenerated {
+            #expect(try store.actions(meetingID: id).map(\.title) == ["Run 2"])
+            #expect(try store.actionsStatus(of: id) == .ok)
+            return
+        }
+        #expect(try store.actions(meetingID: id).isEmpty)
+        #expect(try store.actionsStatus(of: id) == ActionsStatus.none)
+        #expect(joined.actions.board.status(of: try #require(try store.meetingUUID(id: id))) == .none)
+        // New notes by the chosen provider are looked at as if nothing had run.
+        joined.notes.service.regenerate(id)
+        await joined.settle()
+        #expect(try store.actions(meetingID: id).map(\.title) == ["Run 2"])
+    }
+
+    /// The user's Try Again runs when the notes are written again: the retry goes back to "failed", and the newer job,
+    /// which is the same wish, still starts.
+    @Test func newNotesDuringARetryAreLookedAt() async throws {
+        let release = LintelTestSupport.Latch()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            let call = calls.increment()
+            if call == 1 { throw .writerFailed }
+            await release.wait()
+            var detection = ActionsFixtureSet.detection(for: material)
+            detection.actions[0].content.title = "Run \(call)"
+            return detection
+        }
+        let joined = try joined(released: true, detector: detector)
+        let id = try await start(joined)
+        await joined.settle()
+        #expect(try joined.notes.store.actionsStatus(of: id) == .failed)
+        #expect(await joined.actions.retry(id))
+        await detector.started.wait(atLeast: 2)
+        joined.notes.service.regenerate(id)
+        _ = await joined.notes.settle()
+        release.open()
+        await joined.settle()
+        #expect(try joined.notes.store.actions(meetingID: id).map(\.title) == ["Run 3"])
+    }
+
+    /// The meeting is deleted while its notes are written: they are not stored, so there is nothing to look at.
+    @Test func discardedNotesTellNobody() async throws {
+        let calls = CountLatch()
+        let release = LintelTestSupport.Latch()
+        let process = CountingProviderProcess { _, _ in
+            calls.increment()
+            await release.wait()
+            return ProviderFixtures.output(answer: ProviderFixtures.draft)
+        }
+        let joined = try joined(released: true, process: process, detector: FakeDetector())
+        let id = try await start(joined)
+        await calls.wait(atLeast: 1)
+        try await joined.notes.perform { try $0.deleteMeetings([id]) }
+        release.open()
+        await joined.settle()
+        #expect(joined.origins.get().isEmpty)
+        #expect(joined.detector.started.count == 0)
+    }
+
+    /// "Clear Library" deletes the meeting whose detection runs: the job is stopped like after any other delete.
+    @Test func clearingTheLibraryStopsARunningDetection() async throws {
+        let never = LintelTestSupport.Latch()
+        let joined = try joined(released: true, detector: .held(by: never))
+        _ = try await start(joined)
+        await joined.detector.started.wait(atLeast: 1)
+        let relay = ActionsServiceRelay()
+        let actions = joined.actions
+        relay.connect { actions.libraryChanged() }
+        let library = joined.notes.library
+        let privacy = MeetingsPrivacyActions(
+            library: library, spool: SpoolStorage(pluginDirectory: joined.notes.harness.pluginDirectory),
+            changed: { relay.notify() })
+        #expect(try privacy.clearLibrary().removed == 1)
+        await joined.detector.ended.wait(atLeast: 1)
+        await joined.settle()
+    }
+
+    /// The Settings button as the plugin wires it: whoever lists the notes or the actions hears that they are gone.
+    @Test func clearLibraryInSettingsTellsEveryObserver() async throws {
+        let (plugin, harness) = try plugin(CountingProviderProcess())
+        try await plugin.activate()
+        _ = try #require(plugin.library.store).insertMeeting(
+            uuid: "m", startedAt: .now, speechModelID: "m", status: .ready)
+        let heard = CountLatch()
+        let streams = [plugin.actionSource.changes(), plugin.noteSource.makeChanges()]
+        let listeners = streams.map { stream in
+            Task {
+                for await _ in stream {
+                    heard.increment()
+                    return
+                }
+            }
+        }
+        let before = harness.changes.get()
+        await plugin.ui.model.clearLibrary()?.value
+        #expect(try plugin.library.store?.meetingCount() == 0)
+        #expect(harness.changes.get() > before)
+        #expect(await waitFor("both streams") { heard.count == 2 })
+        for listener in listeners { listener.cancel() }
+        await plugin.deactivate()
+    }
+
+    /// The order and the hook of the app's own wiring. The gate is off there, so no job can show them.
+    @Test func thePluginStopsTheActionsWithTheLibraryAndBeforeTheNotes() async throws {
+        let (plugin, _) = try plugin(CountingProviderProcess())
+        try await plugin.activate()
+        plugin.actions.board.set(.finding, for: "m")
+        plugin.library.close()
+        #expect(plugin.actions.board.status(of: "m") == .none, "closing the library ends the jobs")
+        await plugin.deactivate()
+        let facade = try String(contentsOf: TestPaths.meetingsSource(named: "MeetingsPlugin.swift"), encoding: .utf8)
+        let actions = try #require(facade.range(of: "await actions.shutDown()"))
+        let notes = try #require(facade.range(of: "await notes.shutDown()"))
+        #expect(actions.lowerBound < notes.lowerBound)
     }
 
     private func plugin(_ process: CountingProviderProcess) throws -> (MeetingsPlugin, MeetingsHarness) {

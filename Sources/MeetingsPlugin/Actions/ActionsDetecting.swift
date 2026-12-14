@@ -40,6 +40,10 @@ struct ActionsDetection: Equatable, Sendable {
 /// Why a detection has no result. A closed set that is logged as its code: it never carries an answer, a title, a
 /// name or a path.
 enum ActionsDetectionFailure: String, Error, Sendable {
+    /// There was nothing to ask the writer: no connected app takes an action, or nothing was said
+    /// (`ActionsPipeline.isEmpty`). Nobody looked, so this is neither a failure nor "no actions": the meeting goes back
+    /// to `none`.
+    case nothingToAsk
     /// The job was cancelled; the meeting goes back to where it was.
     case cancelled
     /// The authorization said no before a process started; treated like a cancellation.

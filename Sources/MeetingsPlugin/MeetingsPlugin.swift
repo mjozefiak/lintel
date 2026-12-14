@@ -184,7 +184,7 @@ public final class MeetingsPlugin: LintelPlugin {
         ui = MeetingsUI(
             context: context, settings: settings, library: library, activity: activity,
             authorizer: authorizer ?? system.microphoneAuthorizer(), makeSelfTest: system.makeSelfTest, notes: notes,
-            providerRunner: providerRunner)
+            providerRunner: providerRunner, changed: changed)
         providerRelay.target = ui.model.provider
         // The banner reads the speech model's place and the microphone; a change makes the shell read it again.
         ui.model.onStatusChange = { resultsChanged() }

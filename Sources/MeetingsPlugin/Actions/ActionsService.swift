@@ -12,10 +12,10 @@ final class ActionsBoard: Sendable {
     func status(of uuid: String) -> ActionDetectionStatus { state.withLock { $0[uuid] ?? .none } }
 
     func set(_ status: ActionDetectionStatus, for uuid: String) {
-        state.withLock { $0[uuid] = status == .none ? nil : status }
+        state.withLock { $0[uuid] = status }
     }
 
-    /// What the database says at the start; a status the service has set since stays.
+    /// What the database says at the start; a status the service has set since stays, `none` too.
     func fill(_ stored: [String: ActionDetectionStatus]) {
         state.withLock { $0.merge(stored) { current, _ in current } }
     }
@@ -31,9 +31,10 @@ final class ActionsBoard: Sendable {
 ///   Notes written on this Mac queue nothing: their writer policy is step 1.6.
 /// - Before it starts, a job is checked again against the settings and the meeting's row: live, `ready`, notes
 ///   current, not detected yet. A job that fails a check is dropped and writes nothing.
-/// - `actions_status` goes `none` (a retry: `failed`) → `running` → `ok` / `empty` / `failed`. A job that is
-///   cancelled (the plugin goes off, the app quits, the meeting is deleted, the writer or the switch changes) puts the
-///   earlier status back and stores no action.
+/// - `actions_status` goes `none` (a retry: `failed`) → `running` → `ok` / `empty` / `failed`. The job holds a
+///   `DetectionClaim` while it runs, and only that claim ends it. A job that is cancelled (the plugin goes off, the app
+///   quits, the meeting is deleted, the writer or the switch changes), also while its result waits for the database,
+///   puts the earlier status back and stores no action; so does one whose notes are not the ones it read any more.
 /// - The queue is in memory: a restart forgets it, and a detection a crash left `running` is settled by
 ///   `ActionsRecovery`.
 ///
@@ -70,8 +71,8 @@ final class ActionsService {
     private var worker: Task<Void, Never>?
     private var jobTask: Task<Void, Never>?
     private var liveCheck: Task<Void, Never>?
-    /// Notes stored again for the running job's meeting. The job after it ends at its first check when the running one
-    /// stored a result.
+    /// Asked for while a job of the same meeting runs: its notes were stored again. It starts after the running one and
+    /// ends at its first check when that one stored a result.
     private var again: Job?
     /// Bumped by `shutDown`: a job that did not stop in time must not touch the state of a later start.
     private var epoch = 0
@@ -178,17 +179,29 @@ final class ActionsService {
             && deps.settings.notesProviderSelection == job.writer.selection
     }
 
+    /// One job per meeting: a newer one takes the place of the one that waits.
     @discardableResult
     private func enqueue(_ job: Job) -> Bool {
         guard mayRun(job) else { return false }
-        if current?.meetingID == job.meetingID {
-            again = job
+        if let current, current.meetingID == job.meetingID {
+            again = Self.job(job, after: again ?? current)
             return true
         }
-        guard !queue.contains(where: { $0.meetingID == job.meetingID }) else { return true }
+        if let index = queue.firstIndex(where: { $0.meetingID == job.meetingID }) {
+            queue[index] = Self.job(job, after: queue[index])
+            return true
+        }
         queue.append(job)
         if worker == nil { worker = Task { await self.drain() } }
         return true
+    }
+
+    /// The newer job has the writer of the newer notes, and stays the retry the user asked for when either is one: the
+    /// meeting says `failed` then, where a job for new notes alone would end by itself.
+    private static func job(_ job: Job, after earlier: Job) -> Job {
+        var job = job
+        if earlier.expected == .failed { job.expected = .failed }
+        return job
     }
 
     // MARK: One job
@@ -217,33 +230,41 @@ final class ActionsService {
         guard mayRun(job), let detector = deps.detector, let store = deps.library.store else { return }
         let epoch = epoch
         let id = job.meetingID
-        guard let begun = await ActionsIO.begin(id, expected: job.expected, writer: job.writer, in: store) else {
+        guard let claim = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store) else {
             return
         }
-        if epoch == self.epoch { board.set(.finding, for: begun.uuid) }
+        show(.finding, of: claim, in: store)
         deps.changed()
 
         let settings = deps.settings
         let isReleased = deps.isReleased
+        let isOn: @Sendable () -> Bool = { isReleased && settings.actionsEnabled }
         let outcome: Result<ActionsDetection, ActionsDetectionFailure>
         if Task.isCancelled || !mayRun(job) {
             outcome = .failure(.cancelled)
         } else {
             outcome = await ActionsIO.detect(
-                with: detector, ActionsMaterial(document: begun.document, selfName: settings.selfName),
+                with: detector, ActionsMaterial(document: claim.document, selfName: settings.selfName),
                 authorization: ActionsAuthorization(
-                    writer: job.writer, isOn: { isReleased && settings.actionsEnabled },
+                    writer: job.writer, isOn: isOn,
                     currentSelection: { settings.notesProviderSelection },
                     isMeetingLive: { ((try? store.liveMeetings(among: [id])) ?? []).contains(id) }))
         }
-        // A result that arrives after the job was stopped, or for another writer than the one chosen now, is dropped.
-        let wanted = !Task.isCancelled && epoch == self.epoch && mayRun(job)
+        // Whether the result is still wanted is asked at the write, not here: it may wait for the database.
         let end = await ActionsIO.conclude(
-            wanted ? outcome : .failure(.cancelled), of: id, begun: begun, writer: job.writer, at: deps.now(),
-            in: store)
+            outcome, of: claim, writer: job.writer, at: deps.now(), in: store,
+            isWanted: { isOn() && settings.notesProviderSelection == job.writer.selection })
         log(end)
-        guard epoch == self.epoch, deps.library.store === store else { return }
-        board.set(end.status, for: begun.uuid)
+        show(end.status, of: claim, in: store)
+        // A job an earlier start left behind: nobody else announces its end.
+        if epoch != self.epoch, accepting { deps.changed() }
+    }
+
+    /// Also for a job left behind by an earlier start: while the store is still open, the board of this start has read
+    /// its run from the database.
+    private func show(_ status: ActionDetectionStatus, of claim: DetectionClaim, in store: MeetingsStore) {
+        guard accepting, deps.library.store === store else { return }
+        board.set(status, for: claim.uuid)
     }
 
     private func log(_ end: ActionsIO.End) {
@@ -251,7 +272,8 @@ final class ActionsService {
         case .stored(let count, let isPartial):
             deps.logger.notice("Actions found: \(count, privacy: .public)")
             if isPartial { deps.logger.notice("Actions: the answer was cut, some may be missing") }
-        case .putBack: deps.logger.notice("Actions: the job was stopped")
+        case .putBack: deps.logger.notice("Actions: the job was stopped or its notes changed")
+        case .nothingToAsk: deps.logger.notice("Actions: nothing to ask")
         case .failed(let code): deps.logger.error("Actions failed: \(code, privacy: .public)")
         }
     }
@@ -259,16 +281,11 @@ final class ActionsService {
 
 /// The blocking parts of a job, off the main actor.
 private enum ActionsIO {
-    struct Begun: Sendable {
-        var uuid: String
-        var previous: ActionsStatus
-        var document: MeetingDocument
-    }
-
     struct End: Sendable {
         enum Outcome: Sendable {
             case stored(Int, isPartial: Bool)
             case putBack
+            case nothingToAsk
             /// A closed code, never an error's text.
             case failed(String)
         }
@@ -301,27 +318,23 @@ private enum ActionsIO {
     @concurrent static func canStart(
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
     ) async -> Bool {
-        candidate(id, expected: expected, writer: writer, in: store) != nil
+        guard let candidate = try? store.detectionCandidate(id) else { return false }
+        return fits(candidate, expected: expected, writer: writer)
     }
 
-    private static func candidate(
-        _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
-    ) -> DetectionCandidate? {
-        guard let candidate = try? store.detectionCandidate(id), candidate.isLive, candidate.hasCurrentNotes,
-            candidate.status == expected, candidate.notesProvider == writer.selection.provider.rawValue
-        else { return nil }
-        return candidate
+    private static func fits(_ candidate: DetectionCandidate, expected: ActionsStatus, writer: ActionsWriter) -> Bool {
+        candidate.isLive && candidate.hasCurrentNotes && candidate.status == expected
+            && candidate.notesProvider == writer.selection.provider.rawValue
     }
 
     /// Checks the meeting and marks it `running`; `nil` when the job must not start, and then nothing was written.
-    @concurrent static func begin(
+    @concurrent static func claim(
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
-    ) async -> Begun? {
-        guard !Task.isCancelled, let candidate = candidate(id, expected: expected, writer: writer, in: store),
-            let document = try? store.loadDocument(id: id), !document.segments.isEmpty,
-            let previous = try? store.beginDetection(id)
-        else { return nil }
-        return Begun(uuid: candidate.uuid, previous: previous, document: document)
+    ) async -> DetectionClaim? {
+        guard !Task.isCancelled else { return nil }
+        return try? store.claimDetection(id) { candidate, document in
+            fits(candidate, expected: expected, writer: writer) && !document.segments.isEmpty
+        }
     }
 
     @concurrent static func detect(
@@ -334,39 +347,75 @@ private enum ActionsIO {
         }
     }
 
-    /// Settles the meeting whatever the job ended with, also in a cancelled task.
+    /// Settles the meeting whatever the job ended with, also in a cancelled task. A cancellation and `isWanted` count
+    /// until the transaction that stores the result commits.
     @concurrent static func conclude(
-        _ result: Result<ActionsDetection, ActionsDetectionFailure>, of id: Int64, begun: Begun, writer: ActionsWriter,
-        at date: Date, in store: MeetingsStore
+        _ result: Result<ActionsDetection, ActionsDetectionFailure>, of claim: DetectionClaim, writer: ActionsWriter,
+        at date: Date, in store: MeetingsStore, isWanted: @escaping @Sendable () -> Bool
     ) async -> End {
-        let outcome: End.Outcome
+        // Not `Task.isCancelled`: the question is asked on the thread of the database.
+        let revoked = Mutex(false)
+        return await withTaskCancellationHandler {
+            settle(result, of: claim, writer: writer, at: date, in: store) {
+                !revoked.withLock { $0 } && isWanted()
+            }
+        } onCancel: {
+            revoked.withLock { $0 = true }
+        }
+    }
+
+    private static func settle(
+        _ result: Result<ActionsDetection, ActionsDetectionFailure>, of claim: DetectionClaim, writer: ActionsWriter,
+        at date: Date, in store: MeetingsStore, isWanted: () -> Bool
+    ) -> End {
         switch result {
         case .success(let detection) where detection.isPartial && detection.actions.isEmpty:
             // "No actions" would be a claim about words nobody read; a failed detection can be tried again.
-            outcome = .failed("answerCut")
+            return fail("answerCut", claim, in: store, isWanted: isWanted)
         case .success(let detection):
             do {
                 let stored = try store.finishDetection(
-                    id, actions: detection.actions, writer: writer.mark, promptVersion: detection.promptVersion,
-                    at: date)
-                // `nil`: the meeting went away or to Recently deleted meanwhile.
-                outcome = stored.map { .stored($0.count, isPartial: detection.isPartial) } ?? .putBack
+                    claim, actions: detection.actions, writer: writer.mark, promptVersion: detection.promptVersion,
+                    at: date, isWanted: isWanted)
+                // `nil`: the meeting is gone, its notes changed or the job was stopped.
+                guard let stored else { return putBack(claim, as: settlement(claim.previous), in: store) }
+                return End(
+                    outcome: .stored(stored.count, isPartial: detection.isPartial),
+                    status: status(stored.isEmpty ? .empty : .ok, count: stored.count))
             } catch ActionStoreError.evidenceNotOfMeeting {
                 // The speakers were assigned again while the job ran: the result points at speakers that are gone.
-                outcome = .failed("evidenceChanged")
+                return fail("evidenceChanged", claim, in: store, isWanted: isWanted)
             } catch {
-                outcome = .failed("notStored")
+                return fail("notStored", claim, in: store, isWanted: isWanted)
             }
-        case .failure(.cancelled), .failure(.notAuthorized): outcome = .putBack
-        case .failure(let failure): outcome = .failed(failure.rawValue)
+        case .failure(.cancelled), .failure(.notAuthorized):
+            return putBack(claim, as: settlement(claim.previous), in: store)
+        case .failure(.nothingToAsk):
+            var end = putBack(claim, as: .none, in: store)
+            end.outcome = .nothingToAsk
+            return end
+        case .failure(let failure): return fail(failure.rawValue, claim, in: store, isWanted: isWanted)
         }
-        switch outcome {
-        case .stored: break
-        case .putBack: _ = try? store.settleDetection(id, as: settlement(begun.previous))
-        case .failed: _ = try? store.settleDetection(id, as: .failed)
+    }
+
+    private static func putBack(
+        _ claim: DetectionClaim, as settlement: DetectionSettlement, in store: MeetingsStore
+    ) -> End {
+        let settled: ActionsStatus?
+        do { settled = try store.settleDetection(claim, as: settlement) } catch { settled = settlement.status }
+        return End(outcome: .putBack, status: status(settled ?? .none, count: 0))
+    }
+
+    private static func fail(
+        _ code: String, _ claim: DetectionClaim, in store: MeetingsStore, isWanted: () -> Bool
+    ) -> End {
+        let settled: ActionsStatus?
+        do {
+            settled = try store.settleDetection(claim, as: .failed, isWanted: isWanted)
+        } catch {
+            settled = isWanted() ? .failed : claim.previous
         }
-        let now = (try? store.detectionSummaries(of: id))?.first
-        return End(outcome: outcome, status: now.map { status($0.status, count: $0.count) } ?? .none)
+        return End(outcome: settled == .failed ? .failed(code) : .putBack, status: status(settled ?? .none, count: 0))
     }
 
     private static func settlement(_ previous: ActionsStatus) -> DetectionSettlement {

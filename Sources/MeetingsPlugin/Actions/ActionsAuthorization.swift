@@ -4,8 +4,8 @@ import LintelSpeech
 
 /// Whether the job of one meeting may start a process now, for `ProviderFeatureID.meetingsActions`. Like the notes'
 /// authorization (`ProviderNotesGenerator`) it keeps no answer: the settings and the meeting are read again at every
-/// question, directly before each process. Choosing the provider is the consent, so without a chosen provider, or
-/// with another one or another model than the job was made for, the answer is no.
+/// question of `ProviderRunner.run`, the last one directly before the process. Choosing the provider is the consent, so
+/// without a chosen provider, or with another one or another model than the job was made for, the answer is no.
 struct ActionsAuthorization: Sendable {
     let writer: ActionsWriter
     /// The release gate and `plugins.meetings.actionsEnabled`.
@@ -31,16 +31,19 @@ struct ActionsProviderCall: Sendable {
     var timeout: Duration = .seconds(600)
 
     func run(_ messages: [ChatMessage]) async throws(ActionsDetectionFailure) -> GenerationResult {
-        let selection = authorization.writer.selection
-        let request = ProviderRequest(
-            provider: selection.provider, feature: .meetingsActions, model: selection.model, messages: messages,
-            timeout: timeout, lane: .background)
         let authorization = authorization
         do {
-            return try await runner.run(request, authorization: { authorization.decision() })
+            return try await runner.run(request(messages), authorization: { authorization.decision() })
         } catch {
             throw Self.failure(of: error)
         }
+    }
+
+    func request(_ messages: [ChatMessage]) -> ProviderRequest {
+        let selection = authorization.writer.selection
+        return ProviderRequest(
+            provider: selection.provider, feature: .meetingsActions, model: selection.model, messages: messages,
+            timeout: timeout, lane: .background)
     }
 
     static func failure(of error: any Error) -> ActionsDetectionFailure {

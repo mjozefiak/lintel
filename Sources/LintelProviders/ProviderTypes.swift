@@ -37,8 +37,8 @@ public enum ProviderDecision: Sendable, Equatable {
     case denied(ProviderDenial)
 }
 
-/// Supplied by the consumer with every request and asked by `ProviderRunner` directly before every process start,
-/// after the request left the queue. The runner has no way to start a content process without asking.
+/// Supplied by the consumer with every request and asked by `ProviderRunner` for every process with content: when the
+/// request leaves the queue and again directly before the start. The runner has no way to start a content process without asking.
 public typealias ProviderAuthorization = @Sendable () async -> ProviderDecision
 
 /// The closed set a failure of the provider is sorted into. Stdout, stderr and API error text are classified and then

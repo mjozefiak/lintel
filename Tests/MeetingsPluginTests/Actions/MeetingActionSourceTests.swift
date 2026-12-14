@@ -11,20 +11,33 @@ import Testing
 private final class DrawOnlyConnectors: ActionConnectors {
     let forbidden = Shared<[String]>([])
     let specs: [ActionFieldSpec]
-    let accounts: [ActionAccount]
+    /// The account of the card's own app, and the one "Send emails from" gives.
+    let own: Shared<ActionAccount?>
+    let preferred: Shared<ActionAccount?>
+    /// Runs once, during the call of that number that asks for a card's fields.
+    let interruption = Shared<(call: Int, body: @Sendable () async -> Void)?>(nil)
+    private let calls = CountLatch()
 
     init(specs: [ActionFieldSpec] = [], accounts: [ActionAccount] = []) {
         self.specs = specs
-        self.accounts = accounts
+        own = Shared(accounts.first)
+        preferred = Shared(accounts.last)
     }
 
     private func count(_ name: String) { forbidden.update { $0.append(name) } }
 
-    func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { specs }
-    func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
-        ConnectionStatusSummary(state: .connected, appName: "Google", account: accounts.first)
+    func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] {
+        let call = calls.increment()
+        if let interruption = interruption.get(), interruption.call == call {
+            self.interruption.update { $0 = nil }
+            await interruption.body()
+        }
+        return specs
     }
-    func preferredMailAccount() async -> ActionAccount? { accounts.last }
+    func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
+        ConnectionStatusSummary(state: .connected, appName: "Google", account: own.get())
+    }
+    func preferredMailAccount() async -> ActionAccount? { preferred.get() }
 
     func targets() async -> [ActionTarget] {
         count("targets")
@@ -179,7 +192,7 @@ private final class SourceRig {
         let key = try #require(try rig.detect([rig.detected(role: .unsure)]).first)
         let asked = try await rig.card(key)
         #expect(asked.state == .needsYou)
-        #expect(asked.speaker?.candidates.map(\.id) == [String(rig.anna), String(rig.marek), "self"])
+        #expect(asked.speaker?.candidates.map(\.id) == ["self", String(rig.anna), String(rig.marek)])
         let answered = try await rig.source.chooseOwner(key, String(rig.marek))
         #expect(answered.speaker?.name == "Anna Testowa")
         #expect(answered.speaker?.chosenCandidateID == String(rig.marek))
@@ -201,6 +214,42 @@ private final class SourceRig {
         #expect(later.speaker?.name == "Anna Nowa")
         #expect(later.speaker?.chosenCandidateID == speakers.first { $0.label == "Marek Nowy" }.map { String($0.id) })
         #expect(later.state == .ready)
+    }
+
+    /// The candidates are the guard's (`ActionGuard.owners`): the user, then at most two named speakers of the track the
+    /// sentence was heard on, never a default label.
+    @Test(arguments: [true, false])
+    func theCandidatesFollowTheRuleOfTheGuard(knownSpeaker: Bool) async throws {
+        let rig = try SourceRig()
+        for label in ["Mówca 3", "Iwona Testowa"] {
+            try rig.store.insertSpeaker(meetingID: rig.meeting, label: label, isSelf: false, channel: .system)
+        }
+        try rig.store.insertSpeaker(meetingID: rig.meeting, label: "Zenon Testowy", isSelf: false, channel: .mic)
+        let me = try rig.store.insertSpeaker(meetingID: rig.meeting, label: "Ja", isSelf: true, channel: .mic)
+        var action = rig.detected(role: .unsure)
+        if !knownSpeaker { action.evidence.speakerID = nil }
+        let key = try #require(try rig.detect([action]).first)
+        let card = try await rig.card(key)
+        #expect(card.speaker?.candidates.map(\.name) == ["Ja", "Anna Testowa", "Marek Testowy"])
+        #expect(card.speaker?.candidates.first == .init(id: String(me), name: "Ja", isSelf: true))
+        // The default label of somebody who was Marek is nobody to choose.
+        try rig.store.renameSpeaker(rig.marek, label: "Mówca 2")
+        #expect(
+            try await rig.card(key).speaker?.candidates.map(\.name) == ["Ja", "Anna Testowa", "Iwona Testowa"])
+        await #expect(throws: MeetingActionSourceError.invalidArgument) {
+            try await rig.source.chooseOwner(key, String(rig.marek))
+        }
+    }
+
+    /// The track of the speaker the card names counts, also when the quoted sentence was heard on the other one.
+    @Test func theCandidatesAreOfTheTrackOfTheCardsSpeaker() async throws {
+        let rig = try SourceRig()
+        let zenon = try rig.store.insertSpeaker(
+            meetingID: rig.meeting, label: "Zenon Testowy", isSelf: false, channel: .mic)
+        var action = rig.detected(role: .unsure)
+        action.evidence.speakerID = zenon
+        let key = try #require(try rig.detect([action]).first)
+        #expect(try await rig.card(key).speaker?.candidates.filter { !$0.isSelf }.map(\.name) == ["Zenon Testowy"])
     }
 
     /// An answer that names a speaker who is gone is no answer: the card asks again.
@@ -276,6 +325,112 @@ private final class SourceRig {
         #expect(rig.connectors.forbidden.get().isEmpty)
     }
 
+    /// The contract: a method that throws changed nothing. Here the readiness that follows from the edit cannot be
+    /// written.
+    @Test func anEditWhoseReadinessCannotBeStoredChangesNothing() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        try rig.store.write {
+            try $0.execute(
+                sql: """
+                    CREATE TRIGGER refuse BEFORE UPDATE OF state ON meeting_action
+                    BEGIN SELECT RAISE(ABORT, 'no'); END
+                    """)
+        }
+        let before = try ActionsRig.dump(rig.store)
+        await #expect(throws: MeetingActionSourceError.storeUnavailable) {
+            try await rig.source.edit(key, field: subject, value: .empty)
+        }
+        #expect(try ActionsRig.dump(rig.store) == before)
+        #expect(rig.changes.get() == 0)
+    }
+
+    /// Two windows edit the same field. Whichever comes second, the row says what the stored value needs.
+    @Test(arguments: [2, 3])
+    func theReadinessIsAlwaysTheOneOfTheStoredValue(call: Int) async throws {
+        let connectors = DrawOnlyConnectors(specs: Self.specs)
+        let rig = try SourceRig(connectors)
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        _ = try await rig.card(key)
+        let source = rig.source
+        let other = CountLatch()
+        connectors.interruption.update {
+            $0 = (
+                call,
+                {
+                    _ = try? await source.edit(key, field: subject, value: .text("Filled"))
+                    other.increment()
+                }
+            )
+        }
+        try await rig.source.edit(key, field: subject, value: .empty)
+        _ = try await rig.card(key)
+        #expect(other.count == 1)
+        let stored = try #require(try rig.store.action(uuid: key.id))
+        let isEmpty = stored.fields.first { $0.id == subject }?.value == .empty
+        #expect((stored.state == .needsYou) == isEmpty)
+    }
+
+    /// A value or a type a newer build stored can only be lost here: it is shown and nothing changes it, also when the
+    /// app offers an editor for the field. Another field can be edited, and the JSON of this one stays as it was.
+    @Test(
+        arguments: [
+            #"{"id":"to","type":"text","value":{"mesh":[1.50],"type":"hologram"}}"#,
+            #"{"id":"to","type":"map","value":{"text":"52.2,21.0","type":"text"}}"#,
+            #"{"id":"to","type":"unsupported","value":{"type":"empty"}}"#,
+        ], [true, false])
+    func whatThisBuildDoesNotKnowIsReadOnly(field: String, connected: Bool) async throws {
+        let specs = [
+            ActionFieldSpec(id: to, label: .verbatim("To"), type: .text),
+            ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: .text, isRequired: true),
+        ]
+        let rig = try SourceRig(DrawOnlyConnectors(specs: connected ? specs : []))
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        let json = #"{"v":1,"fields":["# + field + #",{"id":"subject","type":"text","value":{"type":"empty"}}]}"#
+        try rig.force(key, "proposed_json = '\(json)'")
+        let card = try await rig.card(key)
+        #expect(card.fields.map(\.isEditable) == [false, true])
+        let before = try ActionsRig.dump(rig.store)
+        for value in [ActionValue.text("x"), .empty] {
+            await #expect(throws: MeetingActionSourceError.invalidArgument) {
+                try await rig.source.edit(key, field: to, value: value)
+            }
+            #expect(try rig.store.editActionField(key.id, field: to, value: value) == false)
+        }
+        #expect(try ActionsRig.dump(rig.store) == before)
+        try await rig.source.edit(key, field: subject, value: .text("New"))
+        let stored = try rig.store.read {
+            try String.fetchAll($0, sql: "SELECT proposed_json || edited_json FROM meeting_action")
+        }
+        #expect(stored == [json + #"{"v":1,"values":[{"id":"subject","value":{"text":"New","type":"text"}}]}"#])
+    }
+
+    /// A known field for which the app asks with a type this build has no editor for.
+    @Test func aTypeOfTheAppThisBuildDoesNotKnowIsReadOnly() async throws {
+        let rig = try SourceRig(
+            DrawOnlyConnectors(specs: [
+                ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: ActionFieldType(rawValue: "map"))
+            ]))
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        #expect(try await rig.card(key).fields.map(\.isEditable) == [false])
+        await #expect(throws: MeetingActionSourceError.invalidArgument) {
+            try await rig.source.edit(key, field: subject, value: .empty)
+        }
+    }
+
+    /// The same for a value that came with an edit of a newer build.
+    @Test func anEditOfANewerBuildIsNotReplaced() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        try rig.force(
+            key, #"edited_json = '{"v":1,"values":[{"id":"subject","value":{"type":"hologram","mesh":[1]}}]}'"#)
+        let before = try ActionsRig.dump(rig.store)
+        await #expect(throws: MeetingActionSourceError.invalidArgument) {
+            try await rig.source.edit(key, field: subject, value: .text("x"))
+        }
+        #expect(try ActionsRig.dump(rig.store) == before)
+    }
+
     /// An event whose length was not said is stored with its day or its start (`ActionDate`), and calendars take a start
     /// and an end: the time is shown and counts as missing, whatever the row says and also where it may stay empty.
     @Test(arguments: [ActionReadiness.ready, .needsYou], [true, false])
@@ -316,6 +471,18 @@ private final class SourceRig {
             let emptied = try await rig.source.edit(key, field: when, value: .empty)
             #expect(emptied.state == (isRequired ? .needsYou : .ready))
         }
+    }
+
+    /// The stored type alone says that the end is missing, so nothing has to be connected for the card to ask.
+    @Test func aTimeWithoutItsEndIsMissingWithoutTheAppsFieldsToo() async throws {
+        let rig = try SourceRig()
+        let when = StoredActionField(
+            id: ActionFieldID(rawValue: "when"), type: .timeRange,
+            value: .date(.day(year: 2026, month: 12, day: 18)))
+        let key = try #require(try rig.detect([rig.detected(kind: .event, fields: [when])]).first)
+        let card = try await rig.card(key)
+        #expect(card.state == .needsYou)
+        #expect(try await rig.source.approve(key, revision: card.revision, shownAccountID: nil) == .needsYou)
     }
 
     /// A day is not yet a day with an hour; a whole value of the field's type is enough.
@@ -380,6 +547,42 @@ private final class SourceRig {
         await #expect(throws: MeetingActionSourceError.invalidArgument) {
             try await rig.source.chooseAccount(key, "c")
         }
+    }
+
+    /// "Send emails from" decides only for cards without a choice. `ActionConnectors` names two accounts at most (the
+    /// card's app and the preferred one), so a chosen one it does not name now stays chosen and no other is shown as
+    /// the choice; with no mail account connected at all the card says that it is not connected.
+    @Test func theChosenAccountOutlivesThePreference() async throws {
+        let accounts = ["google", "microsoft"].map {
+            ActionAccount(
+                id: $0, connectorID: ConnectorID(rawValue: $0), appName: $0, address: "ola@\($0).example.com")
+        }
+        let connectors = DrawOnlyConnectors(specs: Self.specs, accounts: accounts)
+        let rig = try SourceRig(connectors)
+        let keys = try rig.detect([rig.detected(), rig.detected()])
+        let chosen = try await rig.source.chooseAccount(keys[0], "microsoft")
+        connectors.preferred.update { $0 = accounts[0] }
+        let later = try await rig.card(keys[0])
+        #expect(later.chosenAccountID == "microsoft" && later.revision == chosen.revision)
+        #expect(later.state == .ready)
+        #expect(try await rig.card(keys[1]).chosenAccountID == nil)
+
+        connectors.preferred.update { $0 = nil }
+        connectors.own.update { $0 = nil }
+        let gone = try await rig.card(keys[0])
+        #expect(gone.chosenAccountID == "microsoft" && gone.accountChoices.isEmpty)
+        #expect(gone.state == .notConnected)
+        #expect(
+            try await rig.source.approve(keys[0], revision: gone.revision, shownAccountID: "microsoft")
+                == .notConnected)
+        #expect(try await rig.card(keys[1]).state == .ready, "a card without a choice is as before")
+        #expect(try rig.store.action(uuid: keys[0].id)?.state == .ready)
+        // Another edit neither forgets the choice nor stores the connection as a state.
+        try await rig.source.edit(keys[0], field: subject, value: .text("New"))
+        #expect(try rig.store.action(uuid: keys[0].id)?.edits.account == "microsoft")
+        connectors.preferred.update { $0 = accounts[1] }
+        #expect(try await rig.card(keys[0]).state == .ready)
+        #expect(connectors.forbidden.get().isEmpty)
     }
 
     @Test func approvingAnswersNotConnectedAndChangesNothing() async throws {
