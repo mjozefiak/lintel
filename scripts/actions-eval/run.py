@@ -142,6 +142,24 @@ def call_claude(binary, model, system, user):
     }
 
 
+def claim_folder(base, identity):
+    """Records what the answers in `base` are made with. A run resumes a folder only when that record is the same as
+    its own: otherwise it would report the stored answers as the answers of the new configuration."""
+    path = os.path.join(base, "config.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            stored = json.load(f)
+        differs = sorted(k for k in set(stored) | set(identity) if stored.get(k) != identity.get(k))
+        if differs:
+            raise SystemExit("%s holds a run with another %s: give --tag or --out a new name" % (base, ", ".join(differs)))
+        return
+    if os.path.isdir(base) and any(d.startswith("run") for d in os.listdir(base)):
+        raise SystemExit("%s holds answers without config.json: give --tag or --out a new name" % base)
+    os.makedirs(base, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(identity, f, indent=1)
+
+
 def parse_answer(text):
     """The `actions` list of a model answer; (actions, ok)."""
     t = (text or "").strip()
@@ -318,6 +336,8 @@ def main():
         config = {"prompt": args.prompt, "schema": args.schema, "thinking": args.thinking, "seed": args.seed,
                   "max_tokens": args.max_tokens, "pad": args.pad,
                   "server": server_props(args.url) if args.provider == "llama" else None}
+        claim_folder(base, dict(config, provider=args.provider, corpus=corpus_name,
+                                model=args.model if args.provider == "claude" else None))
         runs = []
         for n in range(1, args.runs + 1):
             directory = os.path.join(base, "run%d" % n)

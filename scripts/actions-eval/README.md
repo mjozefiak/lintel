@@ -89,7 +89,10 @@ python3 -I scripts/actions-eval/compare.py <dir>/<tag> <dir>/<tag> ...
 
 `<dir>` should be outside the repository (answers are synthetic, but they are run output). Each answer is stored as
 `<dir>/<tag>/run<N>/<meeting>.json` (text, seconds, tokens, model, prompt version); a run that stops can be started
-again and skips the meetings already answered. The Claude child gets `-p --model <alias> --output-format json
+again and skips the meetings already answered. The default `<tag>` does not name everything, so `<dir>/<tag>/config.json`
+records the provider, model, corpus, switches, seed, token limit and server setup, and a run with another value of one
+of them, or a folder with answers and no record, is refused. The record does not see an edited prompt text or a server
+flag that `/props` does not report: give such a run its own `--tag`. The Claude child gets `-p --model <alias> --output-format json
 --tools "" --no-session-persistence --disable-slash-commands --strict-mcp-config --setting-sources "" --safe-mode
 --system-prompt <rules>`, the transcript on stdin, a new empty `0700` working directory and only `PATH` (system
 folders), `HOME`, `USER`, `LANG`, `CLAUDE_CONFIG_DIR` and `TMPDIR` in its environment. It uses the subscription of the
@@ -130,12 +133,14 @@ SHA-256.
 | File | What it does |
 |---|---|
 | `corpus.py` | reads the corpus; `padded()` for the length test |
-| `prompt.py` | the versioned draft prompts `v1` and `v2` (`actions-detect-v1`, `-v2`) |
+| `prompt.py` | the versioned draft prompts `v1` and `v2` (`actions-detect-v1`, `-v2`), the parts of round 2 and the answer schema |
 | `dates.py` | resolves Polish and English date phrases against the meeting date (all readings of an ambiguous phrase) |
 | `textnorm.py` | folding, names in other grammatical cases, numbers said in words |
 | `guard.py` | the field guard: quote in one utterance, speaker from that line, persons, e-mail addresses, date, time, numbers |
 | `score.py` | matching to gold (type + quote in the evidence), trap classes, per-field checks |
 | `run.py` | calls the model, stores answers, scores raw and guarded output, median of runs |
-| `test_round2.py` | tests of the parts, the schema and the request (offline) |
+| `test_actions_eval.py` | tests of the corpus, the dates, the guard and the scorer (offline) |
+| `test_holdout.py` | tests of the format and coverage of `holdout/` and `holdout2/` (offline) |
+| `test_round2.py` | tests of the parts, the schema, the request and the resume check (offline) |
 | `memory.py` | memory of another process (`proc_pid_rusage`, macOS only) |
 | `compare.py` | report tables over stored runs |

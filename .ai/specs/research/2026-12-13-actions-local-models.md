@@ -32,6 +32,10 @@
 * **Corpora:** the spike corpus with `--pad 8` (16 meetings, 39 actions, 37 traps, 4.2k to 14.7k input tokens counted
   with the baseline's tokenizer), the holdout (12 meetings, 49 traps, 32 scored actions; 19 more have types the prompt
   does not know and are not scored), and the spike corpus without padding, to compare with the spike's main table.
+* **Precision on the holdout:** a proposal that quotes a line of one of the 19 unscored actions, and of no scored one, is
+  also left out (`excluded_type` in `score.py`). Per run, after the guard, that is 8 proposals for Qwen3.6 and 10 for
+  Gemma 4 with v2, and 10 and 13 with the final prompt of round 2 (counted again from the stored answers of round 2's
+  runs; the raw answers of the other five models were not found).
 * **Runs:** 3 per model and corpus. Decoding is greedy: every answer was the same in all 3 runs, except one gpt-oss-20b
   answer on the holdout, which did not change its score. So the 3 runs add latency samples, not evidence on quality.
 * **Latency:** seconds per meeting over all calls (48 or 36). **Peak memory:** highest resident size of the server,
@@ -178,6 +182,16 @@ The scores above hold in the app only once it sends the same prompt as `llama-se
 
 ## 7. Limits
 
+* **Two gold entries of the first holdout are probably wrong** (found in review; gold and scores are unchanged).
+  `en06-lab` `a4` expects a calendar slot that the next lines make impossible: the core is closed. `pl14-architecture`
+  `t3` covers line 10, where the user takes on a new job (sending the prints to a print shop), so a card for that job
+  counts as a trap. In the stored answers both models quote line 10 with both prompts; both propose `a4` with v2, and
+  only Qwen3.6 with the final prompt of round 2. Arithmetic, not a rescore: with `a4` counted as a trap, or the line 10
+  proposal left out of precision, or both, no holdout verdict of these two models changes. For the other five models
+  this cannot be said.
+* **Debatable gold:** `pl19-podcast` `a1` title and `a2` due, `pl17-ecommerce` `a2` due, `pl13-accounting` `a2` amount,
+  `pl15-restaurant` line 2; in holdout v2 `h2pl02-browar` `t3`, and whether a person told to attend is optional
+  (`h2en03` `a2`, `h2pl06` `a2`) or required (`h2en04` `a2`).
 * **Small and synthetic.** One action is worth about 0.03 on either corpus. Padding is neutral filler, not a real
   30-minute conversation, and the texts only imitate recognition errors.
 * **The prompt was tuned on the spike corpus with Qwen3-30B and Claude.** It was not adapted to any new model, and the
@@ -217,8 +231,11 @@ machine, same b11600 build, same files (downloaded again, SHA-256 checked), guar
   holdout (precision 0.94, 2 traps).
 * **Neither model meets it on a second, new holdout** written for this round. Qwen3.6 misses only "every field right"
   (0.69, the minimum is 0.73); Gemma 4 misses that (0.66) and precision (0.90).
-* **Most of that last gap comes from the guard, not the models.** Before the guard, 0.84 and 0.87 of the found actions
-  have every field right. The guard then removes or changes 8 and 10 correct values (9.5).
+* **In "every field right", most of that gap comes from the guard, not the models.** Before the guard, 0.84 and 0.87 of
+  the found actions have every field right. The guard then removes or changes 8 and 10 correct values (9.5).
+* **The guard does not explain Gemma 4's precision.** 38 of its 42 proposals are right (0.90). Before the guard it is
+  39 of 44 (0.89); even a guard that kept the one correct action it dropped, and still dropped the wrong one, would give
+  39 of 43 (0.91). So a guard fix alone does not bring Gemma 4 to the minimum on holdout v2.
 * **Cost:** the answer is about twice as long, so the median per padded meeting goes from about 7 s to 9 to 10 s, the
   longest from about 17 s to 24 s. The spec's budget is 30 s.
 
@@ -264,6 +281,11 @@ machine, same b11600 build, same files (downloaded again, SHA-256 checked), guar
 * **Holdout v2** (`holdout2/`: 12 meetings, 39 actions, 44 traps) was written for that reason, by a separate agent
   that did not see the prompt, the guard, the scorer or the first holdout, and committed first (`a7e2d6d7`). It is
   **new and no person has reviewed its gold**. It is harder: more hours, days and addresses said in words.
+* **Order of the work (times are CET):** holdout v2 was committed at 17:35, the first stored answer of this round is from
+  17:36 and the prompt was committed at 19:36, so holdout v2 was in the branch while the prompt was tuned. The stored
+  answers of the tuning runs are all on the spike corpus, and the first one on a holdout is from 19:51. A review found
+  one word sequence shared between the new prompt parts and a holdout, "in the calendar". Whether the prompt's author
+  read holdout v2 cannot be established from the commits or the run files.
 
 The prompt parts (texts in `prompt.py`):
 
@@ -310,7 +332,8 @@ The other levers:
 * **JSON schema.** Almost no change on the spike corpus (one wrong proposal less for Qwen3.6), and no loss. It rules out
   a broken answer: with v2 and no schema, Gemma 4 gave one unparsable answer on holdout v2 (a second JSON object after
   the first). It also keeps types, speakers and days to the allowed values.
-* **Temperature and seed.** Temperature was already 0. Another seed (7) gives the same scores.
+* **Temperature and seed.** Temperature was already 0. Another seed (7), run into its own folder, gave the same answer
+  text for all 16 meetings, not padded.
 * **Splitting the task.** `ledger` does it inside one answer: detect first, then fill in. A second call was not tried,
   because one answer already reached recall and precision 1.00 on the spike corpus.
 * **Wording per model.** Not needed: the same prompt came out best, or level with the best, for both.
@@ -335,11 +358,20 @@ The same few causes for both models:
 * **A day of the month without the month is ignored, and a correct date is replaced by a wrong one.** "Thursday the
   twenty-eighth" and "w czwartek siedemnastego" resolve to the next Thursday, so the 28th becomes the 21st. This is the
   worst case, because the card then shows a wrong date that looks checked.
+* **"A week from Friday" is read as the coming Friday.** In `h2en03-festival` `a2` the right date is 2027-02-26. Gemma 4
+  gave it with that phrase, and the guard replaced it with 2027-02-19. Qwen3.6 gave the same date with "the twenty
+  sixth" as the phrase, and the guard removed it.
 * **Addresses said in words** ("at", "dot", "kropka") are not found in the transcript, so the address is removed (3).
   The app never asks the model for addresses (D1), so this does not apply there. Without that field, every field right
   would be 0.75 and 0.74: a recalculation, not a new score.
 * **Hours** more than two lines from the quote, or said like "quarter past eight", are removed (2 and 4).
 * **A number said as "a hundred and sixty"** is read as 60, and a title with the right number drops the whole action.
+
+**The guard limits the score of holdout v2 itself.** A search built answers from the gold, with each gold line as the
+quote and each phrase of up to 7 words from those lines as the date phrase. For 8 of the 39 actions no such answer
+keeps every field right through the guard (`h2en01` `a1` and `a3`, `h2en02` `a1` and `a2`, `h2en03` `a2`, `h2pl01` `a1`,
+`h2pl02` `a1`, `h2pl05` `a1`), so even a perfect model would score about 0.79 (31 of 39) in "every field right". On the
+spike corpus and the first holdout there is no such action.
 
 On the spike corpus and the first holdout the guard broke only 1 correct value and repaired 13, counting both models.
 The rule of this task was to leave it alone, so none of this is fixed here.
@@ -368,7 +400,8 @@ Neither the app nor its guard was changed. To get these numbers it would need:
    needs about 16k tokens in one piece. The 8192-token windows of step 1.5 were not measured.
 6. **Guard and dates (step 1.3).** Read a day of the month without a month, and never replace a date when the phrase
    holds a number the resolver did not use. Check the hour against `time_phrase` instead of two lines around the quote.
-   Read "a hundred and ..." and "quarter past ...". No Swift resolver was on a pushed branch to check.
+   Read "a hundred and ..." and "quarter past ...". A Swift resolver and guard are in PR #396 (`ActionDateResolver`,
+   `ActionGuard`, open at the time of writing); they were not measured here.
 
 ### 9.7 Recommendation (data, the owner decides)
 

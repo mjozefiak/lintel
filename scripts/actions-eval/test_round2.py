@@ -2,6 +2,8 @@
 
 import datetime
 import json
+import os
+import tempfile
 import unittest
 
 import corpus
@@ -163,6 +165,22 @@ class RequestTests(unittest.TestCase):
         for call in (lambda: run.server_props("http://example.com"), lambda: run.call_llama("http://10.0.0.1:1", {})):
             with self.assertRaises(SystemExit):
                 call()
+
+
+class ResumeTests(unittest.TestCase):
+    def test_a_folder_is_resumed_only_with_the_configuration_it_was_made_with(self):
+        made = {"prompt": "v2", "seed": None, "max_tokens": 3000, "server": {"context": 32768}}
+        with tempfile.TemporaryDirectory() as out:
+            base = os.path.join(out, "llama-v2")
+            run.claim_folder(base, made)
+            os.mkdir(os.path.join(base, "run1"))
+            run.claim_folder(base, dict(made))
+            for change in ({"seed": 7}, {"max_tokens": 6000}, {"server": {"context": 24576}}):
+                with self.assertRaises(SystemExit, msg=change):
+                    run.claim_folder(base, dict(made, **change))
+            os.remove(os.path.join(base, "config.json"))
+            with self.assertRaises(SystemExit):
+                run.claim_folder(base, made)
 
 
 if __name__ == "__main__":
