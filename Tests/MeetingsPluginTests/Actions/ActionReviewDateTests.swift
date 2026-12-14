@@ -231,8 +231,13 @@ enum ActionReviewLine {
         #expect(ActionReviewLine.date(said) == said.meant)
     }
 
-    @Test func aDayTakenBackInTheSameSentenceStaysEmpty() {
-        #expect(ActionReviewLine.date(Said("I'll send it Friday, no, Monday.", "Friday")) == "")
+    @Test(arguments: [
+        Said("I'll send it Friday, no, Monday.", "Friday"),
+        Said("I'll send it Friday, no, let's do Monday.", "Friday"),
+        Said("Wyślę to w piątek, nie, zróbmy poniedziałek.", "w piątek"),
+    ])
+    func aDayTakenBackInTheSameSentenceStaysEmpty(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == "")
     }
 
     /// A date phrase with a day that was taken back, beside the next sentence that says it again (a mutation that

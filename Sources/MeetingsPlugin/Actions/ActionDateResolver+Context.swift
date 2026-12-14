@@ -147,8 +147,10 @@ extension ActionDateResolver {
         for mention in mentions(in: words, breaks: breaks) {
             if let previous, previous <= mention.words.lowerBound, mention.day != date {
                 let between = words[previous..<mention.words.lowerBound]
+                // "Friday, no, let's do Monday": a "no" that stands by itself.
                 let isCorrected =
                     between.contains(where: corrections.contains)
+                    || between.indices.contains { ["no", "nie"].contains(words[$0]) && breaks.contains($0) }
                     || Self.isSaidAgain(words, at: mention.words.lowerBound, after: previous)
                 if isCorrected, !between.contains(where: reasons.contains) {
                     return true
