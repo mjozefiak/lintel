@@ -134,10 +134,9 @@ public final class MeetingsPlugin: LintelPlugin {
                     await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
                 },
                 providerRunner: providerRunner,
-                openModels: context.openModels,
+                openModels: context.openModels, changed: changed, logger: context.logger,
                 notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
-                selectionChanged: { [weak actions] in actions?.selectionChanged() },
-                changed: changed, logger: context.logger))
+                selectionChanged: { [weak actions] in actions?.selectionChanged() }))
         self.notes = notes
         // The live recorder reads the meeting's Notes key and asks the notes pipeline; `weak` so the library
         // and the service keep none of it.

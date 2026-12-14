@@ -111,9 +111,9 @@ struct MeetingsSettings: Sendable {
 
     /// Lintel looks for follow-ups after each meeting (spec `2026-12-09-post-meeting-actions`, owner decision D4): on
     /// by default. It does nothing while `ActionsReleaseGate` is off and has no control in Settings yet.
-    static let defaultActionsEnabled = true
+    static let actionsEnabledByDefault = true
 
-    var actionsEnabled: Bool { settings.bool(Key.actionsEnabled, default: Self.defaultActionsEnabled) }
+    var actionsEnabled: Bool { settings.bool(Key.actionsEnabled, default: Self.actionsEnabledByDefault) }
 
     /// The built-in notes model; the default one (the smallest) when none is chosen, the stored id left the
     /// catalog or the model no longer fits this Mac's memory.

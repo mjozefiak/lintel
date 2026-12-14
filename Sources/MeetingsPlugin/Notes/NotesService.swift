@@ -146,13 +146,13 @@ final class NotesService: ProviderNotesControl {
         var trace: NotesTraceSink?
         /// `PluginContext.openModels`: a "Regenerate" without the notes model leads to its download.
         var openModels: @MainActor (_ packageID: String?) -> Void = { _ in }
+        var changed: @Sendable () -> Void = {}
+        var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
         /// Told after the notes of a meeting were stored as `ok` or `partial`, with who wrote them: not for a `stale`
         /// result, which is written again first, and not for one that was not stored.
         var notesStored: @MainActor (Int64, StoredNotesOrigin) -> Void = { _, _ in }
         /// Told when the user chose another provider, the built-in model or another model.
         var selectionChanged: @MainActor () -> Void = {}
-        var changed: @Sendable () -> Void = {}
-        var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
     }
 
     private struct Job: Equatable {
