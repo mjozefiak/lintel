@@ -159,12 +159,11 @@ enum ActionText {
         return String(token.prefix(count <= 4 ? max(2, count - 1) : max(3, count - 2)))
     }
 
-    /// Every content token of the name appears (in some case) among the words. A name is kept on this evidence; an
-    /// address and an assignee need `isForm`.
+    /// Every content token of the name appears (in some case) among the words.
     static func nameSupported(_ name: String, in words: Vocabulary) -> Bool {
         let parts = tokens(name).filter { !stopWords.contains($0) && !$0.allSatisfy(\.isNumber) }
         guard !parts.isEmpty else { return false }
-        return parts.allSatisfy { words.contains($0) || words.containsPrefix(nameStem($0)) }
+        return parts.allSatisfy { words.contains($0) || words.hasForm(of: $0) }
     }
 
     /// Two person strings name the same person: some content token of one matches one of the other. The scorer's
@@ -227,14 +226,21 @@ enum ActionText {
 
         func contains(_ word: String) -> Bool { words.contains(word) }
 
-        func containsPrefix(_ prefix: String) -> Bool {
+        /// Some word here is this name word in a grammatical case.
+        func hasForm(of name: String) -> Bool {
+            guard let first = name.first else { return false }
+            let initial = String(first)
             var low = 0
             var high = sorted.count
             while low < high {
                 let middle = (low + high) / 2
-                if sorted[middle] < prefix { low = middle + 1 } else { high = middle }
+                if sorted[middle] < initial { low = middle + 1 } else { high = middle }
             }
-            return low < sorted.count && sorted[low].hasPrefix(prefix)
+            while low < sorted.count, sorted[low].first == first {
+                if ActionText.isForm(sorted[low], of: name) { return true }
+                low += 1
+            }
+            return false
         }
     }
 

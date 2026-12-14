@@ -719,7 +719,7 @@ struct ActionGuard: Sendable {
     /// number) must have been said as well.
     private func supportedName(_ raw: String) -> String? {
         let name = Self.cleanName(raw)
-        guard !ActionContacts.isPresent(in: name), ActionText.nameSupported(name, in: material.words),
+        guard !ActionContacts.isPresent(in: name), material.isNamed(name),
             ActionText.tokens(name).allSatisfy({ !$0.contains(where: \.isNumber) || material.words.contains($0) })
         else { return nil }
         return name
@@ -800,7 +800,7 @@ struct ActionGuard: Sendable {
         let tokens = material.lines[quote.line].folded.tokens
         return (quote.position...(quote.position + quote.count - name.count)).compactMap { start in
             let range = start..<start + name.count
-            return zip(tokens[range], name).allSatisfy { ActionText.isForm($0, of: $1) } ? range : nil
+            return zip(tokens[range], name).allSatisfy { material.isHeard($0, as: $1) } ? range : nil
         }
     }
 
@@ -919,6 +919,8 @@ extension ActionGuard {
         let labels: [String]
         /// Every word said, speaker labels included.
         let words: ActionText.Vocabulary
+        /// The words a person's name can be among: those written with a capital letter, and the speaker labels.
+        private let nameWords: ActionText.Vocabulary
         let isEnglish: Bool
         let numbers: Set<Double>
         /// Every clock time said, in minutes after midnight.
@@ -970,6 +972,11 @@ extension ActionGuard {
             words = ActionText.Vocabulary(Array(wordIDs.keys) + labelWords.flatMap { $0 })
             let isEnglish = NotesLanguage.dominant(in: lines.map(\.text).joined(separator: " ")) == .english
             self.isEnglish = isEnglish
+            let capitalised = lines.flatMap { line in
+                line.folded.tokens.indices.filter(line.isCapitalised).map { line.folded.tokens[$0] }
+            }
+            // "Ale" begins many sentences and is a form of "Ala".
+            nameWords = ActionText.Vocabulary(capitalised.filter { $0 != "ale" } + labelWords.flatMap { $0 })
             // Line by line: "twenty" of one speaker and "five" of the next are not 25.
             numbers = lines.reduce(into: []) {
                 $0.formUnion(
@@ -986,7 +993,8 @@ extension ActionGuard {
             }
             let namedSpeakers = meeting.speakers.filter { !NotesGuard.isGenericLabel($0.label) }
             self.namedSpeakers = namedSpeakers
-            let spoken = SpokenNames(wordIDs: wordIDs, occurrences: occurrences, lines: lines, labels: labelWords)
+            let spoken = SpokenNames(
+                wordIDs: wordIDs, occurrences: occurrences, lines: lines, labels: labelWords, isEnglish: isEnglish)
             guestAddresses = Self.addresses(
                 of: meeting.inviteGuests, speakers: namedSpeakers.map { ActionText.fullName($0.label) }, spoken: spoken)
             let speakerLabels = namedSpeakers.map(\.label) + labels.filter { !NotesGuard.isGenericLabel($0) }
@@ -994,10 +1002,26 @@ extension ActionGuard {
                 of: meeting.inviteGuests, speakers: speakerLabels.map(ActionText.fullName), spoken: spoken)
         }
 
-        /// The address of the one guest this first name, in any case, can mean.
+        /// The word heard is the name word: in an English meeting the same word, else also in another case.
+        func isHeard(_ heard: String, as name: String) -> Bool {
+            isEnglish ? heard == name : ActionText.isForm(heard, of: name)
+        }
+
+        /// Every word of the name was said as a name. A short word that only begins like it ("jak" for "Jan") is not.
+        func isNamed(_ name: String) -> Bool {
+            let parts = ActionText.tokens(name)
+                .filter { !ActionText.stopWords.contains($0) && !$0.allSatisfy(\.isNumber) }
+            guard !parts.isEmpty else { return false }
+            return parts.allSatisfy { part in
+                nameWords.contains(part) || !isEnglish && nameWords.hasForm(of: part)
+            }
+        }
+
+        /// The address of the one guest with exactly this first name. Another case is allowed for the word that was
+        /// heard, never for the name proposed: "Paula" is not Paul.
         func address(ofFirstName words: [String]) -> String? {
             guard words.count == 1, let name = words.first else { return nil }
-            let possible = firstNameAddresses.filter { ActionText.isForm(name, of: $0.firstName) }
+            let possible = firstNameAddresses.filter { $0.firstName == name }
             return possible.count == 1 ? possible.first?.address : nil
         }
 
@@ -1145,8 +1169,13 @@ extension ActionGuard {
         private let occurrences: [[Place]]
         private let lines: [Material.Line]
         private let labels: [[String]]
+        /// English has no case endings, so only the name itself counts.
+        private let isEnglish: Bool
 
-        init(wordIDs: [String: Int], occurrences: [[Place]], lines: [Material.Line], labels: [[String]]) {
+        init(
+            wordIDs: [String: Int], occurrences: [[Place]], lines: [Material.Line], labels: [[String]], isEnglish: Bool
+        ) {
+            self.isEnglish = isEnglish
             self.wordIDs = wordIDs
             self.occurrences = occurrences
             self.lines = lines
@@ -1168,7 +1197,7 @@ extension ActionGuard {
         func forms(ofFirstName first: String, of name: [String]) -> Set<String>? {
             let surnames = name.filter { $0 != first }
             var result: Set<String> = []
-            for form in first.first.flatMap({ byInitial[$0] }) ?? [] where ActionText.isForm(form, of: first) {
+            for form in first.first.flatMap({ byInitial[$0] }) ?? [] where isHeard(form, as: first) {
                 for place in wordIDs[form].map({ occurrences[$0] }) ?? [] {
                     let line = lines[place.line]
                     guard line.isCapitalised(place.position) else { continue }
@@ -1183,12 +1212,16 @@ extension ActionGuard {
             return result
         }
 
+        private func isHeard(_ heard: String, as name: String) -> Bool {
+            isEnglish ? heard == name : ActionText.isForm(heard, of: name)
+        }
+
         /// The different ways "Anna Kowalska" was said as one name: "Annie Kowalskiej", "Kowalska Anna".
         func forms(of name: [String]) -> Set<[String]> {
             var result: Set<[String]> = []
             for order in [name, Array(name.reversed())] {
                 let forms = order.map { part in
-                    Set((part.first.flatMap { byInitial[$0] } ?? []).filter { ActionText.isForm($0, of: part) })
+                    Set((part.first.flatMap { byInitial[$0] } ?? []).filter { isHeard($0, as: part) })
                 }
                 for first in forms.first ?? [] {
                     for place in wordIDs[first].map({ occurrences[$0] }) ?? [] {

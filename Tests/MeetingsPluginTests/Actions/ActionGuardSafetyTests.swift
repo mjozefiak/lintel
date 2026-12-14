@@ -113,7 +113,11 @@ import Testing
                         kind: .mail, quote: line, speaker: "Marta", title: "Raport", to: [ActionPerson(name: name)],
                         toEmails: guests.map(\.address))
                 ]).kept.first)
-            let person = try #require(kept.proposal.to.first)
+            // A name nobody said is not kept at all: "will" in "I will send" names no Will.
+            guard let person = kept.proposal.to.first else {
+                #expect(kept.proposal.toEmails.isEmpty)
+                return nil
+            }
             #expect(kept.proposal.toEmails == [person.address].compactMap { $0 })
             return person.address
         }
@@ -128,7 +132,9 @@ import Testing
         ] {
             #expect(try address(line, guests: [anna, tomek]) == "anna@firma.example", "\(line)")
         }
-        #expect(try address("Wyślę to Annie", "Annie", guests: [anna, tomek]) == "anna@firma.example")
+        // Only the word that was heard may be in another case: a proposed "Annie" may be another person, as "Paula"
+        // is beside a guest called Paul.
+        #expect(try address("Wyślę to Annie", "Annie", guests: [anna, tomek]) == nil)
         let listed = ActionGuard.Guest(name: "Kowalska, Anna", address: "anna@firma.example")
         #expect(try address("Wyślę to Annie", guests: [listed, listed]) == "anna@firma.example")
         // She speaks in the meeting herself, under her full name.
