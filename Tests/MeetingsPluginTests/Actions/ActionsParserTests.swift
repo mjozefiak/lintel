@@ -254,6 +254,18 @@ import Testing
         }
     }
 
+    /// A closed `actions` with other text after it was a draft the model gave up.
+    @Test func textAfterTheClosedActionsOfACutAnswerMakesItMalformed() throws {
+        let draft = "{\"actions\":[\(action(type: "mail", target: "google", quote: "draft"))]"
+        let real = action(type: "mail", target: "google", quote: "real")
+        for after in ["\nWait, that is wrong. Again:\n{\"actions\":[\(real),", "\n</thi", "x", " {"] {
+            expectMalformedCut(draft + after)
+        }
+        for after in ["", "\n", ",", " ,\n\"note\":\"a"] {
+            #expect(try parseCut(draft + after).proposals.map(\.quote) == ["draft"], "\(after)")
+        }
+    }
+
     /// The strings of the unfinished action hold what would be complete actions; only the real one is read.
     @Test func aStringInTheUnfinishedActionAddsNothing() throws {
         let real = action(type: "mail", target: "google", quote: "real")
@@ -283,18 +295,34 @@ import Testing
     /// Answers close to the byte cap, each of a shape that would be slow if a byte were read once per action.
     @Test func aCutAnswerIsReadInLinearTime() throws {
         let good = action(type: "mail", target: "google", quote: "q")
-        let many = "{\"actions\":[" + String(repeating: good + ",", count: 1_800) + "{"
-        let tags = "{\"actions\":[\(good),{" + String(repeating: "</think", count: 27_000)
-        let braces = "{\"actions\":[" + String(repeating: "{},", count: 60_000) + "{"
-        let tail = "{\"actions\":[\(good),{\"x\":\"" + String(repeating: "{", count: 190_000)
-        let clock = ContinuousClock()
-        let elapsed = try clock.measure {
-            let kept = try [many, tags, tail].map { try parseCut($0).proposals.count }
-            let rejected = try parseCut(braces).rejected
-            #expect(kept == [40, 1, 1])
-            #expect(rejected == 60_000)
+        try expectLinearTime("many", 900) { count in
+            let answer = "{\"actions\":[" + String(repeating: good + ",", count: count) + "{"
+            return {
+                let value = try parseCut(answer).proposals.count
+                #expect(value == 40)
+            }
         }
-        #expect(elapsed < .seconds(10), "\(elapsed)")
+        try expectLinearTime("tags", 13_500) { count in
+            let answer = "{\"actions\":[\(good),{" + String(repeating: "</think", count: count)
+            return {
+                let value = try parseCut(answer).proposals.count
+                #expect(value == 1)
+            }
+        }
+        try expectLinearTime("braces", 30_000) { count in
+            let answer = "{\"actions\":[" + String(repeating: "{},", count: count) + "{"
+            return {
+                let value = try parseCut(answer).rejected
+                #expect(value == count)
+            }
+        }
+        try expectLinearTime("tail", 95_000) { count in
+            let answer = "{\"actions\":[\(good),{\"x\":\"" + String(repeating: "{", count: count)
+            return {
+                let value = try parseCut(answer).proposals.count
+                #expect(value == 1)
+            }
+        }
     }
 
     /// The owner's numbers (spec, step 1.4).
@@ -441,16 +469,45 @@ import Testing
         }
     }
 
-    /// A literal with a large exponent is decoded once on its own, to ask for its range.
-    @Test func anAnswerFullOfExponentsIsReadInTime() throws {
-        for literal in ["1e5,", "1e81,", "1e400,"] {
-            let numbers = String(repeating: literal, count: 190_000 / literal.utf8.count)
-            let answer = "{\"actions\": [], \"n\": [\(numbers)0]}"
-            let elapsed = try ContinuousClock().measure {
-                let count = try parse(answer).proposals.count
-                #expect(count == 0)
+    /// Past 38 significant digits, an exponent of ±80 or the 128 places `Decimal` reads, a literal is no number.
+    @Test func aLiteralPastTheLimitsIsNotANumber() throws {
+        let zeros = String(repeating: "0", count: 128)
+        for literal in [
+            "1e81", "1e-81", "1E+81", "1e127", "-1e81", "0e999", "0e-999", "1e99999999999999999999999",
+            "1\(String(repeating: "0", count: 38))", "1.\(String(repeating: "0", count: 38))", "0.\(zeros)1",
+            "0.0\(zeros)", "0.\(zeros)1e80", "0.\(zeros.dropLast(80))1e-80",
+        ] {
+            #expect(try numbers(literal) == .array([.other]), "\(literal)")
+        }
+    }
+
+    /// Every literal within the limits is read as before: `Decimal` takes it, at each corner.
+    @Test func aLiteralAtTheLimitsIsReadAsDecimal() throws {
+        let nines = String(repeating: "9", count: 38)
+        let zeros = String(repeating: "0", count: 128)
+        for literal in [
+            nines, "\(nines)e80", "\(nines)e-80", "-\(nines)E+80", "-\(nines)e-80", "0.\(nines)e-80", "1e80",
+            "1e-80", "1e+0080", "1\(String(repeating: "0", count: 37))e80", "1.\(String(repeating: "0", count: 37))",
+            "0.\(zeros.dropLast())1", "0.\(zeros)", "0.\(zeros.dropLast(38))\(nines)",
+            "0.\(zeros.dropLast(81))1e-80", "0.\(zeros.dropLast())1e80", "-0", "-0.0e-80", "0e80", "0e-80",
+        ] {
+            let value = try #require(try JSONDecoder().decode([Decimal].self, from: Data("[\(literal)]".utf8)).first)
+            #expect(try numbers(literal) == .array([.number(value)]), "\(literal)")
+        }
+    }
+
+    private func numbers(_ literal: String) throws -> ActionsValue {
+        try ActionsValue(json: Data("[\(literal)]".utf8))
+    }
+
+    @Test(arguments: ["1e5,", "1e81,", "1e400,"])
+    func anAnswerFullOfExponentsIsReadInLinearTime(literal: String) throws {
+        try expectLinearTime(literal, 95_000 / literal.utf8.count) { count in
+            let answer = "{\"actions\": [], \"n\": [\(String(repeating: literal, count: count))0]}"
+            return {
+                let proposals = try parse(answer).proposals
+                #expect(proposals.isEmpty)
             }
-            #expect(elapsed < .seconds(10), "\(literal) \(elapsed)")
         }
     }
 
@@ -507,17 +564,44 @@ import Testing
     /// Each of these took one pass over the whole answer per tag, so the time grew with the square of the length.
     @Test func repeatedWrappersAndNestedTagsAreReadInLinearTime() throws {
         let body = action(type: "mail", target: "google", quote: "q")
-        let wrappers = String(repeating: "<think></think>\n", count: 8_000) + "{\"actions\": [\(body)]}"
-        let nested =
-            String(repeating: "<trans", count: 4_000) + "<transcript>" + String(repeating: "cript>", count: 4_000)
-        let tags = "{\"actions\": [\(action(type: "mail", target: "google", quote: nested))]}"
-        let clock = ContinuousClock()
-        let elapsed = try clock.measure {
-            let first = try parse(wrappers).proposals.count
-            let second = try parse(tags).proposals.count
-            #expect(first == 1 && second == 1)
+        try expectLinearTime("wrappers", 5_500) { count in
+            let answer = String(repeating: "<think></think>\n", count: count) + "{\"actions\": [\(body)]}"
+            return {
+                let value = try parse(answer).proposals.count
+                #expect(value == 1)
+            }
         }
-        #expect(elapsed < .seconds(10), "\(elapsed)")
+        try expectLinearTime("nested tags", 7_500) { count in
+            let nested =
+                String(repeating: "<trans", count: count) + "<transcript>" + String(repeating: "cript>", count: count)
+            let answer = "{\"actions\": [\(action(type: "mail", target: "google", quote: nested))]}"
+            return {
+                let value = try parse(answer).proposals.count
+                #expect(value == 1)
+            }
+        }
+    }
+
+    /// Compares this thread's CPU time for a shape of `size` and of twice the size, so neither the speed nor the
+    /// load of the machine sets the limit: linear work costs about 2 times as much, quadratic work about 4 times.
+    /// The least of several runs counts, taken in turns, and no more are taken once the two are close enough.
+    private func expectLinearTime(
+        _ shape: String, _ size: Int, sourceLocation: SourceLocation = #_sourceLocation,
+        work: (Int) -> () throws -> Void
+    ) throws {
+        let runs = [work(size), work(2 * size)]
+        var least = [UInt64.max, UInt64.max]
+        for round in 1...10 {
+            for (index, run) in runs.enumerated() {
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                try run()
+                least[index] = min(least[index], clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+            }
+            if round >= 3, least[1] * 10 < 32 * least[0] { break }
+        }
+        let ratio = Double(least[1]) / Double(least[0])
+        #expect(
+            ratio < 3.2, "\(shape): twice the size took \(ratio) times the CPU time", sourceLocation: sourceLocation)
     }
 
     @Test func aQuotationMarkInTheProseDoesNotHideNestingInTheAnswer() {

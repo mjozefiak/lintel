@@ -55,7 +55,8 @@ enum ActionsAnswer {
     /// For an answer the token limit cut before its object closed: `{"actions":[...]}` of the actions that closed,
     /// in their order, without the unfinished one; `nil` when none closed. Stricter about the wrapping than
     /// `object`, because a draft can look like the start of an answer: after reasoning, the answer has to begin with
-    /// the object itself, spaces and a code fence aside, and no reasoning tag may follow. The time is linear.
+    /// the object itself, spaces and a code fence aside, no reasoning tag may follow, and after a closed `actions`
+    /// only spaces or a `,` may. The time is linear.
     static func completeActions(in answer: String, maxDepth: Int) -> Data? {
         let bytes = Array(answer.utf8)
         // Everything up to the last closing tag was reasoning.
@@ -110,6 +111,11 @@ enum ActionsAnswer {
                 guard index >= bytes.count || bytes[index] == UInt8(ascii: "]") else { return nil }
                 break
             }
+        }
+        // After a closed array only a next key may come; other text makes the array a draft.
+        if take("]") {
+            skipSpaces()
+            guard index >= bytes.count || bytes[index] == UInt8(ascii: ",") else { return nil }
         }
         guard !actions.isEmpty else { return nil }
         return Data("{\"actions\":[".utf8) + actions + Data("]}".utf8)
