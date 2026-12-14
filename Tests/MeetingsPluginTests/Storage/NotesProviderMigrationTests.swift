@@ -60,7 +60,7 @@ import Testing
             try queue.read { try migrator.appliedIdentifiers($0) }
                 == [
                     "v1-meetings", "v2-consent", "v3-notes-provider", "v4-notes-awaiting-model", "v4-trash",
-                    "v5-speaker-names",
+                    "v5-speaker-names", "v6-actions",
                 ])
         let row = try #require(
             try queue.read {
@@ -100,7 +100,7 @@ import Testing
             try queue.read { try migrator.appliedIdentifiers($0) }
                 == [
                     "v1-meetings", "v2-consent", "v3-notes-provider", "v4-notes-awaiting-model", "v4-trash",
-                    "v5-speaker-names",
+                    "v5-speaker-names", "v6-actions",
                 ])
         let row = try #require(
             try queue.read {
