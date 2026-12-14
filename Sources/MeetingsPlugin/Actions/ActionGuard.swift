@@ -933,18 +933,12 @@ extension ActionGuard {
             /// called ("Will, can you…", "Thanks, Will."), after a title, or before the rest of the name.
             func isUsedAsName(_ index: Int, of name: [String]) -> Bool {
                 guard isCapitalised(index) else { return false }
-                let scalars = text.unicodeScalars
-                let ranges = folded.ranges
-                let before = String(
-                    scalars[(index > 0 ? ranges[index - 1].upperBound : text.startIndex)..<ranges[index].lowerBound]
-                ).trimmingCharacters(in: .whitespaces)
+                let before = String(folded.gap(before: index, in: text)).trimmingCharacters(in: .whitespaces)
                 if index > 0, before.isEmpty || ["mr", "mrs", "ms", "dr"].contains(folded.tokens[index - 1]) {
                     return true
                 }
-                let isLast = index + 1 == ranges.count
-                let after = String(
-                    scalars[ranges[index].upperBound..<(isLast ? text.endIndex : ranges[index + 1].lowerBound)]
-                ).trimmingCharacters(in: .whitespaces)
+                let isLast = index + 1 == folded.ranges.count
+                let after = String(folded.gap(before: index + 1, in: text)).trimmingCharacters(in: .whitespaces)
                 if after.hasPrefix(",") || before.hasSuffix(",") && after.first.map(".?!".contains) == true {
                     return true
                 }
@@ -954,17 +948,13 @@ extension ActionGuard {
             /// The word at `index` is written as one name with the word beside it: with a capital letter and only a
             /// space or a hyphen between them. The first word of a sentence has its capital letter from that.
             func isPartOfName(_ index: Int, beside word: Int) -> Bool {
-                let ranges = folded.ranges
-                guard ranges.indices.contains(index), isCapitalised(index), folded.tokens[index] != "i" else {
+                guard folded.ranges.indices.contains(index), isCapitalised(index), folded.tokens[index] != "i" else {
                     return false
                 }
-                let scalars = text.unicodeScalars
-                let (left, right) = (min(index, word), max(index, word))
-                let gap = scalars[ranges[left].upperBound..<ranges[right].lowerBound]
+                let gap = folded.gap(before: max(index, word), in: text)
                 guard gap.allSatisfy({ $0.properties.isWhitespace && $0 != "\n" || $0 == "-" }) else { return false }
                 if index > word || gap.contains("-") { return true }
-                let before = scalars[
-                    (index > 0 ? ranges[index - 1].upperBound : text.startIndex)..<ranges[index].lowerBound]
+                let before = folded.gap(before: index, in: text)
                 return index > 0 && !before.contains { ".!?…\n:".unicodeScalars.contains($0) }
             }
         }
@@ -1239,11 +1229,7 @@ extension ActionGuard {
 
         /// What stands between a word and the one before it (or the end of the line).
         func gap(line: Int, before word: Int) -> String {
-            let line = lines[line]
-            let ranges = line.folded.ranges
-            let start = word > 0 && word <= ranges.count ? ranges[word - 1].upperBound : line.text.startIndex
-            let end = word < ranges.count ? ranges[word].lowerBound : line.text.endIndex
-            return start < end ? String(line.text.unicodeScalars[start..<end]) : ""
+            String(lines[line].folded.gap(before: word, in: lines[line].text))
         }
 
         func isSentenceEnd(line: Int, before word: Int) -> Bool {

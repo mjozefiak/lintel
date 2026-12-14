@@ -4,14 +4,10 @@ extension ActionDateResolver {
     /// The folded words of a text, and the words a clause ends after.
     static func clauseWords(_ text: String) -> (words: [String], breaks: Set<Int>) {
         let folded = ActionText.folded(text)
-        let scalars = text.unicodeScalars
         let breaks = folded.ranges.indices.dropLast().filter { index in
-            // One scalar can be two words ("½"), so the second may begin before the first ends.
-            let (end, start) = (folded.ranges[index].upperBound, folded.ranges[index + 1].lowerBound)
-            return end < start
-                && scalars[end..<start].contains {
-                    $0 == "\n" || !$0.properties.isWhitespace && !"'’-".unicodeScalars.contains($0)
-                }
+            folded.gap(before: index + 1, in: text).contains {
+                $0 == "\n" || !$0.properties.isWhitespace && !"'’-".unicodeScalars.contains($0)
+            }
         }
         return (folded.tokens, Set(breaks))
     }

@@ -16,6 +16,15 @@ enum ActionText {
     struct Folded: Sendable {
         var tokens: [String] = []
         var ranges: [Range<String.Index>] = []
+
+        /// What stands in `text` before the word at `index`, back to the word before it or to the start; up to the end
+        /// for the `index` after the last word. One scalar can be two words ("½", "℅"), whose places then overlap:
+        /// nothing stands between them. Every gap is read here, so that no range between two words is reversed.
+        func gap(before index: Int, in text: String) -> Substring.UnicodeScalarView {
+            let start = index > 0 && index <= ranges.count ? ranges[index - 1].upperBound : text.startIndex
+            let end = index < ranges.count ? ranges[index].lowerBound : text.endIndex
+            return text.unicodeScalars[min(start, end)..<end]
+        }
     }
 
     /// Lower case without diacritics; punctuation becomes a space (`.` and `:` survive between digits).
@@ -424,8 +433,7 @@ enum ActionText {
             words = folded.tokens.map { ignored.contains($0) ? "_" : $0 }
             gaps = folded.ranges.indices.map { index in
                 guard index > 0 else { return .none }
-                let between = text.unicodeScalars[
-                    folded.ranges[index - 1].upperBound..<folded.ranges[index].lowerBound]
+                let between = folded.gap(before: index, in: text)
                 let signs = between.filter { !$0.properties.isWhitespace }
                 if between.contains("\n") { return .stop }
                 // A hyphen joins ("twenty-five"); a dash between spaces does not.
