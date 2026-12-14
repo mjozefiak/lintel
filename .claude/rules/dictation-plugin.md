@@ -10,11 +10,11 @@ Read first: `Sources/DictationPlugin/`, `Tests/DictationPluginTests/`, `.ai/spec
 
 ## Basics
 
-The audio, engine, model-download and llama.cpp types named below (`MicrophoneCapture`, `ParakeetEngine`, `SileroVAD`, `ModelCatalog`/`ModelManager`, `LlamaRuntime`, `KeepWarmRuntime`, ...) live in `Sources/LintelSpeech/` since the shared-speech extraction (ADR 0006); the plugin keeps the policy around them. Enabled by default since 2026-11-24.
+The audio, engine, model-download and llama.cpp types named below and in `dictation-cleanup.md` (`MicrophoneCapture`, `ParakeetEngine`, `SileroVAD`, `ModelCatalog`/`ModelManager`, `LlamaRuntime`, `KeepWarmRuntime`, ...) live in `Sources/LintelSpeech/` since the shared-speech extraction (ADR 0006); the plugin keeps the policy around them. Enabled by default since 2026-11-24.
 
 ## HUD pill (minimal HUD spec `2026-11-25-minimal-hud`, Phase 2)
 
-the dictation HUD is a `LintelPill` in a fixed transparent 580 × 56 pt non-activating panel (`PillHoverHost`: the pill's pixels take the pointer, the rest passes clicks through); `HUDState.pill(elapsed:microphoneLineVisible:)` maps every state (`nil` for a partial cleanup, OD-4), `HUDModel` owns the hover (`PillHoverModel`), the 3 s replaced-microphone line (OD-11, `InputFallback.pillLine` in `LintelSpeech`) and the buttons (`HUDPillAction`), `HUDPlacement` puts the pill's bottom edge 48 pt above the visible frame; the gallery scene is `dictation.hud-pills` (`DictationPlugin+HUDGallery.swift`, DEBUG), the QA keys `plugins.dictation.qaHUDHover` / `qaHUDReduceMotion` are in `docs/qa.md`.
+The dictation HUD is a `LintelPill` in a fixed transparent 580 × 56 pt non-activating panel (`PillHoverHost`: the pill's pixels take the pointer, the rest passes clicks through); `HUDState.pill(elapsed:microphoneLineVisible:)` maps every state (`nil` for a partial cleanup, OD-4), `HUDModel` owns the hover (`PillHoverModel`), the 3 s replaced-microphone line (OD-11, `InputFallback.pillLine` in `LintelSpeech`) and the buttons (`HUDPillAction`), `HUDPlacement` puts the pill's bottom edge 48 pt above the visible frame; the gallery scene is `dictation.hud-pills` (`DictationPlugin+HUDGallery.swift`, DEBUG), the QA keys `plugins.dictation.qaHUDHover` / `qaHUDReduceMotion` are in `docs/qa.md`.
 
 ## Recording, models and paste
 

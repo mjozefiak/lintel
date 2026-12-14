@@ -14,7 +14,7 @@ Registered, off by default. Workspaces are emulated by parking windows in a scre
 
 ## Focus (window management v2, Phase 0)
 
-a command that acts on the focused window (`moveToWorkspace.*`, `move.*`, `toggleFloating`, the other layout commands) first reads `WindowClient.focusedWindow()` in `WindowsRuntime` (250 ms limit) and submits `.focusObserved` plus the command to the engine as one batch; the reducer keeps a most-recently-used list and a `pendingFocus` (the engine's own latest focus request wins over an observation of a hidden window for 1 s), `switchTo` hands the focus to the shown workspace's most recently used window, and a move is refused with the "No focused window" HUD when no visible managed window has the focus; `focusMismatches` and `focusReadTimeouts` are counters in Copy diagnostics.
+A command that acts on the focused window (`moveToWorkspace.*`, `move.*`, `toggleFloating`, the other layout commands) first reads `WindowClient.focusedWindow()` in `WindowsRuntime` (250 ms limit) and submits `.focusObserved` plus the command to the engine as one batch; the reducer keeps a most-recently-used list and a `pendingFocus` (the engine's own latest focus request wins over an observation of a hidden window for 1 s), `switchTo` hands the focus to the shown workspace's most recently used window, and a move is refused with the "No focused window" HUD when no visible managed window has the focus; `focusMismatches` and `focusReadTimeouts` are counters in Copy diagnostics.
 
 ## Shortcuts and QA
 

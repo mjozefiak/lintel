@@ -1,6 +1,6 @@
 ---
 paths:
-  - "Sources/DictationPlugin/*Formatter*.swift"
+  - "Sources/DictationPlugin/*Formatt*.swift"
   - "Sources/DictationPlugin/Cleanup*.swift"
   - "Sources/DictationPlugin/LightCleaner.swift"
   - "Sources/DictationPlugin/Segmenter.swift"
@@ -11,6 +11,7 @@ paths:
   - "Sources/LintelSpeech/Loopback/**"
   - "Sources/DictationPlugin/Tidy*.swift"
   - "Sources/DictationPlugin/DictationSettings.swift"
+  - "Sources/DictationPlugin/DictationPlugin.swift"
   - "Sources/DictationPlugin/DictationSession.swift"
   - "Tests/DictationPluginTests/*Cleanup*.swift"
   - "Tests/DictationPluginTests/*Formatt*.swift"
@@ -35,7 +36,11 @@ Standard plus the layout of a message (a spoken greeting and sign-off on their o
 
 ## Term check (spec Phase 3, built, off)
 
-`TermCheck` (`TermCheck.swift`) and `FormatterGuard.Reason.lostTerm`: at Standard and Full a vocabulary term or spoken variant the transcript holds (`check(…vocabulary:)`, passed by `LocalLLMFormatter` / `BuiltInFormatter` from the plugin's `protectedWords`) and a capitalised word that does not start a sentence must come back (case and diacritics folded, a name may be inflected by its stem, a chunk with a self-correction signal is exempt). `FormatterGuard.checksTerms` is `false`: measured 2026-11-27 (Standard v2 and Full v1, built-in Qwen3 4B) it adds one chunk of fallback on the owner's corpus (2.4 points of 42, over the 2-point limit) and one on FLEURS EN (1.7 of 60), and keeps no term the baseline did not, so nothing changes for users; the owner decides, turning it on is that constant. `scripts/dictation-eval/check_terms.py` counts the corpus terms and `LINTEL_DICTATION_EVAL_VOCAB` gives the eval a vocabulary. `recordHistory` writes Light as `format_mode = clean` with `formatter_model = nil`. The pane's "Tidy up my text" popup is `TidyUpRow` (`FormattingSettingsModel.choice`: Off/Light/Standard/Full, Full only while offered (`choices`), writes both keys; the model, server and "Try it" rows show for Standard and Full, and Full on the smallest catalog model adds "Works best with the Recommended assistant.", `showsSmallModelHint`) and its gallery scene is `dictation.tidy-up` (`DictationPlugin+Gallery.swift`, DEBUG).
+`TermCheck` (`TermCheck.swift`) and `FormatterGuard.Reason.lostTerm`: at Standard and Full a vocabulary term or spoken variant the transcript holds (`check(…vocabulary:)`, passed by `LocalLLMFormatter` / `BuiltInFormatter` from the plugin's `protectedWords`) and a capitalised word that does not start a sentence must come back (case and diacritics folded, a name may be inflected by its stem, a chunk with a self-correction signal is exempt). `FormatterGuard.checksTerms` is `false`: measured 2026-11-27 (Standard v2 and Full v1, built-in Qwen3 4B) it adds one chunk of fallback on the owner's corpus (2.4 points of 42, over the 2-point limit) and one on FLEURS EN (1.7 of 60), and keeps no term the baseline did not, so nothing changes for users; the owner decides, turning it on is that constant. `scripts/dictation-eval/check_terms.py` counts the corpus terms and `LINTEL_DICTATION_EVAL_VOCAB` gives the eval a vocabulary.
+
+## History and the "Tidy up my text" row
+
+`recordHistory` writes Light as `format_mode = clean` with `formatter_model = nil`. The pane's "Tidy up my text" popup is `TidyUpRow` (`FormattingSettingsModel.choice`: Off/Light/Standard/Full, Full only while offered (`choices`), writes both keys; the model, server and "Try it" rows show for Standard and Full, and Full on the smallest catalog model adds "Works best with the Recommended assistant.", `showsSmallModelHint`) and its gallery scene is `dictation.tidy-up` (`DictationPlugin+Gallery.swift`, DEBUG).
 
 ## Eval scripts
 

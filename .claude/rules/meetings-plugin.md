@@ -10,7 +10,7 @@ Read first: `Sources/MeetingsPlugin/`, `Tests/MeetingsPluginTests/`, `.ai/specs/
 
 ## Layout
 
-both targets are split by domain into `Recording/`, `Capture/`, `Spool/`, `Diarization/`, `Names/` (speaker names, spec `2026-11-25-meeting-speaker-names`), `Storage/`, `Notes/`, `Suggestions/`, `Export/` and `UI/` (tests also `Support/`); the plugin facade (`MeetingsPlugin*.swift`, `MeetingsRuntime`, `MeetingsSettings`) stays at the root. File names are unique across folders; source-scanning tests find files through `TestPaths`.
+Both targets are split by domain into `Recording/`, `Capture/`, `Spool/`, `Diarization/`, `Names/` (speaker names, spec `2026-11-25-meeting-speaker-names`), `Storage/`, `Notes/`, `Suggestions/`, `Export/` and `UI/` (tests also `Support/`); the plugin facade (`MeetingsPlugin*.swift`, `MeetingsRuntime`, `MeetingsSettings`) stays at the root. File names are unique across folders; source-scanning tests find files through `TestPaths`.
 
 ## Registration, manifest and store
 
