@@ -273,8 +273,8 @@ final class AppCoordinator {
         startQACommandRoute()
         #endif
         observeActivationForRecovery()
-        await observeActivationForConnections()
         hotkeys.start(onMainShortcut: { [weak self] in self?.panelModel.toggle() }, active: !host.activeSources.isEmpty)
+        observeActivationForConnections()
         syncCommands()
         statusItem?.rebuildMenu()
         logger.info("Started with \(host.entries.count, privacy: .public) plugins")
@@ -311,14 +311,15 @@ final class AppCoordinator {
     }
 
     /// Runs `ConnectorHub.refreshConnections()` on every app activation, and once now: the reading the later ones are
-    /// compared with.
-    func observeActivationForConnections() async {
+    /// compared with. Synchronous, so the launch never waits for a status; the first read's task is for tests.
+    @discardableResult
+    func observeActivationForConnections() -> Task<Void, Never>? {
         connectionObserver?.stop()
-        guard let hub = environment.connectors as? ConnectorHub else { return }
+        guard let hub = environment.connectors as? ConnectorHub else { return nil }
         connectionObserver = AppActivationObserver(center: activationCenter) {
             Task { await hub.refreshConnections() }
         }
-        await hub.refreshConnections()
+        return Task { await hub.refreshConnections() }
     }
 
     /// Sends the Dock, Command-comma, "Settings…", the Settings panes, `openModels` and `openNote` to the main

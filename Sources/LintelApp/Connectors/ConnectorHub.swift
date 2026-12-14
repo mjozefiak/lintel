@@ -86,11 +86,14 @@ nonisolated struct ConnectorHub: ActionConnectors {
         for connector in registry.connectors { _ = await currentStatus(of: connector) }
     }
 
-    /// Every look at a connection goes through here, so a change the hub sees is announced, whoever asked.
+    /// Every look at a connection goes through here, so a change the hub sees is announced, whoever asked. Reads
+    /// overlap and none waits for another, so a slow one holds nothing up; its answer is dropped when it is late.
     private func currentStatus(of connector: any Connector) async -> ConnectionStatus {
-        let status = await connector.status()
-        if lastStatuses.changed(to: status, for: type(of: connector).descriptor.id) { connectionChanges.notify() }
-        return status
+        let read = lastStatuses.begin()
+        let answer = await connector.status()
+        let kept = lastStatuses.keep(answer, from: read, of: type(of: connector).descriptor.id)
+        if kept.changed { connectionChanges.notify() }
+        return kept.status
     }
 
     /// Every app's email and event can be opened as a draft: the mail app gets it, not the app of the card. It gets an
@@ -136,13 +139,33 @@ nonisolated struct ConnectorHub: ActionConnectors {
 
 /// Shared by the copies of the hub.
 private nonisolated final class LastStatuses: Sendable {
-    private let statuses = Mutex<[ConnectorID: ConnectionStatus]>([:])
+    private struct State {
+        /// The reads started so far; each one's number is its place among them.
+        var reads = 0
+        var kept: [ConnectorID: (read: Int, status: ConnectionStatus)] = [:]
+    }
 
-    /// `true` when the status differs from the one seen before; the first look at an app is not a change.
-    func changed(to status: ConnectionStatus, for connector: ConnectorID) -> Bool {
-        statuses.withLock {
-            let before = $0.updateValue(status, forKey: connector)
-            return before != nil && before != status
+    private let state = Mutex(State())
+
+    /// The number of a read that starts now.
+    func begin() -> Int {
+        state.withLock {
+            $0.reads += 1
+            return $0.reads
+        }
+    }
+
+    /// Keeps the answer of a read, unless one that started later has answered already: then that newer status is given
+    /// back instead. `changed` is `true` when the kept status differs from the one before; the first answer about an app
+    /// is not a change.
+    func keep(
+        _ status: ConnectionStatus, from read: Int, of connector: ConnectorID
+    ) -> (status: ConnectionStatus, changed: Bool) {
+        state.withLock {
+            let before = $0.kept[connector]
+            if let before, before.read > read { return (before.status, false) }
+            $0.kept[connector] = (read, status)
+            return (status, before != nil && before?.status != status)
         }
     }
 }

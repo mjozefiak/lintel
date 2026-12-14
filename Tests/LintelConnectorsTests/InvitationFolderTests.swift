@@ -74,15 +74,32 @@ import Testing
         await pollUntil("the recent folder is gone") { !exists(recent) }
     }
 
-    /// Every folder here is long overdue, and an overdue folder of Lintel's is removed before `resumeDeletions` returns.
+    /// Browsing the temporary folder in Finder leaves a `.DS_Store`; it must not keep the invitation for good.
+    @Test func afterARestartTheInvitationGoesWhateverLiesBesideIt() async throws {
+        let now = Date()
+        let file = InvitationFolder.fileName
+        let overdue = try earlier(files: [file, ".DS_Store"], age: 7200, now: now)
+        let recent = try earlier(files: [file, "report.pdf"], age: 600, now: now)
+        await InvitationFolder(root: folder.url, clock: clock, now: { now }).resumeDeletions()
+        #expect(!exists(overdue.appending(path: file)))
+        #expect(exists(overdue.appending(path: ".DS_Store")))
+        await clock.waitForSleepers(1)
+        #expect(exists(recent.appending(path: file)))
+        clock.advance(by: .seconds(3000))
+        await pollUntil("the recent invitation is gone") { !exists(recent.appending(path: file)) }
+        #expect(exists(recent.appending(path: "report.pdf")))
+    }
+
+    /// Every folder here is long overdue, and an overdue invitation of Lintel's is removed before `resumeDeletions`
+    /// returns.
     @Test func whatLintelDidNotMakeSurvivesTheCleanup() async throws {
         let now = Date()
         let file = InvitationFolder.fileName
         let own = try earlier(age: 7200, now: now)
         var foreign = [
             try earlier(files: ["report.pdf"], age: 7200, now: now),
-            try earlier(files: [file, "report.pdf"], age: 7200, now: now),
-            try earlier(files: [file, ".hidden"], age: 7200, now: now),
+            // Lintel writes the name in small letters.
+            try earlier(files: ["Invite.ics"], age: 7200, now: now),
             try earlier(files: [], age: 7200, now: now),
             try earlier("notes", age: 7200, now: now),
             try earlier("old", files: ["report.pdf"], age: 7200, now: now),

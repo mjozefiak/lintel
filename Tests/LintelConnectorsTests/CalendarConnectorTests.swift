@@ -57,6 +57,17 @@ import Testing
         #expect(await calendar.question.waiting == 0)
     }
 
+    @Test func anAnswerIsNotRememberedPastItsQuestion() async throws {
+        let store = FakeCalendarStore(.notAsked, answer: false)
+        let calendar = connector(store)
+        let refused = await failure(of: eventDraft(), in: calendar)
+        #expect(refused == .forbidden)
+        store.set(.allowed)  // The user allows it in System Settings.
+        #expect(await failure(of: eventDraft(), in: calendar) == nil)
+        #expect(store.added.count == 1)
+        #expect(store.requests == 1)
+    }
+
     @Test func aBuildWithoutTheUsageTextNeverAsks() async {
         let store = FakeCalendarStore(.unavailable)
         let calendar = connector(store)

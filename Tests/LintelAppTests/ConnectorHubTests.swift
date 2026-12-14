@@ -303,7 +303,7 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             launchAtLogin: NoLaunchAtLogin())
         let center = NotificationCenter()
         coordinator.activationCenter = center
-        await coordinator.observeActivationForConnections()
+        await coordinator.observeActivationForConnections()?.value
         let changes = hub.changes()
         calendar.state.withLock { $0.status = .notConnected }
 
@@ -317,6 +317,94 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         defer { reader.cancel() }
         center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         await announced.wait("the activation announces the change")
+    }
+
+    /// Status reads that answer, each in turn, when the test lets them.
+    nonisolated final class Reads: Sendable {
+        private let script: Mutex<[(answer: ConnectionStatus, release: Latch)]>
+        let started = CountLatch()
+
+        init(_ script: [(answer: ConnectionStatus, release: Latch)]) { self.script = Mutex(script) }
+
+        func next() async -> ConnectionStatus {
+            let read = script.withLock { $0.isEmpty ? nil : $0.removeFirst() }
+            started.increment()
+            guard let read else { return .needsUpdate }
+            await read.release.wait("the read to be answered")
+            return read.answer
+        }
+    }
+
+    /// The calendar, with a status that `Reads` answers.
+    nonisolated struct Slow: Connector {
+        static var descriptor: ConnectorDescriptor { CalendarOnThisMacConnector.descriptor }
+        let reads: Reads
+
+        init(reads: Reads) { self.reads = reads }
+        init(environment: ConnectorEnvironment) { reads = Reads([]) }
+        func status() async -> ConnectionStatus { await reads.next() }
+        func connect() async throws(ConnectorError) -> ConnectionStatus { await status() }
+        func disconnect() async {}
+        func targets() async throws(ConnectorError) -> [ConnectorTarget] { [] }
+        func fieldSpecs(for target: ConnectorTarget) -> [ActionFieldSpec] { [] }
+        func choices(_ request: ActionChoiceRequest) async throws(ConnectorError) -> [ActionChoice] { [] }
+        func execute(
+            _ draft: ActionDraft, context: ActionExecutionContext
+        ) async throws(ConnectorError) -> ConnectorReceipt {
+            throw .unsupported
+        }
+    }
+
+    private static func open() -> Latch {
+        let latch = Latch()
+        latch.open()
+        return latch
+    }
+
+    /// The second read starts first and answers last: what it saw is older than what the third one saw.
+    @Test func aReadThatAnswersLateNeitherRestoresAnOldStatusNorAnnouncesOne() async {
+        let late = Latch()
+        let reads = Reads([
+            (.connected(nil), Self.open()), (.connected(nil), late), (.notConnected, Self.open()),
+            (.notConnected, Self.open()),
+        ])
+        let hub = ConnectorHub(registry: ConnectorRegistry([Slow(reads: reads)]))
+        await hub.refreshConnections()
+        let older = Task { await hub.status(of: Self.calendarID).state }
+        await reads.started.wait(atLeast: 2)
+
+        var changes = hub.changes()
+        await hub.refreshConnections()
+        #expect(await isAnnounced(changes), "a slow read holds no other one up")
+
+        changes = hub.changes()
+        late.open()
+        #expect(await older.value == .notConnected, "the caller gets the newer status")
+        #expect(await isAnnounced(changes) == false, "the old status is not back")
+
+        changes = hub.changes()
+        await hub.refreshConnections()
+        #expect(await isAnnounced(changes) == false, "and the revocation is not announced twice")
+    }
+
+    /// The launch registers its shortcuts and goes on while a status is still being read.
+    @MainActor
+    @Test func observingTheConnectionsWaitsForNoRead() async throws {
+        let env = try TestEnvironment()
+        defer { env.tearDown() }
+        let answered = Latch()
+        let reads = Reads([(.connected(nil), answered)])
+        var environment = env.environment
+        environment.connectors = ConnectorHub(registry: ConnectorRegistry([Slow(reads: reads)]))
+        let coordinator = AppCoordinator(
+            environment: environment, pluginTypes: [], registrar: InMemoryHotkeyRegistrar(), occupiedShortcuts: { [] },
+            launchAtLogin: NoLaunchAtLogin())
+        coordinator.activationCenter = NotificationCenter()
+        let first = coordinator.observeActivationForConnections()
+        #expect(!answered.isOpen)
+        answered.open()
+        await first?.value
+        #expect(reads.started.count == 1)
     }
 
     // MARK: A draft that disagrees with itself

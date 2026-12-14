@@ -53,6 +53,9 @@ final class FakeCalendarStore: CalendarEventStore {
     var requests: Int { state.withLock { $0.requests } }
     var added: [CalendarEvent] { state.withLock { $0.added } }
 
+    /// What macOS says from now on, without a question.
+    func set(_ access: CalendarAccess) { state.withLock { $0.access = access } }
+
     func access() async -> CalendarAccess { state.withLock { $0.access } }
 
     func requestAccess() async -> Bool {

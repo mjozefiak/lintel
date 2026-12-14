@@ -45,8 +45,8 @@ public actor InvitationFolder {
         Self.remove(file.deletingLastPathComponent())
     }
 
-    /// Takes over the files of an earlier run: Lintel may have quit before their hour was over. Only a folder that
-    /// looks as `write` leaves it is taken. Anything else, or what cannot be read, stays where it is.
+    /// Takes over the files of an earlier run: Lintel may have quit before their hour was over. Only the file `write`
+    /// names, in a folder named as it names one, is taken. Whatever else is there, or cannot be read, stays.
     public func resumeDeletions() {
         // A link in the place of the root would lead into a folder that is not Lintel's.
         guard Self.type(of: root) == .typeDirectory,
@@ -61,10 +61,11 @@ public actor InvitationFolder {
         }
     }
 
-    /// A real folder with a UUID as `write` spells it, holding one real file of the name `write` gives it.
+    /// A real folder with a UUID as `write` spells it, holding a real file of the name `write` gives it. The name is
+    /// looked for in the listing, because a lookup by path also finds another spelling on a case-insensitive disk.
     private static func isInvitation(_ folder: URL, named name: String) -> Bool {
         UUID(uuidString: name)?.uuidString == name && type(of: folder) == .typeDirectory
-            && (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) == [fileName]
+            && (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.contains(fileName) == true
             && type(of: folder.appending(path: fileName)) == .typeRegular
     }
 
