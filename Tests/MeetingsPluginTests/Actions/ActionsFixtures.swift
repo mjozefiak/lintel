@@ -70,7 +70,7 @@ enum ActionsFixtures {
            "title": "", "text": "Oferta idzie do piątku.", "to": ["#sales"],
            "date_phrase": null, "time_phrase": null, "people_phrase": null, "condition": null, "task": null}
         ], "withdrawals": [
-          {"quote": "A jednak nie wyślę ankiety", "type": "mail", "title": "Ankieta"},
+          {"quote": "A jednak nie wyślę ankiety", "type": "mail", "title": "Ankieta", "to": ["Ola"]},
           {"quote": "Skreślam ten ticket", "type": "task", "title": "Logo"}
         ]}
         ```

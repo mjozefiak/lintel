@@ -3,9 +3,9 @@ import LintelKit
 
 /// The fields of a detected card, and the guarded action as the record the store takes. Pure.
 ///
-/// The ids are Lintel's own names for the fields of its native kinds. No connector exists yet: the ones of Phase 2 have
-/// to offer their native fields (`ActionConnectors.fieldSpecs`) under these ids, or a detected value has no place on
-/// their card.
+/// The ids are Lintel's own names for the fields of its native kinds. A connector offers its native fields
+/// (`ActionConnectors.fieldSpecs`) under the same ids, or a detected value has no place on its card. `assignee` and `due`
+/// wait for the first tracker.
 enum ActionCardContent {
     static let to = ActionFieldID(rawValue: "to")
     static let subject = ActionFieldID(rawValue: "subject")
@@ -39,7 +39,8 @@ enum ActionCardContent {
                 text(title, proposal.title), moment, people(guests, proposal.participants),
                 longText(description, proposal.description),
             ]
-            isComplete = moment.type != .date && moment.value != .empty
+            // A calendar takes a start with an end and nothing less, so a day or a start alone asks for the rest.
+            isComplete = moment.type == .timeRange && moment.value != .empty
         case .task:
             fields = [
                 text(title, proposal.title), people(assignee, proposal.assignee.map { [$0] } ?? []),
@@ -63,8 +64,10 @@ enum ActionCardContent {
     private static func flags(of action: ActionGuard.Guarded) -> ActionFlags {
         ActionFlags(
             otherSpeakerAddress: action.speaker.role == .other && action.hadContact,
-            // The words for the day are known and the day is not: they have more than one reading, or none.
-            ambiguousDate: action.proposal.date == nil && action.proposal.datePhrase != nil,
+            // The words for the day are known and the day is not: they have more than one reading, or none. Only for a
+            // card that has a day to fill in.
+            ambiguousDate: [.event, .task].contains(action.proposal.kind) && action.proposal.date == nil
+                && action.proposal.datePhrase != nil,
             conditional: action.isConditional)
     }
 

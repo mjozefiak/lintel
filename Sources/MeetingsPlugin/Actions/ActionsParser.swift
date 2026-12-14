@@ -71,7 +71,8 @@ enum ActionsParser {
         var condition: String?
         /// The 1-based number of the notes' task the action belongs to.
         var task: Int?
-        /// `date` (a day or its phrase) and `time` (an hour or its phrase) that were given as something else than text.
+        /// What was given in a shape nobody reads: a day or an hour (or its phrase) that is no text, people that are no
+        /// names, a length that is no whole number of minutes.
         var unreadable: Set<ActionGuard.Field> = []
     }
 
@@ -80,6 +81,8 @@ enum ActionsParser {
         var kind: ActionKind
         var title: String
         var quote: String
+        /// Whose promise it was, when the words name somebody: the recipients, the guests or the person of a task.
+        var to: [String] = []
     }
 
     struct Parsed: Equatable, Sendable {
@@ -148,7 +151,10 @@ enum ActionsParser {
             let quote = nonEmpty(object["quote"], limit: limits.maxQuoteLength),
             let title = nonEmpty(object["title"], limit: limits.maxTitleLength)
         else { return nil }
-        return Withdrawal(kind: kind, title: title, quote: quote)
+        let people = people(object["to"], limits: limits)
+        // It is for somebody and nobody can read for whom, so it must not take back what another person gets.
+        guard !people.isUnreadable else { return nil }
+        return Withdrawal(kind: kind, title: title, quote: quote, to: people.names)
     }
 
     // MARK: One action
@@ -178,21 +184,29 @@ enum ActionsParser {
             text: body(object["text"], limit: limits.maxTextLength), to: [], participants: [],
             assignee: nil, date: nil, due: nil, time: nil, durationMinutes: nil, datePhrase: nil,
             timePhrase: nil, peoplePhrase: nil, condition: nil, task: nil)
+        func names(_ key: String, _ field: ActionGuard.Field) -> [String] {
+            let people = people(object[key], limits: limits)
+            if people.isUnreadable { proposal.unreadable.insert(field) }
+            return people.names
+        }
         switch kind {
         case .mail:
-            proposal.to = names(object["to"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
+            proposal.to = names("to", .to)
             proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .event:
-            proposal.participants = names(
-                object["participants"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
+            proposal.participants = names("participants", .participants)
             proposal.date = day(object["date"], limit: limits.maxPhraseLength)
             proposal.time = nonEmpty(object["time"], limit: limits.maxPhraseLength)
             proposal.durationMinutes = number(object["duration_min"], in: 1...limits.maxDurationMinutes)
+            if proposal.durationMinutes == nil, isGiven(object["duration_min"]) {
+                proposal.unreadable.insert(.duration)
+            }
         case .task:
             proposal.assignee = nonEmpty(object["assignee"], limit: limits.maxNameLength)
+            if isUnreadable(object["assignee"]) { proposal.unreadable.insert(.assignee) }
             proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .message:
-            proposal.to = names(object["to"], limit: limits.maxNames, nameLimit: limits.maxNameLength)
+            proposal.to = names("to", .to)
         default:
             return nil
         }
@@ -216,6 +230,9 @@ enum ActionsParser {
         case .string, .other, nil: false
         }
     }
+
+    /// Something was given, in whatever shape.
+    private static func isGiven(_ value: ActionsValue?) -> Bool { string(value) != nil || isUnreadable(value) }
 
     /// A JSON value as a trimmed string. Anything but a JSON string (a number, an object, null) is not a string and
     /// gives `nil`.
@@ -278,10 +295,14 @@ enum ActionsParser {
         return String(match.1)
     }
 
-    /// The entries of a list of names: non-strings and empty entries are left out, and the first `limit` remain.
-    private static func names(_ value: ActionsValue?, limit: Int, nameLimit: Int) -> [String] {
-        guard case .array(let values)? = value else { return [] }
-        return values.compactMap { nonEmpty($0, limit: nameLimit) }.prefix(limit).map { $0 }
+    /// A list of names, or one name as a list of one. Empty entries are left out, and the first `maxNames` remain.
+    /// `isUnreadable`: the value, or an entry of it, is something else than text, so somebody may be missing.
+    private static func people(_ value: ActionsValue?, limits: Limits) -> (names: [String], isUnreadable: Bool) {
+        guard case .array(let values)? = value else {
+            return (nonEmpty(value, limit: limits.maxNameLength).map { [$0] } ?? [], isUnreadable(value))
+        }
+        let names = values.compactMap { nonEmpty($0, limit: limits.maxNameLength) }.prefix(limits.maxNames)
+        return (Array(names), values.contains(where: isUnreadable))
     }
 
     /// A whole number in `range`; a boolean, a fraction or a value out of range is not one.

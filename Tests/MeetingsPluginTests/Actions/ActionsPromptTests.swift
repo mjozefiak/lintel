@@ -17,6 +17,12 @@ import Testing
             #expect(text.contains("- \"promised_by\": the label of the person who committed to it"))
             #expect(text.contains("{\"actions\": [...], \"withdrawals\": [...]}, the actions first"))
             #expect(!text.contains("{\"actions\": []}"))
+            for list in [
+                "- \"to\": (mail, message) a JSON list", "- \"participants\": (event) a JSON list",
+                "- \"to\": a JSON list",
+            ] {
+                #expect(text.contains(list), "\(list)")
+            }
             let example = try #require(text.components(separatedBy: "</transcript>\n").last)
             let parsed = try ActionsParser.parse(example, targets: ActionsFixtures.targets)
             #expect(parsed.proposals.map(\.promisedBy) == ["Lea", "Lea", "Lea"])

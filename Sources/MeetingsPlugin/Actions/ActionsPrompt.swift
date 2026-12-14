@@ -341,18 +341,19 @@ enum ActionsPrompt {
             - "text": the e-mail body, event description, task notes or chat message, one to three sentences with the \
             details said in the meeting, in the language of the meeting; numbers exactly as said, written with digits. \
             "" when nothing more was said.
-            - "to": (mail, message) the recipients, or the channel or person, as named in the meeting. Names only: \
-            never an e-mail address, even when one was said.
-            - "participants": (event) the people to invite other than the user, as named in the meeting; [] if none \
-            named.
-            - "assignee": (task) the person the task is for, only if said; else null.
+            - "to": (mail, message) a JSON list with the name of each recipient, or of the channel or person, as named in \
+            the meeting; [] if none named. Names only: never an e-mail address, even when one was said.
+            - "participants": (event) a JSON list with the name of each person to invite other than the user, as named in \
+            the meeting; [] if none named.
+            - "assignee": (task) the name of the one person the task is for, as a string, only if said; else null.
             - "date": (event) the day of the event, YYYY-MM-DD. "due": (mail, task) the deadline, YYYY-MM-DD. Take the \
             day from the calendar above the transcript. null when the meeting gave no day. Never guess a day.
             - "date_phrase": the exact words of the transcript that give that day (for example "w przyszły wtorek"), \
             else null.
             - "time": (event) HH:MM in 24-hour time if an hour was said, else null.
             - "time_phrase": the exact words of the transcript that give that hour, else null.
-            - "duration_min": (event) the length in minutes if said, else null.
+            - "duration_min": (event) the length in minutes as a number, only when the line of the quote or the line that \
+            gives the hour says how long the event is; else null. Never a usual length.
             - "people_phrase": the exact words of the transcript that name the people in "to", "participants" or \
             "assignee", else null.
             - "condition": the open condition in the speaker's words, else null.
@@ -372,11 +373,15 @@ enum ActionsPrompt {
             - Before answering, go through the user's lines one by one and check every promise against these rules.
 
             After the actions, list in "withdrawals" every promise that the person who made it took back later in the \
-            meeting ("I won't send it after all", "jednak nie wyślę", "skreślam to u siebie"), also one you left out of \
-            the actions. When you are not sure whether the words take the promise back, list both the action and the \
-            withdrawal: Lintel checks them. A new day, hour or person is a change and not a withdrawal. Fields of each \
-            withdrawal:
-            - "quote": the part of ONE transcript line that takes the promise back, copied character for character.
+            meeting ("I won't send the report after all", "jednak nie wyślę oferty", "skreślam tę ankietę u siebie"), also \
+            one you left out of the actions. When you are not sure whether the words take the promise back, list both the \
+            action and the withdrawal: Lintel checks them. A new day, hour or person is a change and not a withdrawal. \
+            When the same person promised it again after that, list the action too and quote the last promise. Fields of \
+            each withdrawal:
+            - "quote": the part of ONE transcript line that takes the promise back, copied character for character, with \
+            the words that name what is taken back and for whom, when the line has them.
+            - "to": a JSON list with the names of the people whose mail, message, event or task is taken back, only when \
+            the quote names them; [] when it names nobody. Not somebody who will do it instead ("Ola will send it").
             - "type": the type of the action it takes back.
             - "title": the title of that action, written exactly as in "actions" when it is listed there.
 
@@ -418,7 +423,7 @@ enum ActionsPrompt {
             "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", \
             "promised_by": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, \
             "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}], \
-            "withdrawals": [{"quote": "Then forget the survey", "type": "mail", "title": "Survey"}]}
+            "withdrawals": [{"quote": "Then forget the survey", "to": [], "type": "mail", "title": "Survey"}]}
             """
     }
 }

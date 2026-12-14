@@ -181,7 +181,7 @@ import Testing
         let outcome = try pipeline.detect([Fixture.answer(actions, withdrawals: [real])])
         #expect(outcome.actions.map(\.content.title) == ["Oferta"])
         #expect(outcome.counts.withdrawals == 1 && outcome.counts.refusedWithdrawals == 0)
-        #expect(outcome.counts.merged == 1)
+        #expect(outcome.counts.takenBack == 1 && outcome.counts.merged == 0)
 
         // The guard decides: words that take nothing back, that were never said, or that somebody else said.
         for quote in ["Ofertę wyślę Oli jutro", "Nie wyślę tej oferty", "Może dział obsługi"] {

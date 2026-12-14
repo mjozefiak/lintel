@@ -25,7 +25,8 @@ import LintelKit
 ///   model's date is never used: a phrase with two readings ("w przyszły wtorek") gives none. The model's time only
 ///   chooses between the readings of its phrase ("o trzeciej" is 3:00 or 15:00); any other time, or none, leaves the
 ///   field empty (owner's decision of 2026-12-13).
-/// - the length of an event is kept only when it was said as a length ("godzinę", "for 30 minutes", `ActionDuration`).
+/// - the length of an event is kept only when it was said as a length ("na godzinę", "for 30 minutes", `ActionDuration`)
+///   in the quote's line or in the line that gave the hour: an hour somebody waited for a courier is no length.
 /// - a condition is kept only in the words of the transcript. One the model put in its own words is not shown, but the
 ///   action stays and is marked conditional: the card shows the quote (owner's decision of 2026-12-13).
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
@@ -181,7 +182,7 @@ struct ActionGuard: Sendable {
         /// The quote's first word in that line, to order two promises of one line, and its number of words.
         var position = 0
         var length = 1
-        /// The store's id of the speaker, only when the speaker is certain (`self` or `other`).
+        /// The store's id of the voice that said it, when one voice did. Whether that is the user is `speaker.role`.
         var ownerID: String?
         /// Fields given and refused, or ambiguous: an earlier mention must not fill them again (`ActionMerger`).
         var refused: Set<Field> = []
@@ -203,18 +204,36 @@ struct ActionGuard: Sendable {
         let ownerID: String
         let utterance: Int
         let position: Int
+        /// Whose promise the model says it was. It only narrows what is taken back: somebody who is on no card takes
+        /// nothing with them.
+        let people: [ActionPerson]
         /// The folded words of the quote that takes it back.
         private let evidence: [String]
 
         fileprivate init(
-            kind: ActionKind, title: String, ownerID: String, utterance: Int, position: Int, evidence: [String]
+            kind: ActionKind, title: String, people: [ActionPerson], ownerID: String, utterance: Int, position: Int,
+            evidence: [String]
         ) {
             self.kind = kind
             self.title = title
+            self.people = people
             self.ownerID = ownerID
             self.utterance = utterance
             self.position = position
             self.evidence = evidence
+        }
+
+        /// The number of words of the quote.
+        var length: Int { evidence.count }
+
+        /// Those of `people` the words themselves name.
+        var namedPeople: [ActionPerson] { people.filter { names(oneOf: [$0]) } }
+
+        /// The promise is one of those this takes back: the same kind, voice and title, said before it.
+        func takesBack(_ action: Guarded) -> Bool {
+            kind == action.proposal.kind && ownerID == action.ownerID
+                && ActionText.fold(title) == ActionText.fold(action.proposal.title)
+                && (action.utterance, action.position + action.length) <= (utterance, position) && refers(to: action)
         }
 
         /// The words are about this promise: they name what its title names, or they deny its own verb and say nothing
@@ -316,14 +335,17 @@ struct ActionGuard: Sendable {
 
     // MARK: Checking
 
-    /// (kept actions, report, per-action findings in input order).
-    func check(_ proposals: [Proposal]) -> (kept: [Guarded], report: Report, findings: [[Finding]]) {
+    /// (kept actions, report, per-action findings in input order). `withdrawals`: those of the same meeting, so that a
+    /// promise made again after one in the same words is found there.
+    func check(
+        _ proposals: [Proposal], withdrawing withdrawals: [Withdrawal] = []
+    ) -> (kept: [Guarded], report: Report, findings: [[Finding]]) {
         var report = Report()
         var kept: [Guarded] = []
         var perAction: [[Finding]] = []
         for proposal in proposals {
             report.proposed += 1
-            let result = checkAction(proposal)
+            let result = checkAction(proposal, withdrawing: withdrawals)
             perAction.append(result.findings)
             for finding in result.findings { report.count(finding) }
             if let guarded = result.guarded {
@@ -335,8 +357,59 @@ struct ActionGuard: Sendable {
     }
 
     /// (guarded action or nil, findings). Findings name the rule, never the text.
-    func checkAction(_ proposal: Proposal) -> (guarded: Guarded?, findings: [Finding]) {
+    func checkAction(
+        _ proposal: Proposal, withdrawing withdrawals: [Withdrawal] = []
+    ) -> (guarded: Guarded?, findings: [Finding]) {
         guard let quote = matchQuote(proposal.quote) else { return (nil, [.droppedQuote]) }
+        let result = checkAction(proposal, quote: quote)
+        guard let guarded = result.guarded, let again = promisedAgain(guarded, quote: quote, after: withdrawals) else {
+            return result
+        }
+        return checkAction(proposal, quote: again)
+    }
+
+    /// The first place after the last withdrawal of this promise where the same voice says the same words again.
+    private func promisedAgain(
+        _ action: Guarded, quote: QuoteMatch, after withdrawals: [Withdrawal]
+    ) -> QuoteMatch? {
+        let ends = withdrawals.filter { $0.takesBack(action) }.map { ($0.utterance, $0.position + $0.length) }
+        guard let end = ends.max(by: <) else { return nil }
+        return quote.places.first { place in
+            (material.lines[place.line].utterance.id, place.position) >= end
+                && isPromise(at: place, count: quote.count)
+        }.map { place in
+            var match = quote
+            match.line = place.line
+            match.position = place.position
+            match.text = material.text(line: place.line, words: place.position..<place.position + quote.count)
+            return match
+        }
+    }
+
+    /// Not when the words before deny them or put a condition ("I won't | send the report", "jeśli | wyślę ofertę"), and
+    /// not in a question.
+    private func isPromise(at place: Place, count: Int) -> Bool {
+        let tokens = material.lines[place.line].folded.tokens
+        if place.position + count <= tokens.count,
+            material.gap(line: place.line, before: place.position + count).contains("?")
+        {
+            return false
+        }
+        var index = place.position
+        while index > 0, place.position - index < 3,
+            material.gap(line: place.line, before: index).allSatisfy({ $0.isWhitespace || "'’".contains($0) })
+        {
+            index -= 1
+            if ["nie", "not", "t", "never", "cannot"].contains(tokens[index])
+                || ActionAssignment.conditionals.contains(tokens[index])
+            {
+                return false
+            }
+        }
+        return true
+    }
+
+    private func checkAction(_ proposal: Proposal, quote: QuoteMatch) -> (guarded: Guarded?, findings: [Finding]) {
         let line = material.lines[quote.line]
         let speaker = speakerInfo(for: quote)
         if speaker.role != .unsure, isPromise(ofAnotherThan: line.speaker, claim: proposal.promisedBy) {
@@ -378,7 +451,11 @@ struct ActionGuard: Sendable {
             refused.insert(.to)
         }
         action.participants = people(proposal.participants, findings: &findings)
-        if action.participants.isEmpty, !proposal.participants.isEmpty { refused.insert(.participants) }
+        if action.participants.isEmpty,
+            !proposal.participants.isEmpty || proposal.unreadable.contains(.participants)
+        {
+            refused.insert(.participants)
+        }
         // An address without its person says nothing about who it is (D1).
         for email in proposal.toEmails {
             let address = action.to.compactMap(\.address).first {
@@ -393,7 +470,7 @@ struct ActionGuard: Sendable {
 
         let assignee = assignee(proposal.assignee, kind: proposal.kind, quote: quote, speaker: speaker)
         action.assignee = assignee.person
-        if assignee.isRefused {
+        if assignee.isRefused || !assignee.isNamed && proposal.unreadable.contains(.assignee) {
             findings.append(.personRemoved)
             refused.insert(.assignee)
         }
@@ -403,13 +480,13 @@ struct ActionGuard: Sendable {
 
         setDate(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
         setTime(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
-        if let minutes = proposal.durationMinutes {
-            if material.durations.contains(minutes) {
-                action.durationMinutes = minutes
-            } else {
-                findings.append(.durationRemoved)
-                refused.insert(.duration)
-            }
+        if let minutes = proposal.durationMinutes,
+            isLengthSaid(minutes, line: quote.line, timePhrase: action.time == nil ? nil : proposal.timePhrase)
+        {
+            action.durationMinutes = minutes
+        } else if proposal.durationMinutes != nil || proposal.unreadable.contains(.duration) {
+            findings.append(.durationRemoved)
+            refused.insert(.duration)
         }
 
         if let condition = proposal.condition, !Self.isBlank(condition) {
@@ -425,7 +502,7 @@ struct ActionGuard: Sendable {
         }
         let guarded = Guarded(
             proposal: action, speaker: speaker, utterance: line.utterance.id, position: quote.position,
-            length: quote.count, ownerID: speaker.role == .unsure ? nil : line.speaker?.id, refused: refused,
+            length: quote.count, ownerID: isOneVoice(quote) ? line.speaker?.id : nil, refused: refused,
             isAssigneeNamed: assignee.isNamed, isConditional: isConditional,
             hadContact: findings.contains { $0 == .emailRemoved || $0 == .linkRemoved })
         return (guarded, findings)
@@ -442,17 +519,18 @@ struct ActionGuard: Sendable {
     /// A promise the meeting took back ("…jednak wyśle dział obsługi, nie ja"), when the quote is in the transcript, its
     /// speaker is certain and its words do take something back; `nil` otherwise, and the card stays for the user to
     /// dismiss. `title` is the title of the promise. Whether the words are later than a promise and about it is decided
-    /// for each promise (`ActionMerger`).
-    func withdrawal(kind: ActionKind, title: String, quote: String) -> Withdrawal? {
+    /// for each promise (`ActionMerger`). `people` are the names the model gave for it.
+    func withdrawal(kind: ActionKind, title: String, quote: String, people: [String] = []) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
         guard !ActionText.fold(title).isEmpty, let match = matchQuote(quote) else { return nil }
         let line = material.lines[match.line]
-        guard speakerInfo(for: match).role != .unsure, let owner = line.speaker?.id,
-            assignment(in: match).takesBack
-        else { return nil }
+        guard isOneVoice(match), let owner = line.speaker?.id, assignment(in: match).takesBack else { return nil }
+        let names = people.prefix(Caps.people).map { Self.stripped($0, cap: Caps.name) }
         return Withdrawal(
-            kind: kind, title: title, ownerID: owner, utterance: line.utterance.id, position: match.position,
+            kind: kind, title: title,
+            people: names.filter { !ActionText.fullName($0).isEmpty }.map { ActionPerson(name: $0) }, ownerID: owner,
+            utterance: line.utterance.id, position: match.position,
             evidence: Array(line.folded.tokens[match.position..<match.position + match.count]))
     }
 
@@ -561,6 +639,8 @@ struct ActionGuard: Sendable {
         var position: Int
         var count: Int
         var text: String
+        /// Every place with these words, in the order of the meeting.
+        var places: [Place]
         /// The same words were said by another speaker too, or so often that not every place was looked at, so the line
         /// does not tell who promised.
         var isSharedBySpeakers = false
@@ -577,7 +657,7 @@ struct ActionGuard: Sendable {
         let voice = material.lines[first.line].voice
         return QuoteMatch(
             line: first.line, position: first.position, count: words.count,
-            text: material.text(line: first.line, words: first.position..<first.position + words.count),
+            text: material.text(line: first.line, words: first.position..<first.position + words.count), places: places,
             isSharedBySpeakers: !isComplete || places.contains { material.lines[$0.line].voice != voice })
     }
 
@@ -767,6 +847,17 @@ struct ActionGuard: Sendable {
         }
     }
 
+    /// The length was said where the event was: in the quote's line, or in the one line that gave the hour.
+    private func isLengthSaid(_ minutes: Int, line: Int, timePhrase: String?) -> Bool {
+        func isSaid(in line: Int) -> Bool {
+            ActionDuration.said(in: material.lines[line].folded.tokens).contains(minutes)
+        }
+        if isSaid(in: line) { return true }
+        guard let said = saidPhrase(timePhrase, cap: Caps.phrase, line: line), said.isComplete else { return false }
+        let lines = Set(said.places.map(\.line))
+        return lines.count == 1 && lines.allSatisfy(isSaid)
+    }
+
     // MARK: Links
 
     /// V5: only a whole link of the user's own line, character for character, or nothing.
@@ -906,20 +997,28 @@ struct ActionGuard: Sendable {
 
     // MARK: Speaker role
 
+    /// One resolved voice said the words: not a line without a speaker, words two people said, or a generic label on a
+    /// track that may carry several people.
+    private func isOneVoice(_ quote: QuoteMatch) -> Bool {
+        guard let speaker = material.lines[quote.line].speaker, !quote.isSharedBySpeakers else { return false }
+        return speaker.isSelf || !NotesGuard.isGenericLabel(speaker.label) || !mayHaveManyVoices(speaker.channel)
+    }
+
+    /// `other` only in a meeting where some speaker is marked as the user. In a room nobody is until the user says so
+    /// ("To ja"), and until then every voice may be theirs, also one with their name.
     private func speakerInfo(for quote: QuoteMatch) -> ActionSpeaker {
         let line = material.lines[quote.line]
         var name = Self.displayName(line.utterance.speaker)
         // Nothing but an address was in the label: the generic labels of the meeting stay.
         if name.isEmpty { name = line.speaker?.isSelf == true ? SpeakerLabels.me : SpeakerLabels.others }
-        guard let speaker = line.speaker, !quote.isSharedBySpeakers else {
+        let isOneVoice = isOneVoice(quote)
+        guard isOneVoice, let speaker = line.speaker, meeting.speakers.contains(where: \.isSelf) else {
             let channel = line.speaker?.channel ?? line.utterance.channel
-            return ActionSpeaker(name: name, role: .unsure, candidates: candidates(channel: channel))
+            return ActionSpeaker(
+                name: name, role: .unsure,
+                candidates: candidates(channel: channel, first: isOneVoice ? line.speaker : nil))
         }
-        if speaker.isSelf { return ActionSpeaker(name: name, role: .self) }
-        if NotesGuard.isGenericLabel(speaker.label), mayHaveManyVoices(speaker.channel) {
-            return ActionSpeaker(name: name, role: .unsure, candidates: candidates(channel: speaker.channel))
-        }
-        return ActionSpeaker(name: name, role: .other)
+        return ActionSpeaker(name: name, role: speaker.isSelf ? .self : .other)
     }
 
     /// Diarization gives every voice of a track its own speaker. Without it a track is one speaker however many people
@@ -928,8 +1027,8 @@ struct ActionGuard: Sendable {
         meeting.speakerMode != .diarized || meeting.speakers.count { $0.channel == channel } > 1
     }
 
-    /// "Who will do it?": always the user, then at most two named speakers of that channel.
-    private func candidates(channel: AudioChannel?) -> [ActionSpeaker.Candidate] {
+    /// "Who will do it?": always the user, then at most two named speakers of that channel, the one who said it first.
+    private func candidates(channel: AudioChannel?, first: Speaker? = nil) -> [ActionSpeaker.Candidate] {
         let user = meeting.speakers.first(where: \.isSelf)
         let userName = user.map { Self.displayName($0.label) } ?? ""
         var result = [
@@ -938,7 +1037,8 @@ struct ActionGuard: Sendable {
             )
         ]
         guard let channel else { return result }
-        for speaker in material.namedSpeakers where !speaker.isSelf && speaker.channel == channel {
+        let named = material.namedSpeakers.filter { !$0.isSelf && $0.channel == channel }
+        for speaker in named.filter({ $0.id == first?.id }) + named.filter({ $0.id != first?.id }) {
             let name = Self.displayName(speaker.label)
             // A label that is nothing but an address is no name to choose.
             if !name.isEmpty { result.append(ActionSpeaker.Candidate(id: speaker.id, name: name)) }
@@ -1033,8 +1133,6 @@ extension ActionGuard {
         let numbers: Set<Double>
         /// Every clock time said, in minutes after midnight.
         let times: Set<Int>
-        /// Every length of time said, in minutes.
-        let durations: Set<Int>
         /// The links of the user's own lines, exactly as they stand there.
         let ownLinks: Set<String>
         /// Speakers whose label is a real name.
@@ -1095,7 +1193,6 @@ extension ActionGuard {
                     ActionText.saidNumbers(ActionGuard.withoutShiftedHours($1.text), isEnglish: isEnglish))
             }
             times = lines.reduce(into: []) { $0.formUnion(ActionDateResolver.saidTimes($1.text)) }
-            durations = lines.reduce(into: []) { $0.formUnion(ActionDuration.said(in: $1.folded.tokens)) }
             ownLinks = lines.reduce(into: []) { links, line in
                 // The text as it is stored: a link with a hidden character in it is not the one without.
                 let text = line.utterance.text
@@ -1664,11 +1761,24 @@ struct ActionAssignment {
 
     // MARK: Taking back
 
+    static let conditionals: Set<String> = ["jesli", "jezeli", "jak", "gdyby", "czy", "if", "unless", "whether"]
+
+    /// "Jeśli nie wyślę oferty", "a co jak nie wyślę", "if I won't send it": a case that is thought of, not a decision.
+    private func isSupposed(_ index: Int) -> Bool {
+        var word = index
+        while word > 0, index - word < 3, !breaks[word] {
+            word -= 1
+            if Self.conditionals.contains(words[word]) { return true }
+        }
+        return false
+    }
+
     /// The words deny the speaker's own promise ("nie wyślę", "I won't send"), give it to somebody else ("jednak wyśle
     /// dział obsługi", "nie ja") or cancel it. Not when they promise something at the same time: "nie dziś, wyślę jutro"
     /// moves a promise.
     var takesBack: Bool {
         let cancels = quote.contains { index in
+            if isSupposed(index) { return false }
             // "I'll drop the report in the folder" hands it over; only "drop it" and "drop that" give it up.
             if words[index] == "drop" {
                 return !isDenied(index)
@@ -1684,6 +1794,7 @@ struct ActionAssignment {
         if cancels { return true }
         if speakerPromises { return false }
         return quote.contains { index in
+            if isSupposed(index) { return false }
             let next = word(index + 1)
             switch words[index] {
             case "nie":

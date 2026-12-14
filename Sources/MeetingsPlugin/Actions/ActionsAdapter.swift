@@ -9,12 +9,15 @@ struct ActionsAdapter: Sendable {
     private let userLabel: String
     /// The labels of everybody else, folded: a name that is somebody's label is that person.
     private let otherLabels: Set<String>
+    /// The words of every other name of the meeting, the guests of the invite included.
+    private let otherNames: Set<String>
     /// The numbers of the Tasks lines the prompt listed.
     private let sentTasks: Set<Int>
 
     /// `tasks` and the labels exactly as `ActionsPrompt` got them.
-    init(userLabel: String, otherLabels: [String], tasks: [String]) {
+    init(userLabel: String, otherLabels: [String], guests: [String] = [], tasks: [String]) {
         self.userLabel = ActionText.fold(userLabel)
+        otherNames = Set((otherLabels + guests).flatMap(ActionText.fullName))
         self.otherLabels = Set(otherLabels.map { ActionText.fold($0) })
         sentTasks = Set(ActionsPrompt.sentTasks(tasks).map(\.number))
     }
@@ -40,7 +43,8 @@ struct ActionsAdapter: Sendable {
             proposal.timePhrase = parsed.timePhrase
             proposal.durationMinutes = parsed.durationMinutes
             // The user is at the meeting anyway, so their own name in the list says nothing about the guests.
-            proposal.participants = people(parsed.participants.filter { !isUser($0) })
+            proposal.participants = people(
+                parsed.participants.filter { !isUser($0) && !isUsersShortName($0, quote: parsed.quote) })
         }
 
         proposal.to = people(parsed.to.filter { !isUser($0) })
@@ -81,5 +85,16 @@ struct ActionsAdapter: Sendable {
     private func isUser(_ name: String) -> Bool {
         let folded = ActionText.fold(name)
         return isFirstPerson(name) || !folded.isEmpty && folded == userLabel && !otherLabels.contains(folded)
+    }
+
+    /// "Marta" for a user called "Marta Kowalska", when nobody else has that name and the quote does not say it: "umówię
+    /// nas z Martą" is about another one.
+    private func isUsersShortName(_ name: String, quote: String) -> Bool {
+        let words = ActionText.fullName(name)
+        let own = Set(ActionText.fullName(userLabel))
+        guard !words.isEmpty, words.count < own.count, own.isSuperset(of: words), otherNames.isDisjoint(with: words)
+        else { return false }
+        let said = ActionText.tokens(quote)
+        return !words.contains { word in said.contains { ActionText.isForm($0, of: word) } }
     }
 }

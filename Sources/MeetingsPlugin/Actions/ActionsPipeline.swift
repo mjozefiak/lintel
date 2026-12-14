@@ -40,16 +40,24 @@ struct ActionsPipeline: Sendable {
 
     /// Numbers only, so they can be logged.
     struct Counts: Equatable, Sendable {
-        /// Actions the parser refused or did not read.
+        /// Actions whose shape the parser refused.
         var unreadActions = 0
+        /// Actions past the cap of one answer.
+        var cutActions = 0
         var withdrawals = 0
         /// Withdrawals the parser or the guard did not believe.
         var refusedWithdrawals = 0
         var report = ActionGuard.Report()
         /// Other people's promises that are no task of theirs in a listed tracker.
         var othersDropped = 0
-        /// Mentions that became part of another card or were taken back.
+        /// Mentions that became part of another card.
         var merged = 0
+        /// Mentions a withdrawal took back.
+        var takenBack = 0
+        /// Withdrawals the guard believed and that took nothing back (`ActionMerger.Outcome`).
+        var idleWithdrawals = 0
+        /// Actions without an app or of a kind no card has; the parser lets none through.
+        var withoutCard = 0
     }
 
     private let material: Material
@@ -110,7 +118,8 @@ struct ActionsPipeline: Sendable {
                 answer.text, targets: material.targets, stoppedByTokenLimit: answer.stoppedByTokenLimit)
             proposals += parsed.proposals
             reported += parsed.withdrawals
-            outcome.counts.unreadActions += parsed.rejected + parsed.cut
+            outcome.counts.unreadActions += parsed.rejected
+            outcome.counts.cutActions += parsed.cut
             outcome.counts.withdrawals += parsed.withdrawals.count + parsed.rejectedWithdrawals
             if parsed.answerWasCut { outcome.isPartial = true }
         }
@@ -118,24 +127,28 @@ struct ActionsPipeline: Sendable {
         let checker = ActionGuard(meeting: guardMeeting)
         let adapter = ActionsAdapter(
             userLabel: userLabel,
-            otherLabels: material.document.speakers.filter { !$0.isSelf }.compactMap { labels[$0.id] }, tasks: tasks)
-        let checked = checker.check(proposals.map(adapter.proposal))
+            otherLabels: material.document.speakers.filter { !$0.isSelf }.compactMap { labels[$0.id] },
+            guests: material.guests.map(\.name), tasks: tasks)
+        let withdrawals = reported.compactMap {
+            checker.withdrawal(kind: $0.kind, title: $0.title, quote: $0.quote, people: $0.to)
+        }
+        let checked = checker.check(proposals.map(adapter.proposal), withdrawing: withdrawals)
         let trackers = Set(ActionsPrompt.trackers(material.targets))
         let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
-        let withdrawals = reported.compactMap {
-            checker.withdrawal(kind: $0.kind, title: $0.title, quote: $0.quote)
-        }
-        let merged = ActionMerger.merge(kept, withdrawing: withdrawals)
+        let merged = ActionMerger.outcome(of: kept, withdrawing: withdrawals)
 
-        outcome.actions = merged.compactMap(record)
+        outcome.actions = merged.actions.compactMap(record)
         outcome.counts.report = checked.report
         outcome.counts.othersDropped = checked.kept.count - kept.count
         outcome.counts.refusedWithdrawals = outcome.counts.withdrawals - withdrawals.count
-        outcome.counts.merged = kept.count - merged.count
+        outcome.counts.merged = merged.joined
+        outcome.counts.takenBack = merged.takenBack
+        outcome.counts.idleWithdrawals = merged.idleWithdrawals
+        outcome.counts.withoutCard = merged.actions.count - outcome.actions.count
         return outcome
     }
 
-    /// What the user promised, or somebody who may be the user. Of another person only what they said they will do
+    /// What the user promised, or somebody who may be the user: in a room nobody is marked, so nothing is dropped. Of another person only what they said they will do
     /// themselves, as a task in a tracker.
     private static func isAllowed(_ action: ActionGuard.Guarded, trackers: Set<ConnectorID>) -> Bool {
         guard action.speaker.role == .other else { return true }
@@ -179,7 +192,8 @@ struct ActionsPipeline: Sendable {
             evidence: ActionEvidence(
                 quote: action.proposal.quote, segmentID: segment(of: action),
                 // Only a speaker who is certain: the row's name would answer "Who will do it?" by itself.
-                speakerID: action.ownerID.flatMap { Int64($0) }, speakerName: action.speaker.name,
+                speakerID: action.speaker.role == .unsure ? nil : action.ownerID.flatMap { Int64($0) },
+                speakerName: action.speaker.name,
                 speakerRole: action.speaker.role),
             taskRef: action.proposal.task.flatMap { ActionTaskLines.reference(to: $0, in: tasks) })
     }

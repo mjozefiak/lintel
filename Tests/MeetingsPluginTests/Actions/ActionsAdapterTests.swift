@@ -95,11 +95,22 @@ import Testing
     @Test(arguments: [
         ("na 30 minut", [30]), ("trzydzieści minut", [30]), ("czterdzieści pięć minut", [45]), ("godzinę", [60]),
         ("Godzina wystarczy", [60]), ("dwie godziny", [120]), ("półtorej godziny", [90]), ("pół godziny", [30]),
-        ("godzinę i 15 minut", [60, 15, 75]), ("dwie godziny i dwadzieścia minut", [120, 20, 140]),
-        ("for an hour", [60]), ("half an hour", [30]), ("an hour and a half", [60, 90]), ("two hours", [120]),
-        ("forty five minutes", [45]), ("one hour thirty minutes", [60, 30, 90]),
+        ("godzinę i 15 minut", [75]), ("dwie godziny i dwadzieścia minut", [140]), ("godzinę i pół", [90]),
+        ("for an hour", [60]), ("half an hour", [30]), ("an hour and a half", [90]), ("two hours", [120]),
+        ("forty five minutes", [45]), ("one hour thirty minutes", [90]),
         ("o godzinie 15", []), ("godzina 15", []), ("od godziny 15", []), ("od godziny do godziny", []),
         ("parę minut", []), ("60", []), ("0 minut", []), ("3000 minut", []), ("", []),
+        // The number before is the hour of the day.
+        ("o 10, godzina wystarczy", [60]), ("o 10 na godzinę", [60]), ("o 10 30 minut", [30]),
+        ("dwie i pół godziny", [150]), ("two and a half hours", [150]), ("a 2 hour call", [120]),
+        ("na godzinę dziesiątą", []), ("na godzinę 15", []), ("rush hour", []), ("three quarters of an hour", []),
+        // A point in time or a rhythm, and the same words as a length.
+        ("za godzinę", []), ("za jakieś pół godziny", []), ("godzinę temu", []), ("godzinę i 15 minut temu", []),
+        ("co godzinę", []), ("co dwie godziny", []), ("in an hour", []), ("in about 30 minutes", []),
+        ("in less than an hour", []), ("an hour ago", []), ("every hour", []), ("every two hours", []),
+        ("przesuńmy to o godzinę", []), ("30 minut przed demo", []), ("an hour after lunch", []),
+        ("co najmniej godzinę", [60]), ("na godzinę po obiedzie", [60]), ("for an hour after lunch", [60]),
+        ("za godzinę, na 30 minut", [30]),
     ])
     func aLengthIsReadFromItsWords(_ text: String, _ expected: [Int]) {
         #expect(ActionDuration.said(in: ActionText.tokens(text)) == Set(expected), "\(text)")

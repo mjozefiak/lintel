@@ -87,7 +87,7 @@ import Testing
         let answer = """
             {"actions": [
               {"type": "mail", "target": "google", "quote": "q", "speaker": "Ja",
-               "title": {"x": 1}, "text": 7, "to": "Marek", "due": ["2026-11-27"], "task": true}
+               "title": {"x": 1}, "text": 7, "to": {"name": "Marek"}, "due": ["2026-11-27"], "task": true}
             ]}
             """
         let parsed = try parse(answer)
@@ -98,6 +98,47 @@ import Testing
         #expect(proposal.to.isEmpty)
         #expect(proposal.due == nil)
         #expect(proposal.task == nil)
+        #expect(proposal.unreadable == [.to, .date])
+    }
+
+    /// One name is a list of one; any other shape was given and says that an older value no longer holds.
+    @Test func peopleAndALengthInAnotherShapeAreMarked() throws {
+        func read(_ type: String, _ target: String, _ field: String) throws -> ActionsParser.Proposal {
+            let parsed = try parse(
+                """
+                {"actions": [{"type": "\(type)", "target": "\(target)", "quote": "q", "speaker": "Ja", \(field)}]}
+                """)
+            return try #require(parsed.proposals.first)
+        }
+        for (type, target, key, marked) in [
+            ("mail", "google", "to", ActionGuard.Field.to), ("message", "slack", "to", .to),
+            ("event", "google", "participants", .participants),
+        ] {
+            func names(_ value: String) throws -> ([String], Set<ActionGuard.Field>) {
+                let proposal = try read(type, target, "\"\(key)\": \(value)")
+                return (type == "event" ? proposal.participants : proposal.to, proposal.unreadable)
+            }
+            for value in ["\" Ola \"", "[\"Ola\"]", "[\"Ola\", null, \"\"]"] {
+                #expect(try names(value) == (["Ola"], []), "\(type) \(value)")
+            }
+            for value in ["null", "[]", "\"\"", "false", "[null]"] {
+                #expect(try names(value) == ([], []), "\(type) \(value)")
+            }
+            for value in ["{\"name\": \"Ola\"}", "5", "[{\"name\": \"Ola\"}]", "[[\"Ola\"]]"] {
+                #expect(try names(value) == ([], [marked]), "\(type) \(value)")
+            }
+            #expect(try names("[\"Ola\", 5]") == (["Ola"], [marked]), "\(type)")
+        }
+        for (value, isMarked) in [("[\"Ola\"]", true), ("{}", true), ("5", true), ("null", false), ("\"\"", false)] {
+            let proposal = try read("task", "jira", "\"assignee\": \(value)")
+            #expect(proposal.assignee == nil && proposal.unreadable == (isMarked ? [.assignee] : []), "\(value)")
+        }
+        for value in ["\"30\"", "0.5", "-30", "99999", "[30]", "{}"] {
+            #expect(try read("event", "google", "\"duration_min\": \(value)").unreadable == [.duration], "\(value)")
+        }
+        for value in ["null", "30", "\"\"", "false"] {
+            #expect(try read("event", "google", "\"duration_min\": \(value)").unreadable == [], "\(value)")
+        }
     }
 
     @Test func everyStringIsCutToItsCapAndEveryListToItsCount() throws {
@@ -885,7 +926,7 @@ import Testing
         let parsed = try parse(ActionsFixtures.validAnswer)
         #expect(
             parsed.withdrawals == [
-                .init(kind: .mail, title: "Ankieta", quote: "A jednak nie wyślę ankiety"),
+                .init(kind: .mail, title: "Ankieta", quote: "A jednak nie wyślę ankiety", to: ["Ola"]),
                 .init(kind: .task, title: "Logo", quote: "Skreślam ten ticket"),
             ])
         #expect(parsed.rejectedWithdrawals == 0)

@@ -25,14 +25,14 @@ Fields of each action:
 - "promised_by": the label of the person who committed to it, copied from the transcript. Who hands a task to somebody else ("I'll file it and give it to Raj") has committed to it. null when you cannot tell.
 - "title": the e-mail subject, event title or task title, in the language of the meeting, using only facts said in the meeting. Empty when the action has no title, as a chat message usually has none.
 - "text": the e-mail body, event description, task notes or chat message, one to three sentences with the details said in the meeting, in the language of the meeting; numbers exactly as said, written with digits. "" when nothing more was said.
-- "to": (mail, message) the recipients, or the channel or person, as named in the meeting. Names only: never an e-mail address, even when one was said.
-- "participants": (event) the people to invite other than the user, as named in the meeting; [] if none named.
-- "assignee": (task) the person the task is for, only if said; else null.
+- "to": (mail, message) a JSON list with the name of each recipient, or of the channel or person, as named in the meeting; [] if none named. Names only: never an e-mail address, even when one was said.
+- "participants": (event) a JSON list with the name of each person to invite other than the user, as named in the meeting; [] if none named.
+- "assignee": (task) the name of the one person the task is for, as a string, only if said; else null.
 - "date": (event) the day of the event, YYYY-MM-DD. "due": (mail, task) the deadline, YYYY-MM-DD. Take the day from the calendar above the transcript. null when the meeting gave no day. Never guess a day.
 - "date_phrase": the exact words of the transcript that give that day (for example "w przyszły wtorek"), else null.
 - "time": (event) HH:MM in 24-hour time if an hour was said, else null.
 - "time_phrase": the exact words of the transcript that give that hour, else null.
-- "duration_min": (event) the length in minutes if said, else null.
+- "duration_min": (event) the length in minutes as a number, only when the line of the quote or the line that gives the hour says how long the event is; else null. Never a usual length.
 - "people_phrase": the exact words of the transcript that name the people in "to", "participants" or "assignee", else null.
 - "condition": the open condition in the speaker's words, else null.
 - "task": the 1-based number of the notes' task this action belongs to from the Tasks section, else null.
@@ -45,8 +45,9 @@ Also:
 - For a weekday ("w piątek", "on Monday") take the first such day AFTER the meeting day from the calendar; a week later only when the speaker says so ("w przyszłym tygodniu", "next week", "za tydzień").
 - Before answering, go through the user's lines one by one and check every promise against these rules.
 
-After the actions, list in "withdrawals" every promise that the person who made it took back later in the meeting ("I won't send it after all", "jednak nie wyślę", "skreślam to u siebie"), also one you left out of the actions. When you are not sure whether the words take the promise back, list both the action and the withdrawal: Lintel checks them. A new day, hour or person is a change and not a withdrawal. Fields of each withdrawal:
-- "quote": the part of ONE transcript line that takes the promise back, copied character for character.
+After the actions, list in "withdrawals" every promise that the person who made it took back later in the meeting ("I won't send the report after all", "jednak nie wyślę oferty", "skreślam tę ankietę u siebie"), also one you left out of the actions. When you are not sure whether the words take the promise back, list both the action and the withdrawal: Lintel checks them. A new day, hour or person is a change and not a withdrawal. When the same person promised it again after that, list the action too and quote the last promise. Fields of each withdrawal:
+- "quote": the part of ONE transcript line that takes the promise back, copied character for character, with the words that name what is taken back and for whom, when the line has them.
+- "to": a JSON list with the names of the people whose mail, message, event or task is taken back, only when the quote names them; [] when it names nobody. Not somebody who will do it instead ("Ola will send it").
 - "type": the type of the action it takes back.
 - "title": the title of that action, written exactly as in "actions" when it is listed there.
 
@@ -76,7 +77,7 @@ Targets:
 [00:41] Tom: I have the survey already.
 [00:44] Lea: Then forget the survey.
 </transcript>
-{"actions": [{"type": "mail", "target": "google", "quote": "Sure, I'll send it to Mila by Wednesday", "speaker": "Lea", "promised_by": "Lea", "title": "Price list", "text": "The price list for Corvo.", "to": ["Mila"], "due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": null, "task": null}, {"type": "event", "target": "google", "quote": "If the client approves the budget, I'll set up the demo with Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Demo", "text": "", "participants": ["Raj"], "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, "people_phrase": "Raj", "condition": "If the client approves the budget", "task": null}, {"type": "task", "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}], "withdrawals": [{"quote": "Then forget the survey", "type": "mail", "title": "Survey"}]}
+{"actions": [{"type": "mail", "target": "google", "quote": "Sure, I'll send it to Mila by Wednesday", "speaker": "Lea", "promised_by": "Lea", "title": "Price list", "text": "The price list for Corvo.", "to": ["Mila"], "due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": null, "task": null}, {"type": "event", "target": "google", "quote": "If the client approves the budget, I'll set up the demo with Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Demo", "text": "", "participants": ["Raj"], "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, "people_phrase": "Raj", "condition": "If the client approves the budget", "task": null}, {"type": "task", "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}], "withdrawals": [{"quote": "Then forget the survey", "to": [], "type": "mail", "title": "Survey"}]}
 
 ### user
 Meeting date: 2026-11-24 (Tuesday). The user is "Ja". Language: Polish.
