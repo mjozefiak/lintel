@@ -1264,8 +1264,25 @@ struct ActionAssignment {
     func assigns(to lineWords: Range<Int>) -> Bool {
         let name = lineWords.lowerBound - offset..<lineWords.upperBound - offset
         guard name.lowerBound >= quote.lowerBound, name.upperBound <= quote.upperBound else { return false }
-        if isGiven(to: name) { return true }
-        return !speakerPromises && (isSubject(name) || isAsked(name))
+        let isAsking = isQuestioned(name)
+        if !isAsking, isGiven(to: name) { return true }
+        return !speakerPromises && (!isAsking && isSubject(name) || isAsked(name))
+    }
+
+    /// "Nie wiem, czy Tomek założy ticket", "if Tomek files it", "Tomek założy ticket czy ja?": nobody was given
+    /// the task.
+    private func isQuestioned(_ name: Range<Int>) -> Bool {
+        var index = name.lowerBound
+        while index > 0, !breaks[index] {
+            index -= 1
+            if ["czy", "if", "whether"].contains(words[index]) { return true }
+        }
+        index = name.upperBound
+        while index < words.count, !breaks[index] || words[index] == "czy" {
+            if words[index] == "czy" { return true }
+            index += 1
+        }
+        return false
     }
 
     /// The speaker takes the task over, in words that say so: "wezmę to", "założę go sama", "I'll take it", "assign it to
@@ -1508,12 +1525,17 @@ struct ActionAssignment {
     /// moves a promise.
     var takesBack: Bool {
         let cancels = quote.contains { index in
-            !isDenied(index)
+            // "I'll drop the report in the folder" hands it over; only "drop it" and "drop that" give it up.
+            if words[index] == "drop" {
+                return !isDenied(index)
+                    && (["it", "that"].contains(word(index + 1)) || index + 1 >= words.count || breaks[index + 1])
+            }
+            return !isDenied(index)
                 && ([
                     "skresl", "wykresl", "anuluj", "odwoluj", "odwolam", "rezygnuj", "odpuszcz", "wycofuj", "zapomnij",
                 ]
                 .contains { words[index].hasPrefix($0) }
-                    || ["cancel", "scrap", "drop", "forget"].contains(words[index]))
+                    || ["cancel", "scrap", "forget"].contains(words[index]))
         }
         if cancels { return true }
         if speakerPromises { return false }
@@ -1522,6 +1544,10 @@ struct ActionAssignment {
             switch words[index] {
             case "nie":
                 if next == "ja" { return quote.contains(index + 1) }
+                // "Nie mogę się doczekać" looks forward to it, and "nie wyślę dzisiaj" only moves it.
+                if quote.contains(where: { words[$0].hasPrefix("doczek") }) || isDeferred(after: index) {
+                    return false
+                }
                 // "Nie wyślę", "nie będę tego wysyłać", "nie dam rady", "nie mogę".
                 return (index + 1..<min(index + 3, quote.upperBound)).contains { verb in
                     let isOwn = written[verb].hasSuffix("ę") || written[verb].hasSuffix("am")
@@ -1533,17 +1559,35 @@ struct ActionAssignment {
                     Self.isTaskVerb(words[$0]) && isThirdPerson(written[$0])
                 }
             case "won", "can":
-                return next == "t" && index > quote.lowerBound && words[index - 1] == "i"
+                return next == "t" && index > quote.lowerBound && words[index - 1] == "i" && !isDeferred(after: index)
             case "cannot":
-                return index > quote.lowerBound && words[index - 1] == "i"
+                return index > quote.lowerBound && words[index - 1] == "i" && !isDeferred(after: index)
             case "not":
                 let before = index > quote.lowerBound ? words[index - 1] : ""
-                return next == "me" || (next == "going" && ["m", "am"].contains(before))
+                if next == "me" { return true }
+                let isOwn =
+                    (next == "going" && ["m", "am"].contains(before))
                     || (before == "will" && index > quote.lowerBound + 1 && words[index - 2] == "i")
+                return isOwn && !isDeferred(after: index)
             default:
                 return false
             }
         }
+    }
+
+    /// A refusal with a time or a condition after it keeps the promise: "not today", "nie wyślę bez twojej zgody".
+    private func isDeferred(after index: Int) -> Bool {
+        let limits: Set<String> = [
+            "dzis", "dzisiaj", "jutro", "teraz", "jeszcze", "bez", "przed", "zanim", "dopoki", "poki", "today",
+            "tonight", "tomorrow", "until", "till", "before", "without", "unless", "yet",
+        ]
+        // To the end of the quote, and on to the end of its clause.
+        var next = index + 1
+        while next < words.count, next < quote.upperBound || !breaks[next] {
+            if limits.contains(words[next]) { return true }
+            next += 1
+        }
+        return false
     }
 
     /// The words that take a promise back are about this one: they share a word of its title that tells it from others;
