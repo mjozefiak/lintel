@@ -142,8 +142,10 @@ enum MeetingActionMapping {
     private static func needsUser(fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec]) -> Bool {
         if let speaker, speaker.role == .unsure, speaker.chosenCandidateID == nil { return true }
         return specs.contains { spec in
-            guard spec.isRequired else { return false }
-            return fields.first { $0.id == spec.id }?.value.isMissing ?? true
+            let field = fields.first { $0.id == spec.id }
+            // Also in a field that may stay empty: what was said of the time must not be left out without a word.
+            if field?.isUnfinishedTime == true { return true }
+            return spec.isRequired && field?.value.isMissing ?? true
         }
     }
 
@@ -220,6 +222,15 @@ extension ActionValue {
 }
 
 extension ActionField {
+    /// A time of which less was said than the app takes: a day or a start where it needs a start and an end, a day
+    /// where it needs an hour. The card shows what is known, and it counts as missing.
+    var isUnfinishedTime: Bool {
+        switch (type, value) {
+        case (.timeRange, .date), (.dateTime, .date(.day)): true
+        default: false
+        }
+    }
+
     /// Whether the editor of this field can produce `value`: its own type within its limits, or nothing.
     func accepts(_ value: ActionValue) -> Bool {
         func fits(_ text: String) -> Bool { constraints.maxLength.map { text.count <= $0 } ?? true }

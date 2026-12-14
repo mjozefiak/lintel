@@ -220,6 +220,25 @@ import Testing
         #expect(try rig.status(id) == .ok)
     }
 
+    /// Every change is looked at, not only the first one while a job runs.
+    @Test func aSecondChangeOfTheLibraryIsSeenToo() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let ids = [try await rig.meeting(), try await rig.meeting(), try await rig.meeting()]
+        for id in ids { rig.notesStored(id) }
+        await rig.detector.started.wait(atLeast: 1)
+        _ = try rig.store.trash(uuid: rig.uuid(ids[1]), at: .now)
+        rig.service.libraryChanged()
+        await waitForQueue(rig, [ids[2]])
+        _ = try rig.store.trash(uuid: rig.uuid(ids[2]), at: .now)
+        rig.service.libraryChanged()
+        await waitForQueue(rig, [])
+        release.open()
+        await rig.settle()
+        #expect(rig.detector.meetings == [ids[0]])
+    }
+
     private func waitForQueue(_ rig: ActionsRig, _ ids: [Int64]) async {
         #expect(await waitFor("the queue") { rig.service.queuedMeetings == ids })
     }
