@@ -355,5 +355,25 @@ import Testing
         let three = ActionMerger.merge(checked.kept)
         #expect(three.map(\.proposal.durationMinutes) == [nil])
         #expect(three.map(\.hadContact) == [true])
+        // A contact taken out of an older mention still counts for the card.
+        var linked = mail("Umówię ankietę na godzinę", description: "https://y.example", kind: .event)
+        linked.durationMinutes = 60
+        #expect(ActionMerger.merge(checker.check([linked, later]).kept).map(\.hadContact) == [true])
+    }
+
+    /// Words without a recipient belong to the card spoken of last, also when the talk came back to the first one.
+    @Test func aMentionWithoutARecipientFollowsTheLastCard() {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę Tomkowi."), ("marta", "Wyślę ankietę Kubie."),
+            ("marta", "Ankietę wyślę Tomkowi mailem."), ("marta", "Ankietę wyślę jutro."),
+        ])
+        let cards = ActionMerger.merge(
+            checker.check([
+                mail("Wyślę ankietę Tomkowi", to: ["Tomek"]), mail("Wyślę ankietę Kubie", to: ["Kuba"]),
+                mail("Ankietę wyślę Tomkowi mailem", to: ["Tomek"]),
+                mail("Ankietę wyślę jutro", datePhrase: "jutro"),
+            ]).kept)
+        let days = Dictionary(uniqueKeysWithValues: cards.map { ($0.proposal.to.map(\.name), $0.proposal.date) })
+        #expect(days == [["Tomek"]: day(2026, 11, 19), ["Kuba"]: nil])
     }
 }

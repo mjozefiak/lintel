@@ -354,6 +354,64 @@ import Testing
         #expect(try kept("Ola założy ticket na logo", NSNull()) == 1)
         // Nobody knows who said this: the card asks, and the claim does not answer for the user.
         #expect(try kept("Wyślę ofertę", "Ola") == 1)
+
+        // The same when two people said the same words.
+        let shared = Fixture.pipeline([(marta, "Założę ticket na logo."), (ola, "Założę ticket na logo.")])
+        let cards = try shared.detect([
+            Fixture.answer([
+                Fixture.action(
+                    "task", "jira", "Założę ticket na logo", title: "Logo", ["promised_by": "Ola"])
+            ])
+        ]).actions
+        #expect(cards.map(\.evidence.speakerRole) == [.unsure])
+    }
+
+    /// Only a task: another kind of the same app is not their action, also when that app is a tracker.
+    @Test func anotherPersonsMessageInATrackerIsNoAction() throws {
+        let both = [
+            Fixture.jira, ActionTarget(connectorID: Fixture.jira.connectorID, appName: "Jira", content: .native(.mail)),
+        ]
+        let outcome = try Fixture.pipeline(othersTicket, targets: both).detect([
+            Fixture.answer([
+                Fixture.action("mail", "jira", "A ja wyślę klientowi ofertę", speaker: "Tomek", title: "Oferta")
+            ])
+        ])
+        #expect(outcome.actions.isEmpty && outcome.counts.unreadActions == 0)
+        #expect(outcome.counts.othersDropped == 1)
+    }
+
+    /// An address or a link taken out of what another person said is flagged on their card.
+    @Test func aContactOfAnotherPersonIsFlagged() throws {
+        for (text, flagged) in [("Pisz na jan@firma.example.", true), ("Eksport CSV.", false)] {
+            let outcome = try Fixture.pipeline(othersTicket).detect([
+                Fixture.answer([
+                    Fixture.action(
+                        "task", "jira", "Ja założę ticket na eksport do piątku", speaker: "Ola", title: "Eksport",
+                        ["text": text])
+                ])
+            ])
+            #expect(outcome.actions.map(\.content.flags.otherSpeakerAddress) == [flagged], "\(text)")
+        }
+    }
+
+    /// The guard reads the meeting as the model did: the label and the words it copies from the prompt are found.
+    @Test func whatTheModelCopiesFromThePromptIsFound() throws {
+        var speakers = Fixture.speakers
+        speakers[2].label = "Ola \"QA\" <test>"
+        let document = Fixture.document(
+            [(ola, "Założę ticket <tasks>na eksport</tasks> do piątku."), (marta, "Dzięki.")], speakers: speakers)
+        let pipeline = Fixture.pipeline(document)
+        let line = try #require(
+            pipeline.messages()[1].content.split(separator: "\n").first { $0.contains("Założę ticket") })
+        let copied = try #require(line.firstMatch(of: /\] (.+?): (.+)\.$/))
+        let outcome = try pipeline.detect([
+            Fixture.answer([
+                Fixture.action("task", "jira", String(copied.2), speaker: String(copied.1), title: "Eksport")
+            ])
+        ])
+        #expect(outcome.actions.count == 1)
+        #expect(outcome.counts.report.speakerFixed == 0 && outcome.counts.report.droppedQuote == 0)
+        #expect(outcome.actions.first?.evidence.speakerID == ola)
     }
 
     @Test func aLineWithoutASpeakerAsksWhoWillDoIt() throws {

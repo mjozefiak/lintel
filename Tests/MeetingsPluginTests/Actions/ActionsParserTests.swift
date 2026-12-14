@@ -591,7 +591,7 @@ import Testing
     ) throws {
         let runs = [work(size), work(2 * size)]
         var least = [UInt64.max, UInt64.max]
-        for round in 1...10 {
+        for round in 1...30 {
             for (index, run) in runs.enumerated() {
                 let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
                 try run()
