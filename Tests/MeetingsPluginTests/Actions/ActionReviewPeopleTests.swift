@@ -198,11 +198,82 @@ import Testing
         #expect(recipient(named)?.address == "guest@firma.example")
     }
 
+    /// An English name that is an ordinary word too, at the start of a clause or in small letters, is nobody.
+    @Test(arguments: [
+        Named("Will do, I'll send the report tomorrow.", "Will", "Will Smith"),
+        Named("I'll send it, will do.", "Will", "Will Smith"),
+        Named("Sure, Will do.", "Will", "Will Smith"),
+        Named("Will you send it?", "Will", "Will Smith"),
+        Named("I will send the report tomorrow.", "Will", "Will Smith"),
+        Named("Mark my words, I'll send the report.", "Mark", "Mark Jones"),
+        Named("I'll mark it as done and send the file.", "Mark", "Mark Jones"),
+        Named("I'll send the bill to Anna.", "Bill", "Bill Ford"),
+        Named("Grace period ends Friday, I'll send the report.", "Grace", "Grace Lee"),
+        Named("Hope this helps, I'll send the report.", "Hope", "Hope King"),
+        Named("I hope this helps, I'll send it.", "Hope", "Hope King"),
+        Named("May I send the report?", "May", "May Chen"),
+        Named("I'll send the report. Will do.", "Will"),
+    ])
+    func anOrdinaryWordNamesNobody(_ named: Named) {
+        #expect(recipient(named) == nil)
+    }
+
+    @Test(arguments: [
+        Named("Will, can you send it?", "Will", "Will Smith"),
+        Named("I'll email Mark about the contract.", "Mark", "Mark Jones"),
+        Named("I'll tell Grace.", "Grace", "Grace Lee"),
+        Named("Tell Grace I'll send it.", "Grace", "Grace Lee"),
+        Named("I'll send it, thanks, Will.", "Will", "Will Smith"),
+        Named("I'll send the bill to Bill.", "Bill", "Bill Ford"),
+        Named("Will Smith gets the report from me.", "Will", "Will Smith"),
+        Named("Will Smith gets the report from me.", "Will Smith", "Will Smith"),
+        Named("I'll send it to Mr. Bill.", "Bill", "Bill Ford"),
+        Named("Wyślę to Markowi jutro.", "Mark", "Mark Jones"),
+        Named("Wyślę to do Grace jutro.", "Grace", "Grace Lee"),
+    ])
+    func aNameWrittenAsOneIsKept(_ named: Named) {
+        #expect(recipient(named)?.name == named.name)
+        #expect(recipient(named)?.address == "guest@firma.example")
+    }
+
+    /// The same for who does the task: a word in small letters gets none, and a sentence that gives the task to a name
+    /// still does.
+    @Test(arguments: [
+        ("Give it to will do.", "Will", "Natalia"),
+        ("Will, can you file the ticket?", "Will", "Will"),
+        ("Mark will file the ticket.", "Mark", "Mark"),
+    ])
+    func anOrdinaryWordDoesNoTask(_ line: String, _ name: String, _ kept: String) {
+        let checker = ActionGuard(
+            meeting: ActionGuard.Meeting(
+                date: ActionTestFixtures.day(2026, 12, 9),
+                speakers: [
+                    ActionTestFixtures.speaker("natalia", "Natalia", isSelf: true, channel: .mic),
+                    ActionTestFixtures.speaker("other", name),
+                ],
+                utterances: [ActionTestFixtures.utterance(1, "Natalia", line)]))
+        let result = checker.check([proposal(line, title: "Ticket", assignee: name)]).kept.first
+        #expect(result?.proposal.assignee?.name == kept)
+    }
+
+    /// The English rule also where the guests' names are collected (a mutation that survived): "Paula Smith" is not
+    /// Paul Smith.
+    @Test func anotherCaseOfAGuestsNameIsAnotherPersonInEnglish() {
+        #expect(
+            recipient(Named("I'll send it to Paula Smith tomorrow, and Paul can wait.", "Paul Smith", "Paul Smith"))?
+                .address == nil)
+        #expect(
+            recipient(Named("I'll send it to Paul Smith tomorrow.", "Paul Smith", "Paul Smith"))?.address
+                == "guest@firma.example")
+    }
+
     /// A role or a team is written in small letters and still was said.
     @Test(arguments: [
         Named("Wyślę to działowi obsługi.", "dział obsługi"),
         Named("Wyślę to klientowi.", "klient"),
         Named("I'll send it to the support team later today.", "support team"),
+        // One of the words that are also names, inside a role said as one.
+        Named("I'll send it to the art director later today.", "art director"),
     ])
     func aRoleThatWasSaidIsKept(_ named: Named) {
         #expect(recipient(named)?.name == named.name)
@@ -225,6 +296,8 @@ import Testing
     @Test(arguments: [
         "anna małpa gmail", "anna małpa outlook", "anna małpa wp", "anna małpa onet",
         "anna małpa o2", "anna małpa icloud", "anna małpa gmail kropka com", "anna małpa wp pl",
+        "anna małpa interia", "anna małpa yahoo", "anna małpa hotmail", "anna małpa proton", "anna małpa tlen",
+        "anna małpa interia pl",
     ])
     func aSpokenAddressWithoutADotIsRemoved(_ address: String) {
         let line = "Wyślę raport na \(address) jutro."
@@ -240,7 +313,8 @@ import Testing
     /// "Anna at gmail" without an ending stays, a known limit: "at" is mostly a preposition.
     @Test(arguments: [
         "Look at Gmail tomorrow.", "Wyślę raport na anna at gmail jutro.", "Jestem na wp.pl od rana.",
-        "Sprawdzę to w Outlooku.",
+        "Sprawdzę to w Outlooku.", "Look at Yahoo tomorrow.", "Mam konto na Interii.", "Brakuje nam tlenu.",
+        "Send it through Proton at noon.", "Kupię tlen do spawania.",
     ])
     func aProviderAloneIsNoAddress(_ line: String) {
         #expect(ActionContacts.scrubbed(line).addresses == 0)

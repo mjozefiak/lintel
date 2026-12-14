@@ -582,6 +582,98 @@ extension ActionDateResolver {
         }
     }
 
+    /// A sentence that moves a meeting says its old time too, and that one is never the card's: "move the call from 2
+    /// to 3 pm", "przesunę spotkanie o 14 na 15", "postpone the 2 pm call". A time something is moved to stays, also
+    /// when it shares its hour with the old one ("from 9 am to 9 pm").
+    static func isOldTime(_ minutes: Int, in sentence: String) -> Bool {
+        let (words, breaks) = wordsOfClock(sentence)
+        func isMoving(_ word: String) -> Bool { ActionRegex.fullMatch(movingWords, word) != nil }
+        // "Re-schedule" is two words.
+        guard
+            words.contains(where: isMoving)
+                || zip(words, words.dropFirst()).contains(where: {
+                    $0 == "re" && $1.hasPrefix("schedul")
+                })
+        else { return false }
+        /// The time said from this word on, read as an hour also without "at" before it. A bare number that counts
+        /// something or is a day of a month is none.
+        func time(at start: Int) -> Mention? {
+            var cued = ["od"] + words
+            cued[start] = "od"
+            guard var found = mention(in: cued, at: start + 1, breaks: Set(breaks.map { $0 + 1 })) else { return nil }
+            found.start -= 1
+            found.end -= 1
+            if found.end == start + 1, found.end < words.count, !breaks.contains(found.end),
+                words[found.end] == "of" || isMonthName(words[found.end])
+                    || ActionRegex.fullMatch(countedThings + "|\\w+(?:ach|ami)", words[found.end]) != nil
+            {
+                return nil
+            }
+            return found
+        }
+        func time(after index: Int) -> Mention? {
+            var start = index + 1
+            // "From today at 2" and "from Monday 2 pm".
+            while start < words.count, timeFillers.contains(words[start]) || isDay(words[start]) { start += 1 }
+            return start < words.count ? time(at: start) : nil
+        }
+        func word(at index: Int) -> String { words.indices.contains(index) ? words[index] : "" }
+        func isMeeting(_ index: Int) -> Bool { ActionRegex.fullMatch(movedThings, word(at: index)) != nil }
+
+        /// Hours of the old times, on a 12-hour clock: "from 2 to 3 pm" moves what was at 14:00.
+        var old: Set<Int> = []
+        var new: Set<Int> = []
+        var next = 0
+        for index in words.indices where index >= next {
+            let joiner = words[index]
+            if ["at", "o", "na", "to", "for"].contains(joiner),
+                ActionRegex.fullMatch(plannedWords, word(at: index - 1)) != nil, let found = time(after: index)
+            {
+                // "Spotkanie zaplanowane na 14" is where it stood, not where it goes.
+                old.insert(found.minutes % 720)
+                next = found.end
+            } else if ["to", "na", "until", "till"].contains(joiner), let found = time(after: index) {
+                // "Move the 2 pm call to 3": what was said before the first new time is old.
+                if new.isEmpty { old.formUnion((0..<index).compactMap { time(at: $0).map { $0.minutes % 720 } }) }
+                new.formUnion(found.readings)
+                next = found.end
+            } else if ["from", "was", "z", "ze", "od", "zamiast", "instead"].contains(joiner),
+                let found = time(after: index)
+            {
+                old.insert(found.minutes % 720)
+                next = found.end
+            } else if ["the", "our", "my", "this", "that"].contains(joiner)
+                // "Tomorrow's 9 am".
+                || joiner == "s" && isDay(word(at: index - 1)), index + 1 < words.count,
+                let found = time(at: index + 1),
+                found.is24Hour || isMeeting(found.end) || ["o", "oclock"].contains(word(at: found.end))
+            {
+                old.insert(found.minutes % 720)
+                next = found.end
+            } else if ["at", "o"].contains(joiner), isMeeting(index - 1), let found = time(after: index),
+                // "Przełożę spotkanie o 14", but not "I'll change the slides before the call at 3".
+                words[max(0, index - 4)..<index - 1].contains(where: isMoving)
+                    || isMoving(word(at: found.end))
+            {
+                old.insert(found.minutes % 720)
+                next = found.end
+            }
+        }
+        return old.contains(minutes % 720) && !new.contains(minutes)
+    }
+
+    private static let movingWords =
+        "mov(?:e|es|ed|ing)|push(?:es|ed|ing)?|shift(?:s|ed|ing)?|reschedul(?:e|es|ed|ing)|chang(?:e|es|ed|ing)"
+        + "|bump(?:s|ed|ing)?|switch(?:es|ed|ing)?|delay(?:s|ed|ing)?|postpon(?:e|es|ed|ing)"
+        // "Przesunąć", "przełożyć", "przenieść", "zmienić" in their forms.
+        + "|przesun\\w*|przesuw\\w*|przeloz\\w*|przeklad\\w*|przenies\\w*|przenios\\w*|przenos\\w*|zmien\\w*"
+        + "|zmian\\w*"
+    private static let plannedWords = "scheduled|planned|booked|set|zaplanowan\\w*|umowion\\w*|ustawion\\w*"
+    private static let movedThings = meetingWords + "|meetings|slot|termin\\w*|wizyt\\w*|rozmow\\w*"
+    private static let timeFillers: Set<String> = [
+        "the", "a", "our", "my", "at", "o", "of", "about", "around", "okolo", "godz", "godzine", "godzinie", "godziny",
+    ]
+
     /// The words of a clock phrase, and the places where a clause ends before one.
     private static func wordsOfClock(_ phrase: String) -> ([String], Set<Int>) {
         // "3-4 pm" is a range, and its hyphen is gone with the other punctuation.

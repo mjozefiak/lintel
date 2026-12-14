@@ -65,11 +65,12 @@ extension ActionDateResolver {
         let parts =
             "poludni\\w*|popoludni\\w*|polnocy|noon|midday|midnight|obied\\w*|obiad\\w*|lunch\\w*|pracy|work|prostu"
             + "|godzin\\w*|kwadrans\\w*|\\d{1,2}(?:[.:]\\d{2})?(?:am|pm|h)?"
-        let meetings =
-            "spotkani\\w*|zebrani\\w*|standup\\w*|daily|meeting|call\\w*|demo|retro\\w*|sync|planning\\w*|weekend\\w*"
         return ActionRegex.fullMatch(parts, words[index]) != nil || hour(in: words, at: index) != nil
-            || orMeeting && ActionRegex.fullMatch(meetings, words[index]) != nil
+            || orMeeting && ActionRegex.fullMatch(meetingWords, words[index]) != nil
     }
+
+    static let meetingWords =
+        "spotkani\\w*|zebrani\\w*|standup\\w*|daily|meeting|call\\w*|demo|retro\\w*|sync|planning\\w*|weekend\\w*"
 
     /// A month with no day of it beside: "w piątek w styczniu", "a Monday in January". The weekday is not the next one
     /// then, and nothing says which.

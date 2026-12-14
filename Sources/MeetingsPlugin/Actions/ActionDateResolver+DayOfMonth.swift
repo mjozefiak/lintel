@@ -123,6 +123,11 @@ extension ActionDateResolver {
         // A noun that agrees with "piętnastego" ends in -a or -u, an adjective before it in -ego. Nothing else can be
         // what is counted.
         if polishAfterADay.contains(word) { return .keeps }
+        // A feminine noun in the nominative is who or what comes next, never what is counted: "do piętnastego firma".
+        if ActionRegex.fullMatch("\\w+(?:cja|sja|zja|tura|mowa)|firma|ekipa|agencja|ksiegowa|szefowa|sama", word) != nil
+        {
+            return .keeps
+        }
         return ["a", "u", "ego"].contains { word.hasSuffix($0) } ? .counts : .keeps
     }
 

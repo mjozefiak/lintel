@@ -43,6 +43,12 @@ import Testing
         Titled("Zamówię sto krzeseł i dwadzieścia stołów.", "Zamówić 120 mebli"),
         Titled("Wyślę wycenę na dwanaście tysięcy trzysta.", "Wycena 12 000 zł"),
         Titled("Wyślę wycenę na dwanaście tysięcy trzysta.", "Wycena 300 zł"),
+        // Amounts grouped with a space or a no-break space are one number.
+        Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 500 zł"),
+        Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 12 zł"),
+        Titled("Wyślę ofertę na 1 250 zł.", "Oferta 250 zł"),
+        Titled("Wyślę ofertę na 1\u{00A0}250 zł.", "Oferta 250 zł"),
+        Titled("Wyślę fakturę na 12\u{202F}500 złotych.", "Faktura 500 zł"),
     ])
     func aNumberNobodySaidDropsTheAction(_ titled: Titled) {
         #expect(!isKept(titled))
@@ -69,6 +75,11 @@ import Testing
         Titled("I'll send the offer for 2 million.", "Offer for 2M"),
         Titled("Wyślę minus pięć procent.", "Rabat 5%"),
         Titled("I'll quote three point five percent.", "Quote 3.5%"),
+        Titled("Wyślę fakturę na 12 500 złotych.", "Faktura 12 500 zł"),
+        Titled("Wyślę ofertę na 1\u{00A0}250 zł.", "Oferta 1250 zł"),
+        // Two numbers with a space that groups nothing are still two.
+        Titled("Pokój 3 20 osób, zarezerwuję.", "Pokój 3"),
+        Titled("W 2027 500 osób zaprosimy.", "Plan 2027"),
     ])
     func aSaidNumberKeepsTheAction(_ titled: Titled) {
         #expect(isKept(titled))

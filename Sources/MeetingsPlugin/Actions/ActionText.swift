@@ -382,9 +382,10 @@ enum ActionText {
                 if let value = Double(scalar.filter(\.isNumber)) { add(value) }
             }
             if let value = Double(scalar.replacingOccurrences(of: ",", with: ".")) { add(value) }
-            // The parts of a grouped or decimal number were not said: "1,250" is no 250 and "3.5" no 5. Two numbers
-            // may stand with a space between them, and a date is written with a dot.
-            if scalar.contains(" ") || ActionRegex.fullMatch(datedNumber, scalar) != nil {
+            // The parts of a grouped or decimal number were not said: "1,250" and "12 500" are no 250 or 12, "3.5" no
+            // 5. Two numbers may stand with a space between them that groups nothing, and a date is written with a dot.
+            let isGrouped = ActionRegex.fullMatch("\\d{1,3}(?: \\d{3})+", scalar) != nil
+            if scalar.contains(" ") && !isGrouped || ActionRegex.fullMatch(datedNumber, scalar) != nil {
                 for part in scalar.split(whereSeparator: { " ,.".contains($0) }) {
                     if let value = Double(part) { add(value) }
                 }
@@ -774,7 +775,9 @@ enum ActionContacts {
         "etc", "eg", "ie", "vs", "mr", "mrs", "ms", "st", "no", "wg", "ds",
     ]
     /// Mail providers that are said without their ending: "anna małpa gmail".
-    private static let providers: Set<String> = ["gmail", "outlook", "wp", "onet", "o2", "icloud"]
+    private static let providers: Set<String> = [
+        "gmail", "outlook", "wp", "onet", "o2", "icloud", "interia", "yahoo", "hotmail", "proton", "tlen",
+    ]
     /// After a bare "at" only these: "at the net" is ordinary English.
     private static let certainDomains: Set<String> = ["pl", "com"]
     /// Longer endings that are domains also when written with a capital ("firma.Online").

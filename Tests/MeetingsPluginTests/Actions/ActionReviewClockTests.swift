@@ -150,6 +150,87 @@ import Testing
         #expect(time(said) == said.meant)
     }
 
+    /// A sentence that moves a meeting: its old time is never filled in, whichever part of it the model gives.
+    @Test(arguments: [
+        Said("I'll move the call from two to three pm.", "from two to three pm", model: "15:00"),
+        Said("I'll move the call from 2 to 3 pm.", "from 2 to 3 pm", model: "15:00"),
+        Said("I'll move the call from 2 to 3 pm.", "from 2", model: "14:00"),
+        Said("I'll push the standup from 9 am to 10 am.", "from 9 am to 10 am", model: "10:00"),
+        Said("I'll move it from 14:00 to 15:00.", "from 14:00 to 15:00", model: "15:00"),
+        Said("I'll reschedule it from 10 am to 2 pm.", "from 10 am to 2 pm", model: "14:00"),
+        Said("Can we push the demo from three pm to four pm?", "from three pm to four pm", model: "16:00"),
+        Said("I'll shift it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I'll change it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I'll bump it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I'll switch it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I'll delay it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I'll postpone it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I moved it from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("I'll move the call, from 2 to 3 pm.", "from 2 to 3 pm"),
+        Said("From 2 to 3 pm is where I'll move it.", "From 2 to 3 pm"),
+        Said("I'll move the call 2 to 3 pm.", "2 to 3 pm", model: "14:00"),
+        Said("I'll move the call from 2 p.m. to 3 p.m.", "from 2 p.m. to 3 p.m.", model: "15:00"),
+        Said("Move the 2 p.m. call to 3 p.m.", "2 p.m.", model: "14:00"),
+        Said("I'll move the call from half past two to four.", "half past two", model: "14:30"),
+        Said("I'll move the 2 pm call to 4.", "2 pm", model: "14:00"),
+        Said("I'll move the call instead of 2 pm to 3 pm.", "2 pm", model: "14:00"),
+        Said("I'll postpone the 2 pm call.", "2 pm", model: "14:00"),
+        Said("I'll push our 10 o'clock standup.", "10 o'clock", model: "10:00"),
+        Said("I'll move our sync at 2 pm.", "at 2 pm", model: "14:00"),
+        Said("Przesunę call z 14 na 15.", "z 14", model: "14:00"),
+        Said("Przesunę spotkanie z czternastej na piętnastą.", "z czternastej", model: "14:00"),
+        Said("Przesunę spotkanie od 14 na 15.", "od 14", model: "14:00"),
+        Said("Przełożę spotkanie od czternastej na szesnastą.", "od czternastej", model: "14:00"),
+        Said("Przełożymy z 14:00 na 15:30.", "z 14:00", model: "14:00"),
+        Said("Przenieśmy to z 9 na 10.", "z 9", model: "09:00"),
+        Said("Przeniosłam spotkanie z godziny 14 na godzinę 15.", "z godziny 14", model: "14:00"),
+        Said("Zmienię godzinę z 14 na 15.", "z 14", model: "14:00"),
+        Said("Zmiana godziny od 14 na 15.", "od 14", model: "14:00"),
+        Said("Spotkanie o czternastej przenoszę na piętnastą.", "o czternastej", model: "14:00"),
+        Said("Spotkanie o 14 przełożę.", "o 14", model: "14:00"),
+        Said("I'll move the meeting from today at 2 to tomorrow at 4.", "at 2", model: "14:00"),
+        Said("The call moved from Monday 2 pm to Tuesday 4 pm.", "2 pm", model: "14:00"),
+        Said("We're changing the time, it was 2 pm, now 3 pm.", "2 pm", model: "14:00"),
+        Said("I'll reschedule tomorrow's 9 am.", "9 am", model: "09:00"),
+        Said("Spotkanie zaplanowane na 14 przesunę na 15.", "na 14", model: "14:00"),
+        Said("Przesunę spotkanie umówione na 14 na 15.", "na 14", model: "14:00"),
+        Said("I'll move the call scheduled at 2 pm.", "at 2 pm", model: "14:00"),
+        Said("I'll move the call set for 2 pm to 3.", "2 pm", model: "14:00"),
+        Said("I'll re-schedule it from 2 to 3 pm.", "from 2 to 3 pm", model: "15:00"),
+        // Acceptable as empty: the sentence also moves to a room.
+        Said("I'll move to room 5 and call from 2 to 3 pm.", "from 2 to 3 pm", model: "14:00"),
+    ])
+    func aMovedMeetingNeverShowsItsOldTime(_ said: Said) {
+        #expect(time(said) == said.meant)
+    }
+
+    /// The new time, and the times of sentences that move no meeting or move it without naming an old one, stay.
+    @Test(arguments: [
+        Said("I'll book the room from 2 to 3 pm.", "from 2 to 3 pm", "14:00", model: "14:00"),
+        Said("Zarezerwuję salę od 14 do 15.", "od 14 do 15", "14:00", model: "14:00"),
+        Said("I'll move the 2 pm call to 3 pm.", "3 pm", "15:00", model: "15:00"),
+        Said("I'll move it to 3 pm.", "to 3 pm", "15:00", model: "15:00"),
+        Said("I'll move it to 3 pm for 2 hours.", "to 3 pm", "15:00", model: "15:00"),
+        Said("I'll move the meeting to 3 pm for 2 of us.", "to 3 pm", "15:00", model: "15:00"),
+        Said("I'll move the demo to the 16th at 3 pm.", "at 3 pm", "15:00", model: "15:00"),
+        Said("I'll move my stuff to the 3 pm call.", "to the 3 pm", "15:00", model: "15:00"),
+        Said("I'll move to the big room at 3 pm.", "at 3 pm", "15:00", model: "15:00"),
+        Said("I'll switch the servers at 14:00.", "at 14:00", "14:00"),
+        Said("I'll send the change request before the call at 3 pm.", "at 3 pm", "15:00", model: "15:00"),
+        Said("I'll move it. The call is at 3 p.m.", "at 3 p.m.", "15:00", model: "15:00"),
+        Said("Przesunę call z 14 na 15.", "z 14 na 15", "15:00", model: "15:00"),
+        Said("Spotkanie z 10 przeniosę na 12.", "na 12", "12:00", model: "12:00"),
+        Said("O 15 przeniosę serwer.", "O 15", "15:00", model: "15:00"),
+        Said("O 15 zmienię hasło na 2 serwerach.", "O 15", "15:00", model: "15:00"),
+        Said("I'll move on to the demo at 3 pm.", "at 3 pm", "15:00", model: "15:00"),
+        Said("Zmienię to na 14:30.", "na 14:30", "14:30"),
+        Said("Spotkanie zaplanowane na 14 przesunę na 15.", "na 15", "15:00", model: "15:00"),
+        Said("Spotkanie jest zaplanowane na 14.", "na 14", "14:00", model: "14:00"),
+    ])
+    func aTimeThatIsNotAnOldOneStays(_ said: Said) {
+        #expect(time(said) == said.meant)
+    }
+
     /// "am" and "pm" words together say nothing, and an hour of the afternoon has no morning (a mutation that
     /// survived).
     @Test func morningAndAfternoonTogetherCancel() {

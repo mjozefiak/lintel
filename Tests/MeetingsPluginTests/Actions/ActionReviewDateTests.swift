@@ -81,6 +81,56 @@ enum ActionReviewLine {
         #expect(ActionReviewLine.date(said) == said.meant)
     }
 
+    /// A feminine noun in the nominative after an ordinal says who or what comes next, so the ordinal is a day.
+    @Test(arguments: [
+        Said("Do piętnastego firma dostanie fakturę.", "Do piętnastego", "2026-12-15"),
+        Said("Do piętnastego umowa będzie gotowa.", "Do piętnastego", "2026-12-15"),
+        Said("Do piętnastego agencja wyśle projekt.", "Do piętnastego", "2026-12-15"),
+        Said("Do piętnastego faktura ma być u was.", "Do piętnastego", "2026-12-15"),
+        Said("Do piętnastego ekipa to skończy.", "Do piętnastego", "2026-12-15"),
+        Said("Do piętnastego księgowa to sprawdzi.", "Do piętnastego", "2026-12-15"),
+        Said("Do dziesiątego sama to zamknę.", "Do dziesiątego", "2026-12-10"),
+        // A counted thing in the genitive stays no day.
+        Said("Wyślę to do piątego klienta.", "do piątego"),
+        Said("Zadzwonię do trzeciego kandydata.", "do trzeciego"),
+        Said("Dojdę do trzeciego słowa.", "do trzeciego"),
+        Said("Zamknę to do czwartego kwartału.", "do czwartego"),
+    ])
+    func aFeminineSubjectIsNotCounted(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == said.meant)
+    }
+
+    /// "The Monday after the demo" is another Monday than "on Monday after the demo" (a mutation that survived).
+    @Test(arguments: [
+        Said("I'll send it the Monday after the demo.", "the Monday after the demo"),
+        Said("I'll send it on Monday after the demo.", "on Monday after the demo", "2026-12-14"),
+    ])
+    func theMondayAfterAMeetingIsAnother(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == said.meant)
+    }
+
+    /// A word of correction beside a word of reason takes no day back (a mutation that survived).
+    @Test(arguments: [
+        Said("Wyślę to jutro, bo jednak w piątek mnie nie ma.", "jutro", "2026-12-10"),
+        Said("I'll send it tomorrow because Friday is actually a holiday.", "tomorrow", "2026-12-10"),
+        Said("I'll send it tomorrow because actually Friday is a holiday.", "tomorrow", "2026-12-10"),
+        Said("Wyślę to jutro, a jednak w piątek.", "jutro"),
+        Said("I'll send it tomorrow, actually Friday.", "tomorrow"),
+    ])
+    func aReasonOutweighsAWordOfCorrection(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == said.meant)
+    }
+
+    /// "That is" and "nie" right before the second day take the first back (a mutation that survived).
+    @Test(arguments: [
+        Said("I'll send it Friday, that is Monday.", "Friday"),
+        Said("Wyślę to w piątek nie w poniedziałek.", "w piątek"),
+        Said("I'll send it tomorrow, that is due Monday.", "tomorrow", "2026-12-10"),
+    ])
+    func aDaySaidAgainTakesTheFirstBack(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == said.meant)
+    }
+
     /// Finding 2: words beside a weekday move it, so it has no nearest date.
     @Test(arguments: [
         Said("W piątek po świętach wyślę raport.", "W piątek po świętach"),

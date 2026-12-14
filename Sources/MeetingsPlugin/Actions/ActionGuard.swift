@@ -607,19 +607,22 @@ struct ActionGuard: Sendable {
     }
 
     /// The sentences that hold the phrase, as they were said; of a line without punctuation, the words around it.
-    private func sentences(of phrase: Said) -> Set<String> {
+    /// With `joiningHalves` the dots of "2 p.m. to 3 p.m." end none.
+    private func sentences(of phrase: Said, joiningHalves: Bool = false) -> Set<String> {
         let reach = 40
+        func ends(_ line: Int, before word: Int) -> Bool {
+            guard material.isSentenceEnd(line: line, before: word) else { return false }
+            return !joiningHalves || !material.lines[line].isInHalfOfDay(before: word)
+        }
         return Set(
             phrase.places.map { place in
                 let end = material.lines[place.line].folded.tokens.count
                 var low = place.position
                 var high = place.position + phrase.count
-                while low > 0, place.position - low < reach, !material.isSentenceEnd(line: place.line, before: low) {
+                while low > 0, place.position - low < reach, !ends(place.line, before: low) {
                     low -= 1
                 }
-                while high < end, high - place.position < reach,
-                    !material.isSentenceEnd(line: place.line, before: high)
-                {
+                while high < end, high - place.position < reach, !ends(place.line, before: high) {
                     high += 1
                 }
                 return material.text(line: place.line, words: low..<high)
@@ -679,6 +682,14 @@ struct ActionGuard: Sendable {
                     // "O trzeciej" is 3:00 or 15:00: the model may say which of them, and nothing else.
                     action.time = ActionDateResolver.time(given)
                 }
+            }
+            // A sentence that moves a meeting says the old time too.
+            if let time = action.time.flatMap(ActionDateResolver.minutes),
+                sentences(of: said, joiningHalves: true).contains(where: {
+                    ActionDateResolver.isOldTime(time, in: $0)
+                })
+            {
+                action.time = nil
             }
         }
         if action.time == nil {
@@ -804,7 +815,13 @@ struct ActionGuard: Sendable {
         let tokens = material.lines[quote.line].folded.tokens
         return (quote.position...(quote.position + quote.count - name.count)).compactMap { start in
             let range = start..<start + name.count
-            return zip(tokens[range], name).allSatisfy { material.isHeard($0, as: $1) } ? range : nil
+            // "Give it to will do" gives Will nothing. A capital letter is enough here: the assignment rules read the
+            // rest, and "Mark will file it" is Mark.
+            let isSaid = zip(range, name).allSatisfy { index, part in
+                material.isHeard(tokens[index], as: part)
+                    && (!Material.wordNames.contains(tokens[index]) || material.lines[quote.line].isCapitalised(index))
+            }
+            return isSaid ? range : nil
         }
     }
 
@@ -897,8 +914,41 @@ extension ActionGuard {
             /// Tells voices apart; a line without a speaker is its own.
             var voice: String
 
+            /// The dot before the word at `index` is one of "a.m." or "p.m.": inside it, or after it with the sentence
+            /// going on in small letters.
+            func isInHalfOfDay(before index: Int) -> Bool {
+                let tokens = folded.tokens
+                func isHalf(_ last: Int) -> Bool {
+                    last > 0 && tokens[last] == "m" && ["a", "p"].contains(tokens[last - 1])
+                }
+                return index < tokens.count && (isHalf(index) || isHalf(index - 1) && !isCapitalised(index))
+            }
+
             func isCapitalised(_ word: Int) -> Bool {
                 text.unicodeScalars[folded.ranges[word]].first?.properties.isUppercase == true
+            }
+
+            /// Whether an ordinary English word is written here as a name: with a capital letter and not as the first
+            /// word of a clause ("email Mark", "Tell Grace"). At the start of one it is a name only when somebody is
+            /// called ("Will, can you…", "Thanks, Will."), after a title, or before the rest of the name.
+            func isUsedAsName(_ index: Int, of name: [String]) -> Bool {
+                guard isCapitalised(index) else { return false }
+                let scalars = text.unicodeScalars
+                let ranges = folded.ranges
+                let before = String(
+                    scalars[(index > 0 ? ranges[index - 1].upperBound : text.startIndex)..<ranges[index].lowerBound]
+                ).trimmingCharacters(in: .whitespaces)
+                if index > 0, before.isEmpty || ["mr", "mrs", "ms", "dr"].contains(folded.tokens[index - 1]) {
+                    return true
+                }
+                let isLast = index + 1 == ranges.count
+                let after = String(
+                    scalars[ranges[index].upperBound..<(isLast ? text.endIndex : ranges[index + 1].lowerBound)]
+                ).trimmingCharacters(in: .whitespaces)
+                if after.hasPrefix(",") || before.hasSuffix(",") && after.first.map(".?!".contains) == true {
+                    return true
+                }
+                return !isLast && after.isEmpty && isCapitalised(index + 1) && name.contains(folded.tokens[index + 1])
             }
 
             /// The word at `index` is written as one name with the word beside it: with a capital letter and only a
@@ -925,6 +975,9 @@ extension ActionGuard {
         let words: ActionText.Vocabulary
         /// The words a person's name can be among: those written with a capital letter, and the speaker labels.
         private let nameWords: ActionText.Vocabulary
+        private let labelNames: Set<String>
+        /// The words of every guest's name and every label, name by name.
+        private let knownNames: [[String]]
         let isEnglish: Bool
         let numbers: Set<Double>
         /// Every clock time said, in minutes after midnight.
@@ -981,6 +1034,8 @@ extension ActionGuard {
             }
             // "Ale" begins many sentences and is a form of "Ala".
             nameWords = ActionText.Vocabulary(capitalised.filter { $0 != "ale" } + labelWords.flatMap { $0 })
+            labelNames = Set(labelWords.flatMap { $0 })
+            knownNames = meeting.inviteGuests.map { ActionText.fullName($0.name) } + labelWords
             // Line by line: "twenty" of one speaker and "five" of the next are not 25.
             numbers = lines.reduce(into: []) {
                 $0.formUnion(
@@ -1017,10 +1072,38 @@ extension ActionGuard {
             let parts = ActionText.tokens(name)
                 .filter { !ActionText.stopWords.contains($0) && !$0.allSatisfy(\.isNumber) }
             guard !parts.isEmpty else { return false }
+            // "The art director" is a role of two words said as one.
+            let isSaidWhole = parts.count > 1 && !places(of: parts).places.isEmpty
             return parts.allSatisfy { part in
-                words.contains(part) || nameWords.contains(part)
+                if Self.wordNames.contains(part), !isSaidWhole { return isSaidAsName(part, of: parts) }
+                return words.contains(part) || nameWords.contains(part)
                     || !isEnglish && (nameWords.hasForm(of: part) || part.count > 4 && words.hasForm(of: part))
             }
+        }
+
+        /// English names that are ordinary words too: "will", "mark my words", "grace period".
+        static let wordNames: Set<String> = [
+            "april", "art", "august", "bill", "chase", "dawn", "don", "drew", "faith", "frank", "glen", "grace",
+            "grant", "guy", "hope", "joy", "june", "lane", "major", "mark", "max", "may", "miles", "norm", "page",
+            "pat", "penny", "ray", "reed", "rich", "rob", "rose", "sue", "summer", "will",
+        ]
+
+        /// One of `wordNames` was said as a name: it is in a speaker's label, stands somewhere written as a name, or,
+        /// outside English, was said with a case ending ("Markowi").
+        private func isSaidAsName(_ part: String, of name: [String]) -> Bool {
+            if labelNames.contains(part) { return true }
+            // "Will Smith" begins with a name also when only "Will" is proposed.
+            let whole = name + knownNames.filter { $0.contains(part) }.flatMap { $0 }
+            if let id = wordIDs[part],
+                occurrences[id].contains(where: { lines[$0.line].isUsedAsName($0.position, of: whole) })
+            {
+                return true
+            }
+            return !isEnglish
+                && wordIDs.contains { form, id in
+                    form != part && ActionText.isForm(form, of: part)
+                        && (part.count > 4 || occurrences[id].contains { lines[$0.line].isCapitalised($0.position) })
+                }
         }
 
         /// The address of the one guest with exactly this first name. Another case is allowed for the word that was
@@ -1212,7 +1295,12 @@ extension ActionGuard {
                         let word = line.folded.tokens[neighbour]
                         if !surnames.contains(where: { ActionText.isForm(word, of: $0) }) { return nil }
                     }
-                    result.insert(form)
+                    // "Will do" says no Will.
+                    if form != first || !Material.wordNames.contains(first)
+                        || line.isUsedAsName(place.position, of: name)
+                    {
+                        result.insert(form)
+                    }
                 }
             }
             return result
