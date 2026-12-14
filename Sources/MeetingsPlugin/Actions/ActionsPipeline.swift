@@ -113,9 +113,10 @@ struct ActionsPipeline: Sendable {
         var outcome = Outcome(actions: [])
         var proposals: [ActionsParser.Proposal] = []
         var reported: [ActionsParser.Withdrawal] = []
+        let names = Set(labels.values).union(material.guests.map(\.name))
         for answer in answers {
             let parsed = try ActionsParser.parse(
-                answer.text, targets: material.targets, stoppedByTokenLimit: answer.stoppedByTokenLimit)
+                answer.text, targets: material.targets, stoppedByTokenLimit: answer.stoppedByTokenLimit, names: names)
             proposals += parsed.proposals
             reported += parsed.withdrawals
             outcome.counts.unreadActions += parsed.rejected
@@ -148,8 +149,8 @@ struct ActionsPipeline: Sendable {
         return outcome
     }
 
-    /// What the user promised, or somebody who may be the user: in a room nobody is marked, so nothing is dropped. Of another person only what they said they will do
-    /// themselves, as a task in a tracker.
+    /// What the user promised, or somebody who may be the user: in a room nobody is marked, so nothing is dropped. Of
+    /// another person only what they said they will do themselves, as a task in a tracker.
     private static func isAllowed(_ action: ActionGuard.Guarded, trackers: Set<ConnectorID>) -> Bool {
         guard action.speaker.role == .other else { return true }
         guard action.proposal.kind == .task, let target = action.proposal.target, trackers.contains(target) else {

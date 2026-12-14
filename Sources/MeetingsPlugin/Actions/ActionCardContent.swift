@@ -58,7 +58,7 @@ enum ActionCardContent {
             title: proposal.title.isEmpty
                 ? ActionGuard.capped(proposal.quote, ActionGuard.Caps.title) : proposal.title,
             fields: fields, flags: flags(of: action),
-            readiness: isComplete && action.speaker.role != .unsure ? .ready : .needsYou)
+            readiness: isComplete && !action.lacksText && action.speaker.role != .unsure ? .ready : .needsYou)
     }
 
     private static func flags(of action: ActionGuard.Guarded) -> ActionFlags {

@@ -162,3 +162,25 @@ enum ActionTestFixtures {
             ])
     }
 }
+
+/// Compares this thread's CPU time for a shape of `size` and of twice the size, so neither the speed nor the
+/// load of the machine sets the limit: linear work costs about 2 times as much, quadratic work about 4 times.
+/// The least of several runs counts, taken in turns, and no more are taken once the two are close enough.
+func expectLinearTime(
+    _ shape: String, _ size: Int, sourceLocation: SourceLocation = #_sourceLocation,
+    work: (Int) throws -> () throws -> Void
+) throws {
+    let runs = [try work(size), try work(2 * size)]
+    var least = [UInt64.max, UInt64.max]
+    for round in 1...30 {
+        for (index, run) in runs.enumerated() {
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            try run()
+            least[index] = min(least[index], clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+        }
+        if round >= 3, least[1] * 10 < 32 * least[0] { break }
+    }
+    let ratio = Double(least[1]) / Double(least[0])
+    #expect(
+        ratio < 3.2, "\(shape): twice the size took \(ratio) times the CPU time", sourceLocation: sourceLocation)
+}

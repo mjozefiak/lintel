@@ -26,7 +26,7 @@ import LintelKit
 ///   chooses between the readings of its phrase ("o trzeciej" is 3:00 or 15:00); any other time, or none, leaves the
 ///   field empty (owner's decision of 2026-12-13).
 /// - the length of an event is kept only when it was said as a length ("na godzinę", "for 30 minutes", `ActionDuration`)
-///   in the quote's line or in the line that gave the hour: an hour somebody waited for a courier is no length.
+///   in the quote's sentence or in that of the line that gave the hour: an hour somebody waited for a courier is no length.
 /// - a condition is kept only in the words of the transcript. One the model put in its own words is not shown, but the
 ///   action stays and is marked conditional: the card shows the quote (owner's decision of 2026-12-13).
 /// - every number in `title` and `description`, in digits or words, must be said; a title with another number drops
@@ -194,25 +194,32 @@ struct ActionGuard: Sendable {
         var isConditional = false
         /// An address or a link was taken out of the fields.
         var hadContact = false
+        /// A text that named somebody who was taken off the card is empty now, and the user has to write it
+        /// (`ActionMerger`).
+        var lacksText = false
     }
 
-    /// A promise taken back, with its evidence. Only `withdrawal(kind:title:quote:)` makes one, so `ActionMerger` never
-    /// removes an action on a string the transcript does not have, or on one that takes nothing back.
+    /// A promise taken back, with its evidence. Only `withdrawal(kind:title:quote:people:)` makes one, so `ActionMerger`
+    /// never removes an action on a string the transcript does not have, or on one that takes nothing back.
     struct Withdrawal: Sendable, Equatable {
         let kind: ActionKind
         let title: String
         let ownerID: String
         let utterance: Int
         let position: Int
-        /// Whose promise the model says it was. It only narrows what is taken back: somebody who is on no card takes
-        /// nothing with them.
-        let people: [ActionPerson]
+        /// Whose promise the model says it was, as the words of each name. It counts only when the words of the
+        /// transcript name nobody.
+        let people: [[String]]
         /// The folded words of the quote that takes it back.
         private let evidence: [String]
+        /// The quote with the rest of its clause ("Oli | jednak nie wyślę").
+        private let names: ActionNames
+        /// Everybody of the meeting but the one who speaks, as the words of each name.
+        private let others: [[String]]
 
         fileprivate init(
-            kind: ActionKind, title: String, people: [ActionPerson], ownerID: String, utterance: Int, position: Int,
-            evidence: [String]
+            kind: ActionKind, title: String, people: [[String]], ownerID: String, utterance: Int, position: Int,
+            evidence: [String], names: ActionNames, others: [[String]]
         ) {
             self.kind = kind
             self.title = title
@@ -221,13 +228,12 @@ struct ActionGuard: Sendable {
             self.utterance = utterance
             self.position = position
             self.evidence = evidence
+            self.names = names
+            self.others = others
         }
 
         /// The number of words of the quote.
         var length: Int { evidence.count }
-
-        /// Those of `people` the words themselves name.
-        var namedPeople: [ActionPerson] { people.filter { names(oneOf: [$0]) } }
 
         /// The promise is one of those this takes back: the same kind, voice and title, said before it.
         func takesBack(_ action: Guarded) -> Bool {
@@ -242,13 +248,17 @@ struct ActionGuard: Sendable {
             ActionAssignment.refers(evidence, toTitle: action.proposal.title, quote: action.proposal.quote)
         }
 
-        /// The words say one of these names, in some grammatical case ("oferty Ani nie wyślę").
-        func names(oneOf people: [ActionPerson]) -> Bool {
-            people.contains { person in
-                ActionText.fullName(person.name).contains { part in
-                    evidence.contains { ActionText.isForm($0, of: part) }
-                }
-            }
+        /// Whose promise the words themselves take back: some of `known`, of `people` or of the meeting.
+        func recipients(among known: [[String]]) -> [[String]] {
+            let all = known + people + others
+            return names.recipients(among: all).map { all[$0] }
+        }
+
+        /// The model's people are others than those the words are for.
+        fileprivate var isForOthers: Bool {
+            let named = recipients(among: [])
+            return !people.isEmpty && !named.isEmpty
+                && !named.contains { name in people.contains { ActionNames.areSame($0, name) } }
         }
     }
 
@@ -343,9 +353,10 @@ struct ActionGuard: Sendable {
         var report = Report()
         var kept: [Guarded] = []
         var perAction: [[Finding]] = []
+        let others = withdrawals.isEmpty ? [] : Self.names(in: proposals) + withdrawals.flatMap(\.people)
         for proposal in proposals {
             report.proposed += 1
-            let result = checkAction(proposal, withdrawing: withdrawals)
+            let result = checkAction(proposal, withdrawing: withdrawals, others: others)
             perAction.append(result.findings)
             for finding in result.findings { report.count(finding) }
             if let guarded = result.guarded {
@@ -356,34 +367,95 @@ struct ActionGuard: Sendable {
         return (kept, report, perAction)
     }
 
-    /// (guarded action or nil, findings). Findings name the rule, never the text.
+    /// (guarded action or nil, findings). Findings name the rule, never the text. `others`: names the answer gives
+    /// beside this proposal.
     func checkAction(
-        _ proposal: Proposal, withdrawing withdrawals: [Withdrawal] = []
+        _ proposal: Proposal, withdrawing withdrawals: [Withdrawal] = [], others: [[String]] = []
     ) -> (guarded: Guarded?, findings: [Finding]) {
         guard let quote = matchQuote(proposal.quote) else { return (nil, [.droppedQuote]) }
         let result = checkAction(proposal, quote: quote)
-        guard let guarded = result.guarded, let again = promisedAgain(guarded, quote: quote, after: withdrawals) else {
-            return result
-        }
+        guard let guarded = result.guarded,
+            let again = promisedAgain(guarded, quote: quote, after: withdrawals, others: others)
+        else { return result }
         return checkAction(proposal, quote: again)
     }
 
-    /// The first place after the last withdrawal of this promise where the same voice says the same words again.
+    /// Every different name of the proposals, as its words.
+    private static func names(in proposals: [Proposal]) -> [[String]] {
+        Array(
+            Set(
+                proposals.flatMap { $0.to + $0.participants + ($0.assignee.map { [$0] } ?? []) }
+                    .map { ActionText.fullName(stripped($0.name, cap: Caps.name)) })
+        ).filter { !$0.isEmpty }
+    }
+
+    // MARK: Which place counts
+
+    /// The most places of one quote that are read for whom they are for.
+    private static let readPlaces = 50
+
+    /// **Of the places where one voice says the same words, a withdrawal counts at the last one that takes the promise
+    /// back (`withdrawal(kind:title:quote:people:)`), and a promise at the first one after it whose own words name one
+    /// of the action's people or nobody.** An action for nobody has nobody to be mistaken for somebody else.
     private func promisedAgain(
-        _ action: Guarded, quote: QuoteMatch, after withdrawals: [Withdrawal]
+        _ action: Guarded, quote: QuoteMatch, after withdrawals: [Withdrawal], others: [[String]]
     ) -> QuoteMatch? {
         let ends = withdrawals.filter { $0.takesBack(action) }.map { ($0.utterance, $0.position + $0.length) }
         guard let end = ends.max(by: <) else { return nil }
-        return quote.places.first { place in
-            (material.lines[place.line].utterance.id, place.position) >= end
-                && isPromise(at: place, count: quote.count)
-        }.map { place in
-            var match = quote
-            match.line = place.line
-            match.position = place.position
-            match.text = material.text(line: place.line, words: place.position..<place.position + quote.count)
-            return match
+        let people = people(of: action).map { ActionText.fullName($0.name) }.filter { !$0.isEmpty }
+        let known = people + others + material.otherNames(than: material.lines[quote.line].speaker)
+        return quote.places.lazy
+            .filter { (material.lines[$0.line].utterance.id, $0.position) >= end }
+            .prefix(Self.readPlaces)
+            .first { place in
+                isPromise(at: place, count: quote.count)
+                    && !isForSomebodyElse(
+                        place, count: quote.count, than: people, known: known, kind: action.proposal.kind)
+            }
+            .map { quote.moved(to: $0, in: material) }
+    }
+
+    /// Whom the action is for. A ticket its speaker does is for nobody else.
+    private func people(of action: Guarded) -> [ActionPerson] {
+        switch action.proposal.kind {
+        case .event: action.proposal.participants
+        case .task: action.isAssigneeNamed ? action.proposal.assignee.map { [$0] } ?? [] : []
+        default: action.proposal.to
         }
+    }
+
+    /// The sentence at this place is for other people and for none of these ("Wyślę ofertę | Oli").
+    private func isForSomebodyElse(
+        _ place: Place, count: Int, than people: [[String]], known: [[String]], kind: ActionKind
+    ) -> Bool {
+        guard !people.isEmpty else { return false }
+        let words = place.position..<place.position + count
+        let names = material.names(
+            line: place.line, words: material.sentence(around: words, line: place.line, reach: 40))
+        let found = names.recipients(among: known)
+        if !found.isEmpty {
+            return !found.contains { name in people.contains { ActionNames.areSame($0, known[name]) } }
+        }
+        return isBeforeAStranger(words.upperBound, line: place.line, kind: kind)
+            && names.mentioned(among: known).isEmpty
+    }
+
+    /// A name nobody here has stands where the recipient does: "Wyślę ofertę | Kasi", "I'll send it | to Kate".
+    private func isBeforeAStranger(_ index: Int, line: Int, kind: ActionKind) -> Bool {
+        let tokens = material.lines[line].folded.tokens
+        let leads: Set<String> = kind == .event ? ["z", "ze", "with"] : ["do", "dla", "to", "for"]
+        var index = index
+        guard index < tokens.count, !material.startsClause(line: line, index) else { return false }
+        if leads.contains(tokens[index]) {
+            index += 1
+            guard index < tokens.count, !material.startsClause(line: line, index) else { return false }
+        } else if kind == .event {
+            return false
+        }
+        let written = material.text(line: line, words: index..<index + 1)
+        // "PDF", "Monday" and "I" are no people.
+        return ActionNames.isCapitalised(written) && written != written.uppercased()
+            && !ActionDateResolver.belongsToDate(tokens[index]) && !ActionDateResolver.isDay(tokens[index])
     }
 
     /// Not when the words before deny them or put a condition ("I won't | send the report", "jeśli | wyślę ofertę"), and
@@ -481,7 +553,7 @@ struct ActionGuard: Sendable {
         setDate(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
         setTime(of: &action, from: proposal, line: quote.line, findings: &findings, refused: &refused)
         if let minutes = proposal.durationMinutes,
-            isLengthSaid(minutes, line: quote.line, timePhrase: action.time == nil ? nil : proposal.timePhrase)
+            isLengthSaid(minutes, quote: quote, timePhrase: action.time == nil ? nil : proposal.timePhrase)
         {
             action.durationMinutes = minutes
         } else if proposal.durationMinutes != nil || proposal.unreadable.contains(.duration) {
@@ -520,18 +592,32 @@ struct ActionGuard: Sendable {
     /// speaker is certain and its words do take something back; `nil` otherwise, and the card stays for the user to
     /// dismiss. `title` is the title of the promise. Whether the words are later than a promise and about it is decided
     /// for each promise (`ActionMerger`). `people` are the names the model gave for it.
+    ///
+    /// Said more than once, it counts the last time it takes the promise back, so that "Nie, nie wyślę oferty" also
+    /// ends what was promised again in between; words that are for others than `people` count only when there are no
+    /// better ones.
     func withdrawal(kind: ActionKind, title: String, quote: String, people: [String] = []) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
         guard !ActionText.fold(title).isEmpty, let match = matchQuote(quote) else { return nil }
-        let line = material.lines[match.line]
-        guard isOneVoice(match), let owner = line.speaker?.id, assignment(in: match).takesBack else { return nil }
-        let names = people.prefix(Caps.people).map { Self.stripped($0, cap: Caps.name) }
-        return Withdrawal(
-            kind: kind, title: title,
-            people: names.filter { !ActionText.fullName($0).isEmpty }.map { ActionPerson(name: $0) }, ownerID: owner,
-            utterance: line.utterance.id, position: match.position,
-            evidence: Array(line.folded.tokens[match.position..<match.position + match.count]))
+        guard isOneVoice(match), let speaker = material.lines[match.line].speaker else { return nil }
+        let names = people.prefix(Caps.people).map { ActionText.fullName(Self.stripped($0, cap: Caps.name)) }
+            .filter { !$0.isEmpty }
+        let others = material.otherNames(than: speaker)
+        var last: Withdrawal?
+        for place in match.places.suffix(Self.readPlaces).reversed() {
+            guard assignment(in: match.moved(to: place, in: material)).takesBack else { continue }
+            let line = material.lines[place.line]
+            let words = place.position..<place.position + match.count
+            let withdrawal = Withdrawal(
+                kind: kind, title: title, people: names, ownerID: speaker.id, utterance: line.utterance.id,
+                position: place.position, evidence: Array(line.folded.tokens[words]),
+                names: material.names(line: place.line, words: material.clause(around: words, line: place.line)),
+                others: others)
+            if !withdrawal.isForOthers { return withdrawal }
+            last = last ?? withdrawal
+        }
+        return last
     }
 
     // MARK: Text
@@ -644,6 +730,15 @@ struct ActionGuard: Sendable {
         /// The same words were said by another speaker too, or so often that not every place was looked at, so the line
         /// does not tell who promised.
         var isSharedBySpeakers = false
+
+        /// The same words at another of their places.
+        func moved(to place: Place, in material: Material) -> QuoteMatch {
+            var match = self
+            match.line = place.line
+            match.position = place.position
+            match.text = material.text(line: place.line, words: place.position..<place.position + count)
+            return match
+        }
     }
 
     private func matchQuote(_ quote: String) -> QuoteMatch? {
@@ -847,15 +942,17 @@ struct ActionGuard: Sendable {
         }
     }
 
-    /// The length was said where the event was: in the quote's line, or in the one line that gave the hour.
-    private func isLengthSaid(_ minutes: Int, line: Int, timePhrase: String?) -> Bool {
-        func isSaid(in line: Int) -> Bool {
-            ActionDuration.said(in: material.lines[line].folded.tokens).contains(minutes)
+    /// The length was said where the event was: in the quote's sentence, or in that of the one line that gave the hour.
+    private func isLengthSaid(_ minutes: Int, quote: QuoteMatch, timePhrase: String?) -> Bool {
+        func isSaid(around words: Range<Int>, line: Int) -> Bool {
+            let sentence = material.sentence(around: words, line: line)
+            return ActionDuration.said(in: Array(material.lines[line].folded.tokens[sentence])).contains(minutes)
         }
-        if isSaid(in: line) { return true }
-        guard let said = saidPhrase(timePhrase, cap: Caps.phrase, line: line), said.isComplete else { return false }
-        let lines = Set(said.places.map(\.line))
-        return lines.count == 1 && lines.allSatisfy(isSaid)
+        if isSaid(around: quote.position..<quote.position + quote.count, line: quote.line) { return true }
+        guard let said = saidPhrase(timePhrase, cap: Caps.phrase, line: quote.line), said.isComplete,
+            Set(said.places.map(\.line)).count == 1
+        else { return false }
+        return said.places.contains { isSaid(around: $0.position..<$0.position + said.count, line: $0.line) }
     }
 
     // MARK: Links
@@ -985,14 +1082,19 @@ struct ActionGuard: Sendable {
         return ActionAssignment(
             words: Array(line.folded.tokens[low..<high]),
             written: (low..<high).map { material.text(line: quote.line, words: $0..<$0 + 1).lowercased() },
-            breaks: (low..<high).map { index in
-                index == 0
-                    || material.gap(line: quote.line, before: index).contains {
-                        !$0.isWhitespace && !"'’-".contains($0)
-                    }
-            },
+            breaks: (low..<high).map { material.startsClause(line: quote.line, $0) },
             quote: quote.position - low..<quote.position - low + quote.count, offset: low,
-            isEnglish: material.isEnglish)
+            isEnglish: material.isEnglish, isSupposed: isSupposed(before: quote))
+    }
+
+    /// One of the three words before the quote, in its clause, puts a condition: "Jeśli jednak | nie wyślę oferty".
+    private func isSupposed(before quote: QuoteMatch) -> Bool {
+        var index = quote.position
+        while quote.position - index < 3, index > 0, !material.startsClause(line: quote.line, index) {
+            index -= 1
+            if ActionAssignment.conditionals.contains(material.lines[quote.line].folded.tokens[index]) { return true }
+        }
+        return false
     }
 
     // MARK: Speaker role
@@ -1049,6 +1151,9 @@ struct ActionGuard: Sendable {
 
     /// The candidate for the user in a meeting where no speaker is marked as the user.
     static let userCandidateID = "self"
+
+    /// English names that are ordinary words too.
+    static var ordinaryNames: Set<String> { Material.wordNames }
 }
 
 // MARK: - Material
@@ -1137,6 +1242,8 @@ extension ActionGuard {
         let ownLinks: Set<String>
         /// Speakers whose label is a real name.
         let namedSpeakers: [Speaker]
+        /// The words of every name of those and of the guests.
+        private let peopleNames: [[String]]
         /// The address of a guest by the sorted words of the full name.
         let guestAddresses: [[String]: String]
         /// The guests who can be meant by their first name alone, with the address of each.
@@ -1203,6 +1310,8 @@ extension ActionGuard {
             }
             let namedSpeakers = meeting.speakers.filter { !NotesGuard.isGenericLabel($0.label) }
             self.namedSpeakers = namedSpeakers
+            peopleNames = (namedSpeakers.map(\.label) + meeting.inviteGuests.map(\.name)).map(ActionText.fullName)
+                .filter { !$0.isEmpty }
             let spoken = SpokenNames(
                 wordIDs: wordIDs, occurrences: occurrences, lines: lines, labels: labelWords, isEnglish: isEnglish)
             guestAddresses = Self.addresses(
@@ -1396,6 +1505,54 @@ extension ActionGuard {
         func isSentenceEnd(line: Int, before word: Int) -> Bool {
             gap(line: line, before: word).contains { ".;!?…\n".contains($0) }
         }
+
+        /// Punctuation, or the beginning of the line, stands before the word.
+        func startsClause(line: Int, _ word: Int) -> Bool {
+            word == 0 || gap(line: line, before: word).contains { !$0.isWhitespace && !"'’-".contains($0) }
+        }
+
+        /// The words with the rest of their clause on both sides.
+        func clause(around words: Range<Int>, line: Int) -> Range<Int> {
+            extended(words, line: line) { startsClause(line: line, $0) }
+        }
+
+        /// The words with the rest of their sentence, at most `reach` words on each side. Inside a sentence the next
+        /// word is small or a number: "o 10.30", "o godz. 10", "at 2 p.m. for an hour", "o 10… na godzinę".
+        func sentence(around words: Range<Int>, line: Int, reach: Int = .max) -> Range<Int> {
+            extended(words, line: line, reach: reach) { word in
+                let gap = gap(line: line, before: word)
+                if gap.contains("\n") { return true }
+                return gap.contains { ".!?…".contains($0) } && lines[line].isCapitalised(word)
+                    && !(word > 0 && ["mr", "mrs", "ms", "dr"].contains(lines[line].folded.tokens[word - 1]))
+            }
+        }
+
+        private func extended(
+            _ words: Range<Int>, line: Int, reach: Int = .max, isStart: (Int) -> Bool
+        ) -> Range<Int> {
+            let count = lines[line].folded.tokens.count
+            var (low, high) = (words.lowerBound, words.upperBound)
+            while low > 0, words.lowerBound - low < reach, !isStart(low) { low -= 1 }
+            while high < count, high - words.upperBound < reach, !isStart(high) { high += 1 }
+            return low..<high
+        }
+
+        /// The names in a stretch of a line.
+        func names(line: Int, words: Range<Int>) -> ActionNames {
+            ActionNames(
+                words: words.map { word in
+                    ActionNames.Word(
+                        text: lines[line].folded.tokens[word],
+                        written: text(line: line, words: word..<word + 1).lowercased(),
+                        isCapitalised: lines[line].isCapitalised(word), startsClause: startsClause(line: line, word))
+                }, isEnglish: isEnglish)
+        }
+
+        /// The names of the other speakers and of the guests.
+        func otherNames(than speaker: Speaker?) -> [[String]] {
+            let own = speaker.map { ActionText.fullName($0.label) } ?? []
+            return peopleNames.filter { $0 != own }
+        }
     }
 
     /// Looks for full names said as one name, in any grammatical case.
@@ -1496,6 +1653,8 @@ struct ActionAssignment {
     /// The place of the first word in its line.
     let offset: Int
     let isEnglish: Bool
+    /// A condition stands before the quote, in its clause.
+    let isSupposed: Bool
 
     // MARK: Who does it
 
@@ -1765,6 +1924,7 @@ struct ActionAssignment {
 
     /// "Jeśli nie wyślę oferty", "a co jak nie wyślę", "if I won't send it": a case that is thought of, not a decision.
     private func isSupposed(_ index: Int) -> Bool {
+        if isSupposed, index == quote.lowerBound || !breaks[quote.lowerBound + 1...index].contains(true) { return true }
         var word = index
         while word > 0, index - word < 3, !breaks[word] {
             word -= 1

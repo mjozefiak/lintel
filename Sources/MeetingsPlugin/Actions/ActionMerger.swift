@@ -11,6 +11,8 @@ import LintelKit
 /// **Different recipients stay different cards**, also with the same title: "Oferta" for Ola and "Oferta" for Tomek are
 /// two emails. A mention that names no recipient belongs to the one said last before it. A withdrawal takes all of them
 /// back, unless it names people: then it goes only for what they were promised, and nothing when they are on no card.
+/// Its own words say who they are, and the model's list counts only when the words name nobody. Somebody taken off a
+/// card leaves it without the texts that name them.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
@@ -42,69 +44,135 @@ struct ActionMerger: Sendable {
         of actions: [ActionGuard.Guarded], withdrawing withdrawals: [ActionGuard.Withdrawal] = []
     ) -> Outcome {
         var all: [Key: [Mention]] = [:]
-        for (offset, action) in actions.enumerated() { all[key(of: action), default: []].append((offset, action)) }
+        for (offset, action) in actions.enumerated() {
+            all[key(of: action), default: []].append(
+                Mention(offset: offset, action: action, to: action.proposal.to.map(Recipient.init)))
+        }
         var used: Set<Int> = []
-        var groups: [[Mention]] = []
+        var groups: [Card] = []
         for mentions in all.values {
-            let cards = byRecipients(mentions)
-            for card in cards {
-                let left = remaining(of: card, among: cards, withdrawals: withdrawals, used: &used)
-                if !left.isEmpty { groups.append(left) }
-            }
+            let left = remaining(of: byRecipients(mentions), withdrawals: withdrawals, used: &used)
+            groups += left.filter { !$0.mentions.isEmpty }
         }
         let merged = groups.compactMap { group -> Mention? in
             // Latest first; of one quote proposed twice, the later proposal.
-            let mentions = group.sorted {
+            let mentions = group.mentions.sorted {
                 let (left, right) = (Moment(of: $0.action), Moment(of: $1.action))
                 return left == right ? $0.offset > $1.offset : left > right
             }
             guard var result = mentions.first else { return nil }
             for mention in mentions.dropFirst() { fill(&result.action, from: mention.action) }
+            removeTexts(about: group.gone, from: &result.action)
             return result
         }
-        let kept = groups.reduce(0) { $0 + $1.count }
+        let kept = groups.reduce(0) { $0 + $1.mentions.count }
         return Outcome(
             actions: merged.sorted { $0.offset < $1.offset }.map(\.action), joined: kept - merged.count,
             takenBack: actions.count - kept, idleWithdrawals: withdrawals.count - used.count)
     }
 
-    private typealias Mention = (offset: Int, action: ActionGuard.Guarded)
+    private struct Mention {
+        var offset: Int
+        var action: ActionGuard.Guarded
+        /// `proposal.to` as it is compared, read once: the cards of a title are compared with each other.
+        var to: [Recipient]
+    }
+
+    private struct Recipient {
+        var speakerID: String?
+        var name: [String]
+
+        init(_ person: ActionPerson) {
+            speakerID = person.speakerID
+            name = ActionText.fullName(person.name)
+        }
+    }
 
     // MARK: Withdrawals
 
-    /// The mentions of one card that no withdrawal took back. A withdrawal goes for every mention that ended before it,
-    /// when it is about one of them.
-    ///
-    /// One that names people goes only for what was promised to them. Of a promise to others too ("Tomkowi i Oli") it
-    /// takes the people its own words name, and the rest stays.
-    private static func remaining(
-        of card: [Mention], among cards: [[Mention]], withdrawals: [ActionGuard.Withdrawal], used: inout Set<Int>
-    ) -> [Mention] {
-        var left = zip(card, people(of: card)).map { (mention: $0, people: $1) }
-        for (index, withdrawal) in withdrawals.enumerated() {
-            guard card.contains(where: { withdrawal.takesBack($0.action) }) else { continue }
-            if withdrawal.people.isEmpty {
-                // Without names of its own, the words may still say the recipient of some of the cards.
-                let named = cards.count > 1 ? cards.filter { withdrawal.names(oneOf: recipients(of: $0)) } : []
-                guard named.isEmpty || withdrawal.names(oneOf: recipients(of: card)) else { continue }
+    /// What is left of a card, and the names of those taken off it.
+    private struct Card {
+        var mentions: [Mention]
+        var gone: Set<[String]> = []
+    }
+
+    /// Whom one withdrawal is for, of the people of all the cards it is about.
+    private enum Reach {
+        case everybody
+        /// The words name these; `others` are the named ones who are on no card.
+        case named(Set<[String]>, others: [[String]])
+        /// The words name nobody, and the model says these.
+        case listed(Set<[String]>)
+
+        init(_ withdrawal: ActionGuard.Withdrawal, known: [[String]]) {
+            func meant(by names: [[String]]) -> Set<[String]> {
+                Set(known.filter { person in names.contains { ActionNames.areSame($0, person) } })
             }
-            let moment = Moment(of: withdrawal)
-            left = left.compactMap { item in
-                guard Moment(after: item.mention.action) <= moment else { return item }
-                if !withdrawal.people.isEmpty {
-                    guard !item.people.isEmpty else { return item }
-                    if !isInside(item.people, withdrawal.people) {
-                        let gone = withdrawal.namedPeople
-                        guard item.people.contains(where: { holds(gone, $0) }) else { return item }
-                        used.insert(index)
-                        return (without(gone, item.mention), item.people.filter { !holds(gone, $0) })
-                    }
-                }
-                used.insert(index)
-                return nil
+            let named = withdrawal.recipients(among: known)
+            if !named.isEmpty {
+                let onCards = meant(by: named)
+                let others = named.filter { name in !onCards.contains { ActionNames.areSame($0, name) } }
+                self = .named(onCards, others: others)
+            } else if !withdrawal.people.isEmpty {
+                self = .listed(meant(by: withdrawal.people))
+            } else {
+                self = .everybody
             }
         }
-        return left.map(\.mention)
+    }
+
+    /// The mentions of one title that no withdrawal took back, card by card. A withdrawal goes for every mention of a
+    /// card that ended before it, when it is about one of them. Of a promise to several people ("Tomkowi i Oli") it
+    /// takes those its own words name, and the rest stays.
+    private static func remaining(
+        of cards: [[Mention]], withdrawals: [ActionGuard.Withdrawal], used: inout Set<Int>
+    ) -> [Card] {
+        var left = cards.map { card in
+            zip(card, people(of: card)).map { (mention: $0, people: $1.map { ActionText.fullName($0.name) }) }
+        }
+        var gone = Array(repeating: Set<[String]>(), count: cards.count)
+        let known = Array(Set(left.joined().flatMap(\.people)))
+        for (index, withdrawal) in withdrawals.enumerated() {
+            let about = cards.indices.filter { cards[$0].contains { withdrawal.takesBack($0.action) } }
+            if about.isEmpty { continue }
+            let reach = Reach(withdrawal, known: known)
+            let moment = Moment(of: withdrawal)
+            for card in about {
+                left[card] = left[card].compactMap { item in
+                    guard Moment(after: item.mention.action) <= moment else { return item }
+                    let people = taken(from: item.mention.action, for: item.people, by: withdrawal, reach)
+                    guard let people else { return item }
+                    used.insert(index)
+                    let rest = item.people.filter { !people.contains($0) }
+                    if rest.isEmpty || people.isEmpty { return nil }
+                    gone[card].formUnion(people)
+                    return (without(people, item.mention), rest)
+                }
+            }
+        }
+        return zip(left, gone).map { Card(mentions: $0.map(\.mention), gone: $1) }
+    }
+
+    /// Those of its people a withdrawal takes off a mention; nobody in particular (an empty set) when it takes the
+    /// whole back, and `nil` when it is not about it.
+    private static func taken(
+        from action: ActionGuard.Guarded, for people: [[String]], by withdrawal: ActionGuard.Withdrawal, _ reach: Reach
+    ) -> Set<[String]>? {
+        switch reach {
+        case .everybody: return []
+        case .listed(let listed):
+            return !people.isEmpty && people.allSatisfy(listed.contains) ? [] : nil
+        case .named(let named, let others):
+            let taken = named.intersection(people)
+            if !taken.isEmpty { return taken }
+            guard withdrawal.people.isEmpty else { return nil }
+            // It names somebody who is not on the card: whom the thing is about, when the promise says so too ("ofertę
+            // dla Oli"), or anybody, when the card is for nobody else than its speaker.
+            let isForNobody = people.isEmpty || action.proposal.kind == .task && !action.isAssigneeNamed
+            let isAbout =
+                !others.isEmpty && !ActionNames(text: action.proposal.quote).subjects(among: others).isEmpty
+            return isForNobody || isAbout ? [] : nil
+        }
     }
 
     /// Whom each mention of a card is for: its own people, or those of the mention before it; before the first ones,
@@ -125,13 +193,35 @@ struct ActionMerger: Sendable {
         return result
     }
 
-    private static func without(_ people: [ActionPerson], _ mention: Mention) -> Mention {
+    private static func without(_ people: Set<[String]>, _ mention: Mention) -> Mention {
+        func isGone(_ person: ActionPerson) -> Bool { people.contains(ActionText.fullName(person.name)) }
         var mention = mention
-        let gone = mention.action.proposal.to.filter { holds(people, $0) }.compactMap(\.address)
-        mention.action.proposal.to.removeAll { holds(people, $0) }
+        let gone = mention.action.proposal.to.filter(isGone).compactMap(\.address)
+        mention.action.proposal.to.removeAll(where: isGone)
         mention.action.proposal.toEmails.removeAll(where: gone.contains)
-        mention.action.proposal.participants.removeAll { holds(people, $0) }
+        mention.action.proposal.participants.removeAll(where: isGone)
         return mention
+    }
+
+    /// "Cześć Tomku i Olu, Ola ma rabat" must not go to Tomek alone. Nobody can say which of the words would be right
+    /// without Ola, so the user writes the text.
+    private static func removeTexts(about gone: Set<[String]>, from action: inout ActionGuard.Guarded) {
+        let left = (action.proposal.to + action.proposal.participants).map { ActionText.fullName($0.name) }
+        // Somebody promised it again after that is on the card.
+        let away = gone.filter { person in !left.contains { ActionNames.areSame($0, person) } }
+        guard !away.isEmpty else { return }
+        let people = Array(away) + left
+        func isAboutThem(_ text: String) -> Bool {
+            ActionNames(text: text).mentioned(among: people).contains { $0 < away.count }
+        }
+        if isAboutThem(action.proposal.title) {
+            action.proposal.title = ""
+            action.lacksText = true
+        }
+        if isAboutThem(action.proposal.description) {
+            action.proposal.description = ""
+            action.lacksText = true
+        }
     }
 
     // MARK: Recipients
@@ -146,7 +236,7 @@ struct ActionMerger: Sendable {
         var cards: [[Mention]] = []
         var current = 0
         for mention in ordered {
-            let people = mention.action.proposal.to
+            let people = mention.to
             if cards.isEmpty {
                 cards.append([mention])
             } else if people.isEmpty {
@@ -168,10 +258,10 @@ struct ActionMerger: Sendable {
     /// The same words proposed twice, once for "Tomek, Ola" and once for "Tomek": one promise, to both.
     private static func withWholeLists(_ mentions: [Mention]) -> [Mention] {
         mentions.map { mention in
-            let people = mention.action.proposal.to
+            let people = mention.to
             guard !people.isEmpty,
                 let whole = mentions.first(where: { other in
-                    let list = other.action.proposal.to
+                    let list = other.to
                     return list.count > people.count && other.action.utterance == mention.action.utterance
                         && words(of: other.action).overlaps(words(of: mention.action)) && isInside(people, list)
                 })
@@ -179,6 +269,7 @@ struct ActionMerger: Sendable {
             var mention = mention
             mention.action.proposal.to = whole.action.proposal.to
             mention.action.proposal.toEmails = whole.action.proposal.toEmails
+            mention.to = whole.to
             return mention
         }
     }
@@ -187,26 +278,21 @@ struct ActionMerger: Sendable {
         action.position..<action.position + action.length
     }
 
-    private static func recipients(of card: [Mention]) -> [ActionPerson] {
-        card.first { !$0.action.proposal.to.isEmpty }?.action.proposal.to ?? []
+    private static func recipients(of card: [Mention]) -> [Recipient] {
+        card.first { !$0.to.isEmpty }?.to ?? []
     }
 
     /// Every person of one list is in the other.
-    private static func areSame(_ first: [ActionPerson], _ second: [ActionPerson]) -> Bool {
+    private static func areSame(_ first: [Recipient], _ second: [Recipient]) -> Bool {
         isInside(first, second) && isInside(second, first)
     }
 
-    private static func isInside(_ people: [ActionPerson], _ list: [ActionPerson]) -> Bool {
-        people.allSatisfy { holds(list, $0) }
-    }
-
-    private static func holds(_ people: [ActionPerson], _ person: ActionPerson) -> Bool {
-        let name = ActionText.fullName(person.name)
-        return people.contains { other in
-            if let id = person.speakerID, let otherID = other.speakerID { return id == otherID }
-            let otherName = ActionText.fullName(other.name)
-            // "Ola" and "Ola Nowak", "Tomek" and "Tomkowi".
-            return ActionText.couldName(name, otherName) || ActionText.couldName(otherName, name)
+    private static func isInside(_ people: [Recipient], _ list: [Recipient]) -> Bool {
+        people.allSatisfy { person in
+            list.contains { other in
+                if let id = person.speakerID, let otherID = other.speakerID { return id == otherID }
+                return ActionNames.areSame(person.name, other.name)
+            }
         }
     }
 

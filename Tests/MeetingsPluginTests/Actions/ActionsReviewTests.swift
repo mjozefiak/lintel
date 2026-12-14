@@ -164,7 +164,9 @@ import Testing
             try detect(lines, [offer], [withdrawal("mail", "Oferta", quote, to: to)]).actions.map { $0.names("to") }
         }
         #expect(try left("Oli oferty jednak nie wyślę", ["Ola"]) == [["Tomek"]])
-        #expect(try left("Oli oferty jednak nie wyślę", ["Tomek", "Ola"]) == [])
+        // The words decide, whatever the answer says beside them.
+        #expect(try left("Oli oferty jednak nie wyślę", ["Tomek", "Ola"]) == [["Tomek"]])
+        #expect(try left("Oli oferty jednak nie wyślę", []) == [["Tomek"]])
         // A name the words do not say takes nobody off a card.
         #expect(try left("Jednak nie wyślę im oferty", ["Ola"]) == [["Tomek", "Ola"]])
     }
@@ -536,5 +538,472 @@ import Testing
             [mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"], "text": "Pisz na jan@firma.example."])])
         #expect(outcome.actions.map(\.content.flags.otherSpeakerAddress) == [false])
         #expect(outcome.counts.report.emailRemoved + outcome.counts.report.linkRemoved > 0)
+    }
+}
+
+// MARK: - The second review
+
+/// Which place of a promise and of a withdrawal counts, whom a withdrawal takes off a card, and what is left there.
+extension ActionsReviewTests {
+    private func recipients(
+        _ lines: [String], _ actions: [[String: Any]], _ withdrawals: [[String: Any]]
+    ) throws -> [[String]] {
+        try detect(lines.map { (marta, $0) }, actions, withdrawals).actions.map { $0.names("to") }
+    }
+
+    // MARK: A. Promised again, for whom
+
+    @Test func theSameWordsForSomebodyElseAreNotThePromiseAgain() throws {
+        let polish = ["Wyślę ofertę Tomkowi.", "Tomkowi jednak nie wyślę oferty.", "Wyślę ofertę Oli."]
+        let short = mail("Wyślę ofertę", "Oferta", ["to": ["Tomek"]])
+        let back = withdrawal("mail", "Oferta", "Tomkowi jednak nie wyślę oferty", to: ["Tomek"])
+        let ola = mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])
+        #expect(try recipients(polish, [short, ola], [back]) == [["Ola"]])
+        #expect(try recipients(polish, [short], [back]) == [])
+        // Also with the short quote for both.
+        let shortOla = mail("Wyślę ofertę", "Oferta", ["to": ["Ola"]])
+        #expect(try recipients(polish, [short, shortOla], [back]) == [["Ola"]])
+
+        let english = [
+            "I'll send the report to Tomek.", "I won't send the report to Tomek after all.",
+            "I'll send the report to Ola.",
+        ]
+        let report = mail("I'll send the report", "Report", ["to": ["Tomek"]])
+        let notTomek = withdrawal("mail", "Report", "I won't send the report to Tomek after all", to: ["Tomek"])
+        let reportToOla = mail("I'll send the report to Ola", "Report", ["to": ["Ola"]])
+        #expect(try recipients(english, [report, reportToOla], [notTomek]) == [["Ola"]])
+        #expect(try recipients(english, [report], [notTomek]) == [])
+    }
+
+    @Test(arguments: [
+        ("Dobra, wyślę ofertę Tomkowi.", true), ("Dobra, wyślę ofertę.", true),
+        ("Wyślę ofertę Tomkowi i Oli.", true), ("Ola, dobra, wyślę ofertę.", true), ("Olu, wyślę ofertę.", true),
+        ("Dobra, wyślę ofertę, Ola pytała.", true), ("Dobra, wyślę ofertę w piątek.", true),
+        ("Dobra, wyślę ofertę PDF.", true), ("Powiedz Oli. Wyślę ofertę.", true),
+        ("Wyślę ofertę Oli.", false), ("Wyślę ofertę, ale Oli.", false), ("Oli wyślę ofertę.", false),
+        ("Tomek, wyślę ofertę Oli.", false), ("Wyślę ofertę dla Oli.", false),
+        // Nobody of the meeting, and on no other card.
+        ("Wyślę ofertę Kasi.", false), ("Wyślę ofertę do Kasi.", false),
+    ])
+    func aLaterPlaceCountsForThePeopleOfTheActionOrNobody(_ last: String, _ isAgain: Bool) throws {
+        let outcome = try detect(
+            [(marta, "Wyślę ofertę Tomkowi."), (marta, "Jednak nie wyślę oferty."), (marta, last)],
+            [mail("wyślę ofertę", "Oferta", ["to": ["Tomek"]])],
+            [withdrawal("mail", "Oferta", "Jednak nie wyślę oferty", to: [String]())])
+        #expect(outcome.actions.map(\.evidence.segmentID) == (isAgain ? [103] : []))
+    }
+
+    @Test(arguments: [
+        ("Okay, I'll send the report to Tomek.", true), ("Okay, I'll send the report.", true),
+        ("Ola, I'll send the report.", true), ("I'll send the report, Ola asked for it.", true),
+        ("I'll send the report on Friday.", true), ("I'll send the report Monday.", true),
+        ("I'll send the report to Ola.", false), ("Tomek, I'll send the report to Ola.", false),
+        ("I'll send the report, but to Ola.", false), ("I'll send the report to Kate.", false),
+    ])
+    func aLaterPlaceCountsForThePeopleOfTheActionInEnglish(_ last: String, _ isAgain: Bool) throws {
+        let outcome = try detect(
+            [(marta, "I'll send the report to Tomek."), (marta, "Actually, I won't send the report."), (marta, last)],
+            [mail("I'll send the report", "Report", ["to": ["Tomek"]])],
+            [withdrawal("mail", "Report", "I won't send the report", to: [String]())])
+        #expect(outcome.actions.map(\.evidence.segmentID) == (isAgain ? [103] : []))
+    }
+
+    /// A card for nobody known, and a ticket the speaker does, have nobody to mistake for another person.
+    @Test func anActionForNobodyTakesAnyLaterPlace() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Założę ticket na eksport."), (marta, "Nie, ticketu na eksport nie założę."),
+            (marta, "Dobra, założę ticket na eksport dla Oli."),
+        ]
+        let ticket = Fixture.action(
+            "task", "jira", "założę ticket na eksport", title: "Eksport", ["assignee": "Marta"])
+        let back = withdrawal("task", "Eksport", "ticketu na eksport nie założę")
+        #expect(try detect(lines, [ticket], [back]).actions.map(\.evidence.segmentID) == [103])
+    }
+
+    // MARK: C. Taken back again
+
+    @Test func aWithdrawalSaidTwiceCountsTheLastTime() throws {
+        let polish = [
+            "Wyślę ofertę Tomkowi.", "Nie wyślę oferty.", "Dobra, wyślę ofertę Tomkowi.", "Nie, nie wyślę oferty.",
+        ]
+        let offer = mail("wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
+        let back = withdrawal("mail", "Oferta", "nie wyślę oferty", to: [String]())
+        #expect(try recipients(polish, [offer], [back]) == [])
+        #expect(try recipients(polish, [offer], [back, back]) == [])
+        #expect(try recipients(Array(polish[..<3]), [offer], [back]) == [["Tomek"]])
+        #expect(try recipients(polish + ["Okej, wyślę ofertę Tomkowi."], [offer], [back]) == [["Tomek"]])
+        // The last time they only suppose it.
+        let supposed = Array(polish[..<3]) + ["Jeśli nie wyślę oferty, to klient odejdzie."]
+        #expect(try recipients(supposed, [offer], [back]) == [["Tomek"]])
+
+        let english = [
+            "I'll send the report to Tomek.", "I won't send the report.", "Fine, I'll send the report to Tomek.",
+            "No, I won't send the report.",
+        ]
+        let report = mail("I'll send the report to Tomek", "Report", ["to": ["Tomek"]])
+        let notReport = withdrawal("mail", "Report", "I won't send the report", to: [String]())
+        #expect(try recipients(english, [report], [notReport]) == [])
+        #expect(try recipients(Array(english[..<3]), [report], [notReport]) == [["Tomek"]])
+    }
+
+    /// Of the same words said for two people, those for the person of the withdrawal.
+    @Test func aWithdrawalForOnePersonIsNotPlacedAtTheWordsForAnother() throws {
+        let lines = [
+            "Wyślę ofertę Oli.", "Oli nie wyślę oferty.", "Dobra, wyślę ofertę Oli.", "Tomkowi nie wyślę oferty.",
+        ]
+        let offer = mail("wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])
+        #expect(
+            try recipients(lines, [offer], [withdrawal("mail", "Oferta", "nie wyślę oferty", to: ["Ola"])])
+                == [["Ola"]])
+    }
+
+    // MARK: B. Only the people the words name
+
+    @Test(arguments: [["Tomek", "Ola"], ["Ola"], ["Tomek"], []])
+    func theWordsSayWhoIsTakenOffTheCard(_ to: [String]) throws {
+        let polish = ["Wyślę ofertę Tomkowi i Oli.", "Oli jednak oferty nie wyślę."]
+        let offer = mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]])
+        let back = withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: to)
+        #expect(try recipients(polish, [offer], [back]) == [["Tomek"]])
+        // The words around a short quote name Ola just as well.
+        let short = withdrawal("mail", "Oferta", "jednak oferty nie wyślę", to: to)
+        #expect(try recipients(polish, [offer], [short]) == [["Tomek"]])
+
+        let english = ["I'll send the report to Tomek and Ola.", "I won't send the report to Ola after all."]
+        let report = mail("I'll send the report to Tomek and Ola", "Report", ["to": ["Tomek", "Ola"]])
+        let notOla = withdrawal("mail", "Report", "I won't send the report to Ola after all", to: to)
+        #expect(try recipients(english, [report], [notOla]) == [["Tomek"]])
+        let without = ["I'll send the report to Tomek and Ola.", "Actually I won't send Ola the report."]
+        let object = withdrawal("mail", "Report", "I won't send Ola the report", to: to)
+        #expect(try recipients(without, [report], [object]) == [["Tomek"]])
+    }
+
+    @Test func guestsAreTakenOffByTheWordsToo() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Umówię przegląd z Tomkiem i Olą w piątek o 10."), (marta, "Przeglądu z Olą jednak nie umówię."),
+        ]
+        let review = event(
+            "Umówię przegląd z Tomkiem i Olą w piątek o 10", "Przegląd", ["participants": ["Tomek", "Ola"]])
+        for to in [["Tomek", "Ola"], []] {
+            let back = withdrawal("event", "Przegląd", "Przeglądu z Olą jednak nie umówię", to: to)
+            #expect(try detect(lines, [review], [back]).actions.map { $0.names("guests") } == [["Tomek"]])
+        }
+    }
+
+    /// Everybody named, nobody named, and names that are only called or do it instead: the whole promise goes.
+    @Test(arguments: [
+        "Tomkowi i Oli oferty jednak nie wyślę.", "Tomkowi, Oli, jednak nie wyślę oferty.",
+        "Jednak nie wyślę oferty.", "Tomek, jednak nie wyślę wam oferty.", "Olu, jednak nie wyślę oferty.",
+        "Ofertę jednak wyśle Ola, nie ja.",
+    ])
+    func theWholePromiseIsTakenBack(_ line: String) throws {
+        let offer = mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]])
+        let back = withdrawal("mail", "Oferta", String(line.dropLast()), to: [String]())
+        #expect(try recipients(["Wyślę ofertę Tomkowi i Oli.", line], [offer], [back]) == [])
+    }
+
+    @Test(arguments: [
+        ("I won't send the report to Tomek and Ola.", [[String]]()), ("I won't send the report.", []),
+        ("Tomek, I won't send the report.", []), ("I won't send the report to Tomek, Ola, and Kate.", []),
+        ("I won't send the report to Tomek.", [["Ola"]]), ("I won't send Ola's report.", []),
+    ])
+    func theWordsDecideInEnglish(_ line: String, _ left: [[String]]) throws {
+        let report = mail("I'll send the report to Tomek and Ola", "Report", ["to": ["Tomek", "Ola"]])
+        let back = withdrawal("mail", "Report", String(line.dropLast()), to: [String]())
+        #expect(try recipients(["I'll send the report to Tomek and Ola.", line], [report], [back]) == left)
+    }
+
+    /// The words name somebody of the meeting who is not on the card, and `to` is empty.
+    @Test func wordsForSomebodyOnNoCardTakeNothingBack() throws {
+        let toTomekOnly = mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
+        let notOla = withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: [String]())
+        #expect(
+            try recipients(["Wyślę ofertę Tomkowi.", "Oli jednak oferty nie wyślę."], [toTomekOnly], [notOla])
+                == [["Tomek"]])
+        // Ola is whom the offer is about, also in the promise.
+        let about = mail("Wyślę Tomkowi ofertę dla Oli", "Oferta", ["to": ["Tomek"]])
+        let notIt = withdrawal("mail", "Oferta", "Oferty dla Oli jednak nie wyślę", to: [String]())
+        #expect(
+            try recipients(["Wyślę Tomkowi ofertę dla Oli.", "Oferty dla Oli jednak nie wyślę."], [about], [notIt])
+                == [])
+        // The speaker's own ticket is for nobody else.
+        let ticket = Fixture.action("task", "jira", "Założę ticket na eksport", title: "Eksport")
+        let notTicket = withdrawal("task", "Eksport", "Ticketu na eksport dla Oli nie założę", to: [String]())
+        #expect(
+            try detect(
+                [(marta, "Założę ticket na eksport."), (marta, "Ticketu na eksport dla Oli nie założę.")], [ticket],
+                [notTicket]
+            ).actions.isEmpty)
+    }
+
+    /// A role is no name with a capital letter, and it is named all the same.
+    @Test func aRoleIsNamedInSmallLetters() throws {
+        let lines = ["Wyślę ofertę Tomkowi.", "Wyślę też ofertę klientowi.", "Jednak klientowi nie wyślę oferty."]
+        let client = mail("Wyślę też ofertę klientowi", "Oferta", ["to": ["klient"]])
+        let back = withdrawal("mail", "Oferta", "Jednak klientowi nie wyślę oferty", to: [String]())
+        #expect(try recipients(lines, [toTomek, client], [back]) == [["Tomek"]])
+    }
+
+    /// Two people with one first name: the surname says which.
+    @Test func theSurnameTellsTwoPeopleApart() throws {
+        let lines = ["Wyślę ofertę Annie Nowak i Annie Kowalskiej.", "Annie Kowalskiej jednak oferty nie wyślę."]
+        let offer = mail(
+            "Wyślę ofertę Annie Nowak i Annie Kowalskiej", "Oferta", ["to": ["Anna Nowak", "Anna Kowalska"]])
+        let back = withdrawal("mail", "Oferta", "Annie Kowalskiej jednak oferty nie wyślę", to: [String]())
+        #expect(try recipients(lines, [offer], [back]) == [["Anna Nowak"]])
+    }
+
+    // MARK: D. The text about somebody taken off
+
+    @Test func theCardKeepsNoTextAboutThePersonTakenOff() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Wyślę ofertę Tomkowi i Oli, Oli z rabatem 10 procent."), (marta, "Oli jednak oferty nie wyślę."),
+        ]
+        func card(_ title: String, _ text: String) throws -> DetectedAction {
+            let offer = mail("Wyślę ofertę Tomkowi i Oli", title, ["to": ["Tomek", "Ola"], "text": text])
+            let back = withdrawal("mail", title, "Oli jednak oferty nie wyślę", to: ["Ola"])
+            return try #require(try detect(lines, [offer], [back]).actions.first)
+        }
+        let both = try card(
+            "Oferta dla Tomka i Oli", "Cześć Tomku i Olu, przesyłam ofertę. Ola ma rabat 10 procent.")
+        #expect(both.names("to") == ["Tomek"] && both.content.readiness == .needsYou)
+        #expect(both.value("subject") == .empty && both.value("body") == .empty)
+        // The row says what was said; that is evidence and nothing that is sent.
+        #expect(both.content.title == "Wyślę ofertę Tomkowi i Oli")
+        let title = try card("Oferta dla Tomka i Oli", "Przesyłam ofertę.")
+        #expect(title.value("subject") == .empty && title.value("body") == .longText("Przesyłam ofertę."))
+        #expect(title.content.readiness == .needsYou)
+        let text = try card("Oferta", "Ola ma rabat 10 procent.")
+        #expect(text.value("subject") == .text("Oferta") && text.value("body") == .empty)
+        #expect(text.content.readiness == .needsYou)
+        // Nothing about Ola.
+        let clean = try card("Oferta", "Cześć Tomku, przesyłam ofertę.")
+        #expect(clean.value("body") == .longText("Cześć Tomku, przesyłam ofertę."))
+        #expect(clean.value("subject") == .text("Oferta") && clean.content.readiness == .ready)
+    }
+
+    @Test func theEventKeepsNoTextAboutThePersonTakenOff() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "I'll book the workshop with Tomek and Ola on Friday at 10 for an hour."),
+            (marta, "I won't book the workshop with Ola."),
+        ]
+        func card(_ text: String) throws -> DetectedAction {
+            let review = event(
+                "I'll book the workshop with Tomek and Ola on Friday at 10 for an hour", "Workshop",
+                [
+                    "participants": ["Tomek", "Ola"], "date": "2026-12-11", "date_phrase": "on Friday",
+                    "time": "10:00", "time_phrase": "at 10", "duration_min": 60, "text": text,
+                ])
+            let back = withdrawal("event", "Workshop", "I won't book the workshop with Ola", to: ["Ola"])
+            return try #require(try detect(lines, [review], [back]).actions.first)
+        }
+        let named = try card("Workshop for Tomek and Ola.")
+        #expect(named.names("guests") == ["Tomek"] && named.value("description") == .empty)
+        #expect(named.content.readiness == .needsYou)
+        let clean = try card("Workshop about the report.")
+        #expect(clean.names("guests") == ["Tomek"] && clean.content.readiness == .ready)
+    }
+
+    /// The text of an older or of a later mention is held to the same.
+    @Test func noMentionBringsTheTextBack() throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Wyślę ofertę Tomkowi i Oli."), (marta, "Ofertę wyślę im obojgu."),
+            (marta, "Oli jednak oferty nie wyślę."), (marta, "Ofertę wyślę w piątek."),
+        ]
+        let first = mail(
+            "Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"], "text": "Cześć Tomku i Olu."])
+        let second = mail("Ofertę wyślę im obojgu", "Oferta")
+        let third = mail("Ofertę wyślę w piątek", "Oferta", ["text": "Oferta dla Oli i Tomka."])
+        let back = withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: ["Ola"])
+        for actions in [[first, second], [first, second, third], [first, third]] {
+            let cards = try detect(lines, actions, [back]).actions
+            #expect(cards.map { $0.names("to") } == [["Tomek"]])
+            #expect(cards.map { $0.value("body") } == [.empty] && cards.map(\.content.readiness) == [.needsYou])
+        }
+    }
+
+    // MARK: E. Two names in one string
+
+    @Test(arguments: [
+        ("Tomek, Ola", false), ("Tomek; Ola", false), ("Tomek i Ola", false), ("Tomek oraz Ola", false),
+        ("Tomek and Ola", false), ("Tomek & Ola", false), ("Tomek,Ola", false), ("Tomek", true),
+        ("Anna Maria", true), ("Iga", true), ("Andrzej", true), ("Ola Iwańska", true), ("Ola,", true),
+    ])
+    func twoNamesInOneStringAreNotOnePerson(_ text: String, _ isOne: Bool) throws {
+        let lines: [(Int64?, String)] = [
+            (marta, "Wyślę ofertę: Tomek, Ola, Anna Maria, Iga, Andrzej, Ola Iwańska."),
+            (marta, "Umówię demo: Tomek, Ola."), (marta, "Przypiszę eksport Tomkowi."),
+        ]
+        for to in [text, [text]] as [Any] {
+            let offer = try #require(
+                try detect(lines, [mail("Wyślę ofertę", "Oferta", ["to": to])]).actions.first)
+            #expect(offer.names("to").count == (isOne ? 1 : 0))
+            #expect(offer.content.readiness == (isOne ? .ready : .needsYou))
+            let parsed = try ActionsParser.parse(
+                Fixture.answer(
+                    [
+                        event("Umówię demo", "Demo", ["participants": to]),
+                        Fixture.action("task", "jira", "Przypiszę eksport", title: "Eksport", ["assignee": text]),
+                    ], withdrawals: [withdrawal("mail", "Oferta", "nie wyślę oferty", to: to)]
+                ).text, targets: Fixture.targets.map(\.promptTarget))
+            #expect(parsed.proposals.map(\.unreadable) == (isOne ? [[], []] : [[.participants], [.assignee]]))
+            // Nobody can read for whom, so it takes nothing back.
+            #expect(parsed.withdrawals.count == (isOne ? 1 : 0))
+        }
+    }
+
+    /// "Nowak, Ola" is one person when the meeting writes the name so.
+    @Test func aNameTheMeetingWritesWithACommaIsOnePerson() throws {
+        var speakers = Fixture.speakers
+        speakers[2].label = "Nowak, Ola"
+        let document = Fixture.document(
+            [(marta, "Wyślę ofertę Oli."), (ola, "Ja już mam ofertę.")], speakers: speakers)
+        let guests = [ActionGuard.Guest(name: "Kos, Jan", address: "jan@firma.example")]
+        func names(_ to: String) throws -> [String] {
+            try Fixture.pipeline(document, guests: guests).detect([
+                Fixture.answer([mail("Wyślę ofertę Oli", "Oferta", ["to": [to]])])
+            ]).actions.first?.names("to") ?? []
+        }
+        #expect(try names("Nowak, Ola") == ["Nowak, Ola"])
+        #expect(try names("Nowak, Ola, Tomek") == [])
+        let parsed = try ActionsParser.parse(
+            Fixture.answer([mail("Wyślę ofertę Oli", "Oferta", ["to": "Kos, Jan"])]).text,
+            targets: Fixture.targets.map(\.promptTarget), names: ["Kos, Jan"])
+        #expect(parsed.proposals.map(\.to) == [["Kos, Jan"]])
+    }
+
+    // MARK: F. A case that is thought of
+
+    @Test(arguments: [
+        ("Jeśli jednak nie wyślę oferty, klient odejdzie.", "nie wyślę oferty", false),
+        ("A co jak ja nie wyślę oferty na czas?", "nie wyślę oferty", false),
+        ("Jeśli ja jednak nie wyślę oferty, klient odejdzie.", "nie wyślę oferty", false),
+        ("Jeśli skreślam ofertę, to klient odejdzie.", "skreślam ofertę", false),
+        ("Jeśli skreślam ofertę, to klient odejdzie.", "Jeśli skreślam ofertę", false),
+        // Another clause, and words farther away.
+        ("Jeśli tak, nie wyślę oferty.", "nie wyślę oferty", true),
+        ("Nie wiem, czy zdążę. Nie wyślę oferty.", "Nie wyślę oferty", true),
+        ("No to ja jednak nie wyślę oferty.", "nie wyślę oferty", true),
+        ("Skreślam ofertę.", "Skreślam ofertę", true),
+    ])
+    func threeWordsBeforeTheQuoteMayPutACondition(_ line: String, _ quote: String, _ isTaken: Bool) throws {
+        let left = try recipients(["Wyślę ofertę Tomkowi.", line], [toTomek], [withdrawal("mail", "Oferta", quote)])
+        #expect(left == (isTaken ? [] : [["Tomek"]]))
+    }
+
+    @Test(arguments: [
+        ("If for once I won't send the report, they'll leave.", "I won't send the report", false),
+        ("If I cancel the report, they'll leave.", "cancel the report", false),
+        ("If I cancel the report, they'll leave.", "If I cancel the report", false),
+        ("If so, I won't send the report.", "I won't send the report", true),
+        ("Okay, I cancel the report.", "I cancel the report", true),
+    ])
+    func threeWordsBeforeTheQuoteInEnglish(_ line: String, _ quote: String, _ isTaken: Bool) throws {
+        let report = mail("I'll send the report to Tomek", "Report", ["to": ["Tomek"]])
+        let left = try recipients(
+            ["I'll send the report to Tomek.", line], [report], [withdrawal("mail", "Report", quote)])
+        #expect(left == (isTaken ? [] : [["Tomek"]]))
+    }
+
+    // MARK: G. The length in the same sentence
+
+    @Test(arguments: [
+        ("Wczoraj czekałam godzinę na kuriera. Umówię nas z Tomkiem w piątek o 10.", false),
+        ("Umówię nas z Tomkiem w piątek o 10. Dziś mam już tylko godzinę.", false),
+        ("Umówię nas z Tomkiem w piątek o 10 na godzinę. Dziś nie zdążę.", true),
+        ("Umówię nas z Tomkiem w piątek o 10 na godzinę", true),
+        ("Umówię nas z Tomkiem w piątek o 10.00 na godzinę. Dobrze?", true),
+        ("Umówię nas z Tomkiem w piątek o godz. 10 na godzinę. Dobrze?", true),
+        ("Umówię nas z Tomkiem w piątek o 10... na godzinę.", true),
+    ])
+    func aLengthCountsInTheSentenceOfTheQuote(_ line: String, _ isSaid: Bool) throws {
+        let outcome = try detect(
+            [(marta, line)],
+            [
+                event(
+                    "Umówię nas z Tomkiem w piątek", "Spotkanie",
+                    [
+                        "date": "2026-12-11", "date_phrase": "w piątek", "time": "10:00",
+                        "time_phrase": line.contains("godz.")
+                            ? "o godz. 10" : line.contains("10.00") ? "o 10.00" : "o 10",
+                        "duration_min": 60,
+                    ])
+            ])
+        #expect(outcome.actions.map { $0.content.fields[1].type } == [isSaid ? .timeRange : .dateTime])
+    }
+
+    @Test(arguments: [
+        ("I waited an hour for the courier. I'll book a call with Tomek on Friday at 10 am.", false),
+        ("I'll book a call with Tomek on Friday at 10 a.m. for an hour. Fine?", true),
+        ("I'll book a call with Mr. Tomek on Friday at 10 am for an hour. Fine?", true),
+    ])
+    func aLengthCountsInTheSentenceInEnglish(_ line: String, _ isSaid: Bool) throws {
+        let outcome = try detect(
+            [(marta, line)],
+            [
+                event(
+                    "I'll book a call", "Call",
+                    [
+                        "date": "2026-12-11", "date_phrase": "on Friday", "time": "10:00", "time_phrase": "at 10",
+                        "duration_min": 60,
+                    ])
+            ])
+        #expect(outcome.actions.map { $0.content.fields[1].type } == [isSaid ? .timeRange : .dateTime])
+    }
+
+    /// The line that gave the hour is held to the same.
+    @Test func aLengthCountsInTheSentenceOfTheHour() throws {
+        func type(_ hour: String) throws -> ActionFieldType? {
+            try detect(
+                [(tomek, hour), (marta, "Umówię nas z Tomkiem w piątek.")],
+                [
+                    event(
+                        "Umówię nas z Tomkiem w piątek", "Spotkanie",
+                        ["duration_min": 60].merging(Self.fridayAtTen as [String: Any]) { $1 })
+                ]
+            ).actions.first?.content.fields[1].type
+        }
+        #expect(try type("Dobrze. Może o 10, godzina wystarczy.") == .timeRange)
+        #expect(try type("Może o 10. Wczoraj czekałem godzinę.") == .dateTime)
+    }
+
+    // MARK: J. What no test held
+
+    /// Words before the first name are for that person, so they go with them.
+    @Test func aMentionBeforeTheFirstNameIsForThatPerson() throws {
+        let lines = ["Ofertę wyślę w piątek.", "Wyślę ofertę Tomkowi.", "Tomkowi jednak nie wyślę oferty."]
+        let back = withdrawal("mail", "Oferta", "Tomkowi jednak nie wyślę oferty", to: ["Tomek"])
+        #expect(try recipients(lines, [mail("Ofertę wyślę w piątek", "Oferta"), toTomek], [back]) == [])
+    }
+
+    // MARK: Cost
+
+    /// Which cards a withdrawal names was found again for every card, so the time grew with the square of the cards.
+    @Test func theCardsOfAWithdrawalAreFoundInLinearTime() throws {
+        let names = (0..<20).map { String(UnicodeScalar(UInt8(65 + $0))) + "osobak" }
+        try expectLinearTime("cards of one title", 20) { count in
+            let offers = (0..<count).map { "Wyślę ofertę numer \($0) " + names.joined(separator: " ") + "." }
+            let back = "nie wyślę oferty " + Array(repeating: "ok", count: 100).joined(separator: " ")
+            let checker = ActionGuard(
+                meeting: ActionGuard.Meeting(
+                    date: ActionTestFixtures.day(2026, 12, 9),
+                    speakers: [ActionGuard.Speaker(id: "1", label: "Marta", isSelf: true, channel: .mic)],
+                    utterances: (offers + [back]).enumerated().map { index, text in
+                        ActionGuard.Utterance(id: index + 1, speakerID: "1", speaker: "Marta", text: text)
+                    }))
+            // Every card has its own two people.
+            let kept = checker.check(
+                (0..<count).map { index in
+                    ActionGuard.Proposal(
+                        kind: .mail, quote: "Wyślę ofertę numer \(index)", speaker: "Marta", title: "Oferta",
+                        to: [index % 20, (index % 20 + 1 + index / 20) % 20].map { ActionPerson(name: names[$0]) })
+                }
+            ).kept
+            let withdrawal = try #require(checker.withdrawal(kind: .mail, title: "Oferta", quote: back))
+            return {
+                let outcome = ActionMerger.outcome(of: kept, withdrawing: [withdrawal])
+                #expect(outcome.actions.isEmpty && outcome.takenBack == count)
+            }
+        }
     }
 }

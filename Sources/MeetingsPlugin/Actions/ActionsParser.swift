@@ -104,9 +104,11 @@ enum ActionsParser {
     }
 
     /// `stoppedByTokenLimit`: the writer's flag for this answer (`GenerationResult`). Without it an unfinished
-    /// answer is `.malformed`, and so is a cut one with no complete action.
+    /// answer is `.malformed`, and so is a cut one with no complete action. `names`: how the meeting writes its people,
+    /// so that "Nowak, Ola" is one of them.
     static func parse(
-        _ raw: String, targets: [ActionPromptTarget], stoppedByTokenLimit: Bool = false, limits: Limits = Limits()
+        _ raw: String, targets: [ActionPromptTarget], stoppedByTokenLimit: Bool = false,
+        names: Set<String> = [], limits: Limits = Limits()
     ) throws(Failure) -> Parsed {
         guard raw.utf8.count <= limits.maxAnswerLength else { throw .malformed }
         var data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth)
@@ -118,13 +120,14 @@ enum ActionsParser {
         else { throw .malformed }
 
         let allowed = ActionsPrompt.allowedTargets(targets)
+        let known = Set(names.map { ActionText.fold($0) })
         var parsed = Parsed(proposals: [], answerWasCut: answerWasCut)
         for (index, value) in actions.enumerated() {
             guard parsed.proposals.count < limits.maxActions else {
                 parsed.cut = actions.count - index
                 break
             }
-            if let proposal = proposal(from: value, allowed: allowed, limits: limits) {
+            if let proposal = proposal(from: value, allowed: allowed, known: known, limits: limits) {
                 parsed.proposals.append(proposal)
             } else {
                 parsed.rejected += 1
@@ -133,7 +136,7 @@ enum ActionsParser {
         if case .array(let withdrawals)? = object["withdrawals"] {
             for value in withdrawals {
                 if parsed.withdrawals.count < limits.maxWithdrawals,
-                    let withdrawal = withdrawal(from: value, limits: limits)
+                    let withdrawal = withdrawal(from: value, known: known, limits: limits)
                 {
                     parsed.withdrawals.append(withdrawal)
                 } else {
@@ -146,12 +149,12 @@ enum ActionsParser {
 
     // MARK: One withdrawal
 
-    private static func withdrawal(from value: ActionsValue, limits: Limits) -> Withdrawal? {
+    private static func withdrawal(from value: ActionsValue, known: Set<String>, limits: Limits) -> Withdrawal? {
         guard case .object(let object) = value, let kind = kind(object["type"]),
             let quote = nonEmpty(object["quote"], limit: limits.maxQuoteLength),
             let title = nonEmpty(object["title"], limit: limits.maxTitleLength)
         else { return nil }
-        let people = people(object["to"], limits: limits)
+        let people = people(object["to"], known: known, limits: limits)
         // It is for somebody and nobody can read for whom, so it must not take back what another person gets.
         guard !people.isUnreadable else { return nil }
         return Withdrawal(kind: kind, title: title, quote: quote, to: people.names)
@@ -165,7 +168,7 @@ enum ActionsParser {
     }
 
     private static func proposal(
-        from value: ActionsValue, allowed: [ConnectorID: Set<ActionKind>], limits: Limits
+        from value: ActionsValue, allowed: [ConnectorID: Set<ActionKind>], known: Set<String>, limits: Limits
     ) -> Proposal? {
         guard case .object(let object) = value, let kind = kind(object["type"]) else { return nil }
         guard let targetText = string(object["target"]), ActionsPrompt.isConnectorID(targetText) else {
@@ -185,7 +188,7 @@ enum ActionsParser {
             assignee: nil, date: nil, due: nil, time: nil, durationMinutes: nil, datePhrase: nil,
             timePhrase: nil, peoplePhrase: nil, condition: nil, task: nil)
         func names(_ key: String, _ field: ActionGuard.Field) -> [String] {
-            let people = people(object[key], limits: limits)
+            let people = people(object[key], known: known, limits: limits)
             if people.isUnreadable { proposal.unreadable.insert(field) }
             return people.names
         }
@@ -202,8 +205,11 @@ enum ActionsParser {
                 proposal.unreadable.insert(.duration)
             }
         case .task:
-            proposal.assignee = nonEmpty(object["assignee"], limit: limits.maxNameLength)
-            if isUnreadable(object["assignee"]) { proposal.unreadable.insert(.assignee) }
+            if isUnreadable(object["assignee"]) || isTwoNames(object["assignee"], known: known) {
+                proposal.unreadable.insert(.assignee)
+            } else {
+                proposal.assignee = nonEmpty(object["assignee"], limit: limits.maxNameLength)
+            }
             proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .message:
             proposal.to = names("to", .to)
@@ -296,13 +302,42 @@ enum ActionsParser {
     }
 
     /// A list of names, or one name as a list of one. Empty entries are left out, and the first `maxNames` remain.
-    /// `isUnreadable`: the value, or an entry of it, is something else than text, so somebody may be missing.
-    private static func people(_ value: ActionsValue?, limits: Limits) -> (names: [String], isUnreadable: Bool) {
+    /// `isUnreadable`: the value, or an entry of it, is something else than one name, so somebody may be missing.
+    private static func people(
+        _ value: ActionsValue?, known: Set<String>, limits: Limits
+    ) -> (names: [String], isUnreadable: Bool) {
+        func isWrong(_ value: ActionsValue?) -> Bool { isUnreadable(value) || isTwoNames(value, known: known) }
         guard case .array(let values)? = value else {
-            return (nonEmpty(value, limit: limits.maxNameLength).map { [$0] } ?? [], isUnreadable(value))
+            return isWrong(value)
+                ? ([], true) : (nonEmpty(value, limit: limits.maxNameLength).map { [$0] } ?? [], false)
         }
-        let names = values.compactMap { nonEmpty($0, limit: limits.maxNameLength) }.prefix(limits.maxNames)
-        return (Array(names), values.contains(where: isUnreadable))
+        let names = values.filter { !isWrong($0) }.compactMap { nonEmpty($0, limit: limits.maxNameLength) }
+        return (Array(names.prefix(limits.maxNames)), values.contains(where: isWrong))
+    }
+
+    /// "Tomek, Ola", "Tomek i Ola", "Tomek & Ola": who they are is not guessed. "Anna Maria" is one name, and so is
+    /// "Nowak, Ola" when the meeting writes it so (`known`, folded).
+    private static func isTwoNames(_ value: ActionsValue?, known: Set<String>) -> Bool {
+        guard let text = string(value) else { return false }
+        var names = 0
+        var isInName = false
+        for word in text.split(whereSeparator: \.isWhitespace) {
+            // "Jan I" is a king.
+            if ["i", "oraz", "and", "&"].contains(word == "I" ? "I" : word.lowercased()) {
+                isInName = false
+                continue
+            }
+            for (index, part) in word.split(omittingEmptySubsequences: false, whereSeparator: { ",;".contains($0) })
+                .enumerated()
+            {
+                if index > 0 { isInName = false }
+                if !part.isEmpty, !isInName {
+                    names += 1
+                    isInName = true
+                }
+            }
+        }
+        return names > 1 && !known.contains(ActionText.fold(text))
     }
 
     /// A whole number in `range`; a boolean, a fraction or a value out of range is not one.
