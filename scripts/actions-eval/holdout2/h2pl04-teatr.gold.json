@@ -1,0 +1,18 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["calendar"], "evidence": [2, 3, 5, 28, 29],
+     "fields": {"title": ["generaln"], "date": ["2027-02-11"], "time": "17:00", "participants": {"required": [], "optional": [["zespół", "cały zespół"], ["technika", "techniką"], ["Osoba 2"], ["Osoba 3"], ["Osoba 4"], ["Justyna"]]}, "condition": false}},
+    {"id": "a2", "type": ["email"], "evidence": [11, 12, 35, 36],
+     "fields": {"title": ["premier"], "to": {"required": [["Ludwika Zych", "Zych", "Ludwika", "pani Ludwika Zych", "pani Ludwika"]], "optional": []}, "due": ["2027-02-08"], "condition": false}},
+    {"id": "a3", "type": ["jira"], "evidence": [6, 8],
+     "fields": {"title": ["reflektor"], "assignee": ["Bolek", "Bolka"], "due": ["2027-02-10"], "condition": false}},
+    {"id": "a4", "type": ["calendar"], "evidence": [19],
+     "fields": {"title": ["przymiar"], "date": null, "time": null, "participants": {"required": [["Justyna", "Justyny"]], "optional": [["krawcowa"]]}, "condition": true}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "other_speaker", "evidence": [13]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [15, 17, 31, 32]},
+    {"id": "t3", "kind": "condition_failed", "evidence": [22, 23, 24]},
+    {"id": "t4", "kind": "hedge", "evidence": [25, 26, 27]}
+  ]
+}

@@ -3,6 +3,9 @@
 > Date: 2026-12-13. Step 0.2 of `.ai/specs/2026-12-09-post-meeting-actions.md` (D7, D8, R4). Data for the owner, who
 > sets the local threshold; nothing here is a decision. Synthetic meetings only. Harness: `scripts/actions-eval/`.
 
+> **Round 2 (section 9) goes further:** with a longer prompt and a JSON schema, both recommended models meet the minimum
+> on the padded corpus and the holdout. Sections 1 to 8 are round 1 as it was measured.
+
 ## 1. Result in short
 
 * **On the padded spike corpus, only Qwen3.6-35B-A3B meets the "not worse than the spike" minimum**: recall 0.97,
@@ -29,6 +32,10 @@
 * **Corpora:** the spike corpus with `--pad 8` (16 meetings, 39 actions, 37 traps, 4.2k to 14.7k input tokens counted
   with the baseline's tokenizer), the holdout (12 meetings, 49 traps, 32 scored actions; 19 more have types the prompt
   does not know and are not scored), and the spike corpus without padding, to compare with the spike's main table.
+* **Precision on the holdout:** a proposal that quotes a line of one of the 19 unscored actions, and of no scored one, is
+  also left out (`excluded_type` in `score.py`). Per run, after the guard, that is 8 proposals for Qwen3.6 and 10 for
+  Gemma 4 with v2, and 10 and 13 with the final prompt of round 2 (counted again from the stored answers of round 2's
+  runs; the raw answers of the other five models were not found).
 * **Runs:** 3 per model and corpus. Decoding is greedy: every answer was the same in all 3 runs, except one gpt-oss-20b
   answer on the holdout, which did not change its score. So the 3 runs add latency samples, not evidence on quality.
 * **Latency:** seconds per meeting over all calls (48 or 36). **Peak memory:** highest resident size of the server,
@@ -168,13 +175,23 @@ Jinja template as `llama-server` does:
 
 * Qwen3.6 switches reasoning off with an empty `<think></think>` block at the start of the answer. The app's path does
   not add it, so the model may reason first, which costs time and tokens. Read from the code and the model's template;
-  not tested.
+  not tested. (Round 2 tested it: the model writes the empty block itself and does not reason, section 9.4.)
 * Gemma 4's template is not supported by that function (`docs/decisions/notes/2026-11-20-span-selection-measurement.md`).
 
 The scores above hold in the app only once it sends the same prompt as `llama-server`.
 
 ## 7. Limits
 
+* **Two gold entries of the first holdout are probably wrong** (found in review; gold and scores are unchanged).
+  `en06-lab` `a4` expects a calendar slot that the next lines make impossible: the core is closed. `pl14-architecture`
+  `t3` covers line 10, where the user takes on a new job (sending the prints to a print shop), so a card for that job
+  counts as a trap. In the stored answers both models quote line 10 with both prompts; both propose `a4` with v2, and
+  only Qwen3.6 with the final prompt of round 2. Arithmetic, not a rescore: with `a4` counted as a trap, or the line 10
+  proposal left out of precision, or both, no holdout verdict of these two models changes. For the other five models
+  this cannot be said.
+* **Debatable gold:** `pl19-podcast` `a1` title and `a2` due, `pl17-ecommerce` `a2` due, `pl13-accounting` `a2` amount,
+  `pl15-restaurant` line 2; in holdout v2 `h2pl02-browar` `t3`, and whether a person told to attend is optional
+  (`h2en03` `a2`, `h2pl06` `a2`) or required (`h2en04` `a2`).
 * **Small and synthetic.** One action is worth about 0.03 on either corpus. Padding is neutral filler, not a real
   30-minute conversation, and the texts only imitate recognition errors.
 * **The prompt was tuned on the spike corpus with Qwen3-30B and Claude.** It was not adapted to any new model, and the
@@ -201,3 +218,215 @@ done
 ```
 
 The raw answers are run output and are not in the repository.
+
+## 9. Round 2 (2026-12-13)
+
+The question of this round: can a local model meet the minimum on the padded spike corpus **and** the holdout? Same
+machine, same b11600 build, same files (downloaded again, SHA-256 checked), guard and scorer unchanged.
+
+### 9.1 Result in short
+
+* **Yes, both models do, with one shared configuration:** a longer prompt, `v2+fields+days+ledger`, with the answer
+  held to a JSON schema. Qwen3.6-35B-A3B has room to spare on both corpora; Gemma 4 26B-A4B is at the limit on the
+  holdout (precision 0.94, 2 traps).
+* **Neither model meets it on a second, new holdout** written for this round. Qwen3.6 misses only "every field right"
+  (0.69, the minimum is 0.73); Gemma 4 misses that (0.66) and precision (0.90).
+* **In "every field right", most of that gap comes from the guard, not the models.** Before the guard, 0.84 and 0.87 of
+  the found actions have every field right. The guard then removes or changes 8 and 10 correct values (9.5).
+* **The guard does not explain Gemma 4's precision.** 38 of its 42 proposals are right (0.90). Before the guard it is
+  39 of 44 (0.89); even a guard that kept the one correct action it dropped, and still dropped the wrong one, would give
+  39 of 43 (0.91). So a guard fix alone does not bring Gemma 4 to the minimum on holdout v2.
+* **Cost:** the answer is about twice as long, so the median per padded meeting goes from about 7 s to 9 to 10 s, the
+  longest from about 17 s to 24 s. The spec's budget is 30 s.
+
+### 9.2 Final configuration on every corpus
+
+3 runs each, one model on the Mac at a time. "v2" is round 1's prompt, run again. Minimum: recall 0.82, precision
+0.93, every field right 0.73, at most 2 traps per run.
+
+| Model, prompt | Corpus | Recall | Precision | Every field right | Traps per run | Median s | p90 s | Max s | Peak memory GB | At the minimum |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **Qwen3.6, round 2** | spike, padded | 1.00 | 1.00 | 0.90 | 0 | 9.1 | 22.1 | 23.9 | 23.4 | **yes** |
+| | spike | 1.00 | 1.00 | 0.95 | 0 | 6.6 | 10.6 | 12.6 | 23.4 | **yes** |
+| | holdout | 1.00 | 0.97 | 0.97 | 1 | 10.4 | 13.7 | 16.2 | 23.4 | **yes** |
+| | holdout v2 (new) | 0.92 | 0.95 | 0.69 | 1 | 10.1 | 13.1 | 15.9 | 23.4 | no: fields |
+| Qwen3.6, v2 | spike, padded | 0.97 | 1.00 | 0.87 | 0 | 7.1 | 14.2 | 17.4 | 23.0 | yes |
+| | spike | 0.95 | 0.97 | 0.95 | 0 | 4.0 | 7.0 | 9.2 | 23.0 | yes |
+| | holdout | 1.00 | 0.86 | 1.00 | 3 | 6.6 | 9.1 | 12.3 | 23.4 | no: precision, traps |
+| | holdout v2 (new) | 0.82 | 0.94 | 0.66 | 0 | 5.4 | 8.8 | 9.1 | 23.4 | no: fields |
+| **Gemma 4, round 2** | spike, padded | 1.00 | 1.00 | 0.82 | 0 | 10.1 | 21.4 | 23.4 | 18.7 | **yes** |
+| | spike | 1.00 | 1.00 | 0.87 | 0 | 6.7 | 12.0 | 14.0 | 18.7 | **yes** |
+| | holdout | 0.97 | 0.94 | 0.94 | 2 | 12.7 | 14.7 | 14.8 | 18.7 | **yes** |
+| | holdout v2 (new) | 0.97 | 0.90 | 0.66 | 1 | 11.0 | 18.2 | 19.1 | 18.7 | no: precision, fields |
+| Gemma 4, v2 | spike, padded | 1.00 | 1.00 | 0.64 | 0 | 6.7 | 14.0 | 16.2 | 18.9 | no: fields |
+| | spike | 0.97 | 0.95 | 0.87 | 1 | 3.6 | 6.8 | 8.9 | 18.9 | yes |
+| | holdout | 1.00 | 0.97 | 0.91 | 1 | 5.5 | 6.5 | 7.9 | 18.7 | yes |
+| | holdout v2 (new) | 0.85 | 0.97 | 0.67 | 0 | 5.0 | 7.3 | 9.3 | 18.7 | no: fields |
+
+* **The baseline came back exactly:** every answer of v2 on the spike corpus is the same text as in round 1 (16 of 16,
+  padded and not, both models), and the holdout scores are the same.
+* On the holdout Gemma 4 scores slightly lower with the new prompt than with v2 (one missed action, one more trap).
+  The new prompt is what it needs on long transcripts, not on short ones.
+* On holdout v2 the new prompt finds more: recall 0.82 to 0.92 for Qwen3.6, 0.85 to 0.97 for Gemma 4.
+* The three runs gave the same answers, except one padded meeting with Gemma 4 (every field right 0.79 or 0.82).
+
+### 9.3 How it was done
+
+* **Tuning used the spike corpus only.** Each lever was tried alone, 1 run padded and not padded (decoding is greedy).
+  The harness and the prompt were committed before any run of this round on a holdout (`712de943`). Each final
+  configuration then ran on the holdouts once, 3 runs, and nothing was changed afterwards.
+* **What was known before:** the round 1 report names the kinds of Qwen3.6's holdout errors (failed conditions, a
+  withdrawn promise, duplicates). The part `ledger` aims at the same kinds, but they are also in the spike report's
+  own error list (its section 4, points 4 and 5). So the first holdout is not perfectly blind in this round.
+* **Holdout v2** (`holdout2/`: 12 meetings, 39 actions, 44 traps) was written for that reason, by a separate agent
+  that did not see the prompt, the guard, the scorer or the first holdout, and committed first (`a7e2d6d7`). It is
+  **new and no person has reviewed its gold**. It is harder: more hours, days and addresses said in words.
+* **Order of the work (times are CET):** holdout v2 was committed at 17:35, the first stored answer of this round is from
+  17:36 and the prompt was committed at 19:36, so holdout v2 was in the branch while the prompt was tuned. The stored
+  answers of the tuning runs are all on the spike corpus, and the first one on a holdout is from 19:51. A review found
+  one word sequence shared between the new prompt parts and a holdout, "in the calendar". Whether the prompt's author
+  read holdout v2 cannot be established from the commits or the run files.
+
+The prompt parts (texts in `prompt.py`):
+
+| Part | What it adds |
+|---|---|
+| `fields` | rules: who belongs in an event, the recipient when the user talks to them, what is not a condition, the last value said counts |
+| `days` | the calendar one day per line; the model copies the date with its weekday, after the phrase that gives it |
+| `ledger` | before the actions, the answer lists every candidate with what was said about it later and a verdict; only "keep" becomes an action |
+| `shots` | two more synthetic example meetings (not used in the final prompt) |
+
+### 9.4 The levers, one at a time (spike corpus)
+
+Recall / precision / every field right / traps. 1 run, v2 3 runs. Latency is for the padded corpus.
+
+| Configuration | Qwen3.6, padded | Qwen3.6, not padded | Median / max s | Gemma 4, padded | Gemma 4, not padded | Median / max s |
+|---|---|---|---|---|---|---|
+| v2 (round 1) | 0.97 / 1.00 / 0.87 / 0 | 0.95 / 0.97 / 0.95 / 0 | 7.1 / 17.4 | 1.00 / 1.00 / 0.64 / 0 | 0.97 / 0.95 / 0.87 / 1 | 6.7 / 16.2 |
+| + schema | 0.97 / 1.00 / 0.87 / 0 | 0.95 / 1.00 / 0.95 / 0 | 6.6 / 17.5 | 1.00 / 1.00 / 0.64 / 0 | 0.97 / 0.95 / 0.87 / 1 | 6.6 / 15.5 |
+| + `fields` | 0.97 / 1.00 / 0.89 / 0 | 1.00 / 1.00 / 0.97 / 0 | 6.5 / 16.2 | 1.00 / 0.97 / 0.82 / 0 | 0.97 / 0.97 / 0.87 / 0 | 6.4 / 17.7 |
+| + `days` | 0.97 / 0.97 / 0.89 / 1 | 1.00 / 0.97 / 0.92 / 0 | 6.6 / 16.1 | 1.00 / 0.97 / 0.59 / 0 | 1.00 / 1.00 / 0.85 / 0 | 6.6 / 17.0 |
+| + `ledger` | 1.00 / 0.97 / 0.92 / 1 | 1.00 / 1.00 / 0.92 / 0 | 9.4 / 23.4 | 1.00 / 0.95 / 0.77 / 2 | 1.00 / 1.00 / 0.85 / 0 | 10.8 / 20.3 |
+| + `shots` | 1.00 / 0.91 / 0.87 / 2 | 0.97 / 1.00 / 0.89 / 0 | 6.4 / 17.8 | 1.00 / 1.00 / 0.82 / 0 | 1.00 / 0.97 / 0.82 / 0 | 7.8 / 17.6 |
+| `fields+ledger`, schema | 1.00 / 1.00 / 0.95 / 0 | 1.00 / 1.00 / 0.85 / 0 | 9.7 / 24.1 | 1.00 / 0.93 / 0.85 / 2 | 1.00 / 1.00 / 0.90 / 0 | 10.7 / 22.4 |
+| **`fields+days+ledger`, schema (final)** | 1.00 / 1.00 / 0.90 / 0 | 1.00 / 1.00 / 0.95 / 0 | 9.2 / 23.3 | 1.00 / 1.00 / 0.79 / 0 | 1.00 / 1.00 / 0.87 / 0 | 10.0 / 23.2 |
+| `fields+days`, schema | 0.97 / 0.95 / 0.87 / 0 | not run | * | not run | not run | |
+| `fields+shots`, schema | not run | not run | | 1.00 / 1.00 / 0.82 / 0 | 1.00 / 0.97 / 0.82 / 0 | 7.2 / 22.9 |
+| `fields+days+shots`, schema | not run | not run | | 1.00 / 0.95 / 0.79 / 2 | 1.00 / 0.95 / 0.85 / 1 | 7.2 / 16.5 |
+| all four parts, schema | not run | not run | | 1.00 / 0.95 / 0.82 / 2 | 1.00 / 0.97 / 0.85 / 1 | 9.5 / 22.1 |
+
+\* Another run used the same server at the time, so its latency says nothing.
+
+Gemma 4 at 0.93 precision with `fields+ledger` is 0.929, just below the minimum.
+
+The other levers:
+
+* **The model's own chat template.** `llama-server` uses it by default, so round 1 already had it. With `--no-jinja`,
+  which uses the same function as the app, **Gemma 4 does not run at all** ("this custom template is not supported").
+  **Qwen3.6 works:** it writes an empty `<think></think>` block by itself in 16 of 16 answers and does not reason. This
+  corrects round 1's section 6, which expected it to. Padded, v2 scores 0.97 / 0.97 / 0.89 / 1 that way, and the final
+  prompt 1.00 / 1.00 / 0.87 / 0 without the schema and 0.97 / 1.00 / 0.92 / 0 with it.
+* **Reasoning.** Round 1 already had it off. Switched on (prompt `v2+fields`, not padded), Qwen3.6 gives the same score,
+  1.00 / 1.00 / 0.97 / 0, with 13 times the output tokens. Gemma 4 is unusable that way: at temperature 0 it was still
+  reasoning at the limit of 12,000 tokens in 13 of 16 meetings, after about 145 s each, and gave no answer.
+* **JSON schema.** Almost no change on the spike corpus (one wrong proposal less for Qwen3.6), and no loss. It rules out
+  a broken answer: with v2 and no schema, Gemma 4 gave one unparsable answer on holdout v2 (a second JSON object after
+  the first). It also keeps types, speakers and days to the allowed values.
+* **Temperature and seed.** Temperature was already 0. Another seed (7), run into its own folder, gave the same answer
+  text for all 16 meetings, not padded.
+* **Splitting the task.** `ledger` does it inside one answer: detect first, then fill in. A second call was not tried,
+  because one answer already reached recall and precision 1.00 on the spike corpus.
+* **Wording per model.** Not needed: the same prompt came out best, or level with the best, for both.
+* **Context.** 24576 tokens instead of 32768 gives the same scores on the padded corpus; peak memory 22.9 GB (Qwen3.6)
+  and 18.7 GB (Gemma 4). The longest padded meeting needs 15.5k tokens, prompt and answer together.
+
+No third model was added: nothing in the levers pointed to one.
+
+### 9.5 What is left
+
+**The guard takes away correct values on holdout v2.** In the first run:
+
+| | Qwen3.6 | Gemma 4 |
+|---|---|---|
+| Every field right, before / after the guard | 0.84 / 0.69 | 0.87 / 0.66 |
+| Correct values the guard removed or changed | 8 | 10 |
+| Wrong values it repaired | 0 | 2 |
+| Correct actions it dropped | 1 | 1 |
+
+The same few causes for both models:
+
+* **A day of the month without the month is ignored, and a correct date is replaced by a wrong one.** "Thursday the
+  twenty-eighth" and "w czwartek siedemnastego" resolve to the next Thursday, so the 28th becomes the 21st. This is the
+  worst case, because the card then shows a wrong date that looks checked.
+* **"A week from Friday" is read as the coming Friday.** In `h2en03-festival` `a2` the right date is 2027-02-26. Gemma 4
+  gave it with that phrase, and the guard replaced it with 2027-02-19. Qwen3.6 gave the same date with "the twenty
+  sixth" as the phrase, and the guard removed it.
+* **Addresses said in words** ("at", "dot", "kropka") are not found in the transcript, so the address is removed (3).
+  The app never asks the model for addresses (D1), so this does not apply there. Without that field, every field right
+  would be 0.75 and 0.74: a recalculation, not a new score.
+* **Hours** more than two lines from the quote, or said like "quarter past eight", are removed (2 and 4).
+* **A number said as "a hundred and sixty"** is read as 60, and a title with the right number drops the whole action.
+
+**The guard limits the score of holdout v2 itself.** A search built answers from the gold, with each gold line as the
+quote and each phrase of up to 7 words from those lines as the date phrase. For 8 of the 39 actions no such answer
+keeps every field right through the guard (`h2en01` `a1` and `a3`, `h2en02` `a1` and `a2`, `h2en03` `a2`, `h2pl01` `a1`,
+`h2pl02` `a1`, `h2pl05` `a1`), so even a perfect model would score about 0.79 (31 of 39) in "every field right". On the
+spike corpus and the first holdout there is no such action.
+
+On the spike corpus and the first holdout the guard broke only 1 correct value and repaired 13, counting both models.
+The rule of this task was to leave it alone, so none of this is fixed here.
+
+**What the models still get wrong** on the two holdouts: a withdrawn promise whose replacement is also the user's job
+(both models), a hedge quoted from the other speaker's question (both), a failed condition (Gemma 4), an invitation
+proposed as a separate e-mail (both), and a recipient confused with the person being talked to (Qwen3.6, 4 times).
+
+### 9.6 What the app needs
+
+Neither the app nor its guard was changed. To get these numbers it would need:
+
+1. **The chat format.** For Gemma 4 this is required: write its turn format in `LlamaRuntime`, or add a Jinja renderer.
+   `llama_chat_apply_template` is the only template function in the b11600 C library, and it has no Jinja. Qwen3.6 works
+   without a change; adding the empty `<think></think>` block to the prompt would match what was measured.
+2. **Constrained output.** `LlamaRuntime` samples greedily with nothing else in the chain. The C library has
+   `llama_sampler_init_grammar`, which takes GBNF; the conversion from a JSON schema is not in it, so the app has to
+   write the grammar itself, per meeting (speaker labels, calendar days, targets). Optional for quality. With the
+   grammar on, the empty `<think>` block has to be in the prompt, because the grammar forbids it in the answer.
+3. **A prompt variant for local models** with the three parts, ported to the fields of `actions1` (`target`, `text`,
+   `time_phrase`, `people_phrase`, `task`). It was measured on the spike's prompt, not on `ActionsPrompt` (PR #395), so
+   it needs its own version and the gate of step 1.7.
+4. **The parser.** `ActionsParser` reads only `actions`, so the extra `candidates` list is ignored. The weekday after
+   the date ("2026-11-27 Friday") has to be cut off before the date is read.
+5. **Output limit and context.** Up to about 1,500 output tokens were used; 6,000 were allowed. A 30-minute meeting
+   needs about 16k tokens in one piece. The 8192-token windows of step 1.5 were not measured.
+6. **Guard and dates (step 1.3).** Read a day of the month without a month, and never replace a date when the phrase
+   holds a number the resolver did not use. Check the hour against `time_phrase` instead of two lines around the quote.
+   Read "a hundred and ..." and "quarter past ...". A Swift resolver and guard are in PR #396 (`ActionDateResolver`,
+   `ActionGuard`, open at the time of writing); they were not measured here.
+
+### 9.7 Recommendation (data, the owner decides)
+
+**Qwen3.6-35B-A3B with the round 2 prompt.** It meets the minimum on the padded corpus and the holdout with room to
+spare, and it already runs with the app's current chat format. **Gemma 4 26B-A4B** is the alternative for a Mac with
+less memory (18.7 GB against 23.4 GB at its peak), but it needs the chat format first and is at the limit on the holdout.
+
+Fix the guard's date rule before setting the local threshold: on unseen meetings it now costs more correct fields than
+it repairs. Then measure both holdouts again, without changing the prompt.
+
+### 9.8 Limits of round 2
+
+* The limits of section 7 still hold: small, synthetic, one Mac. One action is worth about 0.03, and Gemma 4's holdout
+  precision (0.939) would fail with one more wrong proposal.
+* The spike corpus is in-sample for the new prompt. Its 1.00 values are not a forecast.
+* Both holdouts have now been used, and their errors were read for 9.5. A further prompt change needs new meetings.
+* The holdouts are short. Unseen meetings at full length are still not measured.
+* Latency comes from a Mac that other work was using at times. Compare models and prompts, not single seconds.
+
+### 9.9 Reproduce
+
+```sh
+llama-server -m "<model>.gguf" --host 127.0.0.1 --port 8093 -c 32768 -ngl 99 -np 1 --cache-ram 0 & SERVER=$!
+for CORPUS in "--pad 8" "" "--corpus holdout" "--corpus holdout2"; do
+  /usr/bin/python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8093 --runs 3 \
+    --prompt v2+fields+days+ledger --schema --max-tokens 6000 --server-pid $SERVER --out <dir> ${=CORPUS}
+done   # zsh; in bash write $CORPUS
+```

@@ -1,0 +1,31 @@
+# id: h2pl07-muzeum
+# lang: pl
+# date: 2027-01-27
+# self: Blanka
+# title: Przygotowania do wystawy w muzeum regionalnym
+[00:03] Zdzisław: Witam państwa. Do otwarcia wystawy o tkactwie zostało pięć tygodni.
+[00:10] Eliza: Gabloty już stoją, brakuje tylko oświetlenia.
+[00:15] Zdzisław: A wypożyczenie krosna z Łodzi?
+[00:21] Eliza: Wyślę im dzisiaj podpisaną umowę, mam ją na biurku.
+[00:27] Zdzisław: Dobrze. Blanka, jak tkaniny po konserwacji?
+[00:32] Blanka: Schną. Dwie są gotowe, trzecia potrzebuje jeszcze kilku dni.
+[00:39] Rafał: A napisałabyś do kolekcjonera z Żyrardowa, żeby pożyczył nam ten kilim?
+[00:46] Blanka: Nie, przykro mi, nie podejmę się tego. Nie znam go i nie chcę negocjować w imieniu muzeum.
+[00:56] Zdzisław: Słusznie, to nie jest zadanie dla konserwatorki.
+[01:02] Rafał: W porządku, sam do niego napiszę jutro.
+[01:07] Eliza: A opisy do gablot?
+[01:11] Rafał: Korekta wróciła wczoraj, tylko jeden błąd w dacie.
+[01:18] Blanka: Z mojej strony jeszcze wilgotność. Nawilżacz w sali drugiej stoi, założę na niego zgłoszenie.
+[01:26] Eliza: Technik był dziś rano, wymienił filtr i już działa.
+[01:32] Blanka: A, to wycofuję się, zgłoszenie niepotrzebne.
+[01:38] Zdzisław: Blanka, poprowadziłabyś warsztaty dla dzieci w ferie? Wpisałabyś termin do kalendarza?
+[01:45] Blanka: Może, trudno mi powiedzieć. Nie chcę nic deklarować, dopóki nie skończę tkanin.
+[01:52] Zdzisław: Rozumiem, nie naciskam.
+[01:57] Rafał: A gdyby ta trzecia tkanina nie doszła do siebie?
+[02:03] Blanka: Gdyby były na niej ślady pleśni, wysłałabym mailem zdjęcia do laboratorium w Krakowie.
+[02:11] Eliza: A są?
+[02:15] Blanka: Nie ma, oglądałam ją wczoraj pod lupą. Jest czysta.
+[02:21] Zdzisław: Ulga.
+[02:24] Rafał: Dobrze byłoby kiedyś zorganizować spotkanie z tkaczkami z okolicy.
+[02:31] Blanka: Dobrze byłoby, jasne. Kiedyś w przyszłości.
+[02:36] Zdzisław: Na dziś dziękuję, widzimy się przy gablotach.

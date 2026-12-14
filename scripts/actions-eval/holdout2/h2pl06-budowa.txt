@@ -1,0 +1,34 @@
+# id: h2pl06-budowa
+# lang: pl
+# date: 2027-03-02
+# self: Ja
+# title: Odprawa w kontenerze na budowie (jeden mikrofon, tekst z rozpoznawania mowy)
+[00:03] Ja: zamknijcie drzwi bo wieje dobra co mamy
+[00:08] Osoba 2: elektryka skończona na parterze i piętrze inspektor może wchodzić
+[00:15] Ja: no to umawiam odbiór elektryki z inspektorem Rusinem na piątek na siódmą trzydzieści
+[00:24] Osoba 2: wcześnie
+[00:27] Ja: wcześnie bo o dziewiątej wjeżdża beton ty też masz być
+[00:34] Osoba 2: będę będę
+[00:39] Osoba 3: na klatce schodowej jest pęknięcie przy drugim biegu takie na palec szerokie
+[00:47] Ja: widziałem dobra wrzucam to pęknięcie do systemu usterek na Staszka
+[00:54] Osoba 3: a inwestorka pytała o harmonogram ten nowy po mrozach
+[01:02] Ja: tak podeślę pani Kalecie poprawiony harmonogram do czwartku
+[01:08] Osoba 2: ona w czwartek leci na urlop mówiła mi przy bramie
+[01:15] Ja: aha to wyślę jej jutro
+[01:21] Osoba 3: a może byśmy wzięli drugi dźwig i zrobili spotkanie z tą firmą z Kielc
+[01:30] Ja: nie żadnego drugiego dźwigu nie stać nas na to
+[01:36] Osoba 3: no tak myślałem
+[01:41] Osoba 2: rusztowania trzeba przejrzeć od północy
+[01:46] Ja: to umówię behapowca na te rusztowania na jutro po południu
+[01:53] Osoba 3: był dzisiaj rano podpisał wszystko masz w teczce
+[02:00] Ja: a to dobra to nie umawiam go po co drugi raz
+[02:07] Osoba 2: ty a ten Staszek to on od poniedziałku jest na L4
+[02:14] Ja: kurczę no to usterka z tym pęknięciem idzie na Mariana
+[02:22] Osoba 3: Marian da radę
+[02:26] Osoba 2: a podwykonawca od okien pisze że chce zaliczkę odpiszesz mu
+[02:33] Ja: yyy może odpiszę pomyślę nie wiem czy mu się w ogóle należy
+[02:41] Ja: i narada koordynacyjna zrobimy ją za dwa tygodnie we wtorek o dziesiątej wyślę wam zaproszenie
+[02:50] Osoba 3: tutaj w kontenerze
+[02:54] Ja: tutaj obaj macie być
+[02:59] Osoba 2: dobra
+[03:02] Ja: no to kaski na głowy i idziemy

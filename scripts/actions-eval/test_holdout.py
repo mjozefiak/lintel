@@ -87,5 +87,41 @@ class HoldoutFormatTests(unittest.TestCase):
                             self.assertTrue(group)
 
 
+
+class SecondHoldoutTests(unittest.TestCase):
+    """`holdout2/`: the format, the promised coverage and only action types that the prompt knows."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.meetings = corpus.load_all(corpus.HERE + "/holdout2")
+
+    def test_counts_languages_and_ids(self):
+        self.assertEqual(sorted(m.lang for m in self.meetings), ["en"] * 4 + ["pl"] * 8)
+        self.assertEqual(sum(len(m.gold["actions"]) for m in self.meetings), 39)
+        self.assertEqual(sum(len(m.gold["traps"]) for m in self.meetings), 44)
+        self.assertFalse(set(m.id for m in self.meetings) & set(m.id for m in _meetings()))
+
+    def test_types_and_every_trap_kind(self):
+        types = set(t for m in self.meetings for a in m.gold["actions"] for t in a["type"])
+        self.assertEqual(types, {"email", "calendar", "jira"})
+        self.assertEqual(set(t["kind"] for m in self.meetings for t in m.gold["traps"]), TRAP_KINDS)
+
+    def test_evidence_is_in_range_and_never_shared_by_an_action_and_a_trap(self):
+        for m in self.meetings:
+            actions = set(e for a in m.gold["actions"] for e in a["evidence"])
+            traps = set(e for t in m.gold["traps"] for e in t["evidence"])
+            self.assertFalse(actions & traps, m.id)
+            self.assertTrue(all(1 <= e <= len(m.utterances) for e in actions | traps), m.id)
+            ids = [x["id"] for x in m.gold["actions"] + m.gold["traps"]]
+            self.assertEqual(len(ids), len(set(ids)), m.id)
+
+    def test_days_are_iso_dates_not_before_the_meeting(self):
+        for m in self.meetings:
+            for a in m.gold["actions"]:
+                for key in ("date", "due"):
+                    for value in a["fields"].get(key) or []:
+                        self.assertGreaterEqual(type(m.date).fromisoformat(value), m.date, m.id + " " + a["id"])
+
+
 if __name__ == "__main__":
     unittest.main()

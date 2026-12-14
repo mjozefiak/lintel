@@ -1,0 +1,32 @@
+# id: h2en02-fieldlab
+# lang: en
+# date: 2027-01-20
+# self: Freya
+# title: Wetland research group meeting
+[00:03] Anselm: Good afternoon. Tobias, how did the cores from last week turn out?
+[00:10] Tobias: Mostly fine. Two of them cracked, the rest are sliced and labelled.
+[00:17] Anselm: Good. Now, the permit office has been in touch. They want to see our sampling map.
+[00:27] Anselm: Freya, you drew it. Could you email it to them by Friday?
+[00:34] Freya: Sure.
+[00:37] Tobias: They changed their address, by the way. It's permits at wetlands dot example.
+[00:46] Freya: Permits at wetlands dot example, got it.
+[00:51] Anselm: Next, the boat. When is the next sampling trip?
+[00:57] Freya: The tide is right on Thursday the twenty-eighth. I'll book the trip in the group calendar for six in the morning.
+[01:09] Tobias: The harbour gate only opens at half past six, they changed the winter hours.
+[01:17] Freya: Oh. Then seven, to be safe. Same day.
+[01:23] Tobias: Seven is good. I'm coming along.
+[01:29] Anselm: I'll stay ashore this time, my knee is still bad.
+[01:36] Anselm: What about the freezer? I heard the alarm again last night.
+[01:43] Tobias: It dropped out twice. The samples are safe, but I don't trust it.
+[01:52] Anselm: Freya, would you raise a ticket with facilities about that freezer?
+[01:59] Freya: Will do, right after this.
+[02:04] Anselm: Thank you.
+[02:08] Tobias: Are you presenting at the spring conference, Freya? You'd have to send them an abstract.
+[02:17] Freya: I might. I honestly don't know yet, so don't count on it.
+[02:24] Anselm: No pressure. The deadline is far off.
+[02:30] Freya: If the drone had been damaged in the storm, I'd have filed a ticket for a repair.
+[02:40] Tobias: It wasn't. I flew it this morning and it's fine.
+[02:47] Freya: Great, nothing to do there, then.
+[02:53] Anselm: At some point we should get together with the hydrology people.
+[03:00] Freya: At some point, yes, that would be good.
+[03:06] Anselm: Anything else? No? Then back to work.

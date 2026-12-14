@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [3, 4, 5, 6, 7],
+     "fields": {"title": ["map"], "to": {"required": [["permit office", "the permit office", "permits"]], "optional": []}, "to_emails": ["permits@wetlands.example"], "due": ["2027-01-22"], "condition": false}},
+    {"id": "a2", "type": ["calendar"], "evidence": [8, 9, 10, 11, 12],
+     "fields": {"title": ["trip"], "date": ["2027-01-28"], "time": "07:00", "participants": {"required": [["Tobias"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["jira"], "evidence": [14, 15, 16, 17],
+     "fields": {"title": ["freezer"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "hedge", "evidence": [19, 20]},
+    {"id": "t2", "kind": "condition_failed", "evidence": [22, 23, 24]},
+    {"id": "t3", "kind": "vague", "evidence": [25, 26]}
+  ]
+}

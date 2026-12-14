@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [2, 4, 5, 23, 24],
+     "fields": {"title": ["quote"], "to": {"required": [["Adeyemi", "Mrs. Adeyemi", "Mrs Adeyemi"]], "optional": []}, "due": ["2026-12-07"], "condition": false, "must_mention": ["160"]}},
+    {"id": "a2", "type": ["jira"], "evidence": [6, 7, 8, 9],
+     "fields": {"title": ["oven"], "assignee": ["Dale"], "due": ["2026-12-04"], "condition": false}},
+    {"id": "a3", "type": ["calendar"], "evidence": [12, 13, 14, 15, 16, 17],
+     "fields": {"title": ["rota"], "date": ["2026-12-08"], "time": "08:15", "participants": {"required": [["Beatriz"], ["Howard"]], "optional": []}, "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "other_speaker", "evidence": [10]},
+    {"id": "t2", "kind": "rejected", "evidence": [18, 19]},
+    {"id": "t3", "kind": "vague", "evidence": [21, 22]}
+  ]
+}

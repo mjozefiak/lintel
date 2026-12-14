@@ -1,0 +1,18 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [3, 6, 9, 10, 11, 12],
+     "fields": {"title": ["reklamac"], "to": {"required": [["Bożena", "Bożeny", "Bożenie", "pani Bożena"]], "optional": []}, "to_emails": ["bozena@chmielnik.example"], "due": ["2027-01-13"], "condition": false, "must_mention": ["18"]}},
+    {"id": "a2", "type": ["jira"], "evidence": [13, 14, 16],
+     "fields": {"title": ["termometr"], "assignee": null, "due": ["2027-01-29", "2027-01-31"], "condition": false}},
+    {"id": "a3", "type": ["calendar"], "evidence": [19, 21, 22],
+     "fields": {"title": ["degustac"], "date": ["2027-01-19"], "time": "16:00", "participants": {"required": [["Kinga", "Kingę"], ["Patryk", "Patryka"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["jira"], "evidence": [31],
+     "fields": {"title": ["lini"], "assignee": null, "due": null, "condition": true}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "other_speaker", "evidence": [17]},
+    {"id": "t2", "kind": "condition_failed", "evidence": [24, 25, 26]},
+    {"id": "t3", "kind": "withdrawn", "evidence": [27, 33, 34]},
+    {"id": "t4", "kind": "vague", "evidence": [35, 36]}
+  ]
+}
