@@ -1,0 +1,19 @@
+# id: pl17-ecommerce
+# lang: pl
+# date: 2026-12-08
+# self: Hania
+# title: Spotkanie zespołu sklepu z ceramiką
+
+[00:00] Lena: Klientka z Gdańska napisała, że filiżanki z zestawu dotarły potłuczone. Jej adres to krystyna@post.example.
+[00:16] Hania: Napiszę do niej maila z przeprosinami i obietnicą nowej wysyłki do jutra.
+[00:29] Hania: I zapiszę w CRM notatkę o Krystynie, że przy kolejnych zamówieniach ma priorytetową wysyłkę.
+[00:41] Franek: Miłosz, a kupon świąteczny działa? Bo słyszałem, że przy BLIK-u się wywala.
+[00:53] Hania: Słyszałam to samo. Zakładam ticket na kupon rabatowy, który nie działa przy BLIK, i przypiszę Frankowi.
+[01:06] Franek: Przyjmuję, popatrzę na to dziś.
+[01:16] Miłosz: Ja sprawdzę jutro stany magazynowe po Black Friday.
+[01:26] Hania: Dobrze. Kampania świąteczna rusza w piątek, ogłoszę to na Slacku zespołu dziś wieczorem.
+[01:39] Franek: Może do tego doszlifujemy jeszcze reklamę w telewizji? Święta to czas.
+[01:50] Hania: Nie, reklama w telewizji odpada, za drogo na ten sezon.
+[02:00] Lena: Fajnie by było kiedyś ogarnąć porządnie stronę FAQ, klienci ciągle pytają o to samo.
+[02:11] Hania: Jeszcze inwentaryzacja magazynu, wpiszę ją sobie do kalendarza na sobotę rano.
+[02:22] Hania: A książkę przychodów może ogarnę do końca roku, zobaczę, nie obiecuję.

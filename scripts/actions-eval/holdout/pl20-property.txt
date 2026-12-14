@@ -1,0 +1,20 @@
+# id: pl20-property
+# lang: pl
+# date: 2026-12-11
+# self: Gustaw
+# title: Przegląd spraw wspólnoty mieszkaniowej
+
+[00:00] Bożena: Domofon w klatce B znowu nie działa, mieszkańcy nie mogą wejść od wczoraj.
+[00:13] Gustaw: Zakładam zgłoszenie serwisowe na awarię domofonu w klatce B od razu.
+[00:24] Tymon: Ja w tym tygodniu wyczyszczę kratki ściekowe w piwnicy, zapchane po deszczach.
+[00:35] Bożena: A coroczny przegląd wind, mamy już oferty serwisu?
+[00:46] Gustaw: Wyślę Ci ofertę serwisu wind Elevtech do środy, Bożeno.
+[00:57] Bożena: Zebranie wspólnoty kiedy? Właściciele chcą usłyszeć o budżecie.
+[01:08] Gustaw: Umówię zebranie wspólnoty na środę o osiemnastej i roześlę zaproszenia właścicielom.
+[01:20] Gustaw: Przygotuję też listę prac przed zimą, żeby nic nie umknęło.
+[01:31] Wera: Może przy okazji podniesiemy opłatę na remontową? Rezerwa jest niska.
+[01:42] Bożena: Nie, nie w tym roku, budżet uchwalony we wtorek.
+[01:52] Gustaw: A mogę rozesłać ankiety do mieszkańców o zasadach parkowania na podworzu.
+[02:03] Bożena: Ankieta zbędna, uchwała wystarczy.
+[02:13] Gustaw: To nie rozesyłam, temat zamknięty.
+[02:23] Bożena: Warto by też kiedyś uporządkować dokumentację wspólnoty w chmurze.
