@@ -1,0 +1,38 @@
+---
+paths:
+  - "Sources/LintelKit/**"
+  - "Tests/LintelKitTests/**"
+  - "Sources/LintelApp/PluginRegistry.swift"
+  - "Sources/LintelApp/PluginHost.swift"
+  - "Sources/LintelApp/PluginServicesStore.swift"
+  - "Sources/LintelApp/Migration/PluginDefaultsMigration.swift"
+  - "Sources/LintelApp/Migration/NotesDefaultMigration.swift"
+---
+
+# Plugin contracts, registration and defaults
+
+Read first: `Sources/LintelKit/`, `CODE_REVIEW.md` (plugin rules), `BACKWARD_COMPATIBILITY.md`.
+
+## Defaults (owner decision 2026-11-24)
+
+Dictation and Meetings (the core) are on and Notes is always on; Apps, Files, Clipboard and Windows (add-ons) are off. `PluginDefaultsMigration` (`LintelApp/Migration/`) pinned the old defaults once for installs that ran before, so a later default change needs the same kind of pin. Automatic meeting notes (`plugins.meetings.notesEnabled`) are on by default since #252 and `NotesDefaultMigration` (same folder, marker `app.notesDefaultMigrated`) pins `false` for those installs; both steps share one "ran before" answer in `AppEnvironment.pinPreviousPluginDefaults`.
+
+## Shared per-plugin services
+
+`PluginServices` (a port in `LintelKit`, `PluginContext.services`; the host's implementation `AppPluginServices` lives in `LintelApp`, one per app) holds typed, per-plugin shared values (`PluginServiceKey`, the plugin named by `PluginContext.pluginID`) for one app instance, made on first request and torn down by the host when it quits; it replaces process-wide globals (the Windows plugin's `JournalOwner` is one). A context built without a host gets `UnsharedPluginServices` (nothing shared).
+
+## Main window additions
+
+Main window additions (ADR 0008, `Sources/LintelKit/MainWindow.swift`): `WorkspaceSection`/`WorkspaceRoute`, `SettingsStatus`/`SettingsStatusAction`, `ModelUsage`/`ModelKind` (with `customFolder`, the folder a plugin loads the model from, shown by the Models pane), `SettingsGroup`, `CommandInfo`, `ActionConfirmation`; the `workspaceSections`, `settingsStatus`, `modelUsage` and `busyReason` (`BusyReason?`: `.recording` or `.processing`, default `nil`) contributions (requirements with empty defaults); `PluginManifest.canBeDisabled` (enforced by `PluginHost`), `settingsGroup`, `summary` (the one-line description in Settings → Features) and `sectionTitle` (the launcher heading when it differs from `displayName`, read through `resultsTitle`: Apps is "Apps" in Settings and "Applications" in the launcher, Clipboard "Clipboard" and "Clipboard History"); `ResultAction.confirmation`; `OnboardingStep.text` (the welcome page's line under the heading); `Permission.isReadable`; `PluginContext.availableCommands` and `openModels`; `LintelPlugin.handleOpenedFile(_:)` (default `false`; `PluginHost.openFile` offers a file opened with Lintel to the plugins in order, `AppDelegate.application(_:open:)` waits for `start()`).
+
+## Notes workspace additions
+
+Notes workspace additions (spec `2026-11-04-notes-workspace`, `Sources/LintelKit/NoteContract.swift`): `NoteKey`, the open sets `NoteKind` and `NoteAuthor`, the closed `NoteState`, `NoteSummary`, `NoteLayer` and the other note value types, `NoteSource` / `NoteSourceEditing` (a plugin lets Notes read the recordings it owns; Notes never imports the plugin), the `noteSources` contribution (default `[]`), `PluginContext.noteSources` / `noteSourcesChanged` / `openNote`, `PasteboardClient.write(_:options:)` with `PasteboardWriteOptions`, and (step 4.6) `LintelPlugin.keptNoteCopyCount(ofOwner:)` / `deleteKeptNoteCopies(ofOwner:ownerErased:)` with `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` (all with defaults).
+
+## Notes explorer contracts (spec `2026-11-24-notes-explorer-main-window`, Phase 1, additive, nothing calls them yet)
+
+`NoteSourceTrash: NoteSource` (optional refinement found with `as?`: `trash` returns the `deleted_at`, `trashAll(at:)` with `TrashBatch`, batch `restore` returning the keys that are gone, `restoreBatch(deletedAt:)`, `liveCount`, `trashedCount`, `trashed(after:limit:)`, `trashedKeys` as `[NoteKey: Date]`; 500 keys per call, the stamp is the batch with 1 µs precision) with `NoteSourceError` (`busy`, `notFound`), `TrashSource` + `TrashPage` + `TrashedItem` for stores that are not note sources (`LintelPlugin.trashSources`, `PluginContext.trashSources`), `NoteSummary.deletedAt`/`purgeAt`/`taskCount`/`wordCount`/`liveSince`, `NoteLayer.writer` with the closed `NoteWriter` (`thisMac`, `claude`; the source maps, never the UI), `LiveRecorder` + `LiveRecordingStatus` + `LiveRecordingFailure` (`LintelPlugin.liveRecorder`, `PluginContext.liveRecorder`), `WorkspaceSection.sidebar` (`WorkspaceSidebar`, `WorkspaceSidebarContext`) and the routes `WorkspaceRoute.showDictionary` / `showRecentlyDeleted`; a trashed note still `exists` and still has `content`, `list` and search never return it. Defaults for all of them are in `LintelKitTests/NotesExplorerContractTests`.
+
+## Post-meeting action contracts (spec `2026-12-09-post-meeting-actions`, step 1.1, additive, nothing uses them yet)
+
+`Sources/LintelKit/ActionContract.swift` (`ActionSource`, the card's values `ActionItem` / `ActionField` / `ActionValue`, `ActionDraft`, the port `ActionConnectors` with its default `NoConnectors`), `LintelPlugin.actionSources`, `PluginContext.actionSources` / `connectors` / `setMenuBarAttention`, `WorkspaceRoute.showActions(_:)` and `KeychainClient.updateGenericPassword`; which sets are open and which closed is in `BACKWARD_COMPATIBILITY.md` section 1.
