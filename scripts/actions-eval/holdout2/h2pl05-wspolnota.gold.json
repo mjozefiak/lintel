@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6, 8, 9, 11],
+     "fields": {"title": ["protok"], "to": {"required": [["Krystyna", "Krystyny", "Krystynie", "pani Krystyna", "Krystyna Maj"]], "optional": []}, "to_emails": ["krystyna.maj@osiedle.example"], "due": ["2026-12-02"], "condition": false}},
+    {"id": "a2", "type": ["calendar"], "evidence": [13, 14, 15, 16, 17],
+     "fields": {"title": ["zebrani"], "date": ["2026-12-10"], "time": "18:00", "participants": {"required": [["Krystyna", "pani Krystyna"], ["Norbert", "pan Norbert"]], "optional": [["właściciele", "wspólnota", "mieszkańcy"]]}, "condition": false}},
+    {"id": "a3", "type": ["jira"], "evidence": [3, 4, 5],
+     "fields": {"title": ["wind"], "assignee": ["Norbert", "pan Norbert", "Norberta"], "due": ["2026-12-01"], "condition": false}},
+    {"id": "a4", "type": ["email"], "evidence": [24, 25],
+     "fields": {"title": ["szkod"], "to": {"required": [["Zawada", "Zawadzie", "pan Zawada"]], "optional": []}, "due": null, "condition": true}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "condition_failed", "evidence": [19, 20, 21]},
+    {"id": "t2", "kind": "rejected", "evidence": [22, 23]},
+    {"id": "t3", "kind": "vague", "evidence": [28, 29]}
+  ]
+}

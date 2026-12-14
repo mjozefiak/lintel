@@ -1,0 +1,32 @@
+# id: h2pl03-weterynarz
+# lang: pl
+# date: 2026-12-17
+# self: Nina
+# title: Poranna odprawa w przychodni weterynaryjnej
+[00:03] Cezary: Dzień dobry, krótka odprawa, bo poczekalnia już pełna.
+[00:09] Halszka: Noc była spokojna. Puszek po operacji je i pije.
+[00:15] Cezary: Świetnie. Nina, pani Sobczak prosi o wyniki Puszka, krew i opis USG. Prześlij jej to na maila.
+[00:26] Nina: Dobrze.
+[00:29] Cezary: Tylko dzisiaj, bo ona jutro jedzie z nim do kardiologa.
+[00:36] Nina: Dzisiaj, jasne.
+[00:40] Halszka: Pan Olszewski pytał o kastrację kota. Mówiłam mu, że ktoś go wpisze do grafiku.
+[00:48] Cezary: Nina, wpisz ten zabieg do kalendarza na poniedziałek, na ósmą rano. Ja operuję.
+[00:56] Nina: Okej, wpisuję kastrację kota pana Olszewskiego.
+[01:02] Cezary: Co jeszcze?
+[01:05] Halszka: Lodówka na szczepionki. Rano pokazywała dziewięć stopni, a powinna najwyżej osiem.
+[01:12] Cezary: Niedobrze. Przenieście szczepionki do tej małej w gabinecie.
+[01:19] Halszka: Już przeniosłam.
+[01:22] Nina: To ja założę na tę lodówkę zgłoszenie w portalu serwisowym.
+[01:29] Cezary: Bardzo proszę.
+[01:33] Nina: Mogę od razu założyć drugie, na wymianę stołu w trójce. Skrzypi przy każdym podnoszeniu.
+[01:41] Cezary: Nie, stołu nie ruszamy. Był przeglądany w listopadzie, a nowy to majątek.
+[01:48] Nina: Rozumiem.
+[01:52] Cezary: Ja się umówię z przedstawicielem od karmy, żeby nam nie wpadał bez zapowiedzi.
+[02:00] Halszka: Dzięki, ostatnio siedział godzinę.
+[02:04] Nina: Aha, i wieczorem wyślę właścicielom przypomnienia o szczepieniach na styczeń.
+[02:12] Halszka: Nie musisz, nowy system robi to teraz automatycznie.
+[02:18] Nina: O, to świetnie, w takim razie nic nie wysyłam.
+[02:24] Halszka: Jeszcze jedno, właśnie widzę wiadomość. Pan Olszewski w poniedziałek nie może. Prosi o wtorek, godzina bez zmian.
+[02:35] Cezary: We wtorek też operuję, więc proszę bardzo.
+[02:40] Nina: Dobrze, to zmieniam na wtorek.
+[02:45] Cezary: Dziękuję, otwieramy drzwi.

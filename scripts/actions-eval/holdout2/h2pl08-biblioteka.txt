@@ -1,0 +1,45 @@
+# id: h2pl08-biblioteka
+# lang: pl
+# date: 2026-12-14
+# self: Szymon
+# title: Wdrożenie nowego katalogu w bibliotece miejskiej
+[00:03] Szymon: Dzień dobry wszystkim. Drugi tydzień pilotażu, zbieramy uwagi i decydujemy, co dalej.
+[00:10] Marzena: Dzień dobry. Czytelnicy na ogół zadowoleni, ale mamy kilka kłopotów.
+[00:17] Szymon: Proszę śmiało.
+[00:21] Marzena: Wyszukiwarka nie znajduje książek z apostrofem w tytule. Wpisuję tytuł co do litery i nic.
+[00:30] Hubert: To pewnie sprawa indeksu, nie samego formularza.
+[00:35] Szymon: Dobra, zakładam ticket na wyszukiwanie tytułów z apostrofem. Hubert, dostajesz go, termin do piątku.
+[00:44] Hubert: Niech będzie.
+[00:47] Teofil: A u mnie w filii po imporcie mamy duplikaty. Naliczyłem trzy tysiące dwieście podwójnych rekordów.
+[00:56] Szymon: O rety. To też rejestruję jako błąd, duplikaty po imporcie, trzy tysiące dwieście rekordów. Na razie bez przypisania, najpierw trzeba to zbadać.
+[01:09] Teofil: Nie kasujcie tylko nic na ślepo.
+[01:14] Szymon: Spokojnie, niczego nie kasujemy.
+[01:18] Liliana: Przy okazji, kopie zapasowe chodzą, sprawdzałam dziś rano.
+[01:25] Szymon: Dobrze wiedzieć.
+[01:28] Marzena: Potrzebujemy szkolenia dla pań z wypożyczalni. Przed świętami to już nie ma sensu.
+[01:36] Szymon: Zgadzam się. Siódmy stycznia o dziewiątej?
+[01:42] Marzena: Siódmy w porządku, będę ja i pani Agnieszka.
+[01:48] Szymon: To wysyłam obu paniom zaproszenie na szkolenie.
+[01:53] Teofil: A skanery kodów? W zeszłym tygodniu czytały co trzecią książkę.
+[02:01] Szymon: Jeśli dalej tak jest, założę na nie ticket.
+[02:07] Hubert: Dalej tak jest, przed chwilą sprawdzałem na ladzie.
+[02:13] Szymon: No to ticket na skanery będzie. Liliana, weźmiesz go?
+[02:20] Liliana: Wezmę.
+[02:23] Marzena: Panie Szymonie, a prześle mi pan instrukcję wypożyczeń? Ta wydrukowana jest nieaktualna.
+[02:30] Szymon: Jasne, jeszcze dzisiaj.
+[02:35] Teofil: Może zwołajmy osobne spotkanie o przesunięciu pilotażu na czas po feriach?
+[02:42] Szymon: Nie, trzymamy się harmonogramu, żadnych dodatkowych spotkań.
+[02:47] Teofil: No dobrze.
+[02:51] Szymon: Aha, i wyślę dyrekcji cotygodniowe podsumowanie, jak zawsze.
+[02:57] Liliana: Dyrekcja prosiła, żeby do stycznia ich nie zasypywać raportami.
+[03:03] Szymon: A, prawda. To podsumowania nie wysyłam.
+[03:09] Marzena: Da się dorobić wypożyczanie gier planszowych? Założyłby pan na to zadanie?
+[03:16] Szymon: Nie wiem, musiałbym to przemyśleć. Niczego dziś nie obiecuję.
+[03:22] Hubert: Szymon, jedna rzecz. Od środy mam urlop, z tym apostrofem nie zdążę.
+[03:30] Szymon: Faktycznie. Liliana, przejmiesz też apostrofy?
+[03:35] Liliana: Przejmę, ten sam termin.
+[03:39] Szymon: Świetnie, to apostrofy zapisuję na ciebie, nie na Huberta.
+[03:46] Marzena: A gdyby serwer nie wytrzymał po świętach?
+[03:51] Szymon: Gdybyśmy zostali na starym serwerze, umówiłbym spotkanie z hostingiem.
+[03:57] Liliana: Ale nie zostajemy, nowy działa od soboty.
+[04:03] Szymon: Właśnie, więc temat zamknięty. Dziękuję wszystkim, do usłyszenia.

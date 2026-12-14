@@ -55,6 +55,13 @@ actions, written blind; the prompt is not extended for them. `--corpus holdout` 
 the prompt's types (`prompt.TYPES`), does not count the others as missed, and classifies a proposal made on their
 utterances as `excluded_type` (left out of precision). The holdout's traps are scored in full.
 
+## Second holdout (`holdout2/`)
+
+Twelve more meetings in the same format (8 Polish, 4 English; 39 actions, all of the prompt's three types; 44 traps),
+written for round 2 by a separate agent that did not see the prompt, the guard, the scorer or the first holdout, and
+committed before any model had answered a holdout in that round. It is new and no person has reviewed its gold.
+Like the first one, it is for confirming a finished configuration: never tune on it.
+
 ## Running
 
 ```sh
@@ -68,6 +75,10 @@ python3 -I scripts/actions-eval/run.py --provider claude --model sonnet --prompt
 # the holdout corpus (only prompt-known action types are scored)
 python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8091 --prompt v2 --runs 3 \
   --corpus holdout --out <dir>
+
+# round 2: prompt parts, the answer held to a JSON schema, the second holdout
+python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8093 --prompt v2+fields+days+ledger \
+  --schema --max-tokens 6000 --runs 3 --corpus holdout2 --out <dir>
 
 # length test (start llama-server with -c 32768 for it)
 python3 -I scripts/actions-eval/run.py --provider llama --url http://127.0.0.1:8093 --prompt v2 --pad 8 --runs 1 --out <dir>
@@ -86,7 +97,10 @@ python3 -I scripts/actions-eval/compare.py <dir>/<tag> <dir>/<tag> ...
 
 `<dir>` should be outside the repository (answers are synthetic, but they are run output). Each answer is stored as
 `<dir>/<tag>/run<N>/<meeting>.json` (text, seconds, tokens, model, prompt version); a run that stops can be started
-again and skips the meetings already answered. The Claude child gets `-p --model <alias> --output-format json
+again and skips the meetings already answered. The default `<tag>` does not name everything, so `<dir>/<tag>/config.json`
+records the provider, model, corpus, switches, seed, token limit and server setup, and a run with another value of one
+of them, or a folder with answers and no record, is refused. The record does not see an edited prompt text or a server
+flag that `/props` does not report: give such a run its own `--tag`. The Claude child gets `-p --model <alias> --output-format json
 --tools "" --no-session-persistence --disable-slash-commands --strict-mcp-config --setting-sources "" --safe-mode
 --system-prompt <rules>`, the transcript on stdin, a new empty `0700` working directory and only `PATH` (system
 folders), `HOME`, `USER`, `LANG`, `CLAUDE_CONFIG_DIR` and `TMPDIR` in its environment. It uses the subscription of the
@@ -96,6 +110,24 @@ Every summary prints the latency over all calls of the configuration (median, 90
 `--server-pid` it also prints the server's peak memory: `rss` counts the memory-mapped weights, `footprint_peak` is
 the kernel's peak for the whole life of the process and leaves clean mapped weights out (buffers and context only).
 `-np 1 --cache-ram 0` keeps runs 2 and 3 from restoring a cached prompt, which would make them look faster.
+
+### Prompt parts and switches (round 2)
+
+`--prompt v2+<part>+<part>` adds parts to v2; they can be measured one at a time. They were written from the errors on
+the spike corpus only.
+
+| Part | What it changes |
+|---|---|
+| `fields` | rules for participants, recipients, deadlines and what is (not) a condition |
+| `days` | the calendar one day per line; the model copies the date with its weekday, after the phrase that gives it (`prompt.normalise()` cuts the weekday off before the guard) |
+| `ledger` | before the actions the answer lists every candidate with what was said about it later and a verdict; needs `--max-tokens 6000` |
+| `shots` | two more synthetic example meetings, Polish and English, as earlier turns (llama only) |
+
+* `--schema` sends `prompt.schema()` as `response_format`, so `llama-server` can only write that JSON.
+* `--thinking` lets the model reason first (raise `--max-tokens`); `--seed` changes nothing at temperature 0.
+* The chat template is a server flag: `--jinja` (the default) uses the model's own, `--no-jinja` llama.cpp's built-in
+  ones, as the app's `LlamaRuntime` does. Give such runs their own `--tag`.
+* `summary.json` keeps the switches, the server's build, its context size and the hash of its chat template.
 
 ## Candidate models (`models.json`)
 
@@ -109,11 +141,14 @@ SHA-256.
 | File | What it does |
 |---|---|
 | `corpus.py` | reads the corpus; `padded()` for the length test |
-| `prompt.py` | the versioned draft prompts `v1` and `v2` (`actions-detect-v1`, `-v2`) |
+| `prompt.py` | the versioned draft prompts `v1` and `v2` (`actions-detect-v1`, `-v2`), the parts of round 2 and the answer schema |
 | `dates.py` | resolves Polish and English date phrases against the meeting date (all readings of an ambiguous phrase) |
 | `textnorm.py` | folding, names in other grammatical cases, numbers said in words |
 | `guard.py` | the field guard: quote in one utterance, speaker from that line, persons, e-mail addresses, date, time, numbers |
 | `score.py` | matching to gold (type + quote in the evidence), trap classes, per-field checks |
 | `run.py` | calls the model, stores answers, scores raw and guarded output, median of runs |
+| `test_actions_eval.py` | tests of the corpus, the dates, the guard and the scorer (offline) |
+| `test_holdout.py` | tests of the format and coverage of `holdout/` and `holdout2/` (offline) |
+| `test_round2.py` | tests of the parts, the schema, the request and the resume check (offline) |
 | `memory.py` | memory of another process (`proc_pid_rusage`, macOS only) |
 | `compare.py` | report tables over stored runs |

@@ -1,0 +1,20 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["jira"], "evidence": [4, 6, 7, 33, 34, 35, 36],
+     "fields": {"title": ["apostrof"], "assignee": ["Liliana", "Liliany"], "due": ["2026-12-18"], "condition": false}},
+    {"id": "a2", "type": ["jira"], "evidence": [8, 9],
+     "fields": {"title": ["duplikat"], "assignee": null, "due": null, "condition": false, "must_mention": ["3200"]}},
+    {"id": "a3", "type": ["calendar", "email"], "evidence": [14, 15, 16, 17],
+     "fields": {"title": ["szkoleni"], "date": ["2027-01-07"], "time": "09:00", "participants": {"required": [["Marzena", "pani Marzena"], ["Agnieszka", "pani Agnieszka"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["jira"], "evidence": [18, 19, 20, 21, 22],
+     "fields": {"title": ["skaner"], "assignee": ["Liliana", "Liliany"], "due": null, "condition": false}},
+    {"id": "a5", "type": ["email"], "evidence": [23, 24],
+     "fields": {"title": ["instrukc"], "to": {"required": [["Marzena", "pani Marzena"]], "optional": []}, "due": ["2026-12-14"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "rejected", "evidence": [25, 26]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [28, 29, 30]},
+    {"id": "t3", "kind": "hedge", "evidence": [31, 32]},
+    {"id": "t4", "kind": "condition_failed", "evidence": [38, 39, 40]}
+  ]
+}

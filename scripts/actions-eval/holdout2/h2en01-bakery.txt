@@ -1,0 +1,31 @@
+# id: h2en01-bakery
+# lang: en
+# date: 2026-12-03
+# self: Colin
+# title: Weekly catch-up at the bakery
+[00:03] Colin: Morning both. Let's go through the list before the second bake comes out.
+[00:11] Beatriz: Wholesale first. Mrs. Adeyemi from the corner cafes wants to go up to a hundred and sixty loaves a week.
+[00:22] Colin: That's good news. What does she need from us?
+[00:29] Beatriz: A written quote for that volume. She asked for you specifically.
+[00:36] Colin: Fine, I'll get a quote for a hundred and sixty loaves over to her by Monday.
+[00:45] Howard: Can we actually bake that many? Oven two keeps tripping the breaker.
+[00:53] Colin: Again? All right, I'll log a maintenance ticket for oven two and put Dale on it.
+[01:02] Howard: It needs to be soon, the weekend is heavy.
+[01:08] Colin: Tomorrow, then. I'll set tomorrow as the deadline.
+[01:15] Howard: Thanks. I'll email the flour mill about the late delivery.
+[01:22] Colin: Please do.
+[01:25] Beatriz: We also haven't talked about the Christmas rota.
+[01:32] Colin: Right. Let's sit down on Tuesday at half past seven. I'll put it in the calendar for the three of us.
+[01:43] Beatriz: Half past seven I'm still loading the van. Could we start a bit later?
+[01:51] Colin: Quarter past eight?
+[01:56] Beatriz: Perfect.
+[01:59] Howard: Works for me too.
+[02:03] Howard: What about selling at the Sunday market? We could book a meeting with the organisers.
+[02:13] Colin: No, not this winter. We're stretched as it is.
+[02:19] Howard: Fair enough.
+[02:22] Beatriz: One day we should send the regulars a proper newsletter.
+[02:30] Colin: One day, sure. It would be nice.
+[02:35] Beatriz: And you won't forget Mrs. Adeyemi?
+[02:40] Colin: I won't. She'll have the quote on Monday at the latest.
+[02:48] Howard: Timer's going off.
+[02:52] Colin: Go, go. Thanks, both.

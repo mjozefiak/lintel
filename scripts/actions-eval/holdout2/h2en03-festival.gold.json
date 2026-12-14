@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [14, 15, 27, 28],
+     "fields": {"title": [], "to": {"required": [["Mill Lane", "everyone on Mill Lane", "Mill Lane residents", "residents of Mill Lane", "residents"]], "optional": []}, "due": null, "condition": true}},
+    {"id": "a2", "type": ["calendar"], "evidence": [2, 3, 4, 5, 6],
+     "fields": {"title": ["site"], "date": ["2027-02-26"], "time": "09:00", "participants": {"required": [["Nadia"]], "optional": [["Speaker 2"]]}, "condition": false}},
+    {"id": "a3", "type": ["jira"], "evidence": [7, 8, 9, 10],
+     "fields": {"title": ["generator"], "assignee": ["Duncan"], "due": ["2027-02-18"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [13, 17, 18]},
+    {"id": "t2", "kind": "hedge", "evidence": [19, 20]},
+    {"id": "t3", "kind": "condition_failed", "evidence": [22, 23, 24]}
+  ]
+}
