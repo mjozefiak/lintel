@@ -18,7 +18,7 @@ Spec `2026-12-09-post-meeting-actions`. The tables and their transitions are in 
 
 ## Nothing runs yet (step 1.5, part 1)
 
-Two locks, and both stay until their step: `ActionsReleaseGate.enabled` is `false` until step 2.10, and no type in `Sources` conforms to `ActionsDetecting` until part 2 of step 1.5, so `MeetingsPlugin` passes no detector and nothing can run even with the gate on (`ActionsTriggerTests.noDetectorExistsInTheApp`). While the gate is off `ActionsService` queues nothing, no second request leaves the Mac, nothing is written to the store and `MeetingsPlugin.actionSources` is empty. Only tests pass `Dependencies.isReleased`; the app's wiring never names it. The prompt and the parser (step 1.4) have no caller yet.
+Two locks, and both stay until their step: `ActionsReleaseGate.enabled` is `false` until step 2.10, and no type in `Sources` conforms to `ActionsDetecting` until part 2 of step 1.5, so `MeetingsPlugin` passes no detector and nothing can run even with the gate on (`ActionsTriggerTests.noDetectorExistsInTheApp`). While the gate is off `ActionsService` queues nothing, no second request leaves the Mac, nothing is written to the store and `MeetingsPlugin.actionSources` is empty. Only tests pass `Dependencies.isReleased`; the app's wiring never names it. The prompt, the parser, the guard, the date resolver and the merger (steps 1.3 and 1.4) have no caller yet.
 
 ## Service
 
