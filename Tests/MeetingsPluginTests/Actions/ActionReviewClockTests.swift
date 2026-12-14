@@ -131,6 +131,16 @@ import Testing
         #expect(time(said) == said.meant)
     }
 
+    /// A number that counts something after the hour is neither its minutes nor another hour.
+    @Test(arguments: [
+        Said("Spotkanie o dziesiątej dwie osoby.", "o dziesiątej", "10:00", model: "10:00"),
+        Said("I'll call at three, maybe two people join.", "at three", "15:00", model: "15:00"),
+        Said("Widzimy się o 12 godzinie.", "o 12", "12:00", model: "12:00"),
+    ])
+    func aCountAfterTheHourIsNoMinuteAndNoHour(_ said: Said) {
+        #expect(time(said) == said.meant)
+    }
+
     /// A row the review calls debatable: as it is read now.
     @Test(arguments: [
         // Whose 3 pm is not said.

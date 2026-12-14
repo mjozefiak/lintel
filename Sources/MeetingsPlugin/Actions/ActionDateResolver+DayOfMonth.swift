@@ -72,6 +72,7 @@ extension ActionDateResolver {
         "since", "so", "still", "than", "thanks", "that", "the", "their", "them", "then", "there", "these", "they",
         "this", "those", "though", "through", "till", "to", "too", "unless", "until", "up", "us", "ve", "was", "we",
         "were", "what", "when", "where", "which", "while", "who", "will", "with", "would", "yet", "you", "your",
+        "everyone", "everybody", "someone", "somebody", "anyone", "nobody", "everything", "nothing",
         // Verbs said right after a day, also those that end like a plural.
         "add", "book", "bring", "call", "check", "come", "comes", "create", "deliver", "ends", "file", "finish",
         "fits", "get", "gets", "give", "go", "goes", "handle", "join", "looks", "make", "means", "meet", "move",
@@ -87,8 +88,8 @@ extension ActionDateResolver {
         // "Dwudziestego ósmego tego miesiąca": whose month it is, not what is counted.
         "tego", "biezacego", "przyszlego", "nastepnego",
     ]
-    /// Things that are counted, as far as a plain number beside a weekday goes: "w czwartek 17 osób".
-    private static let countedThings =
+    /// Things that are counted, as far as a plain number beside a weekday or an hour goes: "w czwartek 17 osób".
+    static let countedThings =
         "\\w+ow|osob\\w*|sztuk\\w*|krzes\\w*|faktur\\w*|ofert\\w*|raport\\w*|klient\\w*|zamowien\\w*|stron\\w*"
         + "|miejsc\\w*|zadan\\w*|paczek|procent|zl|zlotych|euro|people|guests|staff|percent|\\p{L}{3,}s"
 
@@ -119,10 +120,10 @@ extension ActionDateResolver {
         }
         if belongsToDate(word) || belongsToClock(word) || isDay(word) || isMonthName(word) { return .keeps }
         if !day.isPolish { return word.hasSuffix("ly") ? .keeps : .unclear }
-        // A noun that agrees with "piętnastego" ends in -a or -u, an adjective before it in -ego; a word borrowed
-        // whole may end in -o. Nothing else can be what is counted.
+        // A noun that agrees with "piętnastego" ends in -a or -u, an adjective before it in -ego. Nothing else can be
+        // what is counted.
         if polishAfterADay.contains(word) { return .keeps }
-        return ["a", "u", "o", "ego"].contains { word.hasSuffix($0) } ? .counts : .keeps
+        return ["a", "u", "ego"].contains { word.hasSuffix($0) } ? .counts : .keeps
     }
 
     /// A number of 23 or less before one of these is an hour.

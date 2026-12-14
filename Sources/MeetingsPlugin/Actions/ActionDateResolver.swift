@@ -432,7 +432,9 @@ struct ActionDateResolver: Sendable {
     }
 
     /// Words after which the next one says what "after" or "before" is about.
-    private static let linkingWords: Set<String> = ["po", "przed", "after", "before", "the", "nowym"]
+    private static let linkingWords: Set<String> = [
+        "po", "przed", "after", "before", "the", "nowym", "our", "my", "this",
+    ]
 
     /// The word after one of these says what the number is ("the 2nd draft", "28th of Jan", "28 XI"), so a phrase is
     /// read together with it.
@@ -570,10 +572,12 @@ extension ActionDateResolver {
 
     /// The phrases of this kind among folded words, so that their hour is not counted as a number of its own.
     static func shiftedHours(_ words: [String]) -> [Shifted] {
-        words.indices.compactMap { index in
-            guard let mention = mention(in: words, at: index, breaks: []), let hour = mention.hourWords else {
-                return nil
-            }
+        // Only these can begin such a phrase, or stand before its "to"; a long meeting is not read word by word.
+        let openers: Set<String> = ["wpol", "pol", "kwadrans", "quarter", "trzy", "za"]
+        return words.indices.compactMap { index in
+            guard openers.contains(words[index]) || words.dropFirst(index + 1).prefix(2).contains("to"),
+                let mention = mention(in: words, at: index, breaks: []), let hour = mention.hourWords
+            else { return nil }
             return Shifted(words: mention.start..<mention.end, hour: hour, readings: mention.readings)
         }
     }
@@ -752,15 +756,18 @@ extension ActionDateResolver {
         {
             minutes = minute.value
             end = minute.end
-        } else if let unit = unitValue(next(end)), !isDurationUnit(next(end + 1)) {
+        } else if let unit = unitValue(next(end)), !isDurationUnit(next(end + 1)),
+            ActionRegex.fullMatch(countedThings, next(end + 1)) == nil
+        {
             // "O czternastej pięć" may be 14:05, or five of something at two.
             if next(end + 1).hasPrefix("minut") { minutes = unit } else { isOpen = true }
         } else if next(end) == "i" && next(end + 1) == "pol" || next(end) == "and" && next(end + 2) == "half" {
             isOpen = true
         }
-        // "At nine or ten", "o drugiej, może trzeciej": another hour is offered instead.
+        // "At nine or ten", "o drugiej, może trzeciej": another hour is offered instead. "Maybe two people" is none.
         if ["or", "albo", "lub", "czy", "maybe", "moze"].contains(words.indices.contains(end) ? words[end] : ""),
-            self.hour(in: words, at: end + 1) != nil, !isDurationUnit(next(end + 2))
+            let (_, otherEnd) = self.hour(in: words, at: end + 1), !isDurationUnit(next(otherEnd)),
+            ActionRegex.fullMatch(countedThings, next(otherEnd)) == nil
         {
             isOpen = true
         }
@@ -799,7 +806,8 @@ extension ActionDateResolver {
     }
 
     private static func isDurationUnit(_ word: String) -> Bool {
-        ActionRegex.fullMatch("minut\\w*|mins?|godzin\\w*|hours?|hrs?", word) != nil
+        // "O 12 godzinie" is the clock; "na 2 godziny" and "1 godzinę" are how long.
+        ActionRegex.fullMatch("minut\\w*|mins?|godzin(?:y|e|a|ach)?|hours?|hrs?", word) != nil
     }
 
     private static func unitValue(_ word: String) -> Int? {

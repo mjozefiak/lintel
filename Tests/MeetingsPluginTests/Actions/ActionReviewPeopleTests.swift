@@ -198,6 +198,16 @@ import Testing
         #expect(recipient(named)?.address == "guest@firma.example")
     }
 
+    /// A role or a team is written in small letters and still was said.
+    @Test(arguments: [
+        Named("Wyślę to działowi obsługi.", "dział obsługi"),
+        Named("Wyślę to klientowi.", "klient"),
+        Named("I'll send it to the support team later today.", "support team"),
+    ])
+    func aRoleThatWasSaidIsKept(_ named: Named) {
+        #expect(recipient(named)?.name == named.name)
+    }
+
     /// A short word that only begins like a name names nobody.
     @Test(arguments: [
         Named("Wyślę raport jutro, ale jak będzie gotowy.", "Jan"),

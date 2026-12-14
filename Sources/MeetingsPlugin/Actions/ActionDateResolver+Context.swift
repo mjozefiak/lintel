@@ -48,13 +48,16 @@ extension ActionDateResolver {
             var next = index + 1
             while next < words.count, fillers.contains(words[next]) { next += 1 }
             guard next < words.count, ["po", "przed", "after", "before"].contains(words[next]) else { return false }
-            return !isTimeOfDay(words, at: next + 1)
+            // "The Monday after the demo" is another Monday than "on Monday after the demo".
+            let isThatOne = index > 0 && words[index - 1] == "the"
+            return !isTimeOfDay(words, at: next + 1, orMeeting: !isThatOne)
         }
     }
 
-    private static func isTimeOfDay(_ words: [String], at index: Int) -> Bool {
+    /// Whether what stands here is a part of the weekday itself: an hour, lunch, or with `orMeeting` a meeting.
+    private static func isTimeOfDay(_ words: [String], at index: Int, orMeeting: Bool) -> Bool {
         var index = index
-        if index < words.count, words[index] == "the" { index += 1 }
+        if index < words.count, ["the", "a", "our", "my", "this"].contains(words[index]) { index += 1 }
         guard index < words.count else { return false }
         let next = index + 1 < words.count ? words[index + 1] : ""
         // "After 3 days" and "after 20 December" are other days.
@@ -62,9 +65,10 @@ extension ActionDateResolver {
         let parts =
             "poludni\\w*|popoludni\\w*|polnocy|noon|midday|midnight|obied\\w*|obiad\\w*|lunch\\w*|pracy|work|prostu"
             + "|godzin\\w*|kwadrans\\w*|\\d{1,2}(?:[.:]\\d{2})?(?:am|pm|h)?"
-            // A meeting of that day.
-            + "|spotkani\\w*|zebrani\\w*|standup\\w*|daily|meeting|call\\w*"
+        let meetings =
+            "spotkani\\w*|zebrani\\w*|standup\\w*|daily|meeting|call\\w*|demo|retro\\w*|sync|planning\\w*|weekend\\w*"
         return ActionRegex.fullMatch(parts, words[index]) != nil || hour(in: words, at: index) != nil
+            || orMeeting && ActionRegex.fullMatch(meetings, words[index]) != nil
     }
 
     /// A month with no day of it beside: "w piątek w styczniu", "a Monday in January". The weekday is not the next one
@@ -132,10 +136,9 @@ extension ActionDateResolver {
         if ActionRegex.contains(range, in: " " + words.joined(separator: " ") + " ") { return true }
 
         let corrections: Set<String> = [
-            "mean", "meant", "actually", "rather", "sorry", "no", "not", "nie", "wait", "instead", "which", "that",
-            "is", "s", "specifically", "exactly", "precisely", "konkretnie", "wlasciwie", "raczej", "jednak",
-            "najlepiej", "lepiej", "czyli", "znaczy", "tzn", "tj", "jest", "bedzie", "zamiast", "poprawka",
-            "dokladnie",
+            "mean", "meant", "actually", "rather", "sorry", "wait", "instead", "specifically", "exactly", "precisely",
+            "konkretnie", "wlasciwie", "raczej", "jednak", "najlepiej", "lepiej", "czyli", "znaczy", "tzn", "tj",
+            "zamiast", "poprawka", "dokladnie",
         ]
         let reasons: Set<String> = [
             "bo", "poniewaz", "gdyz", "zeby", "aby", "because", "since", "so", "as", "cause", "cuz",
@@ -144,13 +147,29 @@ extension ActionDateResolver {
         for mention in mentions(in: words, breaks: breaks) {
             if let previous, previous <= mention.words.lowerBound, mention.day != date {
                 let between = words[previous..<mention.words.lowerBound]
-                if between.contains(where: corrections.contains), !between.contains(where: reasons.contains) {
+                let isCorrected =
+                    between.contains(where: corrections.contains)
+                    || Self.isSaidAgain(words, at: mention.words.lowerBound, after: previous)
+                if isCorrected, !between.contains(where: reasons.contains) {
                     return true
                 }
             }
             previous = mention.words.upperBound
         }
         return false
+    }
+
+    /// "No", "nie", "that is" and "to będzie" take a day back only right before the other one: "Friday, no, Monday",
+    /// but not "nie czekam do piątku" or "that is due Monday".
+    private static func isSaidAgain(_ words: [String], at day: Int, after previous: Int) -> Bool {
+        var index = day - 1
+        while index >= previous, ["w", "we", "na", "do", "on", "the", "by", "at", "a", "to"].contains(words[index]) {
+            index -= 1
+        }
+        guard index >= previous else { return false }
+        if ["no", "nie", "not"].contains(words[index]) { return true }
+        let pair = words[max(index - 1, 0)...index].joined(separator: " ")
+        return ["that is", "that s", "which is", "which s", "to jest", "to bedzie", "it is", "it s"].contains(pair)
     }
 
     /// Every day a sentence names, in order.

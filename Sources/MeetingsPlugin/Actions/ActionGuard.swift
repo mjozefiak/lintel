@@ -666,7 +666,11 @@ struct ActionGuard: Sendable {
             !ActionContacts.isPresent(in: said.text)
         {
             action.timePhrase = said.text
-            let around = contexts(of: said, belongs: ActionDateResolver.belongsToClock).map(ActionDateResolver.clock)
+            // What a number after the hour counts says whether it is minutes: "o dziesiątej dwie osoby".
+            let around = contexts(
+                of: said, belongs: ActionDateResolver.belongsToClock,
+                takesNext: { $0.allSatisfy(\.isNumber) || ActionText.cardinal($0) != nil }
+            ).map(ActionDateResolver.clock)
             if !around.isEmpty {
                 let readings = around.reduce(ActionDateResolver.clock(said.text)) { $0.intersection($1) }
                 if readings.count == 1 {
@@ -1007,13 +1011,15 @@ extension ActionGuard {
             isEnglish ? heard == name : ActionText.isForm(heard, of: name)
         }
 
-        /// Every word of the name was said as a name. A short word that only begins like it ("jak" for "Jan") is not.
+        /// Every word of the name was said: as it is, or in another case as a name is written. A role in small letters
+        /// ("klientowi") counts too, but a short word only as a name, for "al" is not enough to mean "Ala".
         func isNamed(_ name: String) -> Bool {
             let parts = ActionText.tokens(name)
                 .filter { !ActionText.stopWords.contains($0) && !$0.allSatisfy(\.isNumber) }
             guard !parts.isEmpty else { return false }
             return parts.allSatisfy { part in
-                nameWords.contains(part) || !isEnglish && nameWords.hasForm(of: part)
+                words.contains(part) || nameWords.contains(part)
+                    || !isEnglish && (nameWords.hasForm(of: part) || part.count > 4 && words.hasForm(of: part))
             }
         }
 

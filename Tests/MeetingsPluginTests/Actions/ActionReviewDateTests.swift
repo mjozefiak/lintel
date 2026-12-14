@@ -111,6 +111,8 @@ enum ActionReviewLine {
         Said("I'll wrap it up Thursday right after the standup.", "Thursday right after the standup", "2026-12-10"),
         Said("Wyślę to w poniedziałek po spotkaniu z zarządem.", "w poniedziałek po spotkaniu", "2026-12-14"),
         Said("Zrobię to w piątek zaraz po obiedzie.", "w piątek zaraz po obiedzie", "2026-12-11"),
+        Said("I'll send it Friday after our call.", "Friday", "2026-12-11"),
+        Said("W piątek po demo wyślę notatki.", "W piątek po demo", "2026-12-11"),
     ])
     func afterAMeetingOfTheDayKeepsIt(_ said: Said) {
         #expect(ActionReviewLine.date(said) == said.meant)
@@ -150,6 +152,8 @@ enum ActionReviewLine {
         Said("I'll do the fifth interview tomorrow.", "tomorrow", "2026-12-10"),
         Said("Zadzwonię jutro do piątego klienta.", "jutro", "2026-12-10"),
         Said("Zadzwonię do czwartego kandydata jutro.", "jutro", "2026-12-10"),
+        Said("I'll send it tomorrow, that is due Monday.", "tomorrow", "2026-12-10"),
+        Said("Jutro wyślę, to jest pilne na poniedziałek.", "Jutro", "2026-12-10"),
         Said("Wyślę to w piątek, w poniedziałek mam urlop.", "w piątek", "2026-12-11"),
     ])
     func aReasonDoesNotTakeTheDayBack(_ said: Said) {
