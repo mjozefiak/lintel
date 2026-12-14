@@ -350,8 +350,16 @@ enum ActionText {
                 result.append(scalar.properties.isWhitespace ? " " : scalar)
             }
         }
-        return String(result)
+        // "50k", "50tys" and "50M" are a number and its magnitude.
+        var split = String(result)
+        for (suffix, word) in [("[kK]", "k"), ("(?i:tys)", "tys"), ("(?i:mln)|M", "mln"), ("(?i:mld|bn)", "mld")] {
+            split = ActionRegex.replacing("(\\d)(?:\(suffix))(?![\\p{L}\\p{N}])", in: split, with: "$1 \(word)")
+        }
+        return split
     }
+
+    /// A date in digits, whose parts are numbers that were said as well: "3.12", not "3.5" or "1,250".
+    private static let datedNumber = "\\d{1,2}\\.(?:0[1-9]|1[0-2])"
 
     /// Every number written in words or digits in the text (`osiemnaście tysięcy czterysta` -> 18400). `ignored` words
     /// are not read as numbers.
@@ -368,8 +376,12 @@ enum ActionText {
                 if let value = Double(scalar.filter(\.isNumber)) { add(value) }
             }
             if let value = Double(scalar.replacingOccurrences(of: ",", with: ".")) { add(value) }
-            for part in scalar.split(whereSeparator: { " ,.".contains($0) }) {
-                if let value = Double(part) { add(value) }
+            // The parts of a grouped or decimal number were not said: "1,250" is no 250 and "3.5" no 5. Two numbers
+            // may stand with a space between them, and a date is written with a dot.
+            if scalar.contains(" ") || ActionRegex.fullMatch(datedNumber, scalar) != nil {
+                for part in scalar.split(whereSeparator: { " ,.".contains($0) }) {
+                    if let value = Double(part) { add(value) }
+                }
             }
         }
         let words = NumberWords(raw, ignoring: ignored)
@@ -427,7 +439,10 @@ enum ActionText {
                 if gaps[index] == .stop || (gaps[index] == .comma && reader.last != .magnitude) { reader.close() }
                 let isAfterDigits = index > 0 && words[index - 1].contains(where: \.isNumber)
                 index += 1
-                if current == "and" {
+                if let (fraction, next) = fraction(at: index - 1) {
+                    reader.add(fraction: fraction, isQuarters: current == "quarters")
+                    index = next
+                } else if current == "and" {
                     // "One hundred and five", but "two and three" and "one hundred and two hundred" are two numbers.
                     let next = ActionText.numberWord(word(index)) ?? 0
                     let isInside =
@@ -460,6 +475,24 @@ enum ActionText {
             }
             reader.close()
             return (reader.wholes, reader.counts)
+        }
+
+        /// The half or quarter that starts here, when it belongs to a number: "i pół", "and a half", or one before a
+        /// magnitude ("pół miliona", "a quarter million"). With the index of the first word after it.
+        private func fraction(at index: Int) -> (Double, Int)? {
+            func word(_ index: Int) -> String { index < words.count ? words[index] : "" }
+            let values = ["pol": 0.5, "half": 0.5, "quarter": 0.25, "cwierc": 0.25, "quarters": 0.25]
+            var next = index
+            let isAdded = word(next) == "i" || word(next) == "and"
+            if isAdded { next += 1 }
+            if isAdded, word(next) == "a" { next += 1 }
+            guard let value = values[word(next)] else { return nil }
+            next += 1
+            var after = next
+            while ["a", "of"].contains(word(after)) { after += 1 }
+            // "Dwa i pół tysiąca" and "dwie i pół godziny", but not "one and half of them".
+            if ActionText.spokenMagnitude(word(after)) != nil { return (value, after) }
+            return isAdded && word(next) != "of" ? (value, next) : nil
         }
     }
 
@@ -506,6 +539,23 @@ enum ActionText {
             groupBefore = group ?? 0
             group = groupBefore + value
             last = part
+            words += 1
+        }
+
+        /// A half or a quarter: of the number before it ("two and a half"), of the magnitude before it ("a million
+        /// and a half") or a number by itself ("half a million"). "Three quarters" counts them.
+        mutating func add(fraction: Double, isQuarters: Bool) {
+            if isQuarters, let group {
+                self.group = group * fraction
+            } else if let group {
+                self.group = group + fraction
+            } else if last == .magnitude {
+                total += fraction * magnitude
+            } else {
+                close()
+                group = fraction
+            }
+            last = .unit
             words += 1
         }
 
@@ -601,7 +651,7 @@ enum ActionText {
     /// The numbers one utterance says, in every reading a field may use them in.
     static func saidNumbers(_ text: String, isEnglish: Bool) -> Set<Double> {
         var result = spokenNumbers(text, ignoring: isEnglish ? [] : pronouns)
-        let words = tokens(text)
+        let words = tokens(numberText(text))
         result.formUnion(digitMagnitudes(words))
         result.formUnion(NotesNumberForms.spokenHours(words).map(Double.init))
         return result.filter { $0 <= largestExact }

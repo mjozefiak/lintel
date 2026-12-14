@@ -460,8 +460,32 @@ struct ActionGuard: Sendable {
             guard let minutes = ActionDateResolver.minutes(time), material.times.contains(minutes) else { continue }
             rest.replaceCharacters(in: match.range, with: " ")
         }
-        let claimed = ActionText.claimedNumbers(rest as String, isEnglish: material.isEnglish)
+        let claimed = ActionText.claimedNumbers(
+            Self.withoutShiftedHours(rest as String, keeping: material.times), isEnglish: material.isEnglish)
         return claimed.allSatisfy(material.numbers.contains)
+    }
+
+    /// "Wpół do trzeciej" is 2:30 and says no three, so its hour word is no number. A text of the model's own that has
+    /// such a phrase is left without it only when its time was said (`times`); the transcript's lines pass none.
+    private static func withoutShiftedHours(_ text: String, keeping times: Set<Int>? = nil) -> String {
+        let folded = ActionText.folded(text)
+        let places = ActionDateResolver.shiftedHours(folded.tokens).compactMap { phrase -> Range<String.Index>? in
+            var words = phrase.hour
+            if let times {
+                guard !phrase.readings.isDisjoint(with: times) else { return nil }
+                words = phrase.words
+            }
+            return folded.ranges[words.lowerBound].lowerBound..<folded.ranges[words.upperBound - 1].upperBound
+        }
+        var result = String.UnicodeScalarView()
+        var index = text.unicodeScalars.startIndex
+        for place in places where place.lowerBound >= index {
+            result.append(contentsOf: text.unicodeScalars[index..<place.lowerBound])
+            result.append(" ")
+            index = place.upperBound
+        }
+        result.append(contentsOf: text.unicodeScalars[index...])
+        return String(result)
     }
 
     // MARK: Quote and phrases
@@ -948,7 +972,8 @@ extension ActionGuard {
             self.isEnglish = isEnglish
             // Line by line: "twenty" of one speaker and "five" of the next are not 25.
             numbers = lines.reduce(into: []) {
-                $0.formUnion(ActionText.saidNumbers($1.text, isEnglish: isEnglish))
+                $0.formUnion(
+                    ActionText.saidNumbers(ActionGuard.withoutShiftedHours($1.text), isEnglish: isEnglish))
             }
             times = lines.reduce(into: []) { $0.formUnion(ActionDateResolver.saidTimes($1.text)) }
             ownLinks = lines.reduce(into: []) { links, line in
