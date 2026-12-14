@@ -707,21 +707,21 @@ import Testing
                     ["to": ["Tomek"], "due": "2026-12-11", "date_phrase": "do piątku", "text": "Przesyłam."]))
         }
         let document = Fixture.document(lines, gapMs: 6_000)
-        let clock = ContinuousClock()
-        let start = clock.now
         // A detached task: the pipeline is used away from the main actor.
-        let (one, two, messages) = try await Task.detached {
+        let (one, two, messages, seconds) = try await Task.detached {
+            // This thread's CPU time, so the load of the machine does not count; nothing in here waits.
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let pipeline = Fixture.pipeline(document)
             let one = try pipeline.detect([Fixture.answer(actions)])
             let two = try pipeline.detect([
                 Fixture.answer(Array(actions[..<12])), Fixture.answer(Array(actions[8...])),
             ])
-            return (
-                one, two,
-                [pipeline.messages(), pipeline.messages(lines: 0..<1_000), pipeline.messages(lines: 900..<9_999)]
-            )
+            let messages = [
+                pipeline.messages(), pipeline.messages(lines: 0..<1_000), pipeline.messages(lines: 900..<9_999),
+            ]
+            let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+            return (one, two, messages, seconds)
         }.value
-        let seconds = Double((clock.now - start).components.seconds)
         #expect(one.actions.count == 20)
         #expect(two.actions.map(\.content.title).sorted() == one.actions.map(\.content.title).sorted())
         #expect(two.counts.merged == 4)
