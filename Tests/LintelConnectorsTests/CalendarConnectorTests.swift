@@ -1,6 +1,7 @@
 import EventKit
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Testing
 
 @testable import LintelConnectors
@@ -38,6 +39,22 @@ import Testing
         #expect(asked.requests == 1, "a refusal is not asked again")
         #expect(asked.added.isEmpty)
         #expect(await calendar.status() == .notConnected)
+    }
+
+    @Test(arguments: [true, false])
+    func approvesThatArriveWhileMacOSAsksShareTheQuestionAndItsAnswer(allowed: Bool) async throws {
+        let store = FakeCalendarStore(.notAsked, answer: allowed, held: true)
+        let calendar = connector(store)
+        let approves = (1...2).map { _ in Task { await failure(of: eventDraft(), in: calendar) } }
+        await pollUntil("both approves wait for the answer") { await calendar.question.waiting == 2 }
+        await pollUntil("macOS is asking") { store.requests > 0 }
+        // A second question, if there were one, would come at once: nothing holds it back.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(store.requests == 1)
+        store.answered.open()
+        for approve in approves { #expect(await approve.value == (allowed ? nil : .forbidden)) }
+        #expect(store.added.count == (allowed ? 2 : 0))
+        #expect(await calendar.question.waiting == 0)
     }
 
     @Test func aBuildWithoutTheUsageTextNeverAsks() async {

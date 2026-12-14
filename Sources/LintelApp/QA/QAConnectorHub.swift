@@ -7,12 +7,14 @@ import LintelKit
 /// opens the tester's mail app, adds an event or brings up a permission question.
 nonisolated enum QAConnectorHub {
     static func make(dataRoot: URL) -> ConnectorHub {
-        ConnectorHub(
+        let invitations = InvitationFolder(
+            root: dataRoot.appending(path: "invitations", directoryHint: .isDirectory))
+        // A data root that is used again still has the files of the run before.
+        Task { await invitations.resumeDeletions() }
+        return ConnectorHub(
             registry: ConnectorRegistry(
                 environment: ConnectorEnvironment(
-                    mail: QAMailComposer(), calendar: QACalendarStore(),
-                    invitations: InvitationFolder(
-                        root: dataRoot.appending(path: "invitations", directoryHint: .isDirectory)))))
+                    mail: QAMailComposer(), calendar: QACalendarStore(), invitations: invitations)))
     }
 }
 

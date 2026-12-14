@@ -1,6 +1,7 @@
 import Foundation
 import LintelConnectors
 import LintelKit
+import Synchronization
 
 /// The connected apps as plugins see them (`PluginContext.connectors`): finds the connector of a draft and turns its
 /// answer into the contract's. No plugin knows a connector's type.
@@ -8,6 +9,8 @@ nonisolated struct ConnectorHub: ActionConnectors {
     private let registry: ConnectorRegistry
     /// The shell's plain change signal; nothing about languages.
     private let connectionChanges = SpeechLanguageChangeHub()
+    /// What each app's connection was when the hub last looked.
+    private let lastStatuses = LastStatuses()
 
     init(registry: ConnectorRegistry) {
         self.registry = registry
@@ -26,7 +29,8 @@ nonisolated struct ConnectorHub: ActionConnectors {
     func targets() async -> [ActionTarget] {
         var result: [ActionTarget] = []
         for connector in registry.connectors {
-            guard case .connected = await connector.status(), let contents = try? await connector.targets() else {
+            guard case .connected = await currentStatus(of: connector), let contents = try? await connector.targets()
+            else {
                 continue
             }
             let descriptor = type(of: connector).descriptor
@@ -66,7 +70,7 @@ nonisolated struct ConnectorHub: ActionConnectors {
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
         guard let connector = registry[connector] else { return ConnectionStatusSummary(state: .notConnected) }
         let name = String(localized: type(of: connector).descriptor.copy.name)
-        return switch await connector.status() {
+        return switch await currentStatus(of: connector) {
         case .notConnected: ConnectionStatusSummary(state: .notConnected, appName: name)
         case .connected(let account): ConnectionStatusSummary(state: .connected, appName: name, account: account)
         case .expired: ConnectionStatusSummary(state: .expired, appName: name)
@@ -75,6 +79,19 @@ nonisolated struct ConnectorHub: ActionConnectors {
     }
 
     func changes() -> AsyncStream<Void> { connectionChanges.makeStream() }
+
+    /// Looks at every app's connection again. A permission is changed in System Settings, not through Lintel, so the
+    /// app calls this each time it becomes active.
+    func refreshConnections() async {
+        for connector in registry.connectors { _ = await currentStatus(of: connector) }
+    }
+
+    /// Every look at a connection goes through here, so a change the hub sees is announced, whoever asked.
+    private func currentStatus(of connector: any Connector) async -> ConnectionStatus {
+        let status = await connector.status()
+        if lastStatuses.changed(to: status, for: type(of: connector).descriptor.id) { connectionChanges.notify() }
+        return status
+    }
 
     /// Every app's email and event can be opened as a draft: the mail app gets it, not the app of the card. It gets an
     /// empty context, so opening a draft never turns anything on.
@@ -98,8 +115,11 @@ nonisolated struct ConnectorHub: ActionConnectors {
     private func run(
         _ draft: ActionDraft, in connector: any Connector, context: ActionExecutionContext
     ) async -> ActionExecution {
+        // The kind and a native target say the same thing twice. An email with an event as its target would open an
+        // invitation, so a draft that disagrees with itself reaches no app.
+        if case .native(let native) = draft.target, native != draft.kind { return .failed(.unsupported) }
         let descriptor = type(of: connector).descriptor
-        let before = await connector.status()
+        _ = await currentStatus(of: connector)
         let execution: ActionExecution
         do {
             execution = .done(try await connector.execute(draft, context: context))
@@ -109,7 +129,20 @@ nonisolated struct ConnectorHub: ActionConnectors {
             ConnectorLog.failed(descriptor, error)
         }
         // The first approve can end with the user refusing access.
-        if await connector.status() != before { connectionChanges.notify() }
+        _ = await currentStatus(of: connector)
         return execution
+    }
+}
+
+/// Shared by the copies of the hub.
+private nonisolated final class LastStatuses: Sendable {
+    private let statuses = Mutex<[ConnectorID: ConnectionStatus]>([:])
+
+    /// `true` when the status differs from the one seen before; the first look at an app is not a change.
+    func changed(to status: ConnectionStatus, for connector: ConnectorID) -> Bool {
+        statuses.withLock {
+            let before = $0.updateValue(status, forKey: connector)
+            return before != nil && before != status
+        }
     }
 }

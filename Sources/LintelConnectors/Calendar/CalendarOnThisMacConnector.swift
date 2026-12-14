@@ -28,6 +28,7 @@ public struct CalendarOnThisMacConnector: Connector {
                 comment: "Actions: the line of an event card without guests")))
 
     private let environment: ConnectorEnvironment
+    let question = CalendarAccessQuestion()
 
     public init(environment: ConnectorEnvironment) {
         self.environment = environment
@@ -96,10 +97,9 @@ public struct CalendarOnThisMacConnector: Connector {
         guard draft.target == .native(.event) else { throw .unsupported }
         // Checked first, so a card that cannot be added never brings up the system's question.
         let event = try draft.calendarEvent()
-        switch await environment.calendar.access() {
+        switch await question.access(to: environment.calendar) {
         case .allowed: break
-        case .notAsked: guard await environment.calendar.requestAccess() else { throw .forbidden }
-        case .denied: throw .forbidden
+        case .notAsked, .denied: throw .forbidden
         case .unavailable: throw .unsupported
         }
         do {
@@ -112,5 +112,29 @@ public struct CalendarOnThisMacConnector: Connector {
             case .failed: throw .serverError(httpStatus: nil)
             }
         }
+    }
+}
+
+/// Asks for the calendar once at a time: an approve that arrives while macOS is asking waits for the same answer.
+actor CalendarAccessQuestion {
+    private var pending: Task<CalendarAccess, Never>?
+    /// The approves waiting for the pending answer (tests).
+    private(set) var waiting = 0
+
+    /// The access there is, after asking the user when macOS has not yet.
+    func access(to calendar: any CalendarEventStore) async -> CalendarAccess {
+        let answer =
+            pending
+            ?? Task {
+                let access = await calendar.access()
+                guard access == .notAsked else { return access }
+                return await calendar.requestAccess() ? .allowed : .denied
+            }
+        pending = answer
+        waiting += 1
+        let access = await answer.value
+        waiting -= 1
+        if waiting == 0 { pending = nil }
+        return access
     }
 }

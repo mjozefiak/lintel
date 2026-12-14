@@ -2,6 +2,7 @@ import Foundation
 import LintelKit
 import LintelTestSupport
 import Synchronization
+import Testing
 
 @testable import LintelConnectors
 
@@ -39,11 +40,14 @@ final class FakeCalendarStore: CalendarEventStore {
     private let state: Mutex<State>
     private let answer: Bool
     private let failure: CalendarStoreError?
+    /// Closed while the user has not answered the question of a `held` store.
+    let answered = Latch()
 
-    init(_ access: CalendarAccess, answer: Bool = true, failure: CalendarStoreError? = nil) {
+    init(_ access: CalendarAccess, answer: Bool = true, failure: CalendarStoreError? = nil, held: Bool = false) {
         state = Mutex(State(access: access))
         self.answer = answer
         self.failure = failure
+        if !held { answered.open() }
     }
 
     var requests: Int { state.withLock { $0.requests } }
@@ -52,10 +56,9 @@ final class FakeCalendarStore: CalendarEventStore {
     func access() async -> CalendarAccess { state.withLock { $0.access } }
 
     func requestAccess() async -> Bool {
-        state.withLock {
-            $0.requests += 1
-            $0.access = answer ? .allowed : .denied
-        }
+        state.withLock { $0.requests += 1 }
+        await answered.wait()
+        state.withLock { $0.access = answer ? .allowed : .denied }
         return answer
     }
 

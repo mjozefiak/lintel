@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LintelConnectors
 import LintelKit
@@ -240,6 +241,96 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         #expect(await iterator.next() != nil)
     }
 
+    /// Whether a signal is waiting in the stream. A cancelled reader gets it, or `nil` at once.
+    private func isAnnounced(_ stream: AsyncStream<Void>) async -> Bool {
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            var iterator = stream.makeAsyncIterator()
+            return await iterator.next() != nil
+        }.value
+    }
+
+    /// The user takes the calendar away in System Settings and gives it back: no draft is involved.
+    @Test func aChangeMadeOutsideLintelIsAnnouncedOnTheNextLook() async {
+        let hub = hub
+        let changes = hub.changes()
+        await hub.refreshConnections()
+        #expect(await isAnnounced(changes) == false, "the first look is not a change")
+        let again = hub.changes()
+        await hub.refreshConnections()
+        #expect(await isAnnounced(again) == false, "nothing changed")
+
+        for status in [ConnectionStatus.notConnected, .connected(nil)] {
+            calendar.state.withLock { $0.status = status }
+            let changes = hub.changes()
+            await hub.refreshConnections()
+            #expect(await isAnnounced(changes), "\(status)")
+        }
+        #expect(mail.drafts.isEmpty && calendar.drafts.isEmpty)
+    }
+
+    /// A status read between two looks is compared too, so a change and its reversal are both heard.
+    @Test func aReadThatFindsAnotherStatusAnnouncesIt() async {
+        let hub = hub
+        await hub.refreshConnections()
+        for status in [ConnectionStatus.notConnected, .connected(nil)] {
+            calendar.state.withLock { $0.status = status }
+            let changes = hub.changes()
+            _ = await hub.status(of: Self.calendarID)
+            #expect(await isAnnounced(changes), "\(status)")
+        }
+    }
+
+    @Test func anExecuteThatLeavesTheStatusAnnouncesNothing() async {
+        let hub = hub
+        await hub.refreshConnections()
+        let changes = hub.changes()
+        _ = await hub.execute(draft(.event, Self.calendarID))
+        _ = await hub.openDraft(draft(.mail, Self.mailID))
+        await hub.refreshConnections()
+        #expect(await isAnnounced(changes) == false)
+    }
+
+    @MainActor
+    @Test func appActivationReadsTheConnectionsAgain() async throws {
+        let env = try TestEnvironment()
+        defer { env.tearDown() }
+        var environment = env.environment
+        let hub = hub
+        environment.connectors = hub
+        let coordinator = AppCoordinator(
+            environment: environment, pluginTypes: [], registrar: InMemoryHotkeyRegistrar(), occupiedShortcuts: { [] },
+            launchAtLogin: NoLaunchAtLogin())
+        let center = NotificationCenter()
+        coordinator.activationCenter = center
+        await coordinator.observeActivationForConnections()
+        let changes = hub.changes()
+        calendar.state.withLock { $0.status = .notConnected }
+
+        let announced = Latch()
+        let reader = Task {
+            for await _ in changes {
+                announced.open()
+                break
+            }
+        }
+        defer { reader.cancel() }
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        await announced.wait("the activation announces the change")
+    }
+
+    // MARK: A draft that disagrees with itself
+
+    @Test func aKindThatDoesNotMatchTheNativeTargetReachesNoApp() async {
+        let email = ActionDraft(kind: .mail, connectorID: Self.mailID, target: .native(.event), values: [])
+        #expect(await hub.execute(email) == .failed(.unsupported))
+        #expect(await hub.openDraft(email) == .failed(.unsupported))
+        let event = ActionDraft(kind: .event, connectorID: Self.calendarID, target: .native(.mail), values: [])
+        #expect(await hub.execute(event) == .failed(.unsupported))
+        #expect(await hub.openDraft(event) == .failed(.unsupported))
+        #expect(mail.drafts.isEmpty && calendar.drafts.isEmpty)
+    }
+
     // MARK: Nothing about the meeting
 
     /// The context of an automation is the only value that tells where an action came from, and no connector gets it.
@@ -292,6 +383,19 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         }
         let files = try FileManager.default.contentsOfDirectory(atPath: root.appending(path: "invitations").path)
         #expect(files.count == 1, "the file stays under the QA data root")
+    }
+
+    /// A data root that is used again keeps no invitation of the run before for longer than its hour.
+    @Test func aQARunTakesOverTheFilesOfTheRunBefore() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "lintel-hub-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = root.appending(path: "invitations/\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: folder.appending(path: "invite.ics"))
+        try FileManager.default.setAttributes(
+            [.creationDate: Date(timeIntervalSinceNow: -7200)], ofItemAtPath: folder.path)
+        _ = QAConnectorHub.make(dataRoot: root)
+        await pollUntil("the old invitation is gone") { !FileManager.default.fileExists(atPath: folder.path) }
     }
 
     @Test func pluginsGetTheEnvironmentsConnectors() throws {

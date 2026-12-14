@@ -2,6 +2,7 @@ import Foundation
 
 /// The `.ics` files handed to the mail app: each in its own `0700` folder under the temporary directory. A file is
 /// deleted after an hour, when the mail app has long read it: while Lintel runs, otherwise at the next launch.
+/// Deleting never takes anything but the file `write` names and its folder once that is empty.
 public actor InvitationFolder {
     static let lifetime: Duration = .seconds(3600)
     static let fileName = "invite.ics"
@@ -41,26 +42,50 @@ public actor InvitationFolder {
 
     /// Deletes a file nobody will read, without waiting for its hour.
     func discard(_ file: URL) {
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        Self.remove(file.deletingLastPathComponent())
     }
 
-    /// Takes over the files of an earlier run: Lintel may have quit before their hour was over.
+    /// Takes over the files of an earlier run: Lintel may have quit before their hour was over. Only a folder that
+    /// looks as `write` leaves it is taken. Anything else, or what cannot be read, stays where it is.
     public func resumeDeletions() {
-        let folders =
-            (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey]))
-            ?? []
-        for folder in folders {
-            let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate
-            let age = created.map { Duration.seconds(now().timeIntervalSince($0)) } ?? Self.lifetime
-            delete(folder, after: Self.lifetime - age)
+        // A link in the place of the root would lead into a folder that is not Lintel's.
+        guard Self.type(of: root) == .typeDirectory,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: root.path)
+        else { return }
+        for name in names {
+            let folder = root.appending(path: name, directoryHint: .isDirectory)
+            guard Self.isInvitation(folder, named: name),
+                let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate
+            else { continue }
+            delete(folder, after: Self.lifetime - .seconds(now().timeIntervalSince(created)))
         }
     }
 
-    /// Keeps the folder object alive until the files are gone. A cancelled wait deletes at once.
+    /// A real folder with a UUID as `write` spells it, holding one real file of the name `write` gives it.
+    private static func isInvitation(_ folder: URL, named name: String) -> Bool {
+        UUID(uuidString: name)?.uuidString == name && type(of: folder) == .typeDirectory
+            && (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) == [fileName]
+            && type(of: folder.appending(path: fileName)) == .typeRegular
+    }
+
+    /// What is at the path itself: a link is not followed.
+    private static func type(of url: URL) -> FileAttributeType? {
+        try? FileManager.default.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+    }
+
+    /// Not a recursive removal: `rmdir` keeps a folder that holds anything else.
+    private static func remove(_ folder: URL) {
+        guard type(of: folder) == .typeDirectory else { return }
+        unlink(folder.appending(path: fileName).path)
+        rmdir(folder.path)
+    }
+
+    /// An overdue file goes at once, and so does one whose wait is cancelled.
     private func delete(_ folder: URL, after wait: Duration) {
+        guard wait > .zero else { return Self.remove(folder) }
         Task { [clock] in
-            if wait > .zero { try? await clock.sleep(for: wait) }
-            try? FileManager.default.removeItem(at: folder)
+            try? await clock.sleep(for: wait)
+            Self.remove(folder)
         }
     }
 }
