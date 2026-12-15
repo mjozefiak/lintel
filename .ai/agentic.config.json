@@ -53,7 +53,8 @@
       "area:dictation",
       "area:meetings",
       "area:notes",
-      "area:app"
+      "area:app",
+      "area:web"
     ],
     "state": [
       "state:idea",
@@ -315,7 +316,7 @@
     "ignore": []
   },
   "prTitleTemplate": "{prefix}({area}): {summary}{issueRef}",
-  "ticketKeyPattern": "",
+  "ticketKeyPattern": "LIN-[0-9]+",
   "qaGateLabel": "needs-human-qa",
   "qaReadyLabel": null,
   "humanQaPolicy": {
