@@ -1,7 +1,7 @@
 {
   "version": 1,
   "baseBranch": "auto",
-  "tracker": "github",
+  "tracker": "linear",
   "browser": {
     "provider": "agent-browser"
   },
