@@ -139,29 +139,6 @@ struct NoteEmptyState<Rows: View>: View {
     }
 }
 
-/// A shortcut hint row of an empty state (prototype `.sr span`): the name and the keys.
-struct NoteShortcutRow: View {
-    let title: Text
-    let keys: String
-    @Environment(\.lintelTextSize) private var textSize
-
-    var body: some View {
-        HStack {
-            title
-            Spacer(minLength: 16)
-            Text(verbatim: keys)
-                .font(textSize.font(.caption1, weight: .semibold))
-                .padding(.horizontal, 6)
-                .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 5))
-        }
-        .font(textSize.font(.callout))
-        .foregroundStyle(LintelBrand.secondaryText)
-        .frame(width: 19 * 12.5 * textSize.scale)
-        .padding(.vertical, 3 * textSize.scale)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// What the centre column shows when no note is open and the section has something to say.
 struct NoteScreenView: View {
     let model: NotesWorkspaceModel
@@ -200,8 +177,6 @@ struct NoteScreenView: View {
                         "Notes work without recording. Meetings and Dictation add recorded notes.",
                         comment: "Notes: what recording adds to the notes")
                 ) {
-                    NoteShortcutRow(title: Text("New note", comment: "Notes: shortcut hint"), keys: "⌘N")
-                    NoteShortcutRow(title: Text("Go to a note", comment: "Notes: shortcut hint"), keys: "⌘P")
                     Button(action: model.openSettings) {
                         Text("Turn on recording in Settings…", comment: "Notes: opens Settings to switch recording on")
                             .font(textSize.font(.callout, weight: .semibold))
@@ -217,12 +192,7 @@ struct NoteScreenView: View {
                     message: Text(
                         "Meeting notes and dictations are kept on this Mac.",
                         comment: "Notes: empty library, where they live")
-                ) {
-                    NoteShortcutRow(title: Text("New note", comment: "Notes: shortcut hint"), keys: "⌘N")
-                    NoteShortcutRow(title: Text("Record a meeting", comment: "Notes: shortcut hint"), keys: "⌃⌥M")
-                    NoteShortcutRow(title: Text("Dictate", comment: "Notes: shortcut hint"), keys: "⌃⌥D")
-                    NoteShortcutRow(title: Text("Go to a note", comment: "Notes: shortcut hint"), keys: "⌘P")
-                }
+                ) {}
             }
         case .noResults, .list:
             NoteEmptyState(
