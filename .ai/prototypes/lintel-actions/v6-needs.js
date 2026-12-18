@@ -6,6 +6,7 @@
   const LA = window.LA, S = LA.S, esc = LA.esc, ic = LA.ic, tr = LA.tr;
   const IDS = ['n1', 'n2', 'n3'];
   const COMBOS = ['', 'n1', 'n2', 'n3', 'n1,n2', 'n1,n3', 'n2,n3', 'n1,n2,n3'];
+  LA.param('nv', ['1', '2'], '1'); // 2 = the variant L0 recommends (v6-needs2.js): ask, then enable; confirm only where there is something to confirm
   LA.param('conf', COMBOS, ''); // which of the three cards you already confirmed (no edit)
   if (LA.qs.get('item') === 'ny') S.item = 'ny'; // the core's item list is fixed; the new meeting is set here
   const on = () => S.item === 'ny';
@@ -18,7 +19,7 @@
   LA.hooks.applyState = () => {
     if (prevApply) prevApply();
     if (on() && !LA.qs.get('sel')) S.open = 'n1';
-    if (on()) for (const id of IDS) if (isConf(id) && S.st[id] === 'need') S.st[id] = 'ready';
+    if (on() && S.nv !== '2') for (const id of IDS) if (isConf(id) && S.st[id] === 'need') S.st[id] = 'ready';
   };
   const prevSrc = LA.hooks.noteSrc;
   LA.hooks.noteSrc = (c, item) => (item === 'ny' ? c.ny : prevSrc(c, item));
@@ -53,6 +54,7 @@
   const prevNotices = LA.hooks.preNotices;
   LA.hooks.preNotices = (c, id, a) => {
     let h = prevNotices ? prevNotices(c, id, a) : '';
+    if (S.nv === '2') return h;
     if (!mine(id, a) || ['dismissed', 'done'].includes(S.st[id])) return h;
     if (isConf(id)) {
       return h + `<div class="okline v6conf">${ic('check')}${tr('You confirmed what Lintel used. Nothing was changed.', 'Potwierdzone: to, czego użył Lintel. Nic nie zostało zmienione.')}</div>`;
@@ -67,6 +69,7 @@
   const prevHook = LA.hooks.webhookBtn;
   LA.hooks.webhookBtn = (c, id, a) => {
     const h = prevHook ? prevHook(c, id, a) : '';
+    if (S.nv === '2') return h;
     if (!mine(id, a) || S.st[id] !== 'need') return h;
     return `<button class="btn lg" data-v5="nconfirm:${id}">${ic('check')}${ok()}</button>${h}`;
   };
@@ -79,14 +82,14 @@
   // changing a field yourself also makes the card ready (what L0 described for #419); the core already shows "Edited"
   document.addEventListener('input', (e) => {
     const el = e.target, id = el.dataset && el.dataset.edit;
-    if (!id || !on() || !IDS.includes(id) || S.st[id] !== 'need') return;
+    if (!id || !on() || !IDS.includes(id) || S.st[id] !== 'need' || S.nv === '2') return;
     S.st[id] = 'ready'; LA.render();
   });
 
   // the reason also shows in the list row, on the right, under "Needs you"
   const prevStatus = LA.hooks.statusOverride;
   LA.hooks.statusOverride = (c, id, a, s) => {
-    if (mine(id, a) && s === 'need') return `<span class="stt need why2"><span>${c.a.st.need}</span><small>${R[a.why].short}</small></span>`;
+    if (S.nv !== '2' && mine(id, a) && s === 'need') return `<span class="stt need why2"><span>${c.a.st.need}</span><small>${R[a.why].short}</small></span>`;
     return prevStatus ? prevStatus(c, id, a, s) : '';
   };
 })();

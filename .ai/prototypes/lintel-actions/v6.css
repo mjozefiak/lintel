@@ -61,3 +61,6 @@ html.nochrome .stage{padding:24px}
 .stt.why2 small{font-weight:400;font-size:.846rem;color:var(--sec)}
 .v6conf{margin:10px 0 0}
 .v6cap .prop.q{background:var(--fill);color:var(--ink)}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.choices .choice{display:inline-flex;gap:8px;align-items:baseline;flex-wrap:wrap;text-align:left;height:auto;min-height:32px;padding-top:5px;padding-bottom:5px}
+.choices .choice span{color:var(--sec);font-weight:400}

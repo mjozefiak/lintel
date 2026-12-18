@@ -313,6 +313,15 @@ Send is gone on these cards, and the keyboard shortcut for approve does nothing,
 2. Is the card **Ready** (as here, with the note) or **Needs you** while the file is missing? A Needs you card would also hold the "Everything is right" button of the other proposal.
 3. Where does the file name come from when the model gives none? Here: "Add a file". The model field (`"file": "new price list"`) is a prompt change in LIN-53, not a decision here.
 
+### LOCAL VARIANT, not in the pull request: the L0 recommendation (`nv=2`, branch `proposal/needs-you-v2`)
+
+Waits for the owner's answer; nothing here is pushed. It adds to the two proposals above without changing them (`nv=2` switches it on; `v6-needs2.js`).
+
+- **(a) Two possible people:** nothing is chosen; two buttons with name and address; the choice closes the question. **(b) Send and Open as Draft** stay off until the reason has an answer (a person is chosen, the speaker is confirmed, a day is chosen or "No day"). **(c) "Everything is right"** only where there is something to confirm (the unsure speaker), and it is saved for good ("Confirmed and saved. Lintel keeps this answer.").
+- **File promise:** in the list the card is **Needs you** with the reason **"Add a file"**; **Open as Draft is on** (the exception to (b): it settles the matter); there is **no "I added the file" button**, because Lintel cannot check it. Slack stays as in the pull request (Stage 2): no new Slack state.
+- States (`v2-*`): `v2-needs-person` (XL), `v2-needs-person-chosen`, `v2-needs-speaker`, `v2-needs-speaker-confirmed`, `v2-needs-day`, `v2-needs-day-chosen`, `v2-needs-list`, `v2-file-list`, `v2-file-mail` (XL). URL: `item=ny|fp`, `nv=2`, `sel=…`, `pick=1|2`, `conf=n2`, `day=today|mon|none`.
+- **Open questions:** after a choice the card says "Edited" (right for a choice?); is "No day" a button or should a card with no day simply be added without one; does the list need a count of what is left. Not asked any more: whether Lintel should know the file was added (no), and whether a card with a missing file is Ready or Needs you (Needs you).
+
 ### Mail texts promise no attachment (checked)
 
 Lintel adds no attachments, so no example mail may say a file is attached or will be attached. Searched `załącz`, `attach`, `enclos`, `dołączę go` in every script and README of the prototype, and in the visible text and mail fields of all 44 states in EN and PL:

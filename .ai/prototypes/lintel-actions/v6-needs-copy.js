@@ -38,4 +38,5 @@
       desc: 'Fjord Logistics potrzebuje nowego harmonogramu przed kolejnym zamówieniem.' },
     n3: { type: 'reminder', by: 'Ty', why: 'words', t: 'Przypomnienie: wysłać Markowi plan dostaw', q: 'A Markowi wyślę plan dostaw.', rtitle: 'Wysłać Markowi plan dostaw', due: '', list: 'Praca' }
   });
+  if (new URLSearchParams(location.search).get('nv') === '2') { C.en.A.n1.to = []; C.pl.A.n1.to = []; } // variant: nothing is chosen from two people
 })();

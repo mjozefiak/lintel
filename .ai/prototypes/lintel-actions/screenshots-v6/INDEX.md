@@ -94,3 +94,17 @@ Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All name
 | `file-promise-slack` | PROPOSAL. Slack has no draft here: the note and Copy Text replace Send in Slack. | `screen=note&tab=actions&item=fp&sel=f4&tall=1` |
 | `file-promise-list` | The four cards in the list; they are Ready, the note shows when a card is opened. Whether they should be Needs you is an open question. | `screen=note&tab=actions&item=fp&sel=none` |
 
+## LOCAL VARIANT, not in the pull request
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `v2-needs-person` **XL** | LOCAL VARIANT (L0 recommendation). Two buttons with name and address; nothing is chosen; Send and Open as Draft are off. No “Everything is right”: nothing to confirm. | `screen=note&tab=actions&item=ny&nv=2&sel=n1&tall=1` |
+| `v2-needs-person-chosen` | The choice closes the question: the card is Ready and both buttons are on. | `screen=note&tab=actions&item=ny&nv=2&sel=n1&pick=2&tall=1` |
+| `v2-needs-speaker` | The one card with something to confirm: “Everything is right” next to the approve button, which is off until then. | `screen=note&tab=actions&item=ny&nv=2&sel=n2&tall=1` |
+| `v2-needs-speaker-confirmed` | Confirmed and saved for good; the card is Ready. | `screen=note&tab=actions&item=ny&nv=2&sel=n2&conf=n2&tall=1` |
+| `v2-needs-day` | Three buttons (two days and “No day”); Add to Reminders is off until one is chosen. | `screen=note&tab=actions&item=ny&nv=2&sel=n3&tall=1` |
+| `v2-needs-day-chosen` | The question is closed: Ready, with the day in the form. | `screen=note&tab=actions&item=ny&nv=2&sel=n3&day=mon&tall=1` |
+| `v2-needs-list` | Three cards, each “Needs you” with its reason in the row. | `screen=note&tab=actions&item=ny&nv=2&sel=none` |
+| `v2-file-list` | Three cards say “Needs you” with the reason “Add a file”, so it shows without opening a card. Slack stays as in the pull request. | `screen=note&tab=actions&item=fp&nv=2&sel=none` |
+| `v2-file-mail` **XL** | Status “Needs you · Add a file”; Open as Draft is ON (it settles it); no “I added the file” button. | `screen=note&tab=actions&item=fp&nv=2&sel=f1&tall=1` |
+
