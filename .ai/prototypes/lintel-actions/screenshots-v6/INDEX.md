@@ -84,3 +84,13 @@ Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All name
 | `needs-list` | PROPOSAL. Three cards wait for you; each row says its reason under “Needs you”. | `screen=note&tab=actions&item=ny&sel=none` |
 | `needs-list-one-confirmed` | The confirmed card is Ready; the other two still wait with their reasons. | `screen=note&tab=actions&item=ny&sel=none&conf=n1` |
 
+## A promise that needs a file (proposal)
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `file-promise-mail` **XL** | PROPOSAL. “I’ll email Sigrid the price list” needs a file. The note says “Add a file: new price list” and that Lintel adds no attachments; Open as Draft replaces Send. | `screen=note&tab=actions&item=fp&sel=f1&tall=1` |
+| `file-promise-no-name` | PROPOSAL. Without a name the note says only “Add a file”. | `screen=note&tab=actions&item=fp&sel=f2&tall=1` |
+| `file-promise-text-says-attached` | PROPOSAL. The second safeguard: the text says a file is attached, so the note says Lintel adds no attachments; the note goes away when the sentence is changed. | `screen=note&tab=actions&item=fp&sel=f3&tall=1` |
+| `file-promise-slack` | PROPOSAL. Slack has no draft here: the note and Copy Text replace Send in Slack. | `screen=note&tab=actions&item=fp&sel=f4&tall=1` |
+| `file-promise-list` | The four cards in the list; they are Ready, the note shows when a card is opened. Whether they should be Needs you is an open question. | `screen=note&tab=actions&item=fp&sel=none` |
+

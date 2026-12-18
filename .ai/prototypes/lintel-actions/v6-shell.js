@@ -9,6 +9,17 @@
   const P = () => `<span class="prop">${tr('Proposal', 'Propozycja')}</span>`;
   function caption() {
     const q = LA.qs;
+    if (S.screen === 'note' && S.item === 'fp') {
+      const Q = () => `<span class="prop q">${tr('Open question', 'Otwarte pytanie')}</span>`;
+      const note = {
+        f1: tr('The promise needs a file, but the mail text says nothing about one. The model gives the file name; the note shows it.', 'Obietnica wymaga pliku, ale treść maila o nim milczy. Nazwę pliku podaje model; uwaga ją pokazuje.'),
+        f2: tr('The model gave no file name, so the note only says “Add a file”.', 'Model nie podał nazwy pliku, więc uwaga mówi tylko „Dodaj plik”.'),
+        f3: tr('Second safeguard: the mail text itself says a file is attached. Change the sentence and the note changes with it.', 'Drugie zabezpieczenie: treść maila sama mówi o załączniku. Zmień zdanie, a uwaga się zmieni.'),
+        f4: tr('A message with no draft (Slack): the same note, and Copy Text instead of Send in Slack.', 'Wiadomość bez szkicu (Slack): ta sama uwaga i Kopiuj tekst zamiast Wyślij na Slacku.'),
+        none: tr('Four cards whose promise needs a file; open one to see its note.', 'Cztery karty, których obietnica wymaga pliku; otwórz kartę, żeby zobaczyć uwagę.')
+      }[S.open] || '';
+      return `${P()}${note}<br>${Q()}${tr('After you add the file by hand, should Lintel know (for example an “I added it” button)? Here nothing changes. Is the card Ready, as here, or Needs you while the file is missing?', 'Czy po ręcznym dodaniu pliku Lintel ma o tym wiedzieć (np. przycisk „Dodałem plik”)? Tu nic się nie zmienia. Czy karta ma być gotowa, jak tu, czy „Czeka na Ciebie”, dopóki brak pliku?')}`;
+    }
     if (S.screen === 'note' && S.item === 'ny') {
       const Q = () => `<span class="prop q">${tr('Open question', 'Otwarte pytanie')}</span>`;
       const conf = String(S.conf || '').split(',').includes(S.open);

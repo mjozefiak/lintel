@@ -7,6 +7,7 @@
   const NOTE = 'screen=note&tab=actions';
   const REM = `${NOTE}&item=rem`;
   const NY = `${NOTE}&item=ny`;
+  const FP = `${NOTE}&item=fp`;
   const S = [
     // ----- Apple Reminders (LIN-49 criterion 1) -----
     { id: 'reminders-ready', g: 'reminders', q: `${REM}&sel=r1`, w: 1280, h: 860, xl: true,
@@ -170,6 +171,22 @@
     { id: 'needs-list-one-confirmed', g: 'needs', q: `${NY}&sel=none&conf=n1`, w: 1280, h: 860,
       en: 'Needs you: a list after one confirmation', pl: 'Czeka na Ciebie: lista po jednym potwierdzeniu',
       shows_en: 'The confirmed card is Ready; the other two still wait with their reasons.', shows_pl: 'Potwierdzona karta jest gotowa; dwie pozostałe nadal czekają ze swoimi powodami.' },
+    // ----- "The promise needs a file, the text says nothing" (PROPOSAL, from the lin52 attachment report) -----
+    { id: 'file-promise-mail', g: 'file', q: `${FP}&sel=f1&tall=1`, w: 1280, h: 1260, xl: true,
+      en: 'File promise: a mail whose text says nothing about a file', pl: 'Obietnica pliku: mail, którego treść milczy o pliku',
+      shows_en: 'PROPOSAL. “I’ll email Sigrid the price list” needs a file. The note says “Add a file: new price list” and that Lintel adds no attachments; Open as Draft replaces Send.', shows_pl: 'PROPOZYCJA. „Wyślę Sigrid cennik” wymaga pliku. Uwaga mówi „Dodaj plik: nowy cennik” i że Lintel nie dodaje załączników; Otwórz jako szkic zastępuje Wyślij.' },
+    { id: 'file-promise-no-name', g: 'file', q: `${FP}&sel=f2&tall=1`, w: 1280, h: 1260,
+      en: 'File promise: the model gave no file name', pl: 'Obietnica pliku: model nie podał nazwy pliku',
+      shows_en: 'PROPOSAL. Without a name the note says only “Add a file”.', shows_pl: 'PROPOZYCJA. Bez nazwy uwaga mówi tylko „Dodaj plik”.' },
+    { id: 'file-promise-text-says-attached', g: 'file', q: `${FP}&sel=f3&tall=1`, w: 1280, h: 1260,
+      en: 'File promise: the mail text itself says “attached”', pl: 'Obietnica pliku: treść maila sama mówi o załączniku',
+      shows_en: 'PROPOSAL. The second safeguard: the text says a file is attached, so the note says Lintel adds no attachments; the note goes away when the sentence is changed.', shows_pl: 'PROPOZYCJA. Drugie zabezpieczenie: treść mówi o załączniku, więc uwaga mówi, że Lintel nie dodaje załączników; uwaga znika po zmianie zdania.' },
+    { id: 'file-promise-slack', g: 'file', q: `${FP}&sel=f4&tall=1`, w: 1280, h: 1260,
+      en: 'File promise: a message with no draft (Slack)', pl: 'Obietnica pliku: wiadomość bez szkicu (Slack)',
+      shows_en: 'PROPOSAL. Slack has no draft here: the note and Copy Text replace Send in Slack.', shows_pl: 'PROPOZYCJA. Slack nie ma tu szkicu: uwaga i Kopiuj tekst zastępują Wyślij na Slacku.' },
+    { id: 'file-promise-list', g: 'file', q: `${FP}&sel=none`, w: 1280, h: 860,
+      en: 'File promise: a list of four cards', pl: 'Obietnica pliku: lista czterech kart',
+      shows_en: 'The four cards in the list; they are Ready, the note shows when a card is opened. Whether they should be Needs you is an open question.', shows_pl: 'Cztery karty na liście; są gotowe, uwaga pojawia się po otwarciu karty. Czy mają być „Czeka na Ciebie”, to otwarte pytanie.' }
   ];
   if (typeof module !== 'undefined' && module.exports) module.exports = S;
   else window.LA6STATES = S;
