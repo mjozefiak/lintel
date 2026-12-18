@@ -10,7 +10,8 @@ Every proposed action is checked against the transcript before it could reach a 
 * the date (`date` of an event, `due` of a mail or ticket) must follow from `date_phrase` (or, without one, from the
   quote's line) by the code's own resolver (`dates.resolve`): a date no reading allows is replaced by the only
   reading or removed. When neither says a day, a date read from the two lines around the quote is kept; anything
-  else is removed. A neighbouring line never replaces a date.
+  else is removed. A neighbouring line never replaces a date, and nothing replaces one whose phrase names a day the
+  resolver cannot place ("Friday the 28th" when the 28th is a Thursday).
 * the time must be said near the quote (digits or an hour word); otherwise removed.
 * every number in `title` and `description` must be said in the transcript; a title with an unsupported number
   drops the action, a description with one is emptied.
@@ -22,7 +23,7 @@ import copy
 import datetime
 import re
 
-from dates import resolve
+from dates import in_context, read, resolve
 from textnorm import digit_numbers, fold, name_supported, spoken_numbers, tokens
 
 PERSON_LIST_FIELDS = ("to", "participants")
@@ -178,15 +179,21 @@ def check_action(meeting, action, known_tokens=None, numbers=None):
         except ValueError:
             given = None
         readings = set()
+        is_open = False
         phrase = act.get("date_phrase")
         if isinstance(phrase, str) and phrase.strip():
-            whole = fold(" ".join(u.text for u in meeting.utterances))
-            if fold(phrase) and fold(phrase) in whole:
-                readings = resolve(phrase, meeting.date)
-        if not readings:
+            whole = " ".join(u.text for u in meeting.utterances)
+            if fold(phrase) and fold(phrase) in fold(whole):
+                # The quote's own line first: the same weekday may be said elsewhere about something else.
+                where = utterance.text if fold(phrase) in fold(utterance.text) else whole
+                readings, is_open = read(in_context(phrase, where), meeting.date)
+        if not readings and not is_open:
             readings = resolve(utterance.text, meeting.date)
         nearby = resolve(" . ".join(u.text for u in _neighbourhood(meeting, utterance)), meeting.date)
-        if given is not None and (given in readings or (not readings and given in nearby)):
+        if is_open:
+            findings.append("date_removed")
+            act[field] = None
+        elif given is not None and (given in readings or (not readings and given in nearby)):
             act[field] = given.isoformat()
         elif len(readings) == 1:
             findings.append("date_fixed")
