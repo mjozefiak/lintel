@@ -156,8 +156,7 @@ extension OAuthTokens {
 
     @Test func aNeverConnectedAppIsNotConnected() async throws {
         let f = try fixture(statuses: [200])
-        try f.store.delete(id)
-        await f.session.forget()
+        try await f.session.disconnect()
         await #expect(throws: ConnectorError.notConnected) { try await call(f.session) }
     }
 
@@ -200,6 +199,8 @@ extension OAuthTokens {
             count.withLock { $0 += 1 }
             started.increment()
             await gate.wait()
+            // As the real transport does: a cancelled call gives up.
+            if Task.isCancelled { throw .timeout }
             let outcome = result.withLock { $0 }
             if case .success(let tokens) = outcome { onSuccess(tokens.access) }
             return try outcome.get()
@@ -317,12 +318,13 @@ extension OAuthTokens {
         try await session.connect(StoredTokens(access: "NEW-a", refresh: "NEW-r", account: "new@example.com"))
         rig.server.valid.withLock { $0.insert("NEW-a") }
         rig.refresher.gate.open()
-        #expect(try await running.value.status == 200)
+        // The call began on the old account: it ends, and the new connection is untouched.
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
         let stored = try rig.store.load(id)
         #expect(stored.access == "NEW-a")
         #expect(stored.refresh == "NEW-r")
         #expect(stored.account == "new@example.com")
-        #expect(rig.server.seen.withLock { $0 }.last == "NEW-a")
+        #expect(rig.server.seen.withLock { $0 } == ["a-0"])
     }
 
     @Test func aRefreshNeverWritesOverAnItemSomeoneElseReplaced() async throws {
@@ -334,22 +336,9 @@ extension OAuthTokens {
         try rig.store.save(StoredTokens(access: "NEW-a", refresh: "NEW-r", account: "new@example.com"), for: id)
         rig.server.valid.withLock { $0 = ["NEW-a"] }
         rig.refresher.gate.open()
-        #expect(try await running.value.status == 200)
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
         #expect(try rig.store.load(id).access == "NEW-a")
         #expect(try rig.store.load(id).account == "new@example.com")
-    }
-
-    @Test func forgetReadsTheKeychainAgain() async throws {
-        let rig = try Rig(id: id, next: .failure(.offline), valid: "a-0")
-        #expect(try await call(rig.session).status == 200)
-        try rig.store.save(StoredTokens(access: "NEW-a", refresh: "NEW-r"), for: id)
-        rig.server.valid.withLock { $0 = ["NEW-a"] }
-        // Held in memory: the old token, which the server now refuses.
-        rig.refresher.gate.open()
-        await #expect(throws: ConnectorError.offline) { try await call(rig.session) }
-        await rig.session.forget()
-        #expect(try await call(rig.session).status == 200)
-        #expect(rig.server.seen.withLock { $0 }.last == "NEW-a")
     }
 
     @Test func aRotatedTokenThatCannotBeWrittenIsKeptInMemoryAndWrittenLater() async throws {
@@ -382,6 +371,142 @@ extension OAuthTokens {
         }
         rig.refresher.gate.open()
         _ = try await running.value
+    }
+
+    // MARK: Review rev503b
+
+    /// Hands out `r-1`, `r-2`, … and remembers which refresh token it was asked with. The server it works with takes
+    /// only the newest one, as a rotating server does.
+    private final class RotatingRefresher: TokenRefresher {
+        let asked = Mutex<[String]>([])
+        let server: Server
+        init(server: Server) { self.server = server }
+
+        func refresh(_ refreshToken: String) async throws(ConnectorError) -> OAuthTokens {
+            let n = asked.withLock { asked -> Int in
+                asked.append(refreshToken)
+                return asked.count
+            }
+            guard refreshToken == "r-\(n - 1)" else { throw .signInExpired }
+            server.valid.withLock { $0 = ["next-\(n)"] }
+            return OAuthTokens(access: "next-\(n)", refresh: "r-\(n)", expiresAt: nil, scopes: nil)
+        }
+    }
+
+    private func rotating(
+        writeFailure: KeychainError?, readFailure: KeychainError? = nil
+    ) throws -> (FakeKeychain, ConnectorTokenStore, Server, RotatingRefresher, ConnectorTokenSession) {
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(StoredTokens(access: "a-0", refresh: "r-0", account: "old@example.com"), for: id)
+        let server = Server()
+        server.valid.withLock { $0 = ["gone"] }
+        let refresher = RotatingRefresher(server: server)
+        let session = ConnectorTokenSession(id: id, store: store, refresher: refresher, transport: server)
+        keychain.state.withLock { $0.writeFailure = writeFailure }
+        return (keychain, store, server, refresher, session)
+    }
+
+    @Test func twoRefreshesWhileTheKeychainRefusesWritesNeverUseAnOldRefreshTokenTwice() async throws {
+        let (keychain, store, server, refresher, session) = try rotating(writeFailure: .interactionNotAllowed)
+        #expect(try await call(session).status == 200)
+        // The access token runs out again.
+        server.valid.withLock { $0 = ["gone"] }
+        #expect(try await call(session).status == 200)
+        #expect(refresher.asked.withLock { $0 } == ["r-0", "r-1"])
+        keychain.state.withLock { $0.writeFailure = nil }
+        #expect(try await call(session).status == 200)
+        #expect(try store.load(id).refresh == "r-2")
+        #expect(!keychain.calls.contains("delete"))
+    }
+
+    @Test func twoRefreshesWhileTheKeychainIsLockedKeepTheNewestRefreshToken() async throws {
+        let (keychain, store, server, refresher, session) = try rotating(writeFailure: .interactionNotAllowed)
+        // Read once, then the Keychain locks completely.
+        #expect(try await call(session).status == 200)
+        keychain.state.withLock { $0.readFailure = .interactionNotAllowed }
+        server.valid.withLock { $0 = ["gone"] }
+        #expect(try await call(session).status == 200)
+        keychain.state.withLock {
+            $0.readFailure = nil
+            $0.writeFailure = nil
+        }
+        #expect(try await call(session).status == 200)
+        #expect(refresher.asked.withLock { $0 } == ["r-0", "r-1"])
+        #expect(try store.load(id).refresh == "r-2")
+    }
+
+    @Test func aCallThatStartedOnOneAccountNeverFinishesOnAnother() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")))
+        let session = rig.session
+        let running = Task { try await self.call(session) }
+        await rig.refresher.started.wait(atLeast: 1)
+        rig.server.valid.withLock { $0 = ["NEW-a"] }
+        try await session.connect(StoredTokens(access: "NEW-a", refresh: "NEW-r", account: "new@example.com"))
+        rig.refresher.gate.open()
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
+        // Nothing of the other account was sent for it, and the new connection is as it was.
+        #expect(rig.server.seen.withLock { $0 } == ["a-0"])
+        #expect(try rig.store.load(id).account == "new@example.com")
+        #expect(try await call(session).status == 200)
+    }
+
+    @Test func aCallOnTheSameAccountFinishesAfterASignInAgain() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")))
+        let session = rig.session
+        let running = Task { try await self.call(session) }
+        await rig.refresher.started.wait(atLeast: 1)
+        rig.server.valid.withLock { $0 = ["NEW-a"] }
+        try await session.connect(StoredTokens(access: "NEW-a", refresh: "NEW-r", account: "old@example.com"))
+        rig.refresher.gate.open()
+        #expect(try await running.value.status == 200)
+        #expect(rig.server.seen.withLock { $0 } == ["a-0", "NEW-a"])
+    }
+
+    @Test func aTokenThatVanishedBehindTheSessionsBackIsNotConnected() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")))
+        let session = rig.session
+        let running = Task { try await self.call(session) }
+        await rig.refresher.started.wait(atLeast: 1)
+        try rig.store.delete(id)
+        rig.refresher.gate.open()
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
+        // Nothing of the old connection stays in memory: the next call is `notConnected` too, not `signInExpired`.
+        await #expect(throws: ConnectorError.notConnected) { try await call(session) }
+        #expect(rig.keychain.items.isEmpty)
+        // The old token was not tried again, and the server was not asked for a second refresh.
+        #expect(rig.server.seen.withLock { $0 } == ["a-0"])
+        #expect(rig.refresher.count.withLock { $0 } == 1)
+    }
+
+    @Test func aCallThatFindsItsTokenExpiredStillEndsWhenAnotherAccountIsConnected() async throws {
+        let rig = try Rig(
+            id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")),
+            tokens: StoredTokens(access: "a-0", refresh: "r-0", expiresAt: .distantPast, account: "old@example.com"))
+        let session = rig.session
+        let running = Task { try await self.call(session) }
+        await rig.refresher.started.wait(atLeast: 1)
+        try await session.connect(StoredTokens(access: "NEW-a", refresh: "NEW-r", account: "new@example.com"))
+        rig.server.valid.withLock { $0 = ["NEW-a"] }
+        rig.refresher.gate.open()
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
+        #expect(rig.server.seen.withLock { $0 }.isEmpty)
+    }
+
+    @Test func aTokenThatExpiresRightNowIsRefreshed() async throws {
+        let at = Date(timeIntervalSince1970: 5000)
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(StoredTokens(access: "a-0", refresh: "r-0", expiresAt: at), for: id)
+        let server = Server()
+        server.valid.withLock { $0 = ["next-1"] }
+        let refresher = ScriptedRefresher([])
+        let session = ConnectorTokenSession(
+            id: id, store: store, refresher: refresher, transport: server, now: { at })
+        #expect(try await call(session).status == 200)
+        #expect(refresher.count.withLock { $0 } == 1)
+        // Refreshed before the call, not after a 401.
+        #expect(server.seen.withLock { $0 } == ["next-1"])
     }
 }
 

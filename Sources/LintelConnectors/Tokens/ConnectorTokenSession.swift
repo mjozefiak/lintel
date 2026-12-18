@@ -111,12 +111,9 @@ public actor ConnectorTokenSession {
         startOver()
     }
 
-    /// Forgets what is held in memory; the next call reads the Keychain again.
-    public func forget() { startOver() }
-
     private func startOver() {
         generation += 1
-        running?.task.cancel()
+        // A refresh in progress is not cancelled: its answer is dropped when it comes (the generation, and `replace`).
         running = nil
         cached = nil
         unsaved = nil
@@ -127,9 +124,13 @@ public actor ConnectorTokenSession {
         _ build: @Sendable (_ accessToken: String) -> ConnectorRequest
     ) async throws(ConnectorError) -> ConnectorResponse {
         var tokens = try current()
+        // A call belongs to the account it started with (a mail goes out from the account the card shows): when the
+        // user connects another one meanwhile, the call ends instead of going on with the other account's token.
+        let account = tokens.account
         var refreshed = false
         if let expiresAt = tokens.expiresAt, expiresAt <= now() {
             tokens = try await refresh(replacing: tokens.access)
+            guard tokens.account == account else { throw .notConnected }
             refreshed = true
         }
         let first = try await transport.send(build(tokens.access))
@@ -137,6 +138,7 @@ public actor ConnectorTokenSession {
         // A token that was refreshed a moment ago is no reason to refresh again.
         guard !refreshed else { throw .signInExpired }
         tokens = try await refresh(replacing: tokens.access)
+        guard tokens.account == account else { throw .notConnected }
         let second = try await transport.send(build(tokens.access))
         guard second.status != 401 else { throw .signInExpired }
         return second
@@ -196,17 +198,23 @@ public actor ConnectorTokenSession {
         // The user connected again, or disconnected, while the server was asked: these tokens belong to the old one.
         guard started == generation else { return try current() }
         let merged = ConnectorTokenStore.merge(held, with: tokens)
+        // What the Keychain holds: when an earlier rotation is still unwritten, `held` came from memory.
+        let baseline = unsaved ?? held
         do {
-            try store.replace(id, expecting: held, with: merged)
+            try store.replace(id, expecting: baseline, with: merged)
         } catch .unavailable {
             // The new refresh token must not be lost: it is used from memory and written when the Keychain answers.
             cached = merged
-            unsaved = held
+            unsaved = baseline
             return merged
         } catch .changed {
             cached = nil
+            unsaved = nil
             return try current()
         } catch {
+            // The item is gone (or unreadable): nothing held in memory belongs to a connection any more.
+            cached = nil
+            unsaved = nil
             throw error.connectorError
         }
         cached = merged

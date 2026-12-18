@@ -98,9 +98,8 @@ public struct ConnectorTokenStore: Sendable {
         _ id: ConnectorID, expecting old: StoredTokens, with tokens: StoredTokens
     ) throws(ConnectorTokenStoreError) {
         let current = try load(id)
-        guard current.access == old.access, current.refresh == old.refresh, current.account == old.account else {
-            throw .changed
-        }
+        // The whole state, not the account: signing in again as the same account is a newer connection too.
+        guard current == old else { throw .changed }
         let data = try Self.encode(tokens)
         do {
             try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)
