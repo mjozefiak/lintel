@@ -306,19 +306,20 @@ final class MeetingActionSource: ActionSource {
         let (selfName, pluginID) = (settings.selfName, pluginID)
         let item = try await Self.perform(in: store) { store in
             try store.changeAction(uuid) { card in
-                func read() throws -> (action: StoredAction, item: ActionItem) {
+                func read(changedByUser: Bool) throws -> (action: StoredAction, item: ActionItem) {
                     guard let (action, speakers) = try card.read() else { throw MeetingActionSourceError.notFound }
                     return (
                         action,
                         MeetingActionMapping.item(
-                            action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID)
+                            action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID,
+                            changedByUser: changedByUser)
                     )
                 }
-                let before = try read()
+                let before = try read(changedByUser: false)
                 guard before.action.isEditable else { throw MeetingActionSourceError.notEditable }
                 try check(before.item)
                 guard try write(card) else { throw MeetingActionSourceError.notEditable }
-                let after = try read()
+                let after = try read(changedByUser: true)
                 if let readiness = MeetingActionMapping.newReadiness(of: after.action, shown: after.item.state),
                     try !card.setReadiness(readiness)
                 {

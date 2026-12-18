@@ -241,6 +241,22 @@ private final class SourceRig {
         }
     }
 
+    /// The detection asked because of something no field shows (a person it could not read, a sentence without words):
+    /// with the app's fields known and the required ones filled, the card still asks, also when it is read again, until
+    /// the user changes it.
+    @Test func aCardTheDetectionAskedAboutAsksUntilTheUserChangesIt() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(readiness: .needsYou)]).first)
+        let card = try await rig.card(key)
+        #expect(card.state == .needsYou)
+        #expect(try await rig.source.inbox(after: nil, limit: 10).map(\.state) == [.needsYou])
+        #expect(try await rig.source.approve(key, revision: card.revision, shownAccountID: nil) == .needsYou)
+        #expect(try rig.store.action(uuid: key.id)?.state == .needsYou)
+        let edited = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(edited.state == .ready)
+        #expect(try rig.store.action(uuid: key.id)?.state == .ready)
+    }
+
     /// The user's answer stays while its speaker has a name and is on that track, also when the two names the question
     /// offers are others by now: it is one more entry after them.
     @Test func aChosenOwnerStaysWhenAnotherSpeakerIsNamed() async throws {
