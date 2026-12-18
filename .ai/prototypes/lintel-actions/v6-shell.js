@@ -28,7 +28,8 @@
   }
   for (const k of ['note', 'inbox', 'apps', 'settings', 'ai']) {
     const f = LA.screens[k];
-    LA.screens[k] = (c) => { const h = f(c), cp = S.cap === '1' ? caption() : ''; return cp ? `<div class="vstack">${h}<div class="v6cap">${cp}</div></div>` : h; };
+    LA.screens[k] = (c) => { const h = f(c).replace(/\b1 guests\b/g, '1 guest').replace(/\b1 gości\b/g, '1 gość'), // the iteration-5 core writes "1 guests" / "1 gości" in the card line
+       cp = S.cap === '1' ? caption() : ''; return cp ? `<div class="vstack">${h}<div class="v6cap">${cp}</div></div>` : h; };
   }
 
   // ---------- toolbar ----------

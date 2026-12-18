@@ -260,6 +260,11 @@ Tab reaches every new button in reading order; while a sheet or the macOS questi
 
 New query parameters: `item=rem`, `rperm=before|allowed|denied`, `dlg=1` (the macOS question), `rtoast=1`, `h30=on|off`, `trunc=off|idle|searching|failed`, and for the AI assistant `screen=ai` with `chosen=mac|ollama|lms|cli|key|server`, `ollama=` and `lms=running|down|nomodel|checking`, `key=none|saved`, `srv=none|saved`, `sh=claudekey|server` with `sp=start|filled|testing|ok|invalid|noaccess|limit|offline` (key sheet) or `sp=start|filled|testing|ok|http|redirect|unreachable|badkey` (server sheet), `narrow=1`, `long=1`, `cap=0|1` (captions). The iteration-4 and iteration-5 parameters still work; iteration 6 sets `hooks=none` unless you pass `hooks=`, because it is not about webhooks.
 
+### Dates and numbers (checked, not assumed)
+
+- **Weekdays.** Every date with a weekday in the prototype was computed with `datetime`: Fri 27 Nov 2026, Fri 4 Dec 2026, Wed 2 Dec 2026, Mon 14 Dec 2026 and Fri 8 Jan 2027 are right; **12 January 2027 is a Tuesday** (1 January 2027 is a Friday), not the Monday that iterations 4 and 5 show. Iteration 6 shows "Tue 12 Jan 2027" / "wt. 12 sty 2027" on the kick-off card and in the CRM sheets, in every state; the iteration-4 and iteration-5 files still say Monday, because those iterations stay as they were. Years are 2026 for November and December and 2027 for January (the prototype's "today" is late November 2026).
+- **Counts.** Polish nouns follow the real rule: 1 = *akcja*, 2–4 = *akcje* (but 12–14 = *akcji*), everything else = *akcji* (0, 5–21, 25–31), and 22–24 are *akcje* again; guests: 1 *gość*, otherwise *gości*; people: 1 *osobę* / 2–4 *osoby* / 5+ *osób*. A status counter next to a verb is written as "label: number" so no verb has to agree with a number: **"Akcje: 5 · Czeka na Ciebie: 2"** (not "2 czeka na Ciebie"). English: "1 action", "1 needs you", "1 guest", "1 person". The check runs the prototype's own functions for 0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 21, 22, 23, 24 and 25 (`window.LA6NUM`, in `v6-copy.js`); the core strings of iteration 5 that were wrong ("1 actions", "2 akcji" in "Lintel prepared …", "Dodaj i zaproś 5 osoby") are overridden in iteration 6 only.
+
 ### States not shown, and why
 
 - A **successful re-search** (new tasks appear): needs real model output; the mock-up stops at "did not help".

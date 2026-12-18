@@ -16,7 +16,46 @@
     Object.assign(x.v5.toast, { reminder: o.toast });
     // The calendar consent sentence (DECISIONS round 4) goes in front of the line under every event form. The rest is the iteration-5 text, unchanged.
     for (const k of Object.keys(CAL[l].rest)) x.a[k] = `${CAL[l].consent} ${CAL[l].rest[k]}`;
+    // 12 January 2027 is a Tuesday (1 January 2027 is a Friday). The iteration-5 data says Monday; iterations 4 and 5 stay as they were, iteration 6 shows the right day.
+    x.A.a2.when = DAY[l].fixed;
+    x.A.a2full.when = DAY[l].fixed;
+    (function walk(o) { for (const k of Object.keys(o)) { if (typeof o[k] === 'string') o[k] = o[k].split(DAY[l].wrong).join(DAY[l].fixed); else if (o[k] && typeof o[k] === 'object') walk(o[k]); } })(x);
+    const sub = (k, parent) => (parent[k] = parent[k] || {});
+    Object.assign(x, NUM[l].top);
+    Object.assign(sub('note', x), NUM[l].note);
+    Object.assign(x.a, NUM[l].a);
+    Object.assign(sub('approve', x.a), NUM[l].approve);
+    Object.assign(sub('after', x), NUM[l].after);
+    Object.assign(sub('hold', x.v5), NUM[l].hold);
   };
+  // Counts. Polish nouns follow the real rule: 1 = one form, 2-4 = few (but not 12-14), everything else = many (0, 5-21, 25-31 ...). 22, 23, 24 are "few" again.
+  // A status counter next to a verb ("2 need you") is written as "label: number" in Polish ("Czeka na Ciebie: 2"), so no verb has to agree with a number.
+  const plr = (n, one, few, many) => (n === 1 ? one : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? few : many);
+  const DAY = {
+    en: { wrong: 'Mon 12 Jan 2027', fixed: 'Tue 12 Jan 2027' },
+    pl: { wrong: 'pon. 12 sty 2027', fixed: 'wt. 12 sty 2027' }
+  };
+  const enActs = (n) => (n === 1 ? '1 action' : `${n} actions`);
+  const plActs = (n) => `${n} ${plr(n, 'akcja', 'akcje', 'akcji')}`;
+  const NUM = {
+    en: {
+      top: { acts: enActs },
+      note: { toActions: (n) => `Lintel prepared ${enActs(n)} from this meeting.` },
+      a: { hdr: (n, w) => (w ? `${enActs(n)} · ${w} ${w === 1 ? 'needs' : 'need'} you` : enActs(n)) },
+      approve: { eventGuests: (n) => `Add and Invite ${n} ${n === 1 ? 'Person' : 'People'}` },
+      after: { ready: (n) => (n ? `Ready · ${enActs(n)}` : 'Ready') },
+      hold: { event: (s, g) => (g ? `Adding and inviting ${g} ${g === 1 ? 'person' : 'people'} in ${s} s` : `Adding to Calendar in ${s} s`) }
+    },
+    pl: {
+      top: { acts: plActs },
+      note: { toActions: (n) => `Lintel przygotował z tego spotkania: ${n === 1 ? '1 akcję' : `${n} ${plr(n, 'akcję', 'akcje', 'akcji')}`}.` },
+      a: { hdr: (n, w) => (w ? `Akcje: ${n} · Czeka na Ciebie: ${w}` : `Akcje: ${n}`) },
+      approve: { eventGuests: (n) => `Dodaj i zaproś ${n} ${plr(n, 'osobę', 'osoby', 'osób')}` },
+      after: { ready: (n) => (n ? `Gotowe · ${plActs(n)}` : 'Gotowe') },
+      hold: { event: (s, g) => (g ? `Dodanie i zaproszenie ${g} ${g === 1 ? 'osoby' : 'osób'} za ${s} s` : `Dodanie do kalendarza za ${s} s`) }
+    }
+  };
+  window.LA6NUM = { plr, NUM }; // for the number check (see README)
   const CAL = {
     en: { consent: 'Lintel adds an event to your calendar only when you approve it.', rest: { calAs: 'Google sends the invitations from your account.', calMcp: 'Through your calendar connector. Invitations come from your account.', calIcs: 'No Google or Microsoft account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event.', calMine: 'Goes to Calendar on this Mac. No one else is invited.' } },
     pl: { consent: 'Lintel dodaje wydarzenie do Twojego kalendarza dopiero wtedy, gdy je zatwierdzisz.', rest: { calAs: 'Zaproszenia wyśle Google z Twojego konta.', calMcp: 'Przez Twój łącznik kalendarza. Zaproszenia przyjdą z Twojego konta.', calIcs: 'Bez konta Google ani Microsoft: wydarzenie trafi do Kalendarza na tym Macu, a zaproszenie otworzy się jako szkic maila z plikiem .ics. Odpowiedzi gości nie zaktualizują wydarzenia.', calMine: 'Trafi do Kalendarza na tym Macu. Nikt inny nie jest zapraszany.' } }
