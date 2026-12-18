@@ -30,6 +30,9 @@ public struct OAuthTokenRefresher: TokenRefresher {
             ("grant_type", "refresh_token"), ("refresh_token", refreshToken), ("client_id", profile.clientID),
         ]
         if let secret { fields.append(("client_secret", secret.value)) }
+        let taken = Set(fields.map(\.name)).union(["scope"])
+        guard taken.isDisjoint(with: profile.tokenParameters.keys) else { throw .unsupported }
+        fields += profile.tokenParameters.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         let response = try await transport.send(
             ConnectorRequest(
                 method: "POST", url: profile.tokenEndpoint,
@@ -120,8 +123,10 @@ public actor ConnectorTokenSession {
             return outcome
         }
         running = (failed, task)
-        defer { running = nil }
-        return try await task.value.get()
+        let outcome = await task.value
+        // A newer refresh may have started while this one was waiting to be read.
+        if let running, running.failed == failed { self.running = nil }
+        return try outcome.get()
     }
 
     private func performRefresh(of held: StoredTokens) async throws(ConnectorError) -> StoredTokens {

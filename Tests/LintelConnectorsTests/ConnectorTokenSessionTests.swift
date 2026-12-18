@@ -218,6 +218,20 @@ extension OAuthTokens {
             ])
     }
 
+    @Test func theProfilesTokenParametersGoWithTheRefresh() async throws {
+        var withResource = profile
+        withResource.tokenParameters = ["resource": "https://api.example.com"]
+        let transport = Capture(
+            ConnectorResponse(status: 200, body: Data(#"{"access_token":"n","token_type":"bearer"}"#.utf8)))
+        _ = try await OAuthTokenRefresher(profile: withResource, transport: transport).refresh("r")
+        let body = String(decoding: try #require(transport.sent.withLock { $0.first?.body }), as: UTF8.self)
+        #expect(body.contains("resource=https%3A%2F%2Fapi.example.com"))
+        withResource.tokenParameters = ["grant_type": "x"]
+        await #expect(throws: ConnectorError.unsupported) {
+            try await OAuthTokenRefresher(profile: withResource, transport: transport).refresh("r")
+        }
+    }
+
     @Test func aRefusedRefreshTokenIsSignInExpired() async {
         for status in [400, 401] {
             let (refresher, _) = refresher(status, #"{"error":"invalid_grant"}"#)
