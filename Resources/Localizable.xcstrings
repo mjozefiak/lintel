@@ -27667,6 +27667,24 @@
         }
       }
     },
+    "connectors.signIn.page" : {
+      "comment" : "The page the browser shows after signing in to a connected app, whether it worked or not",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can close this tab and go back to Lintel."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Możesz zamknąć tę kartę i wrócić do Lintela."
+          }
+        }
+      }
+    },
     "copied only" : {
       "comment" : "Dictation history metadata: not pasted",
       "extractionState" : "manual",

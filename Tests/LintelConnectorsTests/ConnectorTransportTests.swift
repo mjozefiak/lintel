@@ -1,0 +1,255 @@
+import Foundation
+import LintelTestSupport
+import Testing
+
+@testable import LintelConnectors
+
+/// Which addresses a connector may call, and what becomes of a call. Every request goes to a server of the test on
+/// `127.0.0.1`; plain HTTP is possible there only below the address check, in `HTTPSession`.
+@Suite struct ConnectorTransportTests {
+    private static let hosts = HostAllowlist(hosts: ["oauth2.googleapis.com", "gmail.googleapis.com"])
+
+    private static func request(
+        _ server: LoopbackServer, _ effect: ConnectorRequest.Effect = .read, path: String = "/", body: String? = nil,
+        limit: Duration = .seconds(15)
+    ) -> ConnectorRequest {
+        ConnectorRequest(
+            method: effect == .read ? "GET" : "POST", url: server.url(path), body: body.map { Data($0.utf8) },
+            effect: effect, timeLimit: limit)
+    }
+
+    // MARK: Addresses
+
+    @Test(arguments: [
+        "https://oauth2.googleapis.com/token", "https://gmail.googleapis.com", "https://OAUTH2.GoogleAPIs.com/token",
+        "https://oauth2.googleapis.com:443/token?x=1",
+    ])
+    func aHostOfTheListIsAllowed(_ address: String) throws {
+        #expect(Self.hosts.allows(try #require(URL(string: address))))
+    }
+
+    @Test(arguments: [
+        // Not the host, though it looks like one.
+        "https://evil-googleapis.com/token", "https://googleapis.com.evil.example/token",
+        "https://oauth2.googleapis.com.evil.example/token", "https://evil-oauth2.googleapis.com/token",
+        "https://googleapis.com/token", "https://a.oauth2.googleapis.com/token", "https://oauth2.googleapis.com./token",
+        "https://oauth2.googleapis.co/token", "https://evil.example/oauth2.googleapis.com",
+        "https://evil.example/?https://oauth2.googleapis.com", "https://evil.example#oauth2.googleapis.com",
+        "https://oauth2.googleapis.com@evil.example/token", "https://%6Fauth2.googleapis.com/token",
+        // The host, but not its HTTPS server.
+        "http://oauth2.googleapis.com/token", "ftp://oauth2.googleapis.com/token", "oauth2.googleapis.com/token",
+        "https://oauth2.googleapis.com:8443/token", "https://user@oauth2.googleapis.com/token",
+        "https://user:pass@oauth2.googleapis.com/token", "https:///token", "file:///etc/hosts",
+        "http://127.0.0.1/token", "https://127.0.0.1/token",
+    ])
+    func everyOtherAddressIsRefused(_ address: String) throws {
+        #expect(!Self.hosts.allows(try #require(URL(string: address))))
+        #expect(!HostAllowlist.none.allows(try #require(URL(string: address))))
+    }
+
+    @Test func aRefusedAddressIsNeverCalled() async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        // Plain HTTP and another port, though the host itself is on the list.
+        let transport = HTTPSConnectorTransport(hosts: HostAllowlist(hosts: ["127.0.0.1"]))
+        for effect in [ConnectorRequest.Effect.read, .write] {
+            let error = await connectorError { () throws(ConnectorError) in
+                _ = try await transport.send(Self.request(server, effect))
+            }
+            #expect(error == .rejected(httpStatus: nil))
+        }
+        #expect(server.requests.isEmpty)
+    }
+
+    // MARK: Answers
+
+    @Test func theAnswerComesBackAsItIs() async throws {
+        let server = try await LoopbackServer.start(
+            .answer(status: 404, headers: ["Retry-After": "7", "Set-Cookie": "id=1"], body: Data("gone".utf8)))
+        let session = HTTPSession()
+        var request = Self.request(server, .write, path: "/a?b=c", body: "payload")
+        request.headers = ["Authorization": "Bearer secret-token"]
+        for _ in 0..<2 {
+            let response = try await session.send(request)
+            #expect(response.status == 404)
+            #expect(response.headers["retry-after"] == "7")
+            #expect(response.body == Data("gone".utf8))
+        }
+        #expect(server.requests.count == 2)
+        for sent in server.requests {
+            #expect(sent.hasPrefix("POST /a?b=c HTTP/1.1\r\n"))
+            #expect(sent.contains("\r\nAuthorization: Bearer secret-token\r\n"))
+            #expect(sent.hasSuffix("\r\n\r\npayload"))
+            #expect(!sent.lowercased().contains("\r\ncookie:"))
+        }
+    }
+
+    @Test(arguments: [301, 302, 303, 307, 308], [ConnectorRequest.Effect.read, .write])
+    func aRedirectIsNotFollowed(_ status: Int, _ effect: ConnectorRequest.Effect) async throws {
+        let target = try await LoopbackServer.start(.answer(status: 200))
+        let server = try await LoopbackServer.start(
+            .answer(status: status, headers: ["Location": target.url("/stolen").absoluteString]))
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await HTTPSession().send(Self.request(server, effect, body: effect == .write ? "x" : nil))
+        }
+        #expect(error == .rejected(httpStatus: status))
+        #expect(server.requests.count == 1)
+        #expect(target.requests.isEmpty)
+    }
+
+    // MARK: Sizes
+
+    @Test func anAnswerOverTheLimitIsDropped() async throws {
+        let whole = try await LoopbackServer.start(
+            .answer(status: 200, body: Data(count: HTTPSession.responseLimit)))
+        #expect(try await HTTPSession().send(Self.request(whole)).body.count == 1 << 20)
+
+        let over = try await LoopbackServer.start(
+            .answer(status: 200, body: Data(count: HTTPSession.responseLimit + 1)))
+        let read = await connectorError { () throws(ConnectorError) in
+            _ = try await HTTPSession().send(Self.request(over))
+        }
+        #expect(read == .serverError(httpStatus: 200))
+        let write = await connectorError { () throws(ConnectorError) in
+            _ = try await HTTPSession().send(Self.request(over, .write, body: "x"))
+        }
+        #expect(write == .unknownOutcome)
+    }
+
+    @Test func aRequestOverTheLimitIsNotSent() async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        var request = Self.request(server, .write)
+        request.body = Data(count: HTTPSession.requestLimit + 1)
+        let error = await connectorError { () throws(ConnectorError) in _ = try await HTTPSession().send(request) }
+        #expect(error == .rejected(httpStatus: nil))
+        #expect(server.requests.isEmpty)
+        request.body = Data(count: HTTPSession.requestLimit)
+        #expect(try await HTTPSession().send(request).status == 200)
+    }
+
+    // MARK: Calls that do not finish
+
+    @Test(arguments: [
+        (ConnectorRequest.Effect.read, ConnectorError.timeout), (.write, .unknownOutcome),
+    ])
+    func aSilentServerEndsAtTheTimeLimit(_ effect: ConnectorRequest.Effect, _ expected: ConnectorError) async throws {
+        let server = try await LoopbackServer.start(.silence)
+        let clock = TestClock()
+        let session = HTTPSession(sleep: clock.sleeper)
+        let call = Task {
+            await connectorError { () throws(ConnectorError) in
+                // No body: what was sent shows only in the metrics.
+                _ = try await session.send(Self.request(server, effect, limit: .seconds(50)))
+            }
+        }
+        await server.arrived.wait(atLeast: 1)
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(49))
+        #expect(clock.sleeperCount == 1)
+        clock.advance(by: .seconds(1))
+        #expect(clock.sleeperCount == 0)
+        #expect(await call.value == expected)
+    }
+
+    @Test func theLimitIsFifteenSecondsUnlessTheCallSaysOtherwise() throws {
+        let url = try #require(URL(string: "https://oauth2.googleapis.com"))
+        #expect(ConnectorRequest(method: "GET", url: url, effect: .read).timeLimit == .seconds(15))
+    }
+
+    @Test(arguments: [
+        (ConnectorRequest.Effect.read, ConnectorError.offline), (.write, .unknownOutcome),
+    ])
+    func aConnectionLostAfterTheRequest(_ effect: ConnectorRequest.Effect, _ expected: ConnectorError) async throws {
+        let server = try await LoopbackServer.start(.hangUp)
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await HTTPSession().send(Self.request(server, effect))
+        }
+        #expect(error == expected)
+        #expect(!server.requests.isEmpty)
+    }
+
+    @Test(arguments: [ConnectorRequest.Effect.read, .write])
+    func aServerThatIsNotThereIsOffline(_ effect: ConnectorRequest.Effect) async throws {
+        let server = try await LoopbackServer.start(.silence)
+        server.stop()
+        await pollUntil("the port is free") { await LoopbackClient(port: server.port) == nil }
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await HTTPSession().send(Self.request(server, effect, body: effect == .write ? "x" : nil))
+        }
+        #expect(error == .offline)
+    }
+
+    @Test(arguments: [
+        (ConnectorRequest.Effect.read, ConnectorError.timeout), (.write, .unknownOutcome),
+    ])
+    func aCancelledCallEndsAtOnce(_ effect: ConnectorRequest.Effect, _ expected: ConnectorError) async throws {
+        let server = try await LoopbackServer.start(.silence)
+        let session = HTTPSession(sleep: { try await NeverClock().sleep(for: $0) })
+        let call = Task {
+            await connectorError { () throws(ConnectorError) in _ = try await session.send(Self.request(server, effect))
+            }
+        }
+        await server.arrived.wait(atLeast: 1)
+        call.cancel()
+        #expect(await call.value == expected)
+    }
+
+    @Test func aCallerThatIsGoneSendsNothing() async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        let gate = Latch()
+        let call = Task {
+            await gate.wait()
+            return await connectorError { () throws(ConnectorError) in
+                _ = try await HTTPSession().send(Self.request(server, .write))
+            }
+        }
+        call.cancel()
+        gate.open()
+        #expect(await call.value == .timeout)
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test func onlyAWriteThatProvablySentNothingMayBeTriedAgain() {
+        func error(_ effect: ConnectorRequest.Effect, _ sent: Bool, _ expired: Bool, _ status: Int? = nil)
+            -> ConnectorError
+        {
+            .unfinished(effect, maybeSent: sent, isExpired: expired, tooLargeAnswer: status)
+        }
+        #expect(error(.write, true, true) == .unknownOutcome)
+        #expect(error(.write, true, false) == .unknownOutcome)
+        #expect(error(.write, true, false, 200) == .unknownOutcome)
+        #expect(error(.write, false, true) == .timeout)
+        #expect(error(.write, false, false) == .offline)
+        #expect(error(.read, true, true) == .timeout)
+        #expect(error(.read, true, false) == .offline)
+        #expect(error(.read, true, false, 200) == .serverError(httpStatus: 200))
+    }
+
+    // MARK: What is kept and shown
+
+    @Test func theSessionKeepsNothing() {
+        let configuration = HTTPSession.configuration()
+        #expect(configuration.urlCache == nil)
+        #expect(configuration.httpCookieStorage == nil)
+        #expect(configuration.urlCredentialStorage == nil)
+        #expect(!configuration.httpShouldSetCookies)
+        // `nil` is the system's proxy, which a company network may need.
+        #expect(configuration.connectionProxyDictionary == nil)
+    }
+
+    @Test func requestsAndAnswersPrintNoContent() throws {
+        let request = ConnectorRequest(
+            method: "POST", url: try #require(URL(string: "https://gmail.googleapis.com/ingrid@nordlys.example")),
+            headers: ["Authorization": "Bearer canary"], body: Data("canary".utf8), effect: .write)
+        let response = ConnectorResponse(status: 200, headers: ["x": "canary"], body: Data("canary".utf8))
+        for text in printed(request) + printed(response) {
+            #expect(!text.contains("canary") && !text.contains("nordlys") && !text.contains("6 bytes"), "\(text)")
+        }
+    }
+}
+
+/// Every way a value can end up in a message.
+func printed(_ value: some Any) -> [String] {
+    var dumped = ""
+    dump(value, to: &dumped)
+    return ["\(value)", String(reflecting: value), dumped, "\(Optional(value) as Any)", "\([value])"]
+}

@@ -11,7 +11,7 @@ public enum ConnectorError: Error, Sendable, Equatable {
     case rateLimited
     case timeout
     case needsField(ActionFieldID)
-    /// The status is `nil` for an app on this Mac.
+    /// The status is `nil` for an app on this Mac, and when Lintel refused before it sent anything.
     case rejected(httpStatus: Int?)
     /// The status is `nil` for an app on this Mac.
     case serverError(httpStatus: Int?)

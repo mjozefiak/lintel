@@ -1,0 +1,253 @@
+import Foundation
+import Synchronization
+
+/// One HTTPS call of a connector. Its text never appears in a description: it can hold a token or a card's content.
+public struct ConnectorRequest: Sendable, Redacted {
+    /// What a call that does not finish means (spec, "Transport", V10).
+    public enum Effect: Sendable {
+        case read
+        /// Not idempotent: once any of it may have been sent, a lost answer is `unknownOutcome`.
+        case write
+    }
+
+    public var method: String
+    public var url: URL
+    public var headers: [String: String]
+    public var body: Data?
+    public var effect: Effect
+    /// For the whole call, the connection included.
+    public var timeLimit: Duration
+
+    public init(
+        method: String, url: URL, headers: [String: String] = [:], body: Data? = nil, effect: Effect,
+        timeLimit: Duration = .seconds(15)
+    ) {
+        self.method = method
+        self.url = url
+        self.headers = headers
+        self.body = body
+        self.effect = effect
+        self.timeLimit = timeLimit
+    }
+}
+
+/// What the server answered, whatever its status, except a redirect.
+public struct ConnectorResponse: Sendable, Redacted {
+    public var status: Int
+    /// By lowercased name.
+    public var headers: [String: String]
+    public var body: Data
+
+    public init(status: Int, headers: [String: String] = [:], body: Data = Data()) {
+        self.status = status
+        self.headers = headers
+        self.body = body
+    }
+}
+
+/// How a connector reaches its servers.
+public protocol ConnectorTransport: Sendable {
+    func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse
+}
+
+/// Sends only to the hosts of one connector, over HTTPS, and never follows a redirect. This file is the only one that
+/// creates a `URLSession` for connectors (`SourceScanTests`).
+public struct HTTPSConnectorTransport: ConnectorTransport {
+    private let hosts: HostAllowlist
+    private let session: HTTPSession
+
+    public init(hosts: HostAllowlist) {
+        self.init(hosts: hosts, session: HTTPSession())
+    }
+
+    init(hosts: HostAllowlist, session: HTTPSession) {
+        self.hosts = hosts
+        self.session = session
+    }
+
+    public func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse {
+        guard hosts.allows(request.url) else { throw .rejected(httpStatus: nil) }
+        return try await session.send(request)
+    }
+}
+
+extension HostAllowlist {
+    /// `https`, the default port, no user name, and exactly one of the hosts: no subdomain, no suffix.
+    func allows(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), parts.scheme?.lowercased() == "https",
+            parts.user == nil, parts.password == nil, parts.port == nil || parts.port == 443,
+            let host = parts.percentEncodedHost?.lowercased()
+        else { return false }
+        return hosts.contains(host)
+    }
+}
+
+/// The limits of a call, below the check of its address: no cookies, cache or stored credentials, no redirects, a size
+/// limit both ways and a time limit. The system proxy is respected.
+final class HTTPSession: Sendable {
+    static let requestLimit = 2 << 20
+    static let responseLimit = 1 << 20
+
+    private let session: URLSession
+    private let sleep: @Sendable (Duration) async throws -> Void
+
+    init(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        session = URLSession(configuration: Self.configuration())
+        self.sleep = sleep
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    static func configuration() -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.urlCredentialStorage = nil
+        configuration.waitsForConnectivity = false
+        return configuration
+    }
+
+    func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse {
+        guard (request.body?.count ?? 0) <= Self.requestLimit else { throw .rejected(httpStatus: nil) }
+        // A caller that is already gone sends nothing.
+        guard !Task.isCancelled else { throw .timeout }
+        var urlRequest = URLRequest(url: request.url)
+        urlRequest.httpMethod = request.method
+        urlRequest.httpBody = request.body
+        urlRequest.timeoutInterval = request.timeLimit / .seconds(1)
+        for (name, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
+
+        let task = session.dataTask(with: urlRequest)
+        let exchange = HTTPExchange(effect: request.effect, limit: Self.responseLimit)
+        task.delegate = exchange
+        let timer = Task { [sleep] in
+            try await sleep(request.timeLimit)
+            exchange.expire(task)
+        }
+        defer { timer.cancel() }
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                exchange.start(task, continuation)
+            }
+        } onCancel: {
+            exchange.expire(task)
+        }
+        return try result.get()
+    }
+}
+
+/// One call: gathers its answer and decides what its end means.
+private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
+    typealias Outcome = Result<ConnectorResponse, ConnectorError>
+
+    private struct State {
+        var continuation: CheckedContinuation<Outcome, Never>?
+        /// Kept for `start` when the task ended before it.
+        var outcome: Outcome?
+        var body = Data()
+        var isTooLarge = false
+        var isExpired = false
+        /// `nil` until the system says.
+        var requestStarted: Bool?
+    }
+
+    private let state = Mutex(State())
+    private let effect: ConnectorRequest.Effect
+    private let limit: Int
+
+    init(effect: ConnectorRequest.Effect, limit: Int) {
+        self.effect = effect
+        self.limit = limit
+    }
+
+    func start(_ task: URLSessionTask, _ continuation: CheckedContinuation<Outcome, Never>) {
+        let early = state.withLock { state in
+            if state.outcome == nil { state.continuation = continuation }
+            return state.outcome
+        }
+        if let early { return continuation.resume(returning: early) }
+        // A task cancelled before this still completes, with an error.
+        task.resume()
+    }
+
+    /// The time is up, or the caller is gone.
+    func expire(_ task: URLSessionTask) {
+        state.withLock { $0.isExpired = true }
+        task.cancel()
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let isTooLarge = state.withLock { state in
+            guard state.body.count + data.count <= limit else {
+                state.isTooLarge = true
+                return true
+            }
+            state.body.append(data)
+            return false
+        }
+        if isTooLarge { dataTask.cancel() }
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
+    ) {
+        let started = metrics.transactionMetrics.contains { $0.requestStartDate != nil }
+        state.withLock { $0.requestStarted = started }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let (continuation, outcome) = state.withLock { state in
+            let outcome = outcome(of: task, state, error)
+            state.outcome = outcome
+            defer { state.continuation = nil }
+            return (state.continuation, outcome)
+        }
+        continuation?.resume(returning: outcome)
+    }
+
+    private func outcome(of task: URLSessionTask, _ end: State, _ error: (any Error)?) -> Outcome {
+        let response = task.response as? HTTPURLResponse
+        if let status = response?.statusCode, (300..<400).contains(status) {
+            return .failure(.rejected(httpStatus: status))
+        }
+        if error == nil, !end.isTooLarge, let response {
+            return .success(
+                ConnectorResponse(status: response.statusCode, headers: Self.headers(of: response), body: end.body))
+        }
+        let maybeSent = task.countOfBytesSent > 0 || end.requestStarted != false
+        return .failure(
+            ConnectorError.unfinished(
+                effect, maybeSent: maybeSent, isExpired: end.isExpired || (error as? URLError)?.code == .timedOut,
+                tooLargeAnswer: end.isTooLarge ? response?.statusCode : nil))
+    }
+
+    private static func headers(of response: HTTPURLResponse) -> [String: String] {
+        var result: [String: String] = [:]
+        for case (let name as String, let value as String) in response.allHeaderFields {
+            result[name.lowercased()] = value
+        }
+        return result
+    }
+}
+
+extension ConnectorError {
+    /// What a call without a usable answer means. A write that may have been sent is never `timeout` or `offline`,
+    /// which the card shows as "nothing was sent".
+    static func unfinished(
+        _ effect: ConnectorRequest.Effect, maybeSent: Bool, isExpired: Bool, tooLargeAnswer status: Int?
+    ) -> ConnectorError {
+        if effect == .write, maybeSent { return .unknownOutcome }
+        if let status { return .serverError(httpStatus: status) }
+        return isExpired ? .timeout : .offline
+    }
+}
