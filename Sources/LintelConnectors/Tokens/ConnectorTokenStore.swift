@@ -32,12 +32,14 @@ public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     case unsupportedVersion
     /// The item is no JSON this build can read. Kept as it is.
     case unreadable
+    /// The item is no longer the one a refresh started from (the user connected again or another account). Nothing
+    /// was written.
+    case changed
 
-    /// What a connector reports: a missing item is `notConnected`, every other failure `signInExpired`, so the user
-    /// can connect again (which replaces the item) and nothing is deleted on the way.
-    public var connectorError: ConnectorError {
-        self == .notFound ? .notConnected : .signInExpired
-    }
+    /// What a connector reports. Whatever the reason, the app is `notConnected` for now (spec, "Failures": a locked or
+    /// denied Keychain leaves the connection `notConnected` and deletes nothing), and connecting again replaces the
+    /// item.
+    public var connectorError: ConnectorError { .notConnected }
 }
 
 /// Keychain generic passwords through the `KeychainClient` port: service `com.lintelapp.connectors`, one account per
@@ -82,20 +84,29 @@ public struct ConnectorTokenStore: Sendable {
         }
     }
 
-    /// Tokens of a refresh: the item must be there. The account stays as it was unless the new tokens name one, and a
-    /// refresh token the server did not rotate stays.
-    public func update(_ id: ConnectorID, with tokens: OAuthTokens) throws(ConnectorTokenStoreError) -> StoredTokens {
-        let old = try load(id)
-        let merged = StoredTokens(
+    /// The tokens a refresh gives, on top of what was stored: a refresh token or scopes the server did not say stay,
+    /// and so does the account.
+    public static func merge(_ old: StoredTokens, with tokens: OAuthTokens) -> StoredTokens {
+        StoredTokens(
             access: tokens.access, refresh: tokens.refresh ?? old.refresh, expiresAt: tokens.expiresAt,
             scopes: tokens.scopes ?? old.scopes, account: old.account)
-        let data = try Self.encode(merged)
+    }
+
+    /// Writes `tokens` over `old` and over nothing else: when the item is not `old` any more (a newer connection, a
+    /// newer account), nothing is written and the answer is `changed`. A missing item is `notFound`.
+    public func replace(
+        _ id: ConnectorID, expecting old: StoredTokens, with tokens: StoredTokens
+    ) throws(ConnectorTokenStoreError) {
+        let current = try load(id)
+        guard current.access == old.access, current.refresh == old.refresh, current.account == old.account else {
+            throw .changed
+        }
+        let data = try Self.encode(tokens)
         do {
             try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)
         } catch {
             throw Self.map(error)
         }
-        return merged
     }
 
     /// Disconnect. Nothing to delete is no failure.
@@ -111,7 +122,9 @@ public struct ConnectorTokenStore: Sendable {
 
     // MARK: The value
 
-    private struct Value: Codable {
+    /// `update` writes only the fields below: a field a later build adds to `v:1` would be lost, so a new field needs
+    /// `v:2`.
+    struct Value: Codable, Redacted {
         var v: Int
         var refresh: String?
         var access: String

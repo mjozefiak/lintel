@@ -30,7 +30,7 @@ public struct OAuthTokenRefresher: TokenRefresher {
             ("grant_type", "refresh_token"), ("refresh_token", refreshToken), ("client_id", profile.clientID),
         ]
         if let secret { fields.append(("client_secret", secret.value)) }
-        let taken = Set(fields.map(\.name)).union(["scope"])
+        let taken = Set(fields.map(\.name)).union(["scope", "client_secret"])
         guard taken.isDisjoint(with: profile.tokenParameters.keys) else { throw .unsupported }
         fields += profile.tokenParameters.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         let response = try await transport.send(
@@ -40,7 +40,10 @@ public struct OAuthTokenRefresher: TokenRefresher {
                 body: Data(FormEncoding.encode(fields).utf8), effect: .read))
         switch response.status {
         case 200: break
-        case 400, 401: throw .signInExpired
+        case 400, 401:
+            // The app's own registration is wrong: signing in again would not help.
+            throw Self.error(in: response.body) == "invalid_client"
+                ? .rejected(httpStatus: response.status) : .signInExpired
         case 429: throw .rateLimited
         case 500...: throw .serverError(httpStatus: response.status)
         default: throw .rejected(httpStatus: response.status)
@@ -48,13 +51,29 @@ public struct OAuthTokenRefresher: TokenRefresher {
         guard let tokens = OAuthPKCEClient.tokens(in: response.body, now: now()) else { throw .schemaChanged }
         return tokens
     }
+
+    private struct ErrorAnswer: Decodable { let error: String? }
+
+    private static func error(in body: Data) -> String? {
+        (try? JSONDecoder().decode(ErrorAnswer.self, from: body))?.error
+    }
+}
+
+/// A refresh in progress. Redacted because it names the access token that failed.
+private struct RunningRefresh: Redacted {
+    let failed: String
+    let task: Task<Result<StoredTokens, ConnectorError>, Never>
 }
 
 /// The tokens of one connection in use: the access token is held in memory, refreshed when it is expired or a call
 /// gets a 401, and a rotated refresh token is written to the Keychain before it is used.
 ///
-/// **One refresh per call.** A 401 gives one refresh and one more try; a second 401 is `signInExpired`, never a third
-/// try. Calls that fail at the same moment share one refresh.
+/// **One refresh per call.** A 401 gives one refresh and one retry; a second 401 is `signInExpired`, never a third
+/// try. Calls that fail with the same token share one refresh.
+///
+/// **A new connection goes through `connect`**, and Disconnect through `disconnect`: both replace what is held and
+/// end a refresh in progress, so a refresh that started for the old connection never writes over the new one (and
+/// `ConnectorTokenStore.replace` refuses to write over an item it did not start from, whoever changed it).
 public actor ConnectorTokenSession {
     private let id: ConnectorID
     private let store: ConnectorTokenStore
@@ -62,7 +81,11 @@ public actor ConnectorTokenSession {
     private let transport: any ConnectorTransport
     private let now: @Sendable () -> Date
     private var cached: StoredTokens?
-    private var running: (failed: String, task: Task<Result<StoredTokens, ConnectorError>, Never>)?
+    /// What the Keychain held when `cached` was made, while `cached` is not written yet (the write failed).
+    private var unsaved: StoredTokens?
+    private var running: RunningRefresh?
+    /// Counts the connections: a refresh of an older one is dropped.
+    private var generation = 0
 
     public init(
         id: ConnectorID, store: ConnectorTokenStore, refresher: any TokenRefresher, transport: any ConnectorTransport,
@@ -73,6 +96,30 @@ public actor ConnectorTokenSession {
         self.refresher = refresher
         self.transport = transport
         self.now = now
+    }
+
+    /// A new connection (after a sign-in): stores the tokens and uses them from the next call on.
+    public func connect(_ tokens: StoredTokens) throws(ConnectorTokenStoreError) {
+        try store.save(tokens, for: id)
+        startOver()
+        cached = tokens
+    }
+
+    /// Disconnect: deletes the item. Nothing is forgotten when the delete fails.
+    public func disconnect() throws(ConnectorTokenStoreError) {
+        try store.delete(id)
+        startOver()
+    }
+
+    /// Forgets what is held in memory; the next call reads the Keychain again.
+    public func forget() { startOver() }
+
+    private func startOver() {
+        generation += 1
+        running?.task.cancel()
+        running = nil
+        cached = nil
+        unsaved = nil
     }
 
     /// Sends what `build` makes from the access token.
@@ -95,10 +142,8 @@ public actor ConnectorTokenSession {
         return second
     }
 
-    /// Forgets what is held in memory (after Disconnect).
-    public func forget() { cached = nil }
-
     private func current() throws(ConnectorError) -> StoredTokens {
+        flushUnsaved()
         if let cached { return cached }
         do {
             let loaded = try store.load(id)
@@ -106,6 +151,21 @@ public actor ConnectorTokenSession {
             return loaded
         } catch {
             throw error.connectorError
+        }
+    }
+
+    /// Writes tokens a refresh could not keep. Tried again at every call, until the Keychain answers.
+    private func flushUnsaved() {
+        guard let baseline = unsaved, let cached else { return }
+        do {
+            try store.replace(id, expecting: baseline, with: cached)
+            unsaved = nil
+        } catch .unavailable {
+            return
+        } catch {
+            // The item is not the one this refresh started from: it is no longer ours to write.
+            self.cached = nil
+            unsaved = nil
         }
     }
 
@@ -122,23 +182,35 @@ public actor ConnectorTokenSession {
             }
             return outcome
         }
-        running = (failed, task)
+        running = RunningRefresh(failed: failed, task: task)
         let outcome = await task.value
-        // A newer refresh may have started while this one was waiting to be read.
-        if let running, running.failed == failed { self.running = nil }
+        // Not a newer refresh, which may have started while this one was waiting to be read.
+        if let running, running.failed == failed, running.task == task { self.running = nil }
         return try outcome.get()
     }
 
     private func performRefresh(of held: StoredTokens) async throws(ConnectorError) -> StoredTokens {
         guard let refreshToken = held.refresh else { throw .signInExpired }
+        let started = generation
         let tokens = try await refresher.refresh(refreshToken)
+        // The user connected again, or disconnected, while the server was asked: these tokens belong to the old one.
+        guard started == generation else { return try current() }
+        let merged = ConnectorTokenStore.merge(held, with: tokens)
         do {
-            let written = try store.update(id, with: tokens)
-            cached = written
-            return written
+            try store.replace(id, expecting: held, with: merged)
+        } catch .unavailable {
+            // The new refresh token must not be lost: it is used from memory and written when the Keychain answers.
+            cached = merged
+            unsaved = held
+            return merged
+        } catch .changed {
+            cached = nil
+            return try current()
         } catch {
-            // The new refresh token could not be kept, so the connection cannot go on safely.
             throw error.connectorError
         }
+        cached = merged
+        unsaved = nil
+        return merged
     }
 }

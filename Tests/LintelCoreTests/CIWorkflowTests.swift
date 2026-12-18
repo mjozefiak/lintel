@@ -21,7 +21,7 @@ import Testing
         "ToyStrategyTests", "TilingEngineTests", "ZoneEngineTests", "ZoneDragControllerTests", "ZoneDragSignalTests",
         "LintelProvidersTests", "ProviderNotesMatrixTests", "ProviderNotesGeneratorTests",
         "ConnectorTransportTests", "LoopbackRedirectListenerTests", "OAuthPKCEClientTests",
-        "LintelTestSupportTests",
+        "ConnectorTokenSessionTests", "OAuthTokenRefresherTests", "LintelTestSupportTests",
     ]
 
     private func workflow() throws -> String {

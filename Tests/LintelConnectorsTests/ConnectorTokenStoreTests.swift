@@ -74,6 +74,14 @@ final class FakeKeychain: KeychainClient {
         access: "access-1", refresh: "refresh-1", expiresAt: Date(timeIntervalSince1970: 1_800_000_000),
         scopes: ["mail", "calendar"], account: "ann@example.com")
 
+    /// What a refresh does: the tokens on top of what is stored, written over exactly what was read.
+    private func refresh(_ store: ConnectorTokenStore, with tokens: OAuthTokens) throws -> StoredTokens {
+        let old = try store.load(Self.id)
+        let merged = ConnectorTokenStore.merge(old, with: tokens)
+        try store.replace(Self.id, expecting: old, with: merged)
+        return merged
+    }
+
     private func fixture() -> (FakeKeychain, ConnectorTokenStore) {
         let keychain = FakeKeychain()
         return (keychain, ConnectorTokenStore(keychain: keychain))
@@ -113,7 +121,7 @@ final class FakeKeychain: KeychainClient {
         keychain.put(newer, account: "google")
         #expect(throws: ConnectorTokenStoreError.unsupportedVersion) { try store.load(Self.id) }
         #expect(throws: ConnectorTokenStoreError.unsupportedVersion) {
-            _ = try store.update(Self.id, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
+            _ = try refresh(store, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
         }
         #expect(keychain.items["com.lintelapp.connectors/google"] == Data(newer.utf8))
         #expect(!keychain.calls.contains("delete"))
@@ -137,7 +145,7 @@ final class FakeKeychain: KeychainClient {
             keychain.state.withLock { $0.readFailure = failure }
             #expect(throws: ConnectorTokenStoreError.unavailable) { try store.load(Self.id) }
             #expect(throws: ConnectorTokenStoreError.unavailable) {
-                _ = try store.update(Self.id, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
+                _ = try refresh(store, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
             }
             keychain.state.withLock {
                 $0.readFailure = nil
@@ -153,30 +161,32 @@ final class FakeKeychain: KeychainClient {
         let (_, store) = fixture()
         #expect(throws: ConnectorTokenStoreError.notFound) { try store.load(Self.id) }
         #expect(throws: ConnectorTokenStoreError.notFound) {
-            _ = try store.update(Self.id, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
+            _ = try refresh(store, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
         }
         #expect(ConnectorTokenStoreError.notFound.connectorError == .notConnected)
-        #expect(ConnectorTokenStoreError.unavailable.connectorError == .signInExpired)
-        #expect(ConnectorTokenStoreError.unsupportedVersion.connectorError == .signInExpired)
+        // A locked or denied Keychain is `notConnected` too, as the spec's table of cases says.
+        for error in [ConnectorTokenStoreError.unavailable, .unsupportedVersion, .unreadable, .changed] {
+            #expect(error.connectorError == .notConnected)
+        }
     }
 
     @Test func anUpdateOfAMissingItemWritesNothing() {
         let (keychain, store) = fixture()
-        _ = try? store.update(Self.id, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
+        _ = try? refresh(store, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
         #expect(keychain.items.isEmpty)
     }
 
     @Test func aRefreshKeepsTheAccountAndWhatTheServerDidNotSay() throws {
         let (_, store) = fixture()
         try store.save(Self.tokens, for: Self.id)
-        let updated = try store.update(
-            Self.id, with: OAuthTokens(access: "access-2", refresh: nil, expiresAt: nil, scopes: nil))
+        let updated = try refresh(
+            store, with: OAuthTokens(access: "access-2", refresh: nil, expiresAt: nil, scopes: nil))
         #expect(updated.account == "ann@example.com")
         #expect(updated.refresh == "refresh-1")
         #expect(updated.scopes == ["mail", "calendar"])
         #expect(try store.load(Self.id) == updated)
-        let rotated = try store.update(
-            Self.id, with: OAuthTokens(access: "a3", refresh: "refresh-3", expiresAt: nil, scopes: ["mail"]))
+        let rotated = try refresh(
+            store, with: OAuthTokens(access: "a3", refresh: "refresh-3", expiresAt: nil, scopes: ["mail"]))
         #expect(rotated.refresh == "refresh-3")
         #expect(rotated.scopes == ["mail"])
         #expect(rotated.account == "ann@example.com")
@@ -204,5 +214,48 @@ final class FakeKeychain: KeychainClient {
         #expect(!"\(Self.tokens)".contains("access-1"))
         #expect(!String(reflecting: Self.tokens).contains("refresh-1"))
         #expect(!"\(dump(Self.tokens))".contains("ann@example.com"))
+    }
+
+    @Test func aReplaceWritesNothingOverAnItemItDidNotStartFrom() throws {
+        let (keychain, store) = fixture()
+        try store.save(Self.tokens, for: Self.id)
+        let old = try store.load(Self.id)
+        // The user connects again, another account, while the refresh is out.
+        let other = StoredTokens(access: "new-a", refresh: "new-r", scopes: [], account: "new@example.com")
+        try store.save(other, for: Self.id)
+        let before = keychain.items
+        var changed = old
+        changed.access = "refreshed"
+        #expect(throws: ConnectorTokenStoreError.changed) { try store.replace(Self.id, expecting: old, with: changed) }
+        #expect(keychain.items == before)
+        #expect(try store.load(Self.id) == other)
+    }
+
+    @Test func aReplaceOfAnItemThatWasDeletedDoesNotBringItBack() throws {
+        let (keychain, store) = fixture()
+        try store.save(Self.tokens, for: Self.id)
+        let old = try store.load(Self.id)
+        try store.delete(Self.id)
+        #expect(throws: ConnectorTokenStoreError.notFound) { try store.replace(Self.id, expecting: old, with: old) }
+        #expect(keychain.items.isEmpty)
+    }
+
+    @Test func noSecretIsPrinted() throws {
+        let value = ConnectorTokenStore.Value(
+            v: 1, refresh: "refresh-1", access: "access-1", expiresAt: 1, scopes: ["scope-1"],
+            account: "ann@example.com")
+        for text in ["\(value)", String(reflecting: value), String(dumping: value)] {
+            for secret in ["access-1", "refresh-1", "ann@example.com", "scope-1"] {
+                #expect(!text.contains(secret), "\(secret)")
+            }
+        }
+    }
+}
+
+extension String {
+    fileprivate init(dumping value: Any) {
+        var text = ""
+        dump(value, to: &text)
+        self = text
     }
 }
