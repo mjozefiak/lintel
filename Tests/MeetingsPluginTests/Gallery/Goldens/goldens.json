@@ -2400,9 +2400,9 @@
     "os" : "27.0.1 (26A434)",
     "renderer" : 1,
     "scale" : 2,
-    "xcode" : "Xcode 27.2 Build version 27B52 "
+    "xcode" : "Xcode 27.3 Build version 27C47 "
   },
-  "recordRun" : "45895471961",
+  "recordRun" : "50301814287",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001
