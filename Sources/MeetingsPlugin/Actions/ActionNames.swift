@@ -107,6 +107,9 @@ struct ActionNames: Sendable, Equatable {
         Self.people(at: people.map { person in Set(words.indices.filter { isHeard($0, asOneOf: person) }) })
     }
 
+    /// "Jej", "do niego", "to her": somebody named before, and the words do not say who.
+    var hasPronoun: Bool { words.contains { Self.pronouns.contains($0.text) } }
+
     /// Those of `people` the thing itself is for or about: "ofertę dla Oli", "the report for Ola".
     func subjects(among people: [[String]]) -> Set<Int> {
         Set(
@@ -305,6 +308,9 @@ struct ActionNames: Sendable, Equatable {
     ]
     /// The forms of talking that can be what is promised, unlike "talked" and "rozmawiałam".
     private static let talkToCome: Set<String> = ["talk", "talking", "speak", "speaking", "rozmawiac"]
+    private static let pronouns: Set<String> = [
+        "jej", "niej", "nia", "jemu", "niemu", "niego", "mu", "nim", "im", "nich", "nimi", "her", "him", "them",
+    ]
     private static let promised: Set<String> = ["nie", "bede", "t", "not", "ll", "will"]
     /// Words no Polish sentence has.
     private static let englishWords: Set<String> = [

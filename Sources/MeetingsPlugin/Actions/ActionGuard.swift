@@ -265,6 +265,13 @@ struct ActionGuard: Sendable {
             return quoted.mentioned(among: people).count == people.count
         }
 
+        /// The words mention one of `people`, in whatever role, and the model lists them too. When no rule of the words
+        /// takes them off ("Nie będę konsultować oferty z Tomkiem"), it is still not certain that they stay.
+        func mentions(oneOf people: [[String]]) -> Bool {
+            let listed = people.filter { person in self.people.contains { ActionNames.areSame($0, person) } }
+            return !names.mentioned(among: listed).isEmpty
+        }
+
         /// The model's people are others than those the words are for.
         fileprivate var isForOthers: Bool {
             let named = recipients(among: [])
@@ -437,15 +444,18 @@ struct ActionGuard: Sendable {
             }
     }
 
-    /// The whole sentence of this place names others and none of these, also as company: "With Ola, | I'll send it".
+    /// The whole sentence of this place names others and none of these, also as company: "With Ola, | I'll send it", or
+    /// as somebody a pronoun may stand for: "Rozmawiałam z Olą, jej | wyślę ofertę".
     private func isSentenceForOthers(
         _ place: Place, count: Int, than people: [[String]], known: [[String]], kind: ActionKind
     ) -> Bool {
         guard !people.isEmpty else { return false }
         let words = material.sentence(around: place.position..<place.position + count, line: place.line, reach: 40)
         return [kind, .event].contains { kind in
-            let found = material.names(line: place.line, words: words, kind: kind).recipients(among: known)
-            return Self.areOthers(found.map { known[$0] }, than: people)
+            let names = material.names(line: place.line, words: words, kind: kind)
+            let found = names.recipients(among: known)
+            let mentioned = names.hasPronoun ? names.mentioned(among: known) : []
+            return [found, mentioned].contains { Self.areOthers($0.map { known[$0] }, than: people) }
         }
     }
 

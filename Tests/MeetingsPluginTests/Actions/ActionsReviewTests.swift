@@ -1797,3 +1797,103 @@ extension ActionsReviewTests {
         #expect(elapsed < .seconds(20), "\(piece)")
     }
 }
+
+// MARK: - The sixth review
+
+/// Two more sentences that leave open for whom it is: somebody only a pronoun stands for, and a withdrawal no rule of
+/// the words reads, although it names somebody of the card.
+extension ActionsReviewTests {
+    // MARK: 1. A pronoun
+
+    /// The mail for `person` was taken back, and `last` promises it again in the same words.
+    private func againFor(_ person: String, _ dative: String, _ last: String) throws -> [String] {
+        let isEnglish = last.contains("report")
+        let (title, quote) = isEnglish ? ("Report", "I'll send the report") : ("Oferta", "wyślę ofertę")
+        let lines =
+            isEnglish
+            ? ["I'll send the report to \(dative).", "I won't send the report to \(dative)."]
+            : ["Wyślę ofertę \(dative).", "Nie wyślę oferty \(dative)."]
+        let back = withdrawal("mail", title, String(lines[1].dropLast()), to: [person])
+        return try cards(lines + [last], [mail(quote, title, ["to": [person]])], [back], "to")
+    }
+
+    /// One sentence for every pronoun.
+    @Test(arguments: [
+        "Rozmawiałam z Olą, jej wyślę ofertę.", "Rozmawiałam z Olą, wyślę ofertę do niej.",
+        "Rozmawiałam z Olą i przed nią wyślę ofertę.", "I talked to Ola and I'll send the report to her.",
+        "I talked to Ola, I'll send the report to them.",
+    ])
+    func aPronounForSomebodyTalkedToAsks(_ last: String) throws {
+        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek asks"])
+    }
+
+    @Test(arguments: [
+        "Rozmawiałam z Tomkiem, jemu wyślę ofertę.", "Rozmawiałam z Tomkiem, dzięki niemu wyślę ofertę.",
+        "Rozmawiałam z Tomkiem, do niego wyślę ofertę.",
+        "Rozmawiałam z Tomkiem i to mu wyślę ofertę.", "Rozmawiałam z Tomkiem i przed nim wyślę ofertę.",
+        "Rozmawiałam z Tomkiem i wyślę ofertę do nich.", "Rozmawiałam z Tomkiem, im wyślę ofertę.",
+        "Rozmawiałam z Tomkiem i przed nimi wyślę ofertę.", "I talked to Tomek and I'll send the report to him.",
+    ])
+    func aPronounForAManTalkedToAsks(_ last: String) throws {
+        #expect(try againFor("Ola", last.contains("report") ? "Ola" : "Oli", last) == ["Ola asks"])
+    }
+
+    @Test(arguments: [
+        // No pronoun.
+        "Rozmawiałam z Olą, wyślę ofertę.", "I talked to Ola, I'll send the report.",
+        // It is Tomek, or nobody else is there.
+        "Rozmawiałam z Tomkiem, jemu wyślę ofertę.", "Rozmawiałam z Olą i z Tomkiem, jemu wyślę ofertę.",
+        "Dobra, do niego mailem wyślę ofertę.", "Jemu wyślę ofertę.", "Okay, I'll send the report to him.",
+        // In another sentence.
+        "Rozmawiałam z Olą. Jej powiem jutro. Wyślę ofertę.",
+    ])
+    func aPronounForNobodyElseIsNoQuestion(_ last: String) throws {
+        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek ready"])
+    }
+
+    // MARK: 2. A withdrawal no rule reads
+
+    private static let otherVerbs: [(promise: String, title: String, line: String)] = [
+        ("Skonsultuję ofertę z Tomkiem i Olą mailem.", "Oferta", "Nie będę konsultować oferty z Tomkiem."),
+        ("Uzgodnię ofertę mailem z Tomkiem i Olą.", "Oferta", "Nie mogę uzgodnić oferty z Tomkiem."),
+        ("I'll discuss the offer with Tomek and Ola by email.", "Offer", "I won't discuss the offer with Tomek."),
+        ("I'll check in with Tomek and Ola on the offer.", "Offer", "I won't check in with Tomek on the offer."),
+    ]
+
+    private func afterOtherVerb(
+        _ said: (promise: String, title: String, line: String), to: [String], then more: [String] = [],
+        _ later: [[String: Any]] = []
+    ) throws -> [String] {
+        let both = mail(String(said.promise.dropLast()), said.title, ["to": ["Tomek", "Ola"]])
+        let back = withdrawal("mail", said.title, String(said.line.dropLast()), to: to)
+        return try cards([said.promise, said.line] + more, [both] + later, [back], "to")
+    }
+
+    /// The words and the model both name Tomek, and only the verb is not known: nobody is taken off, and the card asks.
+    @Test(arguments: otherVerbs)
+    func aWithdrawalWithAnotherVerbLeavesAQuestion(_ said: (promise: String, title: String, line: String)) throws {
+        #expect(try afterOtherVerb(said, to: ["Tomek"]) == ["Tomek+Ola asks"])
+        // The model names somebody else, or the words nobody.
+        #expect(try afterOtherVerb(said, to: ["Ola"]) == ["Tomek+Ola ready"])
+    }
+
+    @Test func aWithdrawalWhoseWordsNameNobodyOfTheCardIsNoQuestion() throws {
+        let offer = ("Wyślę ofertę Tomkowi i Oli.", "Oferta", "Nie wyślę oferty.")
+        #expect(try afterOtherVerb(offer, to: ["Tomek"]) == ["Tomek+Ola ready"])
+    }
+
+    /// What is promised after it is no question, and before it one that asks has taken nothing back.
+    @Test func aPromiseAfterTheQuestionAnswersIt() throws {
+        let later = mail("Wyślę tę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]])
+        #expect(
+            try afterOtherVerb(
+                Self.otherVerbs[0], to: ["Tomek"], then: ["Wyślę tę ofertę Tomkowi i Oli."], [later])
+                == ["Tomek+Ola ready"])
+        let said = Self.otherVerbs[0]
+        let outcome = try detect(
+            [(marta, said.promise), (marta, said.line)],
+            [mail(String(said.promise.dropLast()), said.title, ["to": ["Tomek", "Ola"]])],
+            [withdrawal("mail", said.title, String(said.line.dropLast()), to: ["Tomek"])])
+        #expect(outcome.counts.idleWithdrawals == 1 && outcome.counts.takenBack == 0)
+    }
+}

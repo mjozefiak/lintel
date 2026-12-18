@@ -13,7 +13,8 @@ import LintelKit
 /// back, unless it names people: then it goes only for what they were promised, and nothing when they are on no card.
 /// Its own words say who they are. The model's list chooses among several names, and counts alone when the words name
 /// nobody who is on a card. Somebody taken off a card leaves it without the texts that name them, and when only the words
-/// around the quote named them, the card asks whether it is still for the rest.
+/// around the quote named them, the card asks whether it is still for the rest. It also asks when a withdrawal takes
+/// nobody off it, although its words and the model both name somebody of it.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
@@ -144,17 +145,16 @@ struct ActionMerger: Sendable {
                 left[card] = left[card].compactMap { item in
                     guard Moment(after: item.mention.action) <= moment else { return item }
                     let people = taken(from: item.mention.action, for: item.people, by: withdrawal, reach)
-                    guard let people else { return item }
+                    guard let people else {
+                        guard withdrawal.mentions(oneOf: item.people) else { return item }
+                        return (asking(item.mention), item.people)
+                    }
                     used.insert(index)
                     let rest = item.people.filter { !people.contains($0) }
                     if rest.isEmpty || people.isEmpty { return nil }
                     gone[card].formUnion(people)
-                    var mention = without(people, item.mention)
-                    if !withdrawal.quotes(people) {
-                        let field = ActionGuard.peopleField(of: mention.action.proposal.kind)
-                        mention.action.proposal.unreadable.insert(field)
-                    }
-                    return (mention, rest)
+                    let mention = without(people, item.mention)
+                    return (withdrawal.quotes(people) ? mention : asking(mention), rest)
                 }
             }
         }
@@ -208,6 +208,13 @@ struct ActionMerger: Sendable {
         mention.action.proposal.to.removeAll(where: isGone)
         mention.action.proposal.toEmails.removeAll(where: gone.contains)
         mention.action.proposal.participants.removeAll(where: isGone)
+        return mention
+    }
+
+    /// The card asks for whom it still is.
+    private static func asking(_ mention: Mention) -> Mention {
+        var mention = mention
+        mention.action.proposal.unreadable.insert(ActionGuard.peopleField(of: mention.action.proposal.kind))
         return mention
     }
 
