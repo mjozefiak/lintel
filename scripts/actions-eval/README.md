@@ -134,7 +134,7 @@ SHA-256.
 |---|---|
 | `corpus.py` | reads the corpus; `padded()` for the length test |
 | `prompt.py` | the versioned draft prompts `v1` and `v2` (`actions-detect-v1`, `-v2`), the parts of round 2 and the answer schema |
-| `dates.py` | resolves Polish and English date phrases against the meeting date (all readings of an ambiguous phrase) |
+| `dates.py` | resolves Polish and English date phrases against the meeting date (all readings of an ambiguous phrase), also a day of the month without its month; `read()` says when a phrase names a day it cannot place |
 | `textnorm.py` | folding, names in other grammatical cases, numbers said in words |
 | `guard.py` | the field guard: quote in one utterance, speaker from that line, persons, e-mail addresses, date, time, numbers |
 | `score.py` | matching to gold (type + quote in the evidence), trap classes, per-field checks |

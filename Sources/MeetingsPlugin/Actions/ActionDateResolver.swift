@@ -302,7 +302,12 @@ struct ActionDateResolver: Sendable {
                 out.insert(date)
             }
         }
-        let (words, breaks) = Self.clauseWords(ActionRegex.replacing(isoDate, in: phrase, with: " "))
+        var (words, breaks) = Self.clauseWords(ActionRegex.replacing(isoDate, in: phrase, with: " "))
+        // The weekday in "a week from Friday" has no nearest day of its own, so its words are read once.
+        for counted in weeksFromADay(in: words, breaks: breaks) where counted.isCertain {
+            out.formUnion(counted.days)
+            for index in counted.words { words[index] = "_" }
+        }
         let text = " " + words.joined(separator: " ") + " "
 
         func day(_ offset: Int) {
