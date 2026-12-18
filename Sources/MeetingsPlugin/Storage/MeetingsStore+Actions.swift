@@ -96,6 +96,8 @@ extension MeetingsStore {
     func settleDetection(
         _ claim: DetectionClaim, as settlement: DetectionSettlement, isWanted: () -> Bool = { true }
     ) throws -> ActionsStatus? {
+        // What the transaction decided, for a write that fails after it.
+        var decided: ActionsStatus?
         do {
             let settled: ActionsStatus? = try writeActions { db in
                 guard owns(claim) else { return nil }
@@ -105,6 +107,7 @@ extension MeetingsStore {
                 {
                     status = claim.previous
                 }
+                decided = status
                 try db.execute(
                     sql: "UPDATE meeting SET actions_status = ? WHERE id = ? AND actions_status = 'running'",
                     arguments: [status.rawValue, claim.meetingID])
@@ -114,7 +117,7 @@ extension MeetingsStore {
             return settled
         } catch {
             let unwanted = settlement == .failed && !isWanted()
-            release(claim, to: .unsettled(unwanted ? claim.previous : settlement.status))
+            release(claim, to: .unsettled(decided ?? (unwanted ? claim.previous : settlement.status)))
             throw error
         }
     }

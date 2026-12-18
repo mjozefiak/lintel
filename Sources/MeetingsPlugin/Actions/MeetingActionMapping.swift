@@ -58,9 +58,10 @@ enum MeetingActionMapping {
         -> [ActionField]
     {
         action.fields.map { field in
-            let value = named(field.value, speakers: speakers)
+            let spec = specs.first(where: { $0.id == field.id })
+            let value = shown(named(field.value, speakers: speakers), of: field, spec: spec)
             let isKnown = field.isKnown
-            guard let spec = specs.first(where: { $0.id == field.id }) else {
+            guard let spec else {
                 return ActionField(
                     id: field.id, label: .verbatim(field.id.rawValue), type: field.type, value: value,
                     isEditable: isKnown)
@@ -71,6 +72,17 @@ enum MeetingActionMapping {
                 hint: spec.hint,
                 constraints: spec.constraints)
         }
+    }
+
+    /// A field this build does not know, by the type it was stored with, by the app's type or by its value, is reported
+    /// as `unsupported` (the contract of `ActionValue`), never as the value it seems to carry: it is not shown, not sent
+    /// and counts as missing. Its JSON stays as it was.
+    private static func shown(_ value: ActionValue, of field: StoredActionField, spec: ActionFieldSpec?) -> ActionValue
+    {
+        if case .unsupported = value { return value }
+        if !field.type.isKnown { return .unsupported(reason: field.type.rawValue) }
+        if let spec, !spec.type.isKnown { return .unsupported(reason: spec.type.rawValue) }
+        return value
     }
 
     /// A person who is a speaker of the meeting has that speaker's name as it is now. Without the speaker row the name
@@ -103,7 +115,8 @@ enum MeetingActionMapping {
             among: speakers.map {
                 ActionGuard.Speaker(id: String($0.id), label: $0.label, isSelf: $0.isSelf, channel: $0.channel)
             },
-            channel: speakers.first { $0.id == action.speakerID }?.channel ?? action.quoteChannel, userName: selfName)
+            channel: speakers.first { $0.id == action.speakerID }?.channel ?? action.quoteChannel, userName: selfName,
+            keeping: action.chosenOwner)
         // "self" was the answer before a speaker was marked as the user.
         let user = candidates.first(where: \.isSelf)?.id
         let answer = action.chosenOwner == ActionGuard.userCandidateID ? user : action.chosenOwner

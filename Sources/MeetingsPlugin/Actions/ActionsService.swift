@@ -74,6 +74,9 @@ final class ActionsService {
     /// Asked for while a job of the same meeting runs: its notes were stored again. It starts after the running one and
     /// ends at its first check when that one stored a result.
     private var again: Job?
+    /// A Try Again whose turn came while the meeting's notes were being written again: the next notes of that meeting
+    /// are looked at as that retry, because the meeting still says `failed` then.
+    private var waitingForNotes: [Int64: Job] = [:]
     /// Bumped by `shutDown`: a job that did not stop in time must not touch the state of a later start.
     private var epoch = 0
     private var accepting = false
@@ -104,6 +107,7 @@ final class ActionsService {
         epoch += 1
         queue = []
         again = nil
+        waitingForNotes = [:]
         liveCheck?.cancel()
         liveCheck = nil
         jobTask?.cancel()
@@ -124,6 +128,7 @@ final class ActionsService {
     func cancelJobs() {
         queue = []
         again = nil
+        waitingForNotes = [:]
         liveCheck?.cancel()
         liveCheck = nil
         jobTask?.cancel()
@@ -171,6 +176,7 @@ final class ActionsService {
         queue.removeAll { gone.contains($0.meetingID) }
         if let current, gone.contains(current.meetingID) { jobTask?.cancel() }
         if let again, gone.contains(again.meetingID) { self.again = nil }
+        for id in gone { waitingForNotes[id] = nil }
     }
 
     /// What can stop a job without a look at the database.
@@ -183,6 +189,8 @@ final class ActionsService {
     @discardableResult
     private func enqueue(_ job: Job) -> Bool {
         guard mayRun(job) else { return false }
+        var job = job
+        if let waiting = waitingForNotes.removeValue(forKey: job.meetingID) { job = Self.job(job, after: waiting) }
         if let current, current.meetingID == job.meetingID {
             again = Self.job(job, after: again ?? current)
             return true
@@ -231,6 +239,9 @@ final class ActionsService {
         let epoch = epoch
         let id = job.meetingID
         guard let claim = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store) else {
+            if job.expected == .failed, await ActionsIO.awaitsNotes(id, in: store), epoch == self.epoch, accepting {
+                waitingForNotes[id] = job
+            }
             return
         }
         show(.finding, of: claim, in: store)
@@ -345,14 +356,22 @@ private enum ActionsIO {
             && candidate.notesProvider == writer.selection.provider.rawValue
     }
 
-    /// Checks the meeting and marks it `running`; `nil` when the job must not start, and then nothing was written.
+    /// The meeting is live and its notes are being written again (or are stale): a retry waits for the next ones.
+    @concurrent static func awaitsNotes(_ id: Int64, in store: MeetingsStore) async -> Bool {
+        await database { (try? store.detectionCandidate(id)).map { $0.isLive && !$0.hasCurrentNotes } ?? false }
+    }
+
+    /// Checks the meeting and marks it `running`; `nil` when the job must not start, and then nothing was written. A
+    /// retry also starts from `none`: a run that ended with nothing to ask put the meeting back while it waited.
     @concurrent static func claim(
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
     ) async -> DetectionClaim? {
         guard !Task.isCancelled else { return nil }
         return await database {
             try? store.claimDetection(id) { candidate, document in
-                fits(candidate, expected: expected, writer: writer) && !document.segments.isEmpty
+                (fits(candidate, expected: expected, writer: writer)
+                    || expected == .failed && fits(candidate, expected: .none, writer: writer))
+                    && !document.segments.isEmpty
             }
         }
     }
@@ -435,7 +454,8 @@ private enum ActionsIO {
         do {
             settled = try store.settleDetection(claim, as: .failed, isWanted: isWanted)
         } catch {
-            settled = isWanted() ? .failed : claim.previous
+            // What the transaction decided, also for notes that changed; the store answers with it until the next open.
+            settled = store.unsettledStatus(of: claim.meetingID) ?? (isWanted() ? .failed : claim.previous)
         }
         return End(outcome: settled == .failed ? .failed(code) : .putBack, status: status(settled ?? .none, count: 0))
     }
