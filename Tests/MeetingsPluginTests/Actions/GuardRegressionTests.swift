@@ -59,8 +59,8 @@ import Testing
     /// The questions went from 173 to 357 of the first 507 cases with the rule that a card with a withdrawal is ready only
     /// when it is plainly promised again; 13 known mistakes and 11 lost cards went with it. Nearly every case here is a
     /// withdrawal that was once read wrongly, so this says nothing about how often a card asks after an ordinary meeting.
-    /// `f001` to `f038` came with that rule.
-    private static let frozen = (cases: 545, asks: 392, lost: 17)
+    /// `f001` to `f038` came with that rule, `g001` to `g017` with what a promise left open gives to a later one.
+    private static let frozen = (cases: 562, asks: 398, lost: 17)
 
     /// The only cases that may be `known`.
     private static let allowed: Set<String> = [
@@ -190,7 +190,7 @@ import Testing
         return cards.count == expected.count && expected.allSatisfy(cards.contains) ? .right : .asks
     }
 
-    private static func cards(of item: Case) throws -> [Card] {
+    static func cards(of item: Case) throws -> [Card] {
         let speakers = item.speakers.enumerated().map { index, label in
             MeetingDocument.Speaker(
                 id: Int64(index + 1), label: label, isSelf: index == 0, channel: index == 0 ? .mic : .system)
@@ -230,12 +230,17 @@ import Testing
         return Corpus(known: Set(try #require(file["known"] as? [String])), cases: try cases.map(Self.item))
     }
 
-    /// What every answer has in common is not in the file: who says it, and the app for its kind.
-    private static func item(_ object: [String: Any]) throws -> Case {
-        let actions = try #require(object["actions"] as? [[String: Any]]).map { action -> [String: Any] in
+    /// With what every answer has in common: who says it, and the app for its kind.
+    static func answer(_ actions: [[String: Any]], withdrawals: [[String: Any]]) -> ActionsPipeline.Answer {
+        let whole = actions.map { action -> [String: Any] in
             let target = action["type"] as? String == "task" ? "jira" : "google"
             return ["speaker": "Marta", "promised_by": "Marta", "target": target].merging(action) { $1 }
         }
+        return PipelineFixtures.answer(whole, withdrawals: withdrawals)
+    }
+
+    /// One case of the file.
+    private static func item(_ object: [String: Any]) throws -> Case {
         let expected = try (object["expect"] as? [[String: Any]])?.map { card in
             Card(
                 people: Set(try #require(card["people"] as? [String])), isReady: card["state"] as? String == "ready",
@@ -250,8 +255,9 @@ import Testing
             lines: try #require(object["lines"] as? [String]),
             speakers: object["speakers"] as? [String] ?? ["Marta", "Tomek", "Ola"],
             guests: object["guests"] as? [String] ?? [],
-            answer: PipelineFixtures.answer(
-                actions, withdrawals: try #require(object["withdrawals"] as? [[String: Any]])),
+            answer: answer(
+                try #require(object["actions"] as? [[String: Any]]),
+                withdrawals: try #require(object["withdrawals"] as? [[String: Any]])),
             expected: expected, notReadyFor: notReadyFor, said: object["said"] as? String ?? "",
             isAcceptedCost: object["accepted"] != nil)
     }

@@ -16,7 +16,9 @@ import LintelKit
 /// plainly for the people on it. Somebody taken off a card leaves it without the texts that name them.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
-/// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
+/// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. When a
+/// withdrawal between the two may have taken the earlier one back, its people come with the question and its other
+/// fields stay empty, and the card asks. The person
 /// named earlier stays the assignee until a later quote gives the task to somebody, its own speaker included. A
 /// withdrawal that begins after the end of a promise and is about it removes that mention and every one before it, so a
 /// promise made again later starts from nothing.
@@ -62,7 +64,10 @@ struct ActionMerger: Sendable {
                 return left == right ? $0.offset > $1.offset : left > right
             }
             guard var result = mentions.first else { return nil }
-            for mention in mentions.dropFirst() { fill(&result.action, from: mention.action) }
+            for mention in mentions.dropFirst() {
+                fill(
+                    &result.action, from: mention.action, isOpen: !mention.openedBy.isSubset(of: result.openedBy))
+            }
             removeTexts(about: group.gone, from: &result.action)
             return result
         }
@@ -77,6 +82,8 @@ struct ActionMerger: Sendable {
         var action: ActionGuard.Guarded
         /// `proposal.to` as it is compared, read once: the cards of a title are compared with each other.
         var to: [Recipient]
+        /// The withdrawals that may have taken it back, without it being certain.
+        var openedBy: Set<Int> = []
     }
 
     private struct Recipient {
@@ -110,20 +117,28 @@ struct ActionMerger: Sendable {
         let known = Array(Set(left.joined().flatMap(\.people)))
         for (index, withdrawal) in withdrawals.enumerated() {
             let moment = Moment(of: withdrawal)
-            for card in cards.indices where cards[card].contains(where: { withdrawal.takesBack($0.action) }) {
+            for card in cards.indices
+            where cards[card].contains(where: {
+                withdrawal.takesBack($0.action) || withdrawal.isSaidAgain(after: $0.action)
+            }) {
                 left[card] = left[card].compactMap { item in
                     let action = item.mention.action
-                    guard Moment(after: action) <= moment else { return item }
                     // A ticket its speaker does is for nobody else.
                     let isOwn = action.proposal.kind == .task && !action.isAssigneeNamed
                     let promised = isOwn ? [] : item.people
+                    guard Moment(after: action) <= moment else {
+                        guard withdrawal.isSaidAgain(after: action, about: promised) else { return item }
+                        return (asking(item.mention, after: index), item.people)
+                    }
                     guard let taken = withdrawal.taken(from: promised, among: known) else {
-                        return (asking(item.mention), item.people)
+                        return (asking(item.mention, after: index), item.people)
                     }
                     used.insert(index)
                     if taken.count == Set(promised).count { return nil }
                     gone[card].formUnion(taken)
-                    return (asking(without(taken, item.mention)), item.people.filter { !taken.contains($0) })
+                    return (
+                        asking(without(taken, item.mention), after: index), item.people.filter { !taken.contains($0) }
+                    )
                 }
             }
         }
@@ -159,8 +174,9 @@ struct ActionMerger: Sendable {
     }
 
     /// The card asks for whom it still is.
-    private static func asking(_ mention: Mention) -> Mention {
+    private static func asking(_ mention: Mention, after withdrawal: Int) -> Mention {
         var mention = mention
+        mention.openedBy.insert(withdrawal)
         mention.action.proposal.unreadable.insert(ActionGuard.peopleField(of: mention.action.proposal.kind))
         return mention
     }
@@ -260,11 +276,21 @@ struct ActionMerger: Sendable {
 
     // MARK: Fields
 
-    /// Takes what the later mention does not speak about from an earlier one.
-    private static func fill(_ later: inout ActionGuard.Guarded, from earlier: ActionGuard.Guarded) {
+    /// Takes what the later mention does not speak about from an earlier one. `isOpen`: a withdrawal between them may
+    /// have taken the earlier one back. Nobody can say whether its "Friday at 10" still holds, so such a field stays
+    /// empty and the card asks.
+    private static func fill(_ later: inout ActionGuard.Guarded, from earlier: ActionGuard.Guarded, isOpen: Bool) {
         /// Copies a field with the fact that it was refused: that also stops the mentions before it.
         func take(_ field: ActionGuard.Field, ifMissing isMissing: Bool, _ copy: (inout ActionGuard.Proposal) -> Void) {
             guard isMissing, !later.refused.contains(field) else { return }
+            if isOpen, ![.to, .participants, .assignee].contains(field) {
+                var filled = later.proposal
+                copy(&filled)
+                guard filled != later.proposal else { return }
+                later.proposal.unreadable.insert(field)
+                later.refused.insert(field)
+                return
+            }
             copy(&later.proposal)
             if earlier.refused.contains(field) { later.refused.insert(field) }
         }
@@ -303,7 +329,9 @@ struct ActionMerger: Sendable {
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
         // The speaker by default is no news: a person named earlier is still the one who does it.
         take(.assignee, ifMissing: !later.isAssigneeNamed) {
-            if earlier.isAssigneeNamed { $0.assignee = old.assignee }
+            guard earlier.isAssigneeNamed else { return }
+            $0.assignee = old.assignee
+            if old.unreadable.contains(.assignee) { $0.unreadable.insert(.assignee) }
         }
         if !later.refused.contains(.assignee), earlier.isAssigneeNamed { later.isAssigneeNamed = true }
         if later.proposal.task == nil { later.proposal.task = old.task }

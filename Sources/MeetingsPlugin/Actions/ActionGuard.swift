@@ -224,6 +224,14 @@ struct ActionGuard: Sendable {
         private let sentence: ActionNames
         /// Everybody of the meeting but the one who speaks, as the words of each name.
         private let others: [[String]]
+        /// The last time the same words took something back, when they were then for others than the model says.
+        private var later: Later?
+
+        private struct Later: Sendable, Equatable {
+            var utterance: Int
+            var position: Int
+            var sentence: ActionNames
+        }
 
         fileprivate init(
             kind: ActionKind, title: String, people: [[String]], ownerID: String, utterance: Int, position: Int,
@@ -248,6 +256,22 @@ struct ActionGuard: Sendable {
         func takesBack(_ action: Guarded) -> Bool {
             isOfTheSameTitle(as: action)
                 && (action.utterance, action.position + action.length) <= (utterance, position) && refers(to: action)
+        }
+
+        /// The same words were said once more after this promise, and that sentence speaks about one of `people`, whom the
+        /// promise is to. The model's list says they are not for them, and the list alone proves nothing.
+        func isSaidAgain(after action: Guarded, about people: [[String]] = []) -> Bool {
+            guard let later, isOfTheSameTitle(as: action), refers(to: action) else { return false }
+            return (action.utterance, action.position + action.length) <= (later.utterance, later.position)
+                && (people.isEmpty || !later.sentence.mentioned(among: people).isEmpty)
+        }
+
+        fileprivate func saidAgain(at last: Withdrawal?) -> Withdrawal {
+            var withdrawal = self
+            withdrawal.later = last.map {
+                Later(utterance: $0.utterance, position: $0.position, sentence: $0.sentence)
+            }
+            return withdrawal
         }
 
         /// The promise has the same kind, voice and title, and has not ended before this was said: `takesBack` cannot be
@@ -700,7 +724,7 @@ struct ActionGuard: Sendable {
     ///
     /// Said more than once, it counts the last time it takes the promise back, so that "Nie, nie wyślę oferty" also
     /// ends what was promised again in between; words that are for others than `people` count only when there are no
-    /// better ones.
+    /// better ones, and otherwise leave a card open that they speak about (`Withdrawal.isSaidAgain(after:about:)`).
     func withdrawal(kind: ActionKind, title: String, quote: String, people: [String] = []) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
@@ -722,7 +746,7 @@ struct ActionGuard: Sendable {
                 sentence: material.names(
                     line: place.line, words: material.sentence(around: words, line: place.line), kind: kind),
                 others: others)
-            if !withdrawal.isForOthers { return withdrawal }
+            if !withdrawal.isForOthers { return withdrawal.saidAgain(at: last) }
             last = last ?? withdrawal
         }
         return last
