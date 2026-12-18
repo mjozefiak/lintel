@@ -6,16 +6,20 @@ import Testing
 /// What the privacy page says in its row "what can leave" for the address of a web page you open (claim
 /// `privacy-external-links`, LIN-117): the links of the About window go to Lintel's website and to the GitHub
 /// repository, and the web addresses that the app's code contains are exactly the ones the page names (Lintel's
-/// website, GitHub, Claude's setup documentation; plus the addresses of the user's own Mac, see `expected`). The links of the notes-provider banners are in
-/// `ProviderLinksPrivacyTests`. A new web address in `Sources` fails the scan, `http://` ones too: add it to the page
-/// row first.
-@Suite(.ownThread) struct ExternalLinksPrivacyTests {
+/// website, GitHub, Claude's setup documentation; plus the addresses of the user's own Mac, see `expected`). The links
+/// of the notes-provider banners are in `ProviderLinksPrivacyTests`. A new web address in `Sources` fails the scan,
+/// `http://` ones too: add it to the page row first.
+///
+/// The target builds with `.defaultIsolation(MainActor.self)`, so a suite is on the main actor unless it says
+/// `nonisolated`, and `.ownThread` only moves a suite that does. This one does: the scan runs on the thread of the
+/// trait, and `theCodeContainsNoWebAddressBesidesTheOnesThePageNames` checks it.
+@Suite(.ownThread) nonisolated struct ExternalLinksPrivacyTests {
     private static var root: URL {
         URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    /// Every Swift file of `Sources` (path from the root of the repository, text), read once for the run on the thread
-    /// of this suite: a scan on the cooperative pool keeps one of its few threads for as long as it takes.
+    /// Every Swift file of `Sources` (path from the root of the repository, text), read once for the run, on the thread
+    /// of this suite (see the note on the suite) and not on the main actor.
     private static let sources: Result<[String: String], any Error> = Result {
         let directory = root.appending(path: "Sources")
         guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil) else {
@@ -45,9 +49,10 @@ import Testing
         return found
     }
 
-    @Test func theAboutWindowLinksToTheWebsiteAndTheRepositoryOnly() throws {
-        #expect(AboutInfo.websiteURL?.absoluteString == "https://lintelapp.com")
-        #expect(AboutInfo.sourceURL?.absoluteString == "https://github.com/mjozefiak/lintel")
+    @Test func theAboutWindowLinksToTheWebsiteAndTheRepositoryOnly() async throws {
+        let (website, repository) = await MainActor.run { (AboutInfo.websiteURL, AboutInfo.sourceURL) }
+        #expect(website?.absoluteString == "https://lintelapp.com")
+        #expect(repository?.absoluteString == "https://github.com/mjozefiak/lintel")
         // The view builds each `Link` from one of these two constants and has no other link.
         let source = try #require(try Self.sources.get()["Sources/LintelApp/About/AboutWindowController.swift"])
         #expect(source.components(separatedBy: "Link(destination:").count - 1 == 2)
@@ -58,6 +63,7 @@ import Testing
     }
 
     @Test func theCodeContainsNoWebAddressBesidesTheOnesThePageNames() throws {
+        #expect(OwnThreadTrait.isCurrent)
         let found = try Self.addresses.get()
         let expected: [String: [String]] = [
             // The links the page row names.
