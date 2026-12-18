@@ -508,6 +508,82 @@ extension OAuthTokens {
         // Refreshed before the call, not after a 401.
         #expect(server.seen.withLock { $0 } == ["next-1"])
     }
+
+    // MARK: Review rev503c
+
+    @Test func aRefreshKeepsItsNewTokensWhateverTheFractionOfTheExpiry() async throws {
+        // `expiresAt` has a fraction of a second; through Unix seconds in a `Double` it does not come back bit for bit.
+        var generator = SystemRandomNumberGenerator()
+        var lost = 0
+        for _ in 0..<300 {
+            let expiry = Date().addingTimeInterval(Double.random(in: 1000...5000, using: &generator))
+            let rig = try Rig(
+                id: id, next: .success(OAuthTokens(access: "next-1", refresh: "r-1")),
+                tokens: StoredTokens(access: "a-0", refresh: "r-0", expiresAt: expiry, account: "me@example.com"))
+            rig.refresher.gate.open()
+            _ = try await call(rig.session)
+            if try rig.store.load(id).refresh != "r-1" { lost += 1 }
+        }
+        #expect(lost == 0)
+    }
+
+    @Test func aWriteStartedOnAConnectionWithoutAnAddressEndsWhenAnotherOneIsConnected() async throws {
+        let rig = try Rig(
+            id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")),
+            tokens: StoredTokens(access: "a-0", refresh: "r-0"))
+        let session = rig.session
+        let running = Task { try await self.call(session) }
+        await rig.refresher.started.wait(atLeast: 1)
+        rig.server.valid.withLock { $0 = ["NEW-a"] }
+        try await session.connect(StoredTokens(access: "NEW-a", refresh: "NEW-r"))
+        rig.refresher.gate.open()
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
+        #expect(rig.server.seen.withLock { $0 } == ["a-0"])
+    }
+
+    @Test func anItemChangedBehindTheBackWithoutAnAddressEndsTheCallToo() async throws {
+        let rig = try Rig(
+            id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")),
+            tokens: StoredTokens(access: "a-0", refresh: "r-0"))
+        let session = rig.session
+        let running = Task { try await self.call(session) }
+        await rig.refresher.started.wait(atLeast: 1)
+        try rig.store.save(StoredTokens(access: "NEW-a", refresh: "NEW-r"), for: id)
+        rig.server.valid.withLock { $0 = ["NEW-a"] }
+        rig.refresher.gate.open()
+        await #expect(throws: ConnectorError.notConnected) { try await running.value }
+        #expect(rig.server.seen.withLock { $0 } == ["a-0"])
+    }
+
+    @Test func aLateWriteThatFindsANewerConnectionDropsTheOldToken() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")))
+        rig.refresher.gate.open()
+        rig.keychain.state.withLock { $0.writeFailure = .interactionNotAllowed }
+        #expect(try await call(rig.session).status == 200)
+        rig.keychain.state.withLock { $0.writeFailure = nil }
+        // The server takes both tokens, so only what the session sends tells which one it used.
+        let fresh = StoredTokens(access: "NEW-a", refresh: "NEW-r", account: "old@example.com")
+        try rig.store.save(fresh, for: id)
+        rig.server.valid.withLock { $0.insert("NEW-a") }
+        #expect(try await call(rig.session).status == 200)
+        #expect(rig.server.seen.withLock { $0 }.last == "NEW-a")
+        #expect(try rig.store.load(id) == fresh)
+    }
+
+    @Test func aFailedConnectKeepsARotationThatIsNotWrittenYet() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "OLD2-a", refresh: "OLD2-r")))
+        rig.refresher.gate.open()
+        rig.keychain.state.withLock { $0.writeFailure = .interactionNotAllowed }
+        #expect(try await call(rig.session).status == 200)
+        await #expect(throws: ConnectorTokenStoreError.unavailable) {
+            try await rig.session.connect(StoredTokens(access: "NEW-a", refresh: "NEW-r"))
+        }
+        rig.keychain.state.withLock { $0.writeFailure = nil }
+        #expect(try await call(rig.session).status == 200)
+        // The rotated token is still the one in use, and it is written now; the server was asked once.
+        #expect(rig.refresher.count.withLock { $0 } == 1)
+        #expect(try rig.store.load(id).refresh == "OLD2-r")
+    }
 }
 
 @Suite struct OAuthTokenRefresherTests {

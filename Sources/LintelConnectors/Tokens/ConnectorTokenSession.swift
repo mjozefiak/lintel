@@ -71,8 +71,9 @@ private struct RunningRefresh: Redacted {
 /// **One refresh per call.** A 401 gives one refresh and one retry; a second 401 is `signInExpired`, never a third
 /// try. Calls that fail with the same token share one refresh.
 ///
-/// **A new connection goes through `connect`**, and Disconnect through `disconnect`: both replace what is held and
-/// end a refresh in progress, so a refresh that started for the old connection never writes over the new one (and
+/// **A new connection goes through `connect`**, and Disconnect through `disconnect`: both replace what is held, and the
+/// answer of a refresh in progress is dropped when it comes (the refresh is not cancelled), so a refresh that started
+/// for the old connection never writes over the new one (and
 /// `ConnectorTokenStore.replace` refuses to write over an item it did not start from, whoever changed it).
 public actor ConnectorTokenSession {
     private let id: ConnectorID
@@ -127,10 +128,11 @@ public actor ConnectorTokenSession {
         // A call belongs to the account it started with (a mail goes out from the account the card shows): when the
         // user connects another one meanwhile, the call ends instead of going on with the other account's token.
         let account = tokens.account
+        let connection = generation
         var refreshed = false
         if let expiresAt = tokens.expiresAt, expiresAt <= now() {
             tokens = try await refresh(replacing: tokens.access)
-            guard tokens.account == account else { throw .notConnected }
+            guard isTheCallsConnection(tokens, account: account, generation: connection) else { throw .notConnected }
             refreshed = true
         }
         let first = try await transport.send(build(tokens.access))
@@ -138,10 +140,17 @@ public actor ConnectorTokenSession {
         // A token that was refreshed a moment ago is no reason to refresh again.
         guard !refreshed else { throw .signInExpired }
         tokens = try await refresh(replacing: tokens.access)
-        guard tokens.account == account else { throw .notConnected }
+        guard isTheCallsConnection(tokens, account: account, generation: connection) else { throw .notConnected }
         let second = try await transport.send(build(tokens.access))
         guard second.status != 401 else { throw .signInExpired }
         return second
+    }
+
+    /// Whether tokens belong to the connection a call started on. When the connection was replaced meanwhile (a new
+    /// sign-in, a disconnect, an item changed behind the session's back), only a known and equal account is the same
+    /// one: with no address to compare, a changed connection is a different one.
+    private func isTheCallsConnection(_ tokens: StoredTokens, account: String?, generation started: Int) -> Bool {
+        started == generation || (account != nil && tokens.account == account)
     }
 
     private func current() throws(ConnectorError) -> StoredTokens {
@@ -168,6 +177,7 @@ public actor ConnectorTokenSession {
             // The item is not the one this refresh started from: it is no longer ours to write.
             self.cached = nil
             unsaved = nil
+            generation += 1
         }
     }
 
@@ -208,8 +218,10 @@ public actor ConnectorTokenSession {
             unsaved = baseline
             return merged
         } catch .changed {
+            // Someone else replaced the item: another connection, for the calls that started on this one.
             cached = nil
             unsaved = nil
+            generation += 1
             return try current()
         } catch {
             // The item is gone (or unreadable): nothing held in memory belongs to a connection any more.

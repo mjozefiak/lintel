@@ -22,6 +22,22 @@ public struct StoredTokens: Sendable, Equatable, Redacted {
     }
 }
 
+extension StoredTokens {
+    /// Whether two states are the one connection at the same point of its life. `expiresAt` is a `Date` that went
+    /// through Unix seconds in a `Double` (and often has a fraction), so it is compared to the millisecond, not bit by
+    /// bit: `==` would call the item changed in about half the cases and a refresh would lose its new tokens.
+    func isSameConnection(as other: StoredTokens) -> Bool {
+        let sameExpiry: Bool
+        switch (expiresAt, other.expiresAt) {
+        case (nil, nil): sameExpiry = true
+        case (let a?, let b?): sameExpiry = abs(a.timeIntervalSince(b)) < 0.001
+        default: sameExpiry = false
+        }
+        return access == other.access && refresh == other.refresh && account == other.account
+            && scopes == other.scopes && sameExpiry
+    }
+}
+
 /// Why the store could not give or take tokens. Closed, and no case carries text.
 public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     /// There is no item: the app was never connected, or the user disconnected it.
@@ -99,7 +115,7 @@ public struct ConnectorTokenStore: Sendable {
     ) throws(ConnectorTokenStoreError) {
         let current = try load(id)
         // The whole state, not the account: signing in again as the same account is a newer connection too.
-        guard current == old else { throw .changed }
+        guard current.isSameConnection(as: old) else { throw .changed }
         let data = try Self.encode(tokens)
         do {
             try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)

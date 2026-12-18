@@ -231,6 +231,33 @@ final class FakeKeychain: KeychainClient {
         #expect(try store.load(Self.id) == other)
     }
 
+    @Test func aReplaceOverWhatWasJustSavedWorksForAnyFractionOfASecond() throws {
+        var lost = 0
+        for _ in 0..<1000 {
+            let (_, store) = fixture()
+            var tokens = Self.tokens
+            tokens.expiresAt = Date().addingTimeInterval(Double.random(in: 0...100_000))
+            try store.save(tokens, for: Self.id)
+            var next = tokens
+            next.access = "next"
+            do { try store.replace(Self.id, expecting: tokens, with: next) } catch { lost += 1 }
+        }
+        #expect(lost == 0)
+    }
+
+    @Test func twoStatesWithDifferentTokensAreNeverTheSameConnection() {
+        let base = Self.tokens
+        for change: (inout StoredTokens) -> Void in [
+            { $0.access = "x" }, { $0.refresh = "x" }, { $0.account = "x@example.com" }, { $0.scopes = ["x"] },
+            { $0.expiresAt = Date(timeIntervalSince1970: 1_800_000_100) }, { $0.expiresAt = nil },
+        ] {
+            var other = base
+            change(&other)
+            #expect(!base.isSameConnection(as: other))
+        }
+        #expect(base.isSameConnection(as: base))
+    }
+
     @Test func aReplaceOfAnItemThatWasDeletedDoesNotBringItBack() throws {
         let (keychain, store) = fixture()
         try store.save(Self.tokens, for: Self.id)
