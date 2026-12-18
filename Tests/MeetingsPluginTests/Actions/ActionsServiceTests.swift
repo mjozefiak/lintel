@@ -585,7 +585,7 @@ import Testing
             rig.library.close()
             expected = .denied(.withdrawn)
         }
-        #expect(authorization.decision() == expected)
+        #expect(await authorization.decision() == expected)
         guard change != .provider else { return }
         let call = ActionsProviderCall(
             runner: ProviderFixtures.runner(process, gate: ProviderGate()), authorization: authorization)

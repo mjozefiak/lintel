@@ -3,6 +3,7 @@ import Foundation
 import GRDB
 import LintelKit
 import LintelTestSupport
+import Synchronization
 import Testing
 
 @testable import LintelProviders
@@ -72,6 +73,65 @@ import Testing
         await rig.settle()
         #expect(try rig.status(id) == ActionsStatus.none)
         #expect(try rig.actions(id).isEmpty)
+    }
+
+    /// Blocks the thread it is called on, which is what this wait is for: it needs no other thread to see the signal.
+    private nonisolated static func blockingWait(_ semaphore: DispatchSemaphore, seconds: Double) -> Bool {
+        semaphore.wait(timeout: .now() + seconds) == .success
+    }
+
+    /// A result that waits for a busy database takes no thread of the cooperative pool: with more such jobs than the pool
+    /// has threads, another task still runs. Once the jobs wait, nothing in this test may need the pool before the
+    /// databases are let go, not even the test's own `await`: so the last job, at the time of its result on the main
+    /// thread, asks the probe and lets the databases go itself.
+    @Test func aResultThatWaitsForTheDatabaseLeavesThePoolToOtherTasks() async throws {
+        let count = ProcessInfo.processInfo.activeProcessorCount + 2
+        let release = LintelTestSupport.Latch()
+        let detected = DispatchSemaphore(value: 0)
+        let left = Mutex(count)
+        let held = Mutex<[HeldDatabase]>([])
+        let probe = Mutex<Bool?>(nil)
+        var rigs: [(rig: ActionsRig, id: Int64)] = []
+        for _ in 0..<count {
+            let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+                guard await release.wait() else { throw .cancelled }
+                detected.signal()
+                return ActionsFixtureSet.detection(for: material)
+            }
+            let rig = try ActionsRig(detector) {
+                $0.now = {
+                    if left.withLock({ value -> Int in
+                        value -= 1
+                        return value
+                    }) == 0 {
+                        // Every other job has gone to its database: a task queued after them must still run.
+                        let ran = DispatchSemaphore(value: 0)
+                        Task.detached(priority: Task.currentPriority) { ran.signal() }
+                        probe.withLock { $0 = Self.blockingWait(ran, seconds: 10) }
+                        for database in held.withLock({ $0 }) { database.release() }
+                    }
+                    return Date(timeIntervalSince1970: 1_800_000_000)
+                }
+            }
+            await rig.service.start()
+            let id = try await rig.meeting()
+            rig.notesStored(id)
+            await detector.started.wait(atLeast: 1)
+            rigs.append((rig, id))
+        }
+        for entry in rigs {
+            let database = HeldDatabase(entry.rig.store)
+            await database.wait()
+            held.withLock { $0.append(database) }
+        }
+        // Every detection ends while the main thread waits here, so no job reaches its result before all of them can.
+        release.open()
+        for _ in 0..<count { #expect(Self.blockingWait(detected, seconds: 30)) }
+        for entry in rigs {
+            await entry.rig.settle()
+            #expect(try entry.rig.status(entry.id) == .ok)
+        }
+        #expect(probe.withLock { $0 } == true, "a task ran while the results waited for the database")
     }
 
     /// No connected app takes an action, so nobody was asked: neither "no actions" nor a failure, and the next notes are
@@ -258,6 +318,26 @@ import Testing
 
     // MARK: The authorization
 
+    /// The meeting may wait for the database: the switch and the choice are read after it, so a withdrawal during that
+    /// wait is the answer.
+    @Test func theConsentIsReadAfterTheMeetingIsAsked() async {
+        let asking = LintelTestSupport.Latch()
+        let answer = LintelTestSupport.Latch()
+        let on = Shared(true)
+        let authorization = ActionsAuthorization(
+            writer: .provider(ActionsFixtureSet.selection), isOn: { on.get() },
+            currentSelection: { ActionsFixtureSet.selection },
+            isMeetingLive: {
+                asking.open()
+                return await answer.wait()
+            })
+        let decision = Task { await authorization.decision() }
+        #expect(await asking.wait())
+        on.update { $0 = false }
+        answer.open()
+        #expect(await decision.value == .denied(.featureOff))
+    }
+
     /// What the detector is given reads the switch of this moment, not the one the job started with.
     @Test func theAuthorizationOfAJobFollowsTheSwitch() async throws {
         let given = Shared<ActionsAuthorization?>(nil)
@@ -273,9 +353,9 @@ import Testing
         await detector.started.wait(atLeast: 1)
         #expect(await waitFor("the authorization") { given.get() != nil })
         let authorization = try #require(given.get())
-        #expect(authorization.decision() == .allowed)
+        #expect(await authorization.decision() == .allowed)
         rig.harness.settings.setValue(.bool(false), forKey: Self.switchKey)
-        #expect(authorization.decision() == .denied(.featureOff))
+        #expect(await authorization.decision() == .denied(.featureOff))
         release.open()
         await rig.settle()
     }
