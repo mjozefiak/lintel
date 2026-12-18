@@ -163,6 +163,19 @@ import Testing
         }
     }
 
+    @Test func aPromisedNameNeedsOneToCompareWith() async {
+        var profile = Self.profile()
+        profile.requiresIssuer = true
+        let transport = FakeTransport()
+        let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")&iss=https%3A%2F%2Fevil.example" }
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await Self.client(transport, browser).signIn(profile)
+        }
+        #expect(error == .unsupported)
+        #expect(browser.opened.isEmpty)
+        #expect(transport.requests.isEmpty)
+    }
+
     @Test func aUserWhoDeclinesIsNotConnected() async {
         let transport = FakeTransport()
         let browser = FakeBrowser { "error=access_denied&state=\($0["state"] ?? "")" }
@@ -202,6 +215,36 @@ import Testing
         signIn.cancel()
         #expect(await signIn.value == .notConnected)
         await expectClosed(try #require(browser.port))
+    }
+
+    /// Both ways a call can end once its caller is gone: without an answer, and with one that was already there.
+    @Test(arguments: [ConnectorError.timeout, nil])
+    func cancellingWhileTheCodeIsTradedIsNotConnected(_ lost: ConnectorError?) async throws {
+        let called = Latch()
+        let transport = FakeTransport { () throws(ConnectorError) in
+            called.open()
+            try? await NeverClock().sleep(for: .seconds(1))
+            if let lost { throw lost }
+        }
+        let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")" }
+        let signIn = Task {
+            await connectorError { () throws(ConnectorError) in
+                _ = try await Self.client(transport, browser).signIn(Self.profile())
+            }
+        }
+        await called.wait()
+        signIn.cancel()
+        #expect(await signIn.value == .notConnected)
+        await expectClosed(try #require(browser.port))
+    }
+
+    @Test func aTokenEndpointThatDoesNotAnswerIsATimeout() async {
+        let transport = FakeTransport { () throws(ConnectorError) in throw .timeout }
+        let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")" }
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await Self.client(transport, browser).signIn(Self.profile())
+        }
+        #expect(error == .timeout)
     }
 
     @Test func aTaskThatIsAlreadyCancelledOpensNoBrowser() async {
@@ -347,9 +390,15 @@ private final class FakeTransport: ConnectorTransport {
             """#.utf8))
 
     private let answer: ConnectorResponse
+    private let before: @Sendable () async throws(ConnectorError) -> Void
     private let sent = Mutex<[ConnectorRequest]>([])
 
-    init(_ answer: ConnectorResponse = granted) { self.answer = answer }
+    init(
+        _ answer: ConnectorResponse = granted,
+        before: @escaping @Sendable () async throws(ConnectorError) -> Void = {}
+    ) {
+        (self.answer, self.before) = (answer, before)
+    }
 
     var requests: [ConnectorRequest] { sent.withLock { $0 } }
     /// Of the first request.
@@ -357,6 +406,7 @@ private final class FakeTransport: ConnectorTransport {
 
     func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse {
         sent.withLock { $0.append(request) }
+        try await before()
         return answer
     }
 }

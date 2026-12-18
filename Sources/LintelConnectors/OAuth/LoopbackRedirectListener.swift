@@ -4,8 +4,8 @@ import Synchronization
 
 /// Waits for the browser to come back from one sign-in. It listens on `127.0.0.1` and `::1`, on one port the system
 /// picked from its dynamic range, takes the first `GET /callback` and closes. Nothing outside this Mac can reach it.
-final class LoopbackRedirectListener: Sendable {
-    enum Wait {
+final class LoopbackRedirectListener: Sendable, Redacted {
+    enum Wait: Redacted {
         case arrived([String: String]?)
         case timedOut
         /// Closed, or the waiting task was cancelled.

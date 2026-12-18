@@ -273,6 +273,24 @@ import Testing
         }
     }
 
+    // MARK: Nothing is printed
+
+    @Test func theCodeIsNotPrinted() async throws {
+        let listener = try await LoopbackRedirectListener.start(host: .address)
+        let host = "127.0.0.1:\(listener.redirect.port)"
+        let request = getRequest("/callback?code=canary", host: host)
+        let verdict = listener.redirect.verdict(on: Data(request.dropLast(4).utf8))
+        #expect(verdict == .callback(["code": "canary"]))
+        let browser = try #require(await LoopbackClient(port: listener.redirect.port))
+        browser.send(request)
+        _ = await browser.answer()
+        // Before the wait the listener itself holds the code.
+        let held = printed(listener)
+        let wait = await listener.wait(within: .seconds(300), sleep: Self.never)
+        #expect(query(wait) == ["code": "canary"])
+        for text in held + printed(verdict) + printed(wait) { #expect(!text.contains("canary"), "\(text)") }
+    }
+
     // MARK: The page
 
     @Test func thePageRepeatsNothingAndLoadsNothing() async throws {

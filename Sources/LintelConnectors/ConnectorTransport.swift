@@ -12,6 +12,7 @@ public struct ConnectorRequest: Sendable, Redacted {
 
     public var method: String
     public var url: URL
+    /// A call with a `Host` of its own is refused: the server it names could be another one than `url`.
     public var headers: [String: String]
     public var body: Data?
     public var effect: Effect
@@ -31,7 +32,8 @@ public struct ConnectorRequest: Sendable, Redacted {
     }
 }
 
-/// What the server answered, whatever its status, except a redirect.
+/// What the server answered, whatever its status, except a redirect. A 401 that asks for a password comes without its
+/// body.
 public struct ConnectorResponse: Sendable, Redacted {
     public var status: Int
     /// By lowercased name.
@@ -112,6 +114,7 @@ final class HTTPSession: Sendable {
 
     func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse {
         guard (request.body?.count ?? 0) <= Self.requestLimit else { throw .rejected(httpStatus: nil) }
+        guard request.headers.keys.allSatisfy(Self.isAllowed(header:)) else { throw .rejected(httpStatus: nil) }
         // A caller that is already gone sends nothing.
         guard !Task.isCancelled else { throw .timeout }
         var urlRequest = URLRequest(url: request.url)
@@ -137,6 +140,11 @@ final class HTTPSession: Sendable {
         }
         return try result.get()
     }
+
+    /// A name with a line break would add a header line of its own, so only the characters of RFC 9110, section 5.6.2.
+    private static func isAllowed(header name: String) -> Bool {
+        name.lowercased() != "host" && name.wholeMatch(of: /[!#$%&'*+.^_`|~\-A-Za-z0-9]+/) != nil
+    }
 }
 
 /// One call: gathers its answer and decides what its end means.
@@ -152,6 +160,8 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
         var isExpired = false
         /// `nil` until the system says.
         var requestStarted: Bool?
+        /// The answer that asked for a password.
+        var refusal: HTTPURLResponse?
     }
 
     private let state = Mutex(State())
@@ -186,6 +196,20 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
         completionHandler(nil)
     }
 
+    /// A server that asks for a password (401 with Basic, Digest, Negotiate or NTLM) gets none, and the call ends with
+    /// its answer. With the system's default handling the same request goes out a second time, a write included.
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        // The server's certificate and the proxy stay with the system.
+        guard !challenge.protectionSpace.isProxy(), let refusal = challenge.failureResponse as? HTTPURLResponse else {
+            return completionHandler(.performDefaultHandling, nil)
+        }
+        state.withLock { $0.refusal = refusal }
+        completionHandler(.cancelAuthenticationChallenge, nil)
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         let isTooLarge = state.withLock { state in
             guard state.body.count + data.count <= limit else {
@@ -216,6 +240,9 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     private func outcome(of task: URLSessionTask, _ end: State, _ error: (any Error)?) -> Outcome {
+        if let refusal = end.refusal {
+            return .success(ConnectorResponse(status: refusal.statusCode, headers: Self.headers(of: refusal)))
+        }
         let response = task.response as? HTTPURLResponse
         if let status = response?.statusCode, (300..<400).contains(status) {
             return .failure(.rejected(httpStatus: status))
@@ -224,10 +251,10 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
             return .success(
                 ConnectorResponse(status: response.statusCode, headers: Self.headers(of: response), body: end.body))
         }
-        let maybeSent = task.countOfBytesSent > 0 || end.requestStarted != false
         return .failure(
             ConnectorError.unfinished(
-                effect, maybeSent: maybeSent, isExpired: end.isExpired || (error as? URLError)?.code == .timedOut,
+                effect, bytesSent: task.countOfBytesSent, requestStarted: end.requestStarted,
+                isExpired: end.isExpired || (error as? URLError)?.code == .timedOut,
                 tooLargeAnswer: end.isTooLarge ? response?.statusCode : nil))
     }
 
@@ -243,10 +270,12 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
 extension ConnectorError {
     /// What a call without a usable answer means. A write that may have been sent is never `timeout` or `offline`,
     /// which the card shows as "nothing was sent".
+    /// - Parameter requestStarted: `nil` when the system did not say, which proves nothing.
     static func unfinished(
-        _ effect: ConnectorRequest.Effect, maybeSent: Bool, isExpired: Bool, tooLargeAnswer status: Int?
+        _ effect: ConnectorRequest.Effect, bytesSent: Int64, requestStarted: Bool?, isExpired: Bool,
+        tooLargeAnswer status: Int?
     ) -> ConnectorError {
-        if effect == .write, maybeSent { return .unknownOutcome }
+        if effect == .write, bytesSent > 0 || requestStarted != false { return .unknownOutcome }
         if let status { return .serverError(httpStatus: status) }
         return isExpired ? .timeout : .offline
     }

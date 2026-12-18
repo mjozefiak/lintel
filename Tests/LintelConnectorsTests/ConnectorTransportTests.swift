@@ -96,6 +96,38 @@ import Testing
         #expect(target.requests.isEmpty)
     }
 
+    @Test(
+        arguments: [
+            #"Basic realm="x""#, #"Digest realm="x", nonce="n", qop="auth""#, "Negotiate", "NTLM", #"Bearer realm="x""#,
+        ], [ConnectorRequest.Effect.read, .write])
+    func aServerThatAsksForAPasswordGetsTheRequestOnce(
+        _ challenge: String, _ effect: ConnectorRequest.Effect
+    ) async throws {
+        let server = try await LoopbackServer.start(
+            .answer(status: 401, headers: ["WWW-Authenticate": challenge], body: Data("no".utf8)))
+        for token in [nil, "Bearer secret-token"] {
+            let before = server.requests.count
+            var request = Self.request(server, effect, body: effect == .write ? "payload" : nil)
+            request.headers["Authorization"] = token
+            let response = try await HTTPSession().send(request)
+            #expect(response.status == 401)
+            #expect(response.headers["www-authenticate"] == challenge)
+            #expect(server.requests.count == before + 1)
+        }
+    }
+
+    @Test(arguments: [
+        "Host", "host", "HOST", "Host ", " Host", "X\r\nHost", "X: 1\r\nHost", "X\nHost", "X:", "", "Hóst",
+    ])
+    func aHeaderThatCouldNameAnotherServerIsRefused(_ name: String) async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        var request = Self.request(server, .write, body: "payload")
+        request.headers = ["Accept": "text/html", name: "evil.example"]
+        let error = await connectorError { () throws(ConnectorError) in _ = try await HTTPSession().send(request) }
+        #expect(error == .rejected(httpStatus: nil))
+        #expect(server.requests.isEmpty)
+    }
+
     // MARK: Sizes
 
     @Test func anAnswerOverTheLimitIsDropped() async throws {
@@ -195,28 +227,39 @@ import Testing
 
     @Test func aCallerThatIsGoneSendsNothing() async throws {
         let server = try await LoopbackServer.start(.answer(status: 200))
-        let gate = Latch()
-        let call = Task {
-            await gate.wait()
-            return await connectorError { () throws(ConnectorError) in
-                _ = try await HTTPSession().send(Self.request(server, .write))
+        let clock = TestClock()
+        let session = HTTPSession(sleep: clock.sleeper)
+        for _ in 0..<20 {
+            let gate = Latch()
+            let call = Task {
+                await gate.wait()
+                return await connectorError { () throws(ConnectorError) in
+                    _ = try await session.send(Self.request(server, .write))
+                }
             }
+            call.cancel()
+            gate.open()
+            #expect(await call.value == .timeout)
         }
-        call.cancel()
-        gate.open()
-        #expect(await call.value == .timeout)
         #expect(server.requests.isEmpty)
+        // Not even started: a call that starts sets its timer first.
+        #expect(clock.sleepCalls == 0)
     }
 
     @Test func onlyAWriteThatProvablySentNothingMayBeTriedAgain() {
-        func error(_ effect: ConnectorRequest.Effect, _ sent: Bool, _ expired: Bool, _ status: Int? = nil)
-            -> ConnectorError
-        {
-            .unfinished(effect, maybeSent: sent, isExpired: expired, tooLargeAnswer: status)
+        func error(
+            _ effect: ConnectorRequest.Effect, _ started: Bool?, _ expired: Bool, _ status: Int? = nil, bytes: Int64 = 0
+        ) -> ConnectorError {
+            .unfinished(
+                effect, bytesSent: bytes, requestStarted: started, isExpired: expired, tooLargeAnswer: status)
         }
         #expect(error(.write, true, true) == .unknownOutcome)
         #expect(error(.write, true, false) == .unknownOutcome)
         #expect(error(.write, true, false, 200) == .unknownOutcome)
+        // The system did not say whether it started: that proves nothing.
+        #expect(error(.write, nil, true) == .unknownOutcome)
+        #expect(error(.write, nil, false) == .unknownOutcome)
+        #expect(error(.write, false, false, bytes: 1) == .unknownOutcome)
         #expect(error(.write, false, true) == .timeout)
         #expect(error(.write, false, false) == .offline)
         #expect(error(.read, true, true) == .timeout)

@@ -37,9 +37,9 @@ public struct OAuthProfile: Sendable {
     /// Sent with the code (`resource`). A name the flow sets itself is refused.
     public var tokenParameters: [String: String]
     /// The authorization server's `issuer` from its checked metadata (RFC 9207). An answer that names another one is
-    /// refused.
+    /// refused; without an `issuer` here nothing is compared.
     public var issuer: String?
-    /// Whether the server promises to name itself, so an answer without `iss` is refused too.
+    /// Whether the server promises to name itself, so an answer without `iss` is refused too. Needs an `issuer`.
     public var requiresIssuer: Bool
 
     public init(
@@ -102,19 +102,32 @@ public struct OAuthPKCEClient: Sendable {
     }
 
     /// - Parameter secret: only for an app whose token endpoint refuses a desktop client without one.
-    /// - Throws: `.notConnected` when the user declined or the task was cancelled, `.timeout` when nobody came back
-    ///   within five minutes, `.rejected` for an answer that is not to this sign-in.
+    /// - Throws: `.notConnected` when the user declined, and whenever the task was cancelled; `.timeout` when nobody
+    ///   came back within five minutes or the app did not answer; `.rejected` for an answer that is not to this
+    ///   sign-in; `.unsupported` for a profile that contradicts itself and when no port or browser opens.
     public func signIn(
         _ profile: OAuthProfile, secret: OAuthClientSecret? = nil
     ) async throws(ConnectorError) -> OAuthTokens {
-        guard let pkce = PKCE(random: random), case let state = Data(random(32)).base64URL, state.utf8.count == 43
-        else { throw .unsupported }
-        let listener: LoopbackRedirectListener
+        let tokens: OAuthTokens
         do {
-            listener = try await .start(host: profile.redirect == .localhost ? .localhost : .address)
+            tokens = try await run(profile, secret)
         } catch {
             throw Task.isCancelled ? .notConnected : error
         }
+        guard !Task.isCancelled else { throw .notConnected }
+        return tokens
+    }
+
+    // MARK: The steps
+
+    private func run(
+        _ profile: OAuthProfile, _ secret: OAuthClientSecret?
+    ) async throws(ConnectorError) -> OAuthTokens {
+        guard !profile.requiresIssuer || profile.issuer != nil else { throw .unsupported }
+        guard let pkce = PKCE(random: random), case let state = Data(random(32)).base64URL, state.utf8.count == 43
+        else { throw .unsupported }
+        let listener = try await LoopbackRedirectListener.start(
+            host: profile.redirect == .localhost ? .localhost : .address)
         defer { listener.close() }
 
         let page = try signInPage(profile, pkce: pkce, state: state, redirect: listener.redirect)
@@ -128,8 +141,6 @@ public struct OAuthPKCEClient: Sendable {
         }
         return try await exchange(code, profile, secret, pkce: pkce, redirect: listener.redirect)
     }
-
-    // MARK: The steps
 
     private func signInPage(
         _ profile: OAuthProfile, pkce: PKCE, state: String, redirect: LoopbackRedirect
@@ -206,7 +217,7 @@ public struct OAuthPKCEClient: Sendable {
         fields += parameters.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
-    private struct TokenAnswer: Decodable {
+    private struct TokenAnswer: Decodable, Redacted {
         let accessToken: String
         let tokenType: String
         let refreshToken: String?

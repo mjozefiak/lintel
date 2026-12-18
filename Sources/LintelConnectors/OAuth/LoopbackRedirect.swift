@@ -20,7 +20,7 @@ struct LoopbackRedirect: Sendable, Equatable {
     private var authority: String { "\(host.rawValue):\(port)" }
 
     /// What the listener does with one request.
-    enum Verdict: Equatable {
+    enum Verdict: Equatable, Redacted {
         /// The browser came back. `nil` when its query cannot be read.
         case callback([String: String]?)
         /// Not the browser's return; the status to refuse it with.
