@@ -14,6 +14,12 @@
     Object.assign(x.a.doneSt, { reminder: o.done });
     Object.assign(x.a.popVia, { reminder: o.via });
     Object.assign(x.v5.toast, { reminder: o.toast });
+    // The calendar consent sentence (DECISIONS round 4) goes in front of the line under every event form. The rest is the iteration-5 text, unchanged.
+    for (const k of Object.keys(CAL[l].rest)) x.a[k] = `${CAL[l].consent} ${CAL[l].rest[k]}`;
+  };
+  const CAL = {
+    en: { consent: 'Lintel adds an event to your calendar only when you approve it.', rest: { calAs: 'Google sends the invitations from your account.', calMcp: 'Through your calendar connector. Invitations come from your account.', calIcs: 'No Google or Microsoft account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event.', calMine: 'Goes to Calendar on this Mac. No one else is invited.' } },
+    pl: { consent: 'Lintel dodaje wydarzenie do Twojego kalendarza dopiero wtedy, gdy je zatwierdzisz.', rest: { calAs: 'Zaproszenia wyśle Google z Twojego konta.', calMcp: 'Przez Twój łącznik kalendarza. Zaproszenia przyjdą z Twojego konta.', calIcs: 'Bez konta Google ani Microsoft: wydarzenie trafi do Kalendarza na tym Macu, a zaproszenie otworzy się jako szkic maila z plikiem .ics. Odpowiedzi gości nie zaktualizują wydarzenia.', calMine: 'Trafi do Kalendarza na tym Macu. Nikt inny nie jest zapraszany.' } }
   };
   put('en', {
     a2full: { type: 'event', by: 'You', t: 'Set up the kick-off on 12 January', q: 'January works. Let’s put the kick-off on the 12th at ten, with Marek.',

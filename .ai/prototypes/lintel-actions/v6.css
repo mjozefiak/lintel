@@ -51,3 +51,5 @@ html.nochrome .stage{padding:24px}
 .sendsbox+.fg2,.okline+.fg2{margin-top:10px}
 .sheet .acts{flex-wrap:wrap}
 .usebtn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status.trunc .btn .ic{color:var(--ink)}
+.status.trunc .btn.pri .ic{color:var(--onacc)}
