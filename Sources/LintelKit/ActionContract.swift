@@ -634,8 +634,8 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
 ///
 /// Rules:
 ///
-/// - Nothing leaves Lintel before `approve`, `sendToAutomation`, `openAsDraft` or `copyText`, each called only from a
-///   click; the last two hand the text to the user's own mail app or clipboard and send nothing.
+/// - No action is run or handed over before `approve`, `sendToAutomation`, `openAsDraft` or `copyText`, each called
+///   only from a click; the last two hand the text to the user's own mail app or clipboard and send nothing.
 /// - A method that throws changed nothing. The error is the source's own: the UI shows that nothing happened, never
 ///   the error's text.
 /// - Every change of an action or of a detection status is announced on `changes()`.

@@ -51,6 +51,8 @@ final class AppCoordinator {
     /// Retries the recoveries a plugin answered with `.deferred` (for example while a permission is missing) each
     /// time Lintel becomes the active app, which is where a grant in System Settings becomes visible.
     private var recoveryObserver: AppActivationObserver?
+    /// Reads the connected apps' status again on each activation, for the same reason.
+    private var connectionObserver: AppActivationObserver?
     private let logger = Logger(subsystem: "com.lintelapp", category: "app")
 
     /// - Parameters:
@@ -272,6 +274,7 @@ final class AppCoordinator {
         #endif
         observeActivationForRecovery()
         hotkeys.start(onMainShortcut: { [weak self] in self?.panelModel.toggle() }, active: !host.activeSources.isEmpty)
+        observeActivationForConnections()
         syncCommands()
         statusItem?.rebuildMenu()
         logger.info("Started with \(host.entries.count, privacy: .public) plugins")
@@ -305,6 +308,18 @@ final class AppCoordinator {
         recoveryObserver?.stop()
         let host = host
         recoveryObserver = AppActivationObserver(center: activationCenter) { host.retryDeferredRecoveries() }
+    }
+
+    /// Runs `ConnectorHub.refreshConnections()` on every app activation, and once now: the reading the later ones are
+    /// compared with. Synchronous, so the launch never waits for a status; the first read's task is for tests.
+    @discardableResult
+    func observeActivationForConnections() -> Task<Void, Never>? {
+        connectionObserver?.stop()
+        guard let hub = environment.connectors as? ConnectorHub else { return nil }
+        connectionObserver = AppActivationObserver(center: activationCenter) {
+            Task { await hub.refreshConnections() }
+        }
+        return Task { await hub.refreshConnections() }
     }
 
     /// Sends the Dock, Command-comma, "Settings…", the Settings panes, `openModels` and `openNote` to the main
