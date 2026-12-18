@@ -74,6 +74,7 @@
       mine: ['Ask the recruiter about a second round']
     },
     A: {
+      a4: { body: 'Hello,\n\nIngrid Halvorsen asked me to send you the contract draft for the work starting on 12 January. I will send it as soon as it is ready.\n\nBest regards,\nAnna Nowak' }, // no "I’ll attach it": Lintel attaches nothing and this text is what gets sent
       r1: { type: 'reminder', by: 'You', t: 'Reminder: call the recruiter', q: 'I’ll call the recruiter tomorrow morning about the interview slots.', rtitle: 'Call the recruiter about the interview slots', due: 'Fri 27 Nov', list: 'Work' },
       r2: { type: 'reminder', by: 'You', needsDay: true, t: 'Reminder: send Marek the job post', q: 'And I’ll send Marek the job post by next Friday.', rtitle: 'Send Marek the job post', due: '', list: 'Work', days: ['Fri 27 Nov', 'Fri 4 Dec'] }
     },
@@ -93,6 +94,7 @@
       mine: ['Zapytać rekrutera o drugi etap']
     },
     A: {
+      a4: { body: 'Dzień dobry,\n\nIngrid Halvorsen poprosiła mnie o przesłanie projektu umowy na prace startujące 12 stycznia. Prześlę go, gdy tylko będzie gotowy.\n\nZ pozdrowieniami\nAnna Nowak' }, // bez „Dołączę go”: Lintel niczego nie dołącza, a ten tekst zostanie wysłany
       r1: { type: 'reminder', by: 'Ty', t: 'Przypomnienie: zadzwonić do rekrutera', q: 'Zadzwonię do rekrutera jutro rano w sprawie terminów rozmów.', rtitle: 'Zadzwonić do rekrutera w sprawie terminów rozmów', due: 'pt. 27 lis', list: 'Praca' },
       r2: { type: 'reminder', by: 'Ty', needsDay: true, t: 'Przypomnienie: wysłać Markowi ogłoszenie', q: 'A Markowi wyślę treść ogłoszenia w przyszły piątek.', rtitle: 'Wysłać Markowi treść ogłoszenia', due: '', list: 'Praca', days: ['pt. 27 lis', 'pt. 4 gru'] }
     },

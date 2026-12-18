@@ -288,6 +288,15 @@ URL: `item=ny`, `sel=n1|n2|n3|none`, `conf=` a list of confirmed cards (for exam
 4. **Is my reading of the three reasons right?** I read "unread person" as a person Lintel could not match with certainty, "unsure speaker" as a speaker Lintel guessed, and "sentence without words" as a detail nobody said (here: the day). The spec says an unsure speaker gets the "Who will do it?" card; here Lintel assumes you and you confirm. Which one do we want?
 5. **Is a pre-picked person acceptable?** The spec takes an address only from a unique match with the invite; here the invite is ambiguous and Lintel picks one of two, which would need an owner decision.
 
+### Mail texts promise no attachment (checked)
+
+Lintel adds no attachments, so no example mail may say a file is attached or will be attached. Searched `załącz`, `attach`, `enclos`, `dołączę go` in every script and README of the prototype, and in the visible text and mail fields of all 44 states in EN and PL:
+
+- **Fixed (iteration 6):** the "Sigrid" mail said "W załączeniu nowy cennik. Zastępuje ten z marca." / "Here is the new price list. It replaces the one from March." Both promised a file, and "replaces the one from March" is not in the transcript. Now: "zgodnie z ustaleniami wracam z nowym cennikiem." / "Following up on the new price list we discussed."
+- **Fixed in iteration 6 only:** the contract mail to Nordlys' lawyer (`a4`, from iteration 4/5) said "I'll attach it before sending." / "Dołączę go przed wysłaniem." That line would be sent to the recipient. Iteration 6 now says "I will send it as soon as it is ready." / "Prześlę go, gdy tylko będzie gotowy." Iterations 4 and 5 stay unchanged, as accepted by the owner (`actions.js`, `actions-v5.js` still contain the old line; no iteration 6 state shows it as typed text).
+- **Left as is:** README line "takes no recipients, links or attachments from someone else's words" (a rule, not an example) and `v5-apps.js` / `v6-models.js` "dołączone/dołączają" (about meetings and dictionary terms, not files).
+- **Result of the search over all 44 states × EN/PL (88 pages): 0 hits.**
+
 ### Dates and numbers (checked, not assumed)
 
 - **Weekdays.** Every date with a weekday in the prototype was computed with `datetime`: Fri 27 Nov 2026, Fri 4 Dec 2026, Wed 2 Dec 2026, Mon 14 Dec 2026 and Fri 8 Jan 2027 are right; **12 January 2027 is a Tuesday** (1 January 2027 is a Friday), not the Monday that iterations 4 and 5 show. Iteration 6 shows "Tue 12 Jan 2027" / "wt. 12 sty 2027" on the kick-off card and in the CRM sheets, in every state; the iteration-4 and iteration-5 files still say Monday, because those iterations stay as they were. Years are 2026 for November and December and 2027 for January (the prototype's "today" is late November 2026).

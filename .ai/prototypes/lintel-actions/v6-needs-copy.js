@@ -24,7 +24,7 @@
   };
   Object.assign(C.en.A, {
     n1: { type: 'mail', by: 'You', why: 'person', t: 'Email Sigrid the price list', q: 'I’ll email Sigrid the price list today.',
-      to: [['Sigrid Dahl', 'sigrid.dahl@fjord.example']], subject: 'New price list', body: 'Hi Sigrid,\n\nHere is the new price list. It replaces the one from March.\n\nBest,\nAnna' },
+      to: [['Sigrid Dahl', 'sigrid.dahl@fjord.example']], subject: 'New price list', body: 'Hi Sigrid,\n\nFollowing up on the new price list we discussed.\n\nBest,\nAnna' },
     n2: { type: 'jira', by: '', why: 'speaker', t: 'Ticket: update the delivery schedule', q: 'I’ll update the delivery schedule.',
       project: 'OPS · Operations', itype: 'Task', summary: 'Update the delivery schedule for Fjord Logistics', assignee: 'Anna Nowak', due: '',
       desc: 'Fjord Logistics needs the new schedule before their next order.' },
@@ -32,7 +32,7 @@
   });
   Object.assign(C.pl.A, {
     n1: { type: 'mail', by: 'Ty', why: 'person', t: 'Mail do Sigrid z cennikiem', q: 'Wyślę Sigrid cennik dzisiaj.',
-      to: [['Sigrid Dahl', 'sigrid.dahl@fjord.example']], subject: 'Nowy cennik', body: 'Cześć Sigrid,\n\nW załączeniu nowy cennik. Zastępuje ten z marca.\n\nPozdrawiam,\nAnna' },
+      to: [['Sigrid Dahl', 'sigrid.dahl@fjord.example']], subject: 'Nowy cennik', body: 'Cześć Sigrid,\n\nzgodnie z ustaleniami wracam z nowym cennikiem.\n\nPozdrawiam,\nAnna' },
     n2: { type: 'jira', by: '', why: 'speaker', t: 'Ticket: zaktualizować harmonogram dostaw', q: 'Zaktualizuję harmonogram dostaw.',
       project: 'OPS · Operacje', itype: 'Zadanie', summary: 'Zaktualizować harmonogram dostaw dla Fjord Logistics', assignee: 'Anna Nowak', due: '',
       desc: 'Fjord Logistics potrzebuje nowego harmonogramu przed kolejnym zamówieniem.' },
