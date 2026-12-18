@@ -39,6 +39,13 @@ Both reach the system through the ports of `ConnectorEnvironment`; QA runs use `
 - The redirect addresses for the website's client metadata document and what is known about Google's client secret: `docs/connector-sign-in.md`. A test keeps the addresses equal to the code; once the website has them, they change only together with it.
 - A type that holds a token, a code or a card's content conforms to `Redacted`, so printing it shows only its name.
 
+## Tokens (step 3.2)
+
+- `ConnectorTokenStore` (`Tokens/`) keeps one Keychain item per connector (service `com.lintelapp.connectors`, account = connector id) through the `KeychainClient` port; the value is JSON with `"v":1`. **Only `delete` (Disconnect) removes an item**: a locked or denied Keychain (`unavailable`), a version this build does not know (`unsupportedVersion`) and a damaged value (`unreadable`) leave it as it is, and the caller gets a typed error, never `nil`. `save` replaces in place (`updateGenericPassword`) and adds only when there is no item.
+- `ConnectorTokenSession` (an actor) holds the access token in memory and refreshes it when it is expired or a call gets a 401: **one refresh and one retry per call**, a second 401 is `signInExpired` (no third try, the item stays so the user can sign in again). Calls that fail with the same token share one refresh. A rotated refresh token is written before it is used; when that write fails the call ends with `signInExpired`. A refresh that cannot reach the server (`offline`, `timeout`, `serverError`) is never `signInExpired`.
+- `OAuthTokenRefresher` is the `refresh_token` grant at the profile's token endpoint (400 and 401 are `signInExpired`). Revoking at the provider is not part of Disconnect here.
+- Tests use `FakeKeychain` (`ConnectorTokenStoreTests.swift`), never the real Keychain.
+
 ## Tests
 
 No test calls a real service: the server and the browser are the test's own, on `127.0.0.1` and `::1` (`LoopbackServer`, `LoopbackClient`).

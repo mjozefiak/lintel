@@ -1,0 +1,150 @@
+import Foundation
+import LintelKit
+
+/// The tokens of one connection, as the Keychain holds them (spec `2026-12-09-post-meeting-actions`, "Tokens"). A
+/// printed value shows only its type.
+public struct StoredTokens: Sendable, Equatable, Redacted {
+    public var access: String
+    public var refresh: String?
+    public var expiresAt: Date?
+    public var scopes: [String]
+    /// The address of the account, for the Connected apps row. Never a secret, but never logged either.
+    public var account: String?
+
+    public init(
+        access: String, refresh: String? = nil, expiresAt: Date? = nil, scopes: [String] = [], account: String? = nil
+    ) {
+        self.access = access
+        self.refresh = refresh
+        self.expiresAt = expiresAt
+        self.scopes = scopes
+        self.account = account
+    }
+}
+
+/// Why the store could not give or take tokens. Closed, and no case carries text.
+public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
+    /// There is no item: the app was never connected, or the user disconnected it.
+    case notFound
+    /// The Keychain did not answer (locked, access denied, any other status). Nothing was changed.
+    case unavailable
+    /// The item is JSON of a version this build does not know (a newer Lintel wrote it). Kept as it is.
+    case unsupportedVersion
+    /// The item is no JSON this build can read. Kept as it is.
+    case unreadable
+
+    /// What a connector reports: a missing item is `notConnected`, every other failure `signInExpired`, so the user
+    /// can connect again (which replaces the item) and nothing is deleted on the way.
+    public var connectorError: ConnectorError {
+        self == .notFound ? .notConnected : .signInExpired
+    }
+}
+
+/// Keychain generic passwords through the `KeychainClient` port: service `com.lintelapp.connectors`, one account per
+/// connector. The value is a versioned JSON.
+///
+/// The one rule of this type: **nothing is deleted except by `delete`** (Disconnect). A locked Keychain, a denied
+/// prompt, a newer version and a damaged value all leave the item as it is.
+public struct ConnectorTokenStore: Sendable {
+    public static let service = "com.lintelapp.connectors"
+    /// The only version this build reads and writes.
+    static let version = 1
+
+    private let keychain: any KeychainClient
+
+    public init(keychain: any KeychainClient) {
+        self.keychain = keychain
+    }
+
+    public func load(_ id: ConnectorID) throws(ConnectorTokenStoreError) -> StoredTokens {
+        let data: Data
+        do {
+            data = try keychain.readGenericPassword(service: Self.service, account: id.rawValue)
+        } catch {
+            throw Self.map(error)
+        }
+        return try Self.decode(data)
+    }
+
+    /// A new connection: replaces what the item holds (a connection that was never signed out), or adds it.
+    public func save(_ tokens: StoredTokens, for id: ConnectorID) throws(ConnectorTokenStoreError) {
+        let data = try Self.encode(tokens)
+        do {
+            try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)
+        } catch .itemNotFound {
+            do {
+                try keychain.addGenericPassword(data, service: Self.service, account: id.rawValue)
+            } catch {
+                throw Self.map(error)
+            }
+        } catch {
+            throw Self.map(error)
+        }
+    }
+
+    /// Tokens of a refresh: the item must be there. The account stays as it was unless the new tokens name one, and a
+    /// refresh token the server did not rotate stays.
+    public func update(_ id: ConnectorID, with tokens: OAuthTokens) throws(ConnectorTokenStoreError) -> StoredTokens {
+        let old = try load(id)
+        let merged = StoredTokens(
+            access: tokens.access, refresh: tokens.refresh ?? old.refresh, expiresAt: tokens.expiresAt,
+            scopes: tokens.scopes ?? old.scopes, account: old.account)
+        let data = try Self.encode(merged)
+        do {
+            try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)
+        } catch {
+            throw Self.map(error)
+        }
+        return merged
+    }
+
+    /// Disconnect. Nothing to delete is no failure.
+    public func delete(_ id: ConnectorID) throws(ConnectorTokenStoreError) {
+        do {
+            try keychain.deleteGenericPassword(service: Self.service, account: id.rawValue)
+        } catch .itemNotFound {
+            return
+        } catch {
+            throw Self.map(error)
+        }
+    }
+
+    // MARK: The value
+
+    private struct Value: Codable {
+        var v: Int
+        var refresh: String?
+        var access: String
+        var expiresAt: Double?
+        var scopes: [String]
+        var account: String?
+    }
+
+    private struct Versioned: Decodable { let v: Int }
+
+    static func encode(_ tokens: StoredTokens) throws(ConnectorTokenStoreError) -> Data {
+        let value = Value(
+            v: version, refresh: tokens.refresh, access: tokens.access,
+            expiresAt: tokens.expiresAt?.timeIntervalSince1970, scopes: tokens.scopes, account: tokens.account)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(value) else { throw .unreadable }
+        return data
+    }
+
+    static func decode(_ data: Data) throws(ConnectorTokenStoreError) -> StoredTokens {
+        guard let header = try? JSONDecoder().decode(Versioned.self, from: data) else { throw .unreadable }
+        guard header.v == version else { throw .unsupportedVersion }
+        guard let value = try? JSONDecoder().decode(Value.self, from: data), !value.access.isEmpty else {
+            throw .unreadable
+        }
+        return StoredTokens(
+            access: value.access, refresh: value.refresh,
+            expiresAt: value.expiresAt.map { Date(timeIntervalSince1970: $0) }, scopes: value.scopes,
+            account: value.account)
+    }
+
+    private static func map(_ error: KeychainError) -> ConnectorTokenStoreError {
+        error == .itemNotFound ? .notFound : .unavailable
+    }
+}
