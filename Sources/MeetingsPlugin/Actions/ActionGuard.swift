@@ -213,7 +213,7 @@ struct ActionGuard: Sendable {
         /// The folded words of the quote that takes it back.
         private let evidence: [String]
         /// The quote with the rest of its clause ("Oli | jednak nie wyślę").
-        private let names: ActionNames
+        let names: ActionNames
         /// Everybody of the meeting but the one who speaks, as the words of each name.
         private let others: [[String]]
 
@@ -251,7 +251,7 @@ struct ActionGuard: Sendable {
         /// Whose promise the words themselves take back: some of `known`, of `people` or of the meeting.
         func recipients(among known: [[String]]) -> [[String]] {
             let all = known + people + others
-            return names.recipients(among: all).map { all[$0] }
+            return names.recipients(among: all, listed: people).map { all[$0] }
         }
 
         /// The model's people are others than those the words are for.
@@ -424,15 +424,22 @@ struct ActionGuard: Sendable {
         }
     }
 
-    /// The sentence at this place is for other people and for none of these ("Wyślę ofertę | Oli").
+    /// The promise at this place is for other people and for none of these ("Wyślę ofertę | Oli").
     private func isForSomebodyElse(
         _ place: Place, count: Int, than people: [[String]], known: [[String]], kind: ActionKind
     ) -> Bool {
         guard !people.isEmpty else { return false }
         let words = place.position..<place.position + count
-        let names = material.names(
-            line: place.line, words: material.sentence(around: words, line: place.line, reach: 40))
-        let found = names.recipients(among: known)
+        var read = material.clause(around: words, line: place.line, reach: 40)
+        let end = read.upperBound
+        // The clause after it may be nothing but a name ("…, ale Oli").
+        if end < material.lines[place.line].folded.tokens.count, !material.isSentenceEnd(line: place.line, before: end)
+        {
+            read = read.lowerBound..<material.clause(around: end..<end + 1, line: place.line, reach: 10).upperBound
+        }
+        let names = material.names(line: place.line, words: read, kind: kind)
+        let quote = words.lowerBound - read.lowerBound..<words.upperBound - read.lowerBound
+        let found = names.recipients(among: known, ofPromise: quote)
         if !found.isEmpty {
             return !found.contains { name in people.contains { ActionNames.areSame($0, known[name]) } }
         }
@@ -612,7 +619,8 @@ struct ActionGuard: Sendable {
             let withdrawal = Withdrawal(
                 kind: kind, title: title, people: names, ownerID: speaker.id, utterance: line.utterance.id,
                 position: place.position, evidence: Array(line.folded.tokens[words]),
-                names: material.names(line: place.line, words: material.clause(around: words, line: place.line)),
+                names: material.names(
+                    line: place.line, words: material.clause(around: words, line: place.line), kind: kind),
                 others: others)
             if !withdrawal.isForOthers { return withdrawal }
             last = last ?? withdrawal
@@ -1511,9 +1519,9 @@ extension ActionGuard {
             word == 0 || gap(line: line, before: word).contains { !$0.isWhitespace && !"'’-".contains($0) }
         }
 
-        /// The words with the rest of their clause on both sides.
-        func clause(around words: Range<Int>, line: Int) -> Range<Int> {
-            extended(words, line: line) { startsClause(line: line, $0) }
+        /// The words with the rest of their clause, at most `reach` words on each side.
+        func clause(around words: Range<Int>, line: Int, reach: Int = .max) -> Range<Int> {
+            extended(words, line: line, reach: reach) { startsClause(line: line, $0) }
         }
 
         /// The words with the rest of their sentence, at most `reach` words on each side. Inside a sentence the next
@@ -1538,14 +1546,14 @@ extension ActionGuard {
         }
 
         /// The names in a stretch of a line.
-        func names(line: Int, words: Range<Int>) -> ActionNames {
+        func names(line: Int, words: Range<Int>, kind: ActionKind) -> ActionNames {
             ActionNames(
                 words: words.map { word in
                     ActionNames.Word(
                         text: lines[line].folded.tokens[word],
                         written: text(line: line, words: word..<word + 1).lowercased(),
                         isCapitalised: lines[line].isCapitalised(word), startsClause: startsClause(line: line, word))
-                }, isEnglish: isEnglish)
+                }, isEnglish: isEnglish, kind: kind)
         }
 
         /// The names of the other speakers and of the guests.

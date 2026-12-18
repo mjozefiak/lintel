@@ -133,7 +133,9 @@ struct ActionsPipeline: Sendable {
         let withdrawals = reported.compactMap {
             checker.withdrawal(kind: $0.kind, title: $0.title, quote: $0.quote, people: $0.to)
         }
-        let checked = checker.check(proposals.map(adapter.proposal), withdrawing: withdrawals)
+        let proposed = proposals.map(adapter.proposal)
+        var checked = checker.check(proposed, withdrawing: withdrawals)
+        Self.markUnreadablePeople(in: &checked.kept, from: proposed, findings: checked.findings)
         let trackers = Set(ActionsPrompt.trackers(material.targets))
         let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
         let merged = ActionMerger.outcome(of: kept, withdrawing: withdrawals)
@@ -157,6 +159,17 @@ struct ActionsPipeline: Sendable {
             return false
         }
         return action.proposal.assignee.map { $0.speakerID != nil && $0.speakerID == action.ownerID } ?? true
+    }
+
+    /// The guard passes on the people it could confirm. That somebody else was given and could not be read stays with
+    /// the list, so that the card asks (`ActionCardContent`). `findings`: one list per proposal, in their order.
+    private static func markUnreadablePeople(
+        in kept: inout [ActionGuard.Guarded], from proposed: [ActionGuard.Proposal], findings: [[ActionGuard.Finding]]
+    ) {
+        let passed = zip(proposed, findings).filter { !$1.contains(where: \.dropsTheAction) }.map(\.0)
+        for (index, proposal) in zip(kept.indices, passed) {
+            kept[index].proposal.unreadable = proposal.unreadable.intersection([.to, .participants])
+        }
     }
 
     // MARK: The meeting for the guard
@@ -209,5 +222,17 @@ struct ActionsPipeline: Sendable {
             if action.position < end { return part.segmentID }
         }
         return parts.last?.segmentID
+    }
+}
+
+extension ActionGuard.Finding {
+    /// The guard keeps no action with it.
+    fileprivate var dropsTheAction: Bool {
+        switch self {
+        case .droppedQuote, .droppedTitleNumber, .droppedPromiser: true
+        case .speakerFixed, .personRemoved, .emailRemoved, .linkRemoved, .dateFixed, .dateRemoved, .timeFixed,
+            .timeRemoved, .durationRemoved, .descriptionNumber, .conditionUnquoted:
+            false
+        }
     }
 }

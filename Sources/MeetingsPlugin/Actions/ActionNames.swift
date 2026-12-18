@@ -2,8 +2,9 @@ import Foundation
 import LintelKit
 
 /// Whom a few words of one line are for: "Oli jednak nie wyślę", "to Ola", "send Ola the report". Somebody who is only
-/// called ("Ola, wyślę ofertę"), who asked for it or who does it instead ("jednak wyśle Ola") is not who it is for. In
-/// Polish the case says it, in English the word before the name. Pure.
+/// called ("Ola, wyślę ofertę"), who asked for it, who does it instead ("jednak wyśle Ola") or whom somebody talked to
+/// ("po rozmowie z Olą", "after talking to Ola") is not who it is for. In Polish the case says it, in English the word
+/// before the name. Pure.
 struct ActionNames: Sendable, Equatable {
     struct Word: Sendable, Equatable {
         /// Folded, and the same word in lower case as it was said: "Olą" folds to "ola".
@@ -16,9 +17,12 @@ struct ActionNames: Sendable, Equatable {
 
     private let words: [Word]
     private let isEnglish: Bool
+    /// A mail or a message: "z Olą" and "with Ola" is company, not the recipient. An event is with its guests.
+    private let isSent: Bool
 
-    init(words: [Word], isEnglish: Bool) {
+    init(words: [Word], isEnglish: Bool, kind: ActionKind? = nil) {
         self.words = words
+        isSent = kind == .mail || kind == .message
         // A short meeting, or one in two languages, does not say it for every line.
         self.isEnglish = isEnglish || words.contains { Self.englishWords.contains($0.text) }
     }
@@ -43,40 +47,116 @@ struct ActionNames: Sendable, Equatable {
 
     /// Those of `people` (the words of each full name) these words are for, as places in the list. Of two with one first
     /// name, the one whose surname was said too.
-    func recipients(among people: [[String]]) -> Set<Int> { find(people, anywhere: false) }
+    ///
+    /// `listed`: whom the model says. Of several people only those it lists count, with the list they are said in
+    /// ("Tomkowi i Oli"); when it lists none of them, all do.
+    func recipients(among people: [[String]], listed: [[String]] = []) -> Set<Int> {
+        let places = recipientPlaces(of: people)
+        let all = Self.people(at: places)
+        let confirmed = all.filter { person in listed.contains { ActionNames.areSame($0, people[person]) } }
+        if confirmed.isEmpty { return all }
+        let said = inOneList(with: Set(confirmed.flatMap { places[$0] }), of: Set(places.joined()))
+        return all.filter { !places[$0].isDisjoint(with: said) }
+    }
+
+    /// Those of `people` a promise made in the words `quote` is for: named in these words or after them in their clause,
+    /// directly before them ("Oli też | wyślę ofertę"), or alone in the clause after them ("…, ale Oli"). Somebody named
+    /// elsewhere in the sentence is only spoken about. These words begin in the clause of the quote.
+    func recipients(among people: [[String]], ofPromise quote: Range<Int>) -> Set<Int> {
+        let places = recipientPlaces(of: people)
+        func isName(_ index: Int) -> Bool { people.contains { isHeard(index, asOneOf: $0) } }
+
+        var end = quote.upperBound
+        while end < words.count, !words[end].startsClause { end += 1 }
+        var next = end
+        while next < words.count, next == end || !words[next].startsClause,
+            isName(next) || Self.betweenNames.contains(words[next].text) || Self.corrections.contains(words[next].text)
+        { next += 1 }
+        if next == words.count || words[next].startsClause { end = next }
+
+        var start = quote.lowerBound
+        while start > 0, isName(start - 1) || Self.particles.contains(words[start - 1].text) { start -= 1 }
+
+        let all = Set(places.joined())
+        let said = inOneList(with: all.filter { $0 >= start && $0 < end }, of: all.filter { $0 < end })
+        return Self.people(at: places.map { $0.intersection(said) })
+    }
+
+    /// Those of `people` whose thing it may be: "oferty Tomka". Whether that is the offer for Tomek, the ending does not
+    /// say.
+    func owners(among people: [[String]]) -> Set<Int> {
+        guard isSent, !isEnglish else { return [] }
+        return Self.people(
+            at: people.map { person in
+                Set(
+                    words.indices.filter { index in
+                        isHeard(index, asOneOf: person) && words[index].written.hasSuffix("a")
+                            && !person.contains(words[index].text) && !Self.otherRoles.contains(lead(of: index).text)
+                    })
+            })
+    }
 
     /// Those of `people` who are named here at all, in whatever role.
-    func mentioned(among people: [[String]]) -> Set<Int> { find(people, anywhere: true) }
+    func mentioned(among people: [[String]]) -> Set<Int> {
+        Self.people(at: people.map { person in Set(words.indices.filter { isHeard($0, asOneOf: person) }) })
+    }
 
     /// Those of `people` the thing itself is for or about: "ofertę dla Oli", "the report for Ola".
     func subjects(among people: [[String]]) -> Set<Int> {
         Set(
             people.indices.filter { person in
                 words.indices.contains { index in
-                    ["dla", "o", "for", "about"].contains(lead(of: index))
-                        && people[person].contains { isHeard(index, as: $0) }
+                    ["dla", "o", "for", "about"].contains(lead(of: index).text)
+                        && isHeard(index, asOneOf: people[person])
                 }
             })
     }
 
-    private func find(_ people: [[String]], anywhere: Bool) -> Set<Int> {
-        guard !people.isEmpty else { return [] }
+    /// Where each of `people` is named as a recipient.
+    private func recipientPlaces(of people: [[String]]) -> [Set<Int>] {
         var places = Array(repeating: Set<Int>(), count: people.count)
         var lastRecipient: Int?
         for index in words.indices {
-            let heard = people.indices.filter { person in people[person].contains { isHeard(index, as: $0) } }
-            guard !heard.isEmpty else { continue }
-            let isFor =
-                anywhere || continuesList(index, after: lastRecipient)
-                || isRecipient(index, names: heard.flatMap { people[$0] })
-            guard isFor else { continue }
+            let heard = people.indices.filter { isHeard(index, asOneOf: people[$0]) }
+            guard !heard.isEmpty,
+                continuesList(index, after: lastRecipient)
+                    || isRecipient(index, names: heard.flatMap { people[$0] })
+            else { continue }
             lastRecipient = index
             for person in heard { places[person].insert(index) }
         }
-        return Set(
-            people.indices.filter { person in
+        return places
+    }
+
+    /// The people who are somewhere, as places in the list, without those of whom less was said than of another there.
+    private static func people(at places: [Set<Int>]) -> Set<Int> {
+        Set(
+            places.indices.filter { person in
                 !places[person].isEmpty && !places.contains { $0.isStrictSuperset(of: places[person]) }
             })
+    }
+
+    /// These of the `places`, and those joined with them by nothing but "i", "and" or a comma.
+    private func inOneList(with some: Set<Int>, of places: Set<Int>) -> Set<Int> {
+        var result = some
+        var last: Int?
+        func join(_ index: Int) {
+            if let last, result.contains(last),
+                words[min(last, index) + 1..<max(last, index)].allSatisfy({ Self.betweenNames.contains($0.text) })
+            {
+                result.insert(index)
+            }
+            last = index
+        }
+        let ordered = places.sorted()
+        ordered.forEach(join)
+        last = nil
+        ordered.reversed().forEach(join)
+        return result
+    }
+
+    private func isHeard(_ index: Int, asOneOf names: [String]) -> Bool {
+        names.contains { isHeard(index, as: $0) }
     }
 
     /// "Ale" begins many sentences and is a form of "Ala"; a short word in small letters is no name.
@@ -97,29 +177,49 @@ struct ActionNames: Sendable, Equatable {
 
     private func isRecipient(_ index: Int, names: [String]) -> Bool {
         let word = words[index]
-        let before = lead(of: index)
+        let (before, place) = lead(of: index)
+        if (place.map { isTalk(before: $0) } ?? false) || isSent && Self.company.contains(before) { return false }
         if isEnglish {
             // "Ola's report" is a report, not Ola.
             let isOwner = index + 1 < words.count && words[index + 1].text == "s" && !words[index + 1].startsClause
             return !isOwner && Self.englishLeads.contains(before)
         }
+        // "Obiecałam Tomkowi, że…": whom it was said to.
+        if index + 1 < words.count, words[index + 1].written == "że" { return false }
         if Self.polishLeads.contains(before) { return true }
         if Self.otherRoles.contains(before) { return false }
         // Who is called or does it: "Ola", "Olu", "Tomku". Nothing but an ending tells "Olą" from "Ola".
         guard !names.contains(word.text) || word.written.hasSuffix("ą") || word.written.hasSuffix("ę") else {
             return false
         }
+        // A thing is sent to somebody in the dative, which has none of these endings: "Tomka", "Olą", "Tomkiem".
+        if isSent, let last = word.written.last, "aąęm".contains(last) { return false }
         return !word.text.hasSuffix("u") && !word.text.hasSuffix("o")
     }
 
-    /// The word before it in the same clause, over "the" and "pan".
-    private func lead(of index: Int) -> String {
+    /// The word before it in the same clause, over "the" and "pan", and its place.
+    private func lead(of index: Int) -> (text: String, place: Int?) {
         var index = index
         while index > 0, !words[index].startsClause {
             index -= 1
-            if !Self.articles.contains(words[index].text) { return words[index].text }
+            // "Że" is not "ze": it begins another clause.
+            if words[index].written == "że" { break }
+            if !Self.articles.contains(words[index].text) { return (words[index].text, index) }
         }
-        return ""
+        return ("", nil)
+    }
+
+    /// The word at `place` belongs to the one before it: "rozmawiałam | z", "talking | to", "thanks | to".
+    private func isTalk(before place: Int) -> Bool {
+        guard place > 0, !words[place].startsClause else { return false }
+        let word = words[place - 1].text
+        return switch words[place].text {
+        case "z", "ze": word == "rozmowie" || word.hasPrefix("rozmawia")
+        // "The talk with Ola" can be the event itself.
+        case "with": word != "talk" && Self.talk.contains(word)
+        case "to": Self.talk.contains(word)
+        default: false
+        }
     }
 
     private static let articles: Set<String> = [
@@ -127,7 +227,19 @@ struct ActionNames: Sendable, Equatable {
     ]
     private static let polishLeads: Set<String> = ["do", "dla", "z", "ze"]
     /// Before a name these make it something else than whom it is for: "od Oli", "u Oli".
-    private static let otherRoles: Set<String> = ["od", "o", "u", "przez", "po", "przed", "bez", "wedlug"]
+    private static let otherRoles: Set<String> = ["od", "o", "u", "przez", "po", "przed", "bez", "wedlug", "dzieki"]
+    private static let company: Set<String> = ["z", "ze", "with"]
+    private static let talk: Set<String> = [
+        "talk", "talked", "talking", "speak", "speaking", "spoke", "spoken", "say", "said", "thanks",
+    ]
+    /// Between two names of one list, and before the first one.
+    private static let betweenNames = polishLeads.union(articles).union([
+        "i", "oraz", "ani", "and", "or", "to", "for", "with",
+    ])
+    /// Before a name that alone corrects whom the words before it are for.
+    private static let corrections: Set<String> = ["ale", "tylko", "but", "only"]
+    /// Between a name and the promise made to it.
+    private static let particles: Set<String> = ["tez", "takze", "rowniez", "jednak"]
     /// Words no Polish sentence has.
     private static let englishWords: Set<String> = [
         "the", "ll", "won", "will", "not", "cannot", "going", "it", "send", "for", "with", "and",

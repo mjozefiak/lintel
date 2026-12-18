@@ -11,8 +11,8 @@ import LintelKit
 /// **Different recipients stay different cards**, also with the same title: "Oferta" for Ola and "Oferta" for Tomek are
 /// two emails. A mention that names no recipient belongs to the one said last before it. A withdrawal takes all of them
 /// back, unless it names people: then it goes only for what they were promised, and nothing when they are on no card.
-/// Its own words say who they are, and the model's list counts only when the words name nobody. Somebody taken off a
-/// card leaves it without the texts that name them.
+/// Its own words say who they are. The model's list chooses among several names, and counts alone when the words name
+/// nobody who is on a card. Somebody taken off a card leaves it without the texts that name them.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
@@ -101,7 +101,7 @@ struct ActionMerger: Sendable {
         case everybody
         /// The words name these; `others` are the named ones who are on no card.
         case named(Set<[String]>, others: [[String]])
-        /// The words name nobody, and the model says these.
+        /// The words name nobody who is on a card, and the model says these.
         case listed(Set<[String]>)
 
         init(_ withdrawal: ActionGuard.Withdrawal, known: [[String]]) {
@@ -109,14 +109,16 @@ struct ActionMerger: Sendable {
                 Set(known.filter { person in names.contains { ActionNames.areSame($0, person) } })
             }
             let named = withdrawal.recipients(among: known)
-            if !named.isEmpty {
-                let onCards = meant(by: named)
+            let onCards = meant(by: named)
+            let listed = meant(by: withdrawal.people)
+            if !named.isEmpty, !onCards.isEmpty || listed.isEmpty {
                 let others = named.filter { name in !onCards.contains { ActionNames.areSame($0, name) } }
                 self = .named(onCards, others: others)
             } else if !withdrawal.people.isEmpty {
-                self = .listed(meant(by: withdrawal.people))
+                self = .listed(listed)
             } else {
-                self = .everybody
+                let owners = Set(withdrawal.names.owners(among: known).map { known[$0] })
+                self = owners.isEmpty ? .everybody : .named(owners, others: [])
             }
         }
     }
@@ -269,6 +271,7 @@ struct ActionMerger: Sendable {
             var mention = mention
             mention.action.proposal.to = whole.action.proposal.to
             mention.action.proposal.toEmails = whole.action.proposal.toEmails
+            mention.action.proposal.unreadable = whole.action.proposal.unreadable
             mention.to = whole.to
             return mention
         }
@@ -321,8 +324,12 @@ struct ActionMerger: Sendable {
         take(.to, ifMissing: later.proposal.to.isEmpty) {
             $0.to = old.to
             $0.toEmails = old.toEmails
+            if old.unreadable.contains(.to) { $0.unreadable.insert(.to) }
         }
-        take(.participants, ifMissing: later.proposal.participants.isEmpty) { $0.participants = old.participants }
+        take(.participants, ifMissing: later.proposal.participants.isEmpty) {
+            $0.participants = old.participants
+            if old.unreadable.contains(.participants) { $0.unreadable.insert(.participants) }
+        }
         take(.links, ifMissing: later.proposal.links.isEmpty) { $0.links = old.links }
         take(.condition, ifMissing: later.proposal.condition == nil) { $0.condition = old.condition }
         // A promise that depended on something still does, whether its words could be kept or not.
