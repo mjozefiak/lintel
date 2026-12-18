@@ -1628,13 +1628,13 @@ extension ActionsReviewTests {
         ("Oli i Kubie jutro wyślę ofertę.", ["Tomek asks"]),
         // The words of the promise themselves say it.
         ("Dobra, Oli jutro wyślę ofertę.", []), ("Dobra, wyślę ofertę, ale Oli.", []),
-        // Tomek is named, or nobody is as the one who gets something, or only in another sentence.
+        // Tomek is named, or nobody is, or only in another sentence.
         ("Dobra, wyślę ofertę, tym razem Tomkowi.", ["Tomek ready"]), ("Co do Tomka, wyślę ofertę.", ["Tomek ready"]),
         ("As for Tomek, I'll send the report.", ["Tomek ready"]), ("Dobra, wyślę ofertę.", ["Tomek ready"]),
-        ("Co do Oli, Tomkowi wyślę ofertę.", ["Tomek ready"]), ("Ola prosiła, więc wyślę ofertę.", ["Tomek ready"]),
-        ("Po rozmowie z Olą, wyślę ofertę.", ["Tomek ready"]), ("Powiem Oli. Wyślę ofertę.", ["Tomek ready"]),
+        ("Co do Oli, Tomkowi wyślę ofertę.", ["Tomek ready"]), ("Powiem Oli. Wyślę ofertę.", ["Tomek ready"]),
         // The price of asking.
-        ("To ważne dla Oli, więc wyślę ofertę.", ["Tomek asks"]),
+        ("To ważne dla Oli, więc wyślę ofertę.", ["Tomek asks"]), ("Ola prosiła, więc wyślę ofertę.", ["Tomek asks"]),
+        ("Po rozmowie z Olą, wyślę ofertę.", ["Tomek asks"]),
     ])
     func aPromiseAgainBesideAnotherNameAsks(_ last: String, _ expected: [String]) throws {
         #expect(try again(last) == expected)
@@ -1800,10 +1800,10 @@ extension ActionsReviewTests {
 
 // MARK: - The sixth review
 
-/// Two more sentences that leave open for whom it is: somebody only a pronoun stands for, and a withdrawal no rule of
-/// the words reads, although it names somebody of the card.
+/// Two more sentences that leave open for whom it is: somebody else is mentioned, and a withdrawal no rule of the words
+/// reads, although it names somebody of the card.
 extension ActionsReviewTests {
-    // MARK: 1. A pronoun
+    // MARK: 1. Somebody else is mentioned
 
     /// The mail for `person` was taken back, and `last` promises it again in the same words.
     private func againFor(_ person: String, _ dative: String, _ last: String) throws -> [String] {
@@ -1817,40 +1817,92 @@ extension ActionsReviewTests {
         return try cards(lines + [last], [mail(quote, title, ["to": [person]])], [back], "to")
     }
 
-    /// One sentence for every pronoun.
+    /// What points to Ola has no end of forms, so none is read: that she is mentioned, and Tomek is not, is enough.
     @Test(arguments: [
-        "Rozmawiałam z Olą, jej wyślę ofertę.", "Rozmawiałam z Olą, wyślę ofertę do niej.",
-        "Rozmawiałam z Olą i przed nią wyślę ofertę.", "I talked to Ola and I'll send the report to her.",
-        "I talked to Ola, I'll send the report to them.",
-        // The names still count beside a pronoun: it is for Ola, and Tomek is only mentioned.
+        "Rozmawiałam z Olą, jej wyślę ofertę.", "Rozmawiałam z Olą, która czeka, wyślę ofertę.",
+        "Rozmawiałam z Olą i właśnie tej osobie wyślę ofertę.", "Rozmawiałam z Olą, wyślę ofertę na jej adres.",
+        "I talked to Ola, she needs it, so I'll send the report.",
+        "I talked to Ola, I'll send the report to their office.",
+        // Before and after the words, and by another role than whom it is for.
+        "Od Oli mam dane, wyślę ofertę.", "Wyślę ofertę po rozmowie z Olą.", "Ola is back, I'll send the report.",
+        // It may still be for Tomek: the price of asking.
+        "Rozmawiałam z Olą, wyślę ofertę.", "I talked to Ola on Monday, I'll send the report.",
+        // Tomek is only mentioned, and it is for Ola.
         "Rozmawiałam z Tomkiem i z nim ustalone, wyślę ofertę, tym razem Oli.",
+        "With Ola, as I told Tomek, I'll send the report.",
     ])
-    func aPronounForSomebodyTalkedToAsks(_ last: String) throws {
+    func somebodyElseMentionedAsks(_ last: String) throws {
         #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek asks"])
     }
 
     @Test(arguments: [
-        "Rozmawiałam z Tomkiem, jemu wyślę ofertę.", "Rozmawiałam z Tomkiem, dzięki niemu wyślę ofertę.",
-        "Rozmawiałam z Tomkiem, do niego wyślę ofertę.",
-        "Rozmawiałam z Tomkiem i to mu wyślę ofertę.", "Rozmawiałam z Tomkiem i przed nim wyślę ofertę.",
-        "Rozmawiałam z Tomkiem i wyślę ofertę do nich.", "Rozmawiałam z Tomkiem, im wyślę ofertę.",
-        "Rozmawiałam z Tomkiem i przed nimi wyślę ofertę.", "I talked to Tomek and I'll send the report to him.",
+        // It is Tomek, also beside Ola, or nobody is there.
+        "Rozmawiałam z Tomkiem, jemu wyślę ofertę.", "Rozmawiałam z Olą i z Tomkiem, jemu wyślę ofertę.",
+        "I talked to Tomek, he needs it, so I'll send the report.", "Dobra, do niego mailem wyślę ofertę.",
+        "Okay, I'll send the report to him.", "Dobra, on czeka, wyślę ofertę.",
+        // In another sentence.
+        "Rozmawiałam z Olą. Jej powiem jutro. Wyślę ofertę.", "I talked to Ola. She is fine. I'll send the report.",
     ])
-    func aPronounForAManTalkedToAsks(_ last: String) throws {
-        #expect(try againFor("Ola", last.contains("report") ? "Ola" : "Oli", last) == ["Ola asks"])
+    func nobodyElseMentionedIsNoQuestion(_ last: String) throws {
+        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek ready"])
     }
 
-    @Test(arguments: [
-        // No pronoun.
-        "Rozmawiałam z Olą, wyślę ofertę.", "I talked to Ola, I'll send the report.",
-        // It is Tomek, or nobody else is there.
-        "Rozmawiałam z Tomkiem, jemu wyślę ofertę.", "Rozmawiałam z Olą i z Tomkiem, jemu wyślę ofertę.",
-        "Dobra, do niego mailem wyślę ofertę.", "Jemu wyślę ofertę.", "Okay, I'll send the report to him.",
-        // In another sentence.
-        "Rozmawiałam z Olą. Jej powiem jutro. Wyślę ofertę.",
-    ])
-    func aPronounForNobodyElseIsNoQuestion(_ last: String) throws {
-        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek ready"])
+    /// Only a promise that was taken back and made again is asked about.
+    @Test func somebodyElseMentionedBesideAFirstPromiseIsNoQuestion() throws {
+        let offer = mail("wyślę ofertę", "Oferta", ["to": ["Tomek"]])
+        let lines = ["Tomek czeka na ofertę.", "Rozmawiałam z Olą, wyślę ofertę."]
+        #expect(try cards(lines, [offer], [], "to") == ["Tomek ready"])
+    }
+
+    /// The card can say why it asks. The stored record has no place for it, so it stands beside the actions.
+    @Test func theQuestionSaysThatSomebodyElseIsMentioned() throws {
+        let offer = mail("wyślę ofertę", "Oferta", ["to": ["Tomek"]])
+        let demo = event(
+            "umówię demo w piątek o 10 na godzinę", "Demo",
+            ["participants": ["Tomek"], "duration_min": 60].merging(Self.fridayAtTen) { $1 })
+        let note = mail("Wyślę notatkę Oli", "Notatka", ["to": ["Ola"]])
+        func questions(
+            _ lines: [String], _ actions: [[String: Any]], _ back: [[String: Any]]
+        ) throws -> [String: ActionGuard.Question] {
+            let outcome = try detect(lines.map { (marta, $0) }, actions, back)
+            return Dictionary(uniqueKeysWithValues: outcome.questions.map { (outcome.actions[$0].content.title, $1) })
+        }
+        let lines = ["Wyślę notatkę Oli.", "Wyślę ofertę Tomkowi.", "Nie wyślę oferty Tomkowi."]
+        let back = withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi", to: ["Tomek"])
+        #expect(
+            try questions(lines + ["Rozmawiałam z Olą, wyślę ofertę."], [note, offer], [back])
+                == ["Oferta": .anotherPersonMentioned])
+        #expect(try questions(lines + ["Dobra, wyślę ofertę."], [note, offer], [back]) == [:])
+        // A later mention for nobody takes the people over, and what is asked about them.
+        #expect(
+            try questions(
+                lines + ["Rozmawiałam z Olą, wyślę ofertę.", "Ofertę wyślę jutro."],
+                [offer, mail("Ofertę wyślę jutro", "Oferta", ["to": [String]()])], [back])
+                == ["Oferta": .anotherPersonMentioned])
+        #expect(
+            try questions(
+                [
+                    "Tomek, umówię demo w piątek o 10 na godzinę.", "Nie umówię demo z Tomkiem.",
+                    "Rozmawiałam z Olą, umówię demo w piątek o 10 na godzinę.",
+                ], [demo], [withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: ["Tomek"])])
+                == ["Demo": .anotherPersonMentioned])
+        #expect(
+            try questions(
+                [
+                    "Tomek, umówię demo w piątek o 10 na godzinę.", "Nie umówię demo z Tomkiem.",
+                    "Rozmawiałam z Olą, umówię demo w piątek o 10 na godzinę.", "Demo zapiszę w kalendarzu.",
+                ], [demo, event("Demo zapiszę w kalendarzu", "Demo")],
+                [withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: ["Tomek"])])
+                == ["Demo": .anotherPersonMentioned])
+        // The same words for Tomek and for both of them are for both, and Ola is no other person then.
+        #expect(
+            try questions(
+                ["Wyślę ofertę Tomkowi i Oli.", "Nie wyślę oferty Tomkowi i Oli.", "Rozmawiałam z Olą, wyślę ofertę."],
+                [mail("wyślę ofertę", "Oferta", ["to": ["Tomek", "Ola"]]), offer],
+                [withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi i Oli", to: ["Tomek", "Ola"])]) == [:])
+        // It asks for another reason: nobody can read one of the names.
+        let unread = mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek", 7] as [Any]])
+        #expect(try questions(["Wyślę ofertę Tomkowi."], [unread], []) == [:])
     }
 
     // MARK: 2. A withdrawal no rule reads
@@ -1950,46 +2002,7 @@ extension ActionsReviewTests {
         #expect(left == ["Tomek asks"])
     }
 
-    // MARK: 2. Who, she and której
-
-    /// One sentence for every form.
-    @Test(arguments: [
-        "Rozmawiałam z Olą, ona czeka, wyślę ofertę.", "Rozmawiałam z Olą i Kubą, oni czekają, wyślę ofertę.",
-        "Rozmawiałam z Olą i Basią, one czekają, wyślę ofertę.", "Rozmawiałam z Olą, która czeka, wyślę ofertę.",
-        "Rozmawiałam z Olą, której wyślę ofertę.", "Rozmawiałam z Olą i Kubą, którzy czekają, wyślę ofertę.",
-        "Rozmawiałam z Olą i Kubą, dla których wyślę ofertę.", "Rozmawiałam z Olą i Kubą, z którymi wyślę ofertę.",
-        "I talked to Ola, she needs it, so I'll send the report.",
-        "I talked to Ola, they need it, so I'll send the report.",
-        "I spoke with Ola, who wants it, so I'll send the report.",
-        "I spoke with Ola, for whom I'll send the report.",
-    ])
-    func aWordForSomebodyTalkedToAsks(_ last: String) throws {
-        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek asks"])
-    }
-
-    @Test(arguments: [
-        "Rozmawiałam z Tomkiem, on czeka, wyślę ofertę.", "Rozmawiałam z Tomkiem, który czeka, wyślę ofertę.",
-        "Rozmawiałam z Tomkiem, dla którego wyślę ofertę.", "Rozmawiałam z Tomkiem, któremu wyślę ofertę.",
-        "Rozmawiałam z Tomkiem, z którym wyślę ofertę.", "I talked to Tomek, he needs it, so I'll send the report.",
-    ])
-    func aWordForAManTalkedToAsks(_ last: String) throws {
-        #expect(try againFor("Ola", last.contains("report") ? "Ola" : "Oli", last) == ["Ola asks"])
-    }
-
-    @Test(arguments: [
-        // "On" and "one" are other words in English.
-        "I talked to Ola on Monday, I'll send the report.", "I talked to Ola, one more thing, I'll send the report.",
-        // It is Tomek, or nobody else is there.
-        "Rozmawiałam z Tomkiem, on czeka, wyślę ofertę.", "Dobra, on czeka, wyślę ofertę.",
-        "I talked to Tomek, he needs it, so I'll send the report.",
-        // In another sentence.
-        "I talked to Ola. She is fine. I'll send the report.",
-    ])
-    func aWordForNobodyElseIsNoQuestion(_ last: String) throws {
-        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek ready"])
-    }
-
-    // MARK: 3. The question of a withdrawal no rule reads
+    // MARK: 2. The question of a withdrawal no rule reads
 
     /// The quote is short, and only the rest of its clause names Tomek.
     @Test func aShortQuoteLeavesTheSameQuestion() throws {

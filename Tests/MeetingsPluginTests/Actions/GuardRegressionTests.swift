@@ -14,6 +14,10 @@ import Testing
 ///
 /// `known` are the cases read wrongly today (#416), and every one of them has to be. The list only gets shorter: a new
 /// mistake is fixed, not added, and a case that is read right is taken off.
+///
+/// `accepted`: the words alone would leave the card `ready`, and it was decided that it asks, because no rule tells them
+/// from words for somebody else ("Rozmawiałam z Olą, wyślę ofertę"). `expect` is then the question, which still counts
+/// as a cost.
 struct GuardRegressionTests {
     struct Corpus {
         var known: Set<String> = []
@@ -28,6 +32,7 @@ struct GuardRegressionTests {
         var guests: [String]
         var answer: ActionsPipeline.Answer
         var expected: [Card]?
+        var isAcceptedCost: Bool
 
         var testDescription: String { "\(id) \(group): \(lines.last ?? "")" }
     }
@@ -44,9 +49,10 @@ struct GuardRegressionTests {
     }
 
     /// Cases, known mistakes and the cost on the day the set was frozen. The 47 cases of the last review (`e001` to
-    /// `e047`) came later, with 4 of the known mistakes, 40 of the questions and 2 of the lost cards; they changed no
-    /// result of the 454 before them.
-    private static let frozen = (cases: 501, known: 38, asks: 146, lost: 28)
+    /// `e047`) came later, with 4 of the known mistakes, 40 of the questions and 2 of the lost cards. Then the card began
+    /// to ask beside anybody else who is mentioned: 5 known mistakes became questions, 16 right cards ask (`accepted`),
+    /// and the 6 sentences that led to it (`e048` to `e053`) ask too.
+    private static let frozen = (cases: 507, known: 33, asks: 173, lost: 28)
 
     static let corpus: Corpus = (try? load()) ?? Corpus()
 
@@ -61,7 +67,10 @@ struct GuardRegressionTests {
     }
 
     @Test func theKnownMistakesAndTheCostDoNotGrow() throws {
-        let grades = try Self.corpus.cases.map { Self.grade(try Self.cards(of: $0), $0.expected) }
+        let grades = try Self.corpus.cases.map { item -> Grade in
+            let grade = Self.grade(try Self.cards(of: item), item.expected)
+            return grade == .right && item.isAcceptedCost ? .asks : grade
+        }
         func count(_ grade: Grade) -> Int { grades.count { $0 == grade } }
         #expect(count(.wrong) <= Self.frozen.known)
         #expect(count(.asks) <= Self.frozen.asks)
@@ -180,6 +189,6 @@ struct GuardRegressionTests {
             guests: object["guests"] as? [String] ?? [],
             answer: PipelineFixtures.answer(
                 actions, withdrawals: try #require(object["withdrawals"] as? [[String: Any]])),
-            expected: expected)
+            expected: expected, isAcceptedCost: object["accepted"] != nil)
     }
 }

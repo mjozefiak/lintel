@@ -128,6 +128,8 @@ struct ActionGuard: Sendable {
         /// recipient): empty here, and refused unless the transcript itself gives a value. Also the people the card is
         /// for, when the words leave it open whether it still is: then they stay, and the card asks.
         var unreadable: Set<Field> = []
+        /// Why the card asks for whom it is, when the guard can say it; `unreadable` then has that field.
+        var question: Question?
 
         init(
             kind: ActionKind, quote: String, speaker: String, title: String, description: String = "",
@@ -172,6 +174,12 @@ struct ActionGuard: Sendable {
         case duration
         case condition
         case links
+    }
+
+    /// What the user has to answer, for the card to say it in words.
+    enum Question: Sendable, Hashable {
+        /// The action was taken back and promised again in a sentence about somebody who is not on the card.
+        case anotherPersonMentioned
     }
 
     /// A proposal that passed: its fields, the line's speaker and role, and that line.
@@ -402,7 +410,10 @@ struct ActionGuard: Sendable {
             let again = promisedAgain(guarded, quote: quote, after: withdrawals, others: others)
         else { return result }
         var second = checkAction(proposal, quote: again.quote)
-        if again.isUnsure { second.guarded?.proposal.unreadable.insert(Self.peopleField(of: proposal.kind)) }
+        if again.isUnsure {
+            second.guarded?.proposal.unreadable.insert(Self.peopleField(of: proposal.kind))
+            second.guarded?.proposal.question = .anotherPersonMentioned
+        }
         return second
     }
 
@@ -450,8 +461,9 @@ struct ActionGuard: Sendable {
             }
     }
 
-    /// The whole sentence of this place names others and none of these, also as company: "With Ola, | I'll send it", or
-    /// as somebody a pronoun may stand for: "Rozmawiałam z Olą, jej | wyślę ofertę".
+    /// The whole sentence of this place is for others and for none of these, also as company ("With Ola, | I'll send
+    /// it"), or it mentions others and none of these in whatever role: "Rozmawiałam z Olą, jej | wyślę ofertę". No list
+    /// of words tells that from "Rozmawiałam z Olą, | wyślę ofertę", which may still be for these.
     private func isSentenceForOthers(
         _ place: Place, count: Int, than people: [[String]], known: [[String]], kind: ActionKind
     ) -> Bool {
@@ -459,9 +471,9 @@ struct ActionGuard: Sendable {
         let words = material.sentence(around: place.position..<place.position + count, line: place.line, reach: 40)
         return [kind, .event].contains { kind in
             let names = material.names(line: place.line, words: words, kind: kind)
-            let found = names.recipients(among: known)
-            let mentioned = names.hasPronoun ? names.mentioned(among: known) : []
-            return [found, mentioned].contains { Self.areOthers($0.map { known[$0] }, than: people) }
+            return [names.recipients(among: known), names.mentioned(among: known)].contains {
+                Self.areOthers($0.map { known[$0] }, than: people)
+            }
         }
     }
 

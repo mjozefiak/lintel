@@ -289,6 +289,7 @@ struct ActionMerger: Sendable {
             mention.action.proposal.to = whole.action.proposal.to
             mention.action.proposal.toEmails = whole.action.proposal.toEmails
             mention.action.proposal.unreadable = whole.action.proposal.unreadable
+            mention.action.proposal.question = whole.action.proposal.question
             mention.to = whole.to
             return mention
         }
@@ -341,11 +342,17 @@ struct ActionMerger: Sendable {
         take(.to, ifMissing: later.proposal.to.isEmpty) {
             $0.to = old.to
             $0.toEmails = old.toEmails
-            if old.unreadable.contains(.to) { $0.unreadable.insert(.to) }
+            if old.unreadable.contains(.to) {
+                $0.unreadable.insert(.to)
+                $0.question = $0.question ?? old.question
+            }
         }
         take(.participants, ifMissing: later.proposal.participants.isEmpty) {
             $0.participants = old.participants
-            if old.unreadable.contains(.participants) { $0.unreadable.insert(.participants) }
+            if old.unreadable.contains(.participants) {
+                $0.unreadable.insert(.participants)
+                $0.question = $0.question ?? old.question
+            }
         }
         take(.links, ifMissing: later.proposal.links.isEmpty) { $0.links = old.links }
         take(.condition, ifMissing: later.proposal.condition == nil) { $0.condition = old.condition }

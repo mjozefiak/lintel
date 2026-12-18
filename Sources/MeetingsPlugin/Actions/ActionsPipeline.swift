@@ -33,6 +33,9 @@ struct ActionsPipeline: Sendable {
 
     struct Outcome: Equatable, Sendable {
         var actions: [DetectedAction]
+        /// What a card that is `needsYou` asks, by its place in `actions`, when the guard can say it. Only in memory:
+        /// the stored record has no place for it.
+        var questions: [Int: ActionGuard.Question] = [:]
         /// An answer was cut by the token limit, so actions (or the words that took one back) may be missing.
         var isPartial = false
         var counts = Counts()
@@ -140,7 +143,11 @@ struct ActionsPipeline: Sendable {
         let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
         let merged = ActionMerger.outcome(of: kept, withdrawing: withdrawals)
 
-        outcome.actions = merged.actions.compactMap(record)
+        for action in merged.actions {
+            guard let record = record(action) else { continue }
+            outcome.questions[outcome.actions.count] = action.proposal.question
+            outcome.actions.append(record)
+        }
         outcome.counts.report = checked.report
         outcome.counts.othersDropped = checked.kept.count - kept.count
         outcome.counts.refusedWithdrawals = outcome.counts.withdrawals - withdrawals.count
