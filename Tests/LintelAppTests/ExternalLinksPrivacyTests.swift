@@ -9,18 +9,47 @@ import Testing
 /// website, GitHub, Claude's setup documentation; plus the addresses of the user's own Mac, see `expected`). The links of the notes-provider banners are in
 /// `ProviderLinksPrivacyTests`. A new web address in `Sources` fails the scan, `http://` ones too: add it to the page
 /// row first.
-@Suite struct ExternalLinksPrivacyTests {
+@Suite(.ownThread) struct ExternalLinksPrivacyTests {
     private static var root: URL {
         URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    /// Every Swift file of `Sources` (path from the root of the repository, text), read once for the run on the thread
+    /// of this suite: a scan on the cooperative pool keeps one of its few threads for as long as it takes.
+    private static let sources: Result<[String: String], any Error> = Result {
+        let directory = root.appending(path: "Sources")
+        guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        var texts: [String: String] = [:]
+        for case let file as URL in files where file.pathExtension == "swift" {
+            texts[String(file.path.dropFirst(root.path.count + 1))] = try String(contentsOf: file, encoding: .utf8)
+        }
+        return texts
+    }
+
+    /// The web addresses in the code (not in comments), per file, found once and shared by the tests.
+    private static let addresses: Result<[String: [String]], any Error> = Result {
+        var found: [String: [String]] = [:]
+        for (relative, text) in try sources.get() {
+            for line in text.split(separator: "\n") {
+                // Comments may name an address; only code can open one. Every address holds "http".
+                guard line.contains("http"), !line.drop(while: \.isWhitespace).hasPrefix("//") else { continue }
+                for match in line.matches(
+                    of: /https?:\/\/[A-Za-z0-9][A-Za-z0-9.\-]*(?::[0-9]+)?(?:\/[A-Za-z0-9._\-\/]*)?/)
+                {
+                    found[relative, default: []].append(String(line[match.range]))
+                }
+            }
+        }
+        return found
     }
 
     @Test func theAboutWindowLinksToTheWebsiteAndTheRepositoryOnly() throws {
         #expect(AboutInfo.websiteURL?.absoluteString == "https://lintelapp.com")
         #expect(AboutInfo.sourceURL?.absoluteString == "https://github.com/mjozefiak/lintel")
         // The view builds each `Link` from one of these two constants and has no other link.
-        let source = try String(
-            contentsOf: Self.root.appending(path: "Sources/LintelApp/About/AboutWindowController.swift"),
-            encoding: .utf8)
+        let source = try #require(try Self.sources.get()["Sources/LintelApp/About/AboutWindowController.swift"])
         #expect(source.components(separatedBy: "Link(destination:").count - 1 == 2)
         let bound = source.matches(of: /if let url = (AboutInfo\.\w+) \{\s*Link\(destination: url\)/).map {
             String($0.1)
@@ -29,21 +58,7 @@ import Testing
     }
 
     @Test func theCodeContainsNoWebAddressBesidesTheOnesThePageNames() throws {
-        let sources = Self.root.appending(path: "Sources")
-        let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
-        var found: [String: [String]] = [:]
-        for case let file as URL in files where file.pathExtension == "swift" {
-            let relative = String(file.path.dropFirst(Self.root.path.count + 1))
-            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
-                // Comments may name an address; only code can open one.
-                guard !line.drop(while: \.isWhitespace).hasPrefix("//") else { continue }
-                for match in line.matches(
-                    of: /https?:\/\/[A-Za-z0-9][A-Za-z0-9.\-]*(?::[0-9]+)?(?:\/[A-Za-z0-9._\-\/]*)?/)
-                {
-                    found[relative, default: []].append(String(line[match.range]))
-                }
-            }
-        }
+        let found = try Self.addresses.get()
         let expected: [String: [String]] = [
             // The links the page row names.
             "Sources/LintelApp/About/AboutWindowController.swift": [
