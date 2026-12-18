@@ -248,7 +248,7 @@ final class ActionsService {
                 authorization: ActionsAuthorization(
                     writer: job.writer, isOn: isOn,
                     currentSelection: { settings.notesProviderSelection },
-                    isMeetingLive: { ((try? store.liveMeetings(among: [id])) ?? []).contains(id) }))
+                    isMeetingLive: { await ActionsIO.isLive(id, in: store) }))
         }
         // Whether the result is still wanted is asked at the write, not here: it may wait for the database.
         let end = await ActionsIO.conclude(
@@ -279,7 +279,8 @@ final class ActionsService {
     }
 }
 
-/// The blocking parts of a job, off the main actor.
+/// The blocking parts of a job, off the main actor and off the cooperative pool: every call of the store waits on a
+/// thread of Dispatch (`database`).
 private enum ActionsIO {
     struct End: Sendable {
         enum Outcome: Sendable {
@@ -294,8 +295,18 @@ private enum ActionsIO {
         var status: ActionDetectionStatus
     }
 
+    /// Runs a call of the store on a thread of Dispatch. The store blocks while another transaction runs (a `VACUUM`,
+    /// a test that holds the database); a thread of the cooperative pool that waits for it is missing to every other
+    /// task of the process, and the pool has only as many as the Mac has cores. Dispatch adds a thread for one that
+    /// blocks.
+    static func database<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async { continuation.resume(returning: body()) }
+        }
+    }
+
     @concurrent static func statuses(in store: MeetingsStore) async -> [String: ActionDetectionStatus] {
-        let stored = (try? store.detectionSummaries()) ?? []
+        let stored = await database { (try? store.detectionSummaries()) ?? [] }
         return Dictionary(stored.map { ($0.uuid, status($0.status, count: $0.count)) }) { first, _ in first }
     }
 
@@ -312,14 +323,21 @@ private enum ActionsIO {
 
     /// `nil` when the library cannot say.
     @concurrent static func live(_ ids: Set<Int64>, in store: MeetingsStore) async -> Set<Int64>? {
-        try? store.liveMeetings(among: ids)
+        await database { try? store.liveMeetings(among: ids) }
+    }
+
+    /// `false` also when the library cannot say.
+    @concurrent static func isLive(_ id: Int64, in store: MeetingsStore) async -> Bool {
+        await live([id], in: store)?.contains(id) ?? false
     }
 
     @concurrent static func canStart(
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
     ) async -> Bool {
-        guard let candidate = try? store.detectionCandidate(id) else { return false }
-        return fits(candidate, expected: expected, writer: writer)
+        await database {
+            guard let candidate = try? store.detectionCandidate(id) else { return false }
+            return fits(candidate, expected: expected, writer: writer)
+        }
     }
 
     private static func fits(_ candidate: DetectionCandidate, expected: ActionsStatus, writer: ActionsWriter) -> Bool {
@@ -332,8 +350,10 @@ private enum ActionsIO {
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
     ) async -> DetectionClaim? {
         guard !Task.isCancelled else { return nil }
-        return try? store.claimDetection(id) { candidate, document in
-            fits(candidate, expected: expected, writer: writer) && !document.segments.isEmpty
+        return await database {
+            try? store.claimDetection(id) { candidate, document in
+                fits(candidate, expected: expected, writer: writer) && !document.segments.isEmpty
+            }
         }
     }
 
@@ -356,8 +376,10 @@ private enum ActionsIO {
         // Not `Task.isCancelled`: the question is asked on the thread of the database.
         let revoked = Mutex(false)
         return await withTaskCancellationHandler {
-            settle(result, of: claim, writer: writer, at: date, in: store) {
-                !revoked.withLock { $0 } && isWanted()
+            await database {
+                settle(result, of: claim, writer: writer, at: date, in: store) {
+                    !revoked.withLock { $0 } && isWanted()
+                }
             }
         } onCancel: {
             revoked.withLock { $0 = true }

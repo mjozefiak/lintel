@@ -11,15 +11,19 @@ struct ActionsAuthorization: Sendable {
     /// The release gate and `plugins.meetings.actionsEnabled`.
     let isOn: @Sendable () -> Bool
     let currentSelection: @Sendable () -> NotesProviderSelection?
-    /// The meeting exists and is not in Recently deleted; `false` also when the library cannot say.
-    let isMeetingLive: @Sendable () -> Bool
+    /// The meeting exists and is not in Recently deleted; `false` also when the library cannot say. It may wait for
+    /// the database.
+    let isMeetingLive: @Sendable () async -> Bool
 
-    func decision() -> ProviderDecision {
+    /// The meeting is asked first, because the database may be busy: the consent is read after that wait, so it is
+    /// the user's answer at the moment the decision returns.
+    func decision() async -> ProviderDecision {
+        let isLive = await isMeetingLive()
         guard isOn() else { return .denied(.featureOff) }
         guard let chosen = currentSelection() else { return .denied(.noConsent) }
         guard chosen.provider == writer.selection.provider else { return .denied(.otherProvider) }
         guard chosen.model == writer.selection.model else { return .denied(.otherModel) }
-        return isMeetingLive() ? .allowed : .denied(.withdrawn)
+        return isLive ? .allowed : .denied(.withdrawn)
     }
 }
 
@@ -33,7 +37,7 @@ struct ActionsProviderCall: Sendable {
     func run(_ messages: [ChatMessage]) async throws(ActionsDetectionFailure) -> GenerationResult {
         let authorization = authorization
         do {
-            return try await runner.run(request(messages), authorization: { authorization.decision() })
+            return try await runner.run(request(messages), authorization: { await authorization.decision() })
         } catch {
             throw Self.failure(of: error)
         }
