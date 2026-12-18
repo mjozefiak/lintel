@@ -1,0 +1,16 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Lintel//Lintel//EN
+METHOD:PUBLISH
+BEGIN:VEVENT
+UID:7f2d1729c4e27f7864634589cb6e5f6d
+DTSTAMP:20261124T093000Z
+DTSTART:20270112T090000Z
+DTEND:20270112T100000Z
+SUMMARY:Start projektu: Nordlys Energy\; plan\, poziomy usług\, kto co rob
+ i w styczniu
+DESCRIPTION:Zażółć gęślą jaźń\, proszę\; ścieżka C:\\Umowy\\Nor
+ dlys.\nDrugi wiersz: źródła\, żądania i ćwiczenia są długie\, wię
+ c ten opis musi się złamać.\n\nOstatni wiersz 📅 po pustym.
+END:VEVENT
+END:VCALENDAR

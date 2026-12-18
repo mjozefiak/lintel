@@ -209,7 +209,7 @@ The `com.apple.security.device.audio-input` entitlement (dictation) changes the 
 - Moving to any new certificate or Team ID is a one-time, deliberate break: it needs an ADR, release notes telling users to re-grant Accessibility / Full Disk Access, and a Keychain-access migration plan so clipboard history is not lost. (Developer ID itself was adopted before any release, see the dated paragraph above.)
 - Manually verify on each release that an in-place update keeps Accessibility and Keychain access (spec step 2.5).
 
-**Planned, not built: post-meeting actions** (same spec, Phase 2): the hardened-runtime resource entitlement `com.apple.security.personal-information.calendars` with `NSCalendarsWriteOnlyAccessUsageDescription` and `NSCalendarsFullAccessUsageDescription` (guests of the meeting's invite, owner decision D1 2026-12-09, behind the shared calendar switch of D23). No Reminders usage string (D18 = C) and no Contacts entitlement. The designated requirement does not change.
+**Post-meeting actions** (same spec, Phase 2): the hardened-runtime resource entitlement `com.apple.security.personal-information.calendars` is in both entitlements files since step 2.3. Planned, not built: `NSCalendarsWriteOnlyAccessUsageDescription` (its text waits for the owner; until then Lintel never asks for calendar access) and `NSCalendarsFullAccessUsageDescription` (guests of the meeting's invite, owner decision D1 2026-12-09, behind the shared calendar switch of D23). No Reminders usage string (D18 = C) and no Contacts entitlement. The designated requirement does not change.
 
 ## 5. Keyboard shortcuts and user-visible behaviour
 

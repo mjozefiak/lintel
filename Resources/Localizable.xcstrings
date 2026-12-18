@@ -27415,6 +27415,258 @@
         }
       }
     },
+    "connectors.calendarMac.help" : {
+      "comment" : "Connected apps: what Lintel uses the calendar of this Mac for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Events just for you, without guests"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wydarzenia tylko dla Ciebie, bez gości"
+          }
+        }
+      }
+    },
+    "connectors.calendarMac.name" : {
+      "comment" : "Connected apps and actions: the calendar of this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendar on this Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalendarz na tym Macu"
+          }
+        }
+      }
+    },
+    "connectors.calendarMac.via" : {
+      "comment" : "Actions: the line of an event card without guests",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to Calendar on this Mac. No one else is invited."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafi do Kalendarza na tym Macu. Nikt inny nie jest zapraszany."
+          }
+        }
+      }
+    },
+    "connectors.field.body" : {
+      "comment" : "Actions: the email's text",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treść"
+          }
+        }
+      }
+    },
+    "connectors.field.calendar" : {
+      "comment" : "Actions: the calendar the event goes to",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendar"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalendarz"
+          }
+        }
+      }
+    },
+    "connectors.field.cc" : {
+      "comment" : "Actions: who gets a copy of the email",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cc"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DW"
+          }
+        }
+      }
+    },
+    "connectors.field.description" : {
+      "comment" : "Actions: the event's description",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opis"
+          }
+        }
+      }
+    },
+    "connectors.field.guests" : {
+      "comment" : "Actions: who is invited",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goście"
+          }
+        }
+      }
+    },
+    "connectors.field.subject" : {
+      "comment" : "Actions: the email's subject",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subject"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temat"
+          }
+        }
+      }
+    },
+    "connectors.field.title" : {
+      "comment" : "Actions: the event's title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tytuł"
+          }
+        }
+      }
+    },
+    "connectors.field.to" : {
+      "comment" : "Actions: who gets the email",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Do"
+          }
+        }
+      }
+    },
+    "connectors.field.when" : {
+      "comment" : "Actions: the event's day and time",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiedy"
+          }
+        }
+      }
+    },
+    "connectors.mailDraft.name" : {
+      "comment" : "Actions: an email, as a kind of action",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail"
+          }
+        }
+      }
+    },
+    "connectors.mailDraft.via" : {
+      "comment" : "Actions: the line of an email card without a connected mail account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No mail account is connected, so this opens as a draft in your mail app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie masz połączonej poczty, więc mail otworzy się jako szkic w Twojej aplikacji pocztowej."
+          }
+        }
+      }
+    },
     "copied only" : {
       "comment" : "Dictation history metadata: not pasted",
       "extractionState" : "manual",

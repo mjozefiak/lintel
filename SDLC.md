@@ -2,7 +2,9 @@
 
 ## Purpose
 
-This file documents how work flows from ticket to merged PR in this repository. The agent skills configured in `.ai/agentic.config.json` enforce the process; humans read it here. PRs target `main`; issues and PRs live in GitHub (tracker `github`), with every tracker operation the skills run defined in `.ai/trackers/github.md` (edit that file to extend or override tracker behavior).
+This file documents how work flows from ticket to merged PR in this repository. The agent skills configured in `.ai/agentic.config.json` enforce the process; humans read it here. PRs target `main`; PRs live in GitHub (tracker `github`) and so do the issues the pipeline works on, with every tracker operation the skills run defined in `.ai/trackers/github.md` (edit that file to extend or override tracker behavior).
+
+**Linear is the source of truth for ticket status (owner decision of 2026-12-15).** Tickets are created and managed in Linear (workspace `lintelapp`, team `LIN`). The GitHub issues are their two-way copy (native Linear sync), and the pipeline keeps working on the GitHub `#` numbers: the tracker stays `github` and nothing in `.ai/agentic.config.json` changes for it. A ticket moves through the Linear statuses Backlog → Needs decision → Todo → In Progress → In Review → Done, or Canceled. A PR with `LIN-n` in its title or branch name, or `Fixes LIN-n` in its body, moves the ticket by itself (Linear GitHub app).
 
 The skills themselves are Open Mercato's `open-mercato/skills`, installed unmodified in `.agents/skills/` (with relative symlinks in `.claude/skills/`) and pinned by `skills-lock.json`. This repository does not override them: there are no files under `.ai/skills/` and no edits to a skill. Repository rules live in `.ai/agentic.config.json`, in the Conventions of the tracker descriptor `.ai/trackers/github.md` and in this document. To update the skills run `npx skills update -p`, then `/om-apply-upgrade-notes`, and commit both.
 
@@ -24,7 +26,7 @@ Lintel is built by one owner with agents. Four roles, no more:
 | Stage | What happens | Driven by | Done when |
 |---|---|---|---|
 | Discovery | An idea, question, or itch is talked through before any artifact exists: the problem is questioned, alternatives (including building nothing) are weighed, and the conversation ends in a routing decision — an answer, a filed ticket, a brief for a spec, or a direct change. | `om-brainstorm` or a human | Conversation routed; a brief written when the work continues |
-| Intake | A ticket or task brief is filed in GitHub with enough detail to act on: what is wrong or wanted, for whom, and what done looks like. `om-prepare-issue` files it with one `type:*`, one `area:*`, at most one `state:*` and, once triaged, a milestone (see "Issues: labels and milestones"). | Anyone, `om-prepare-issue` | Ticket exists |
+| Intake | A ticket (in Linear, see "Tickets: Linear status and format") or task brief is filed with enough detail to act on: what is wrong or wanted, for whom, and what done looks like. `om-prepare-issue` files it with one `type:*`, one `area:*` and, once triaged, a milestone (see "Issues: labels and milestones"). | Anyone, `om-prepare-issue` | Ticket exists |
 | Triage | Confirm the issue is real, still unfixed on `main`, and not already claimed or covered by an open PR. Read-only; stops the chain cleanly when there is nothing to do. | `om-verify-in-repo` or a human | Confirmed actionable, or closed as no-action |
 | Claim | The author claims the ticket so concurrent agents back off. See the claim protocol below. | `om-fix` / `om-auto-create-pr`, or a human | Claim visible on the ticket |
 | Design | For a user-facing change, the flow and its states are settled before the code exists: what the screen does when empty, loading, in error, and without permission, and what the change deliberately does not do. Detailed screens may be designed from the specification with repository components; only an accepted version becomes its `Prototype:` reference. A ticket that touches no UI skips this stage. | `om-ux-shape`, optionally `om-ux-design` when chosen, or a human designer | The flow and its states are decided, or the ticket is not user-facing |
@@ -39,13 +41,13 @@ After merge, this process stops. Deployment, smoke tests, monitoring, and rollba
 
 ## Labels
 
-The taxonomy follows the Open Mercato pipeline (owner decision of 2026-11-26, which returned to the upstream pipeline labels that the 2026-11-23 migration had retired). The repository's own `type:*`, `area:*` and `state:*` labels stay: issues carry what the work is and where it stands, PRs carry what a gate reads. The repository config (`.ai/agentic.config.json`, `labels`) holds the same lists; the tracker descriptor (`.ai/trackers/github.md`, `ensure-label-taxonomy`) creates every label with its colour and description.
+The taxonomy follows the Open Mercato pipeline (owner decision of 2026-11-26, which returned to the upstream pipeline labels that the 2026-11-23 migration had retired). The repository's own `type:*` and `area:*` labels stay on issues and PRs: they carry what the work is and where it lives, and PRs also carry what a gate reads. Where an issue stands is its Linear status, not a label (see "Tickets: Linear status and format"). The repository config (`.ai/agentic.config.json`, `labels`) holds the same lists; the tracker descriptor (`.ai/trackers/github.md`, `ensure-label-taxonomy`) creates every label with its colour and description.
 
 | Group | Labels | On | Exclusivity | Meaning |
 |---|---|---|---|---|
 | Type | `type:bug`, `type:feature`, `type:chore` | issues and PRs | exactly one | The upstream "category" (`labels.category`). `type:chore` covers docs, refactors, CI, dependencies and tooling. The tracker descriptor maps the upstream names a skill uses (`bug`, `feature`, `refactor`, `documentation`, `dependencies`) onto these. |
 | Area | `area:dictation`, `area:meetings`, `area:notes`, `area:app` | issues and PRs | one, two when it truly spans | Where it lives. `area:app` is the shell, launcher, Files/Apps/Clipboard, Windows, release, CI and QA tooling. |
-| State | `state:idea`, `state:needs-decision`, `state:agent-ready` | issues (`state:needs-decision` also on a PR that waits for an owner decision) | at most one | Where the issue stands. On a PR, `state:needs-decision` puts it in the human QA lane (`automerge.humanOnlyLabels`). |
+| State | `state:needs-decision` (and the retired `state:idea`, `state:agent-ready`) | PRs only; on issues `state:idea`, `state:needs-decision` and `state:agent-ready` are retired in favour of the Linear statuses (owner decision of 2026-12-15) | at most one | On a PR, `state:needs-decision` marks a PR that waits for an owner decision and puts it in the human QA lane (`automerge.humanOnlyLabels`); it stays a hard stop for merging ("Merging by an agent"). This gate is unchanged. The retired labels stay in the repository; agents no longer apply them to issues. |
 | Pipeline | `review`, `changes-requested`, `qa`, `qa-failed`, `merge-queue`, `blocked`, `do-not-merge` | PRs | at most one | Where the PR sits in the flow. Skills set `review`, `changes-requested` and `merge-queue`; only a tester sets `qa`; `blocked` and `do-not-merge` are the owner's hard blocks. |
 | QA | `needs-qa`, `needs-human-qa`, `skip-qa`, `qa-approved`, `qa-self-verified` | PRs | `skip-qa` never with a QA request | The QA gate (below). `needs-human-qa` is `qaGateLabel`: the gate keys on it. |
 | Claim | `in-progress`, `ci-monitoring`, `claim-reset` | issues and PRs | — | `in-progress` is the claim (protocol below); `ci-monitoring` is not a claim; `claim-reset` is the owner's recovery label. |
@@ -60,8 +62,14 @@ Priority is the milestone, not a label: `priority-*` labels are never applied (t
 ### Issues: labels and milestones
 
 - Every open issue has one `type:*` and one `area:*`. A triaged issue has a milestone: `beta.2` (needed for the next beta) or `later`. The milestone is the priority; there are no priority labels.
-- `state:idea` — not decided whether to build it. `state:needs-decision` — waits for the owner, with the options and a recommendation in the issue. `state:agent-ready` — specified enough for an agent to pick up.
+- Where an issue stands is its Linear status: Backlog (not decided whether to build it), Needs decision (waits for the owner, with the options and a recommendation in the ticket), Todo (specified enough for an agent to pick up), In Progress, In Review, Done, Canceled. These replace `state:idea`, `state:needs-decision` and `state:agent-ready` on issues; on a PR `state:needs-decision` stays (see "Labels").
 - Umbrella issues collect small related work as a checklist instead of one issue each. A flaky test is a new line in the open "Flaky tests" umbrella issue (#240), not a new issue, unless it already has a known cause and a fix plan.
+
+### Tickets: Linear status and format
+
+- **Status.** The Linear status is the source of truth; the GitHub issue mirrors it (closing it moves the ticket to Done, a Canceled ticket closes it as not planned). `in-progress` stays the claim label (protocol below). Linear labels and states sync back to GitHub; plain Linear comments do not.
+- **Format.** A ticket is written in Polish: a short title, a "Problem" section, a "Kryteria akceptacji" section and a collapsible section `+++ Dla agenta` … `+++` for the agent (paths and symbols, no line numbers, sources, decisions). The Linear sync shows it on GitHub as `<details>`; a comment written directly on GitHub uses `<details>`.
+- **Public.** The repository is public and the sync copies the ticket, so a ticket holds no secrets, personal data or content of real meetings.
 
 ### Risk
 
