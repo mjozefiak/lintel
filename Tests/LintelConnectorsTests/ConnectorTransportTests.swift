@@ -302,6 +302,8 @@ import Testing
         }
         #expect(error == .timeout)
         #expect(server.requests.isEmpty)
+        // No timer was set either: the call did not start.
+        #expect(clock.sleepCalls == 0)
     }
 
     @Test func onlyAnAttemptOnRecordProvesThatNothingStarted() {
