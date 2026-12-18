@@ -140,18 +140,36 @@ extension ActionDateResolver {
         let end = words.indices.first { $0 >= counted.words.upperBound - 1 && breaks.contains($0) } ?? words.count - 1
         let clause = words[start...end]
         let after = words[counted.words.upperBound...]
-        return clause.contains(where: momentVerbs.contains) && !clause.contains(where: lengthWords.contains)
+        let happensOnce =
+            clause.contains(where: momentVerbs.contains)
+            || clause.contains(where: bookingVerbs.contains) && isHour(after, breaks: breaks)
+        return happensOnce && !clause.contains(where: lengthWords.contains)
             && after.first.map(rangeEnds.contains) != true
     }
 
-    /// "Move", "write" and "run" are left out: "move it two weeks from Monday" and "run it a week from Monday" may be
-    /// how far or how long.
+    /// A verb whose result lasts is left out, because the weeks may be how long: "close the office", "share the desk",
+    /// "put Anna on support", "set the price", "run the pilot", "move it two weeks from Monday".
     private static let momentVerbs: Set<String> = [
-        "send", "resend", "forward", "book", "schedule", "file", "call", "email", "mail", "message", "ping", "invite",
-        "share", "submit", "deliver", "post", "publish", "release", "ship", "launch", "set", "meet", "present", "sign",
-        "create", "add", "put", "start", "finish", "close", "bring", "pay", "order", "raise", "announce", "arrange",
-        "organise", "organize",
+        "send", "resend", "forward", "file", "call", "email", "mail", "message", "ping", "submit", "deliver", "post",
+        "publish", "release", "ship", "launch", "meet", "sign", "create", "start", "finish", "pay", "order", "announce",
     ]
+    /// What is booked may last too ("book the lab two weeks from Monday"), but an hour after the day makes it a day:
+    /// "book the room a week from Friday at nine".
+    private static let bookingVerbs: Set<String> = ["book", "schedule"]
+
+    /// "At nine", "at 9:30", "at nine in the morning"; not "at two sites".
+    private static func isHour(_ after: ArraySlice<String>, breaks: Set<Int>) -> Bool {
+        let start = after.startIndex
+        guard after.count > 1, after[start] == "at", !breaks.contains(start - 1) else { return false }
+        let hour = after[start + 1]
+        if ActionRegex.fullMatch("noon|\\d{1,2}[:.]\\d{2}(?:am|pm)?|\\d{1,2}(?:am|pm)", hour) != nil { return true }
+        // A bare number may count something, so only the words of a clock follow it.
+        guard hour.allSatisfy(\.isNumber) || ActionText.cardinal(hour) != nil else { return false }
+        guard after.count > 2, !breaks.contains(start + 1) else { return true }
+        let next = after[start + 2]
+        return ["am", "pm", "o", "oclock", "sharp", "in"].contains(next) || ActionText.cardinal(next) != nil
+    }
+
     private static let lengthWords: Set<String> = [
         "leave", "away", "off", "vacation", "holiday", "holidays", "pto", "sabbatical", "trip", "busy", "free", "until",
         "till", "through",

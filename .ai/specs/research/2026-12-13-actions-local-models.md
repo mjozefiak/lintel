@@ -483,8 +483,9 @@ only reading and replaced the right date.
   coming one.
 * **The app's guard (`ActionDateResolver`)** already read a day of the month without its month (PR #396); the harness
   had not followed it. New there: "a week from Friday", which it left empty. It gives a date only beside a verb for
-  something done once ("I'll send it a week from Friday"). "On leave two weeks from Monday" and "a week from Monday to
-  test it" may also be a length, so they stay empty (spec rule 6).
+  something done once ("I'll send it a week from Friday"). "On leave two weeks from Monday", "book the lab two weeks
+  from Monday" and "a week from Monday to test it" may also be a length, so they stay empty (spec rule 6). With an hour
+  ("book the room a week from Friday at nine") it is a day.
 * The review of the PR added the cases of "this Friday" and of a length. Both holdouts were scored again after it, from
   the same answers, and every number of 10.1 is the same.
 * Nothing else in the guard changed. Addresses and hours said in words, and "a hundred and sixty" (9.5), are as they were.
