@@ -16,7 +16,7 @@ Read first: `Sources/LintelConnectors/`, `Sources/LintelApp/Connectors/`, `.ai/s
 
 ## Scope
 
-`LintelConnectors` (spec `2026-12-09-post-meeting-actions`, "Connector model", step 2.3) holds the apps a post-meeting action goes to. No network yet. Nothing in the UI calls it yet (step 2.4). In-tree, not a protected contract.
+`LintelConnectors` (spec `2026-12-09-post-meeting-actions`, "Connector model", step 2.3) holds the apps a post-meeting action goes to. The transport and the sign-in are there (step 3.1), but no app uses a network yet. Nothing in the UI calls it yet (step 2.4). In-tree, not a protected contract.
 
 ## The hub
 
@@ -31,6 +31,16 @@ An app is one type conforming to `Connector` (with a `ConnectorDescriptor`) and 
 
 Both reach the system through the ports of `ConnectorEnvironment`; QA runs use `QAConnectorHub` (the same connectors over fakes).
 
+## Network and sign-in (step 3.1)
+
+- `HTTPSConnectorTransport` (`ConnectorTransport.swift`, the only file with a `URLSession`) sends only over `https` to a host that is exactly in the connector's `HostAllowlist`, and checks that before `HTTPSession` sees the request. A request with a `Host` header of its own, with a method or a header name that is not an HTTP token, or with a control character in a header value is refused. `URLComponents` gives `nil` for a user name, password or port it cannot read, so the check asks whether one is there. A 3xx is `rejected`, never followed; a 401 that asks for a password ends the call with that answer (the system's default handling sends the request again, a write too); 2 MB out, 1 MB in, 15 s for the whole call unless the request says otherwise. A `.write` that may have been sent and got no usable answer is `unknownOutcome`, never `timeout` or `offline`. That includes every started `.write` that the time limit or a cancellation ended: the system can still finish connecting and send it. Otherwise only an attempt in the system's metrics proves that nothing was sent. `offline` is only a known missing connection; a server that is reached but not trusted (certificate, TLS) or not understood, and an unknown reason, is `serverError`. A call that has expired or was cancelled never starts.
+- `OAuthPKCEClient` (the only file that opens a browser page) signs in with PKCE S256. `state` and the issuer (`iss`) are checked before anything else in the answer; a profile with an empty `issuer`, or with `requiresIssuer` and none, is refused before the browser opens. A cancelled sign-in is always `notConnected`. The browser opens next to the wait, so the five minutes and a cancellation end a sign-in whose browser never opens; nothing opens and no code is traded after a cancellation. A client secret is an optional input from outside, never in the repository.
+- `LoopbackRedirectListener` listens on `127.0.0.1` and `::1` on one port of the system, takes the first `GET /callback` whose `Host` is its own address, and closes. Its page is the same whatever came.
+- The redirect addresses for the website's client metadata document and what is known about Google's client secret: `docs/connector-sign-in.md`. A test keeps the addresses equal to the code; once the website has them, they change only together with it.
+- A type that holds a token, a code or a card's content conforms to `Redacted`, so printing it shows only its name.
+
 ## Tests
 
-`LintelConnectorsTests/SourceScanTests` keeps the imports, the dependents, the one file that opens a mail app, the one file that uses EventKit and the closed log codes.
+No test calls a real service: the server and the browser are the test's own, on `127.0.0.1` and `::1` (`LoopbackServer`, `LoopbackClient`).
+
+`LintelConnectorsTests/SourceScanTests` keeps the imports, the dependents, the one file with a `URLSession`, the one that listens, the one that opens a browser, the one file that opens a mail app, the one file that uses EventKit and the closed log codes.

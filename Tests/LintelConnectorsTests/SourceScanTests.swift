@@ -22,7 +22,9 @@ import Testing
     }
 
     @Test func theSourcesImportOnlyLintelKitAndSystemFrameworks() throws {
-        let allowed: Set<String> = ["AppKit", "CryptoKit", "EventKit", "Foundation", "LintelKit", "os"]
+        let allowed: Set<String> = [
+            "AppKit", "CryptoKit", "EventKit", "Foundation", "LintelKit", "Network", "Synchronization", "os",
+        ]
         let files = try Self.sources()
         #expect(files.count > 5)
         for file in files {
@@ -47,10 +49,12 @@ import Testing
         #expect(dependents == ["LintelApp", "LintelAppTests", "LintelConnectorsTests"])
     }
 
-    /// `ConnectorTransport.swift` and `OAuthPKCEClient.swift` arrive with the first connector that has a network.
     @Test func onlyTheNamedFilesReachOutsideTheApp() throws {
-        #expect(try files(containing: #"URLSession|NWConnection|CFNetwork|CFStream"#).isEmpty)
-        #expect(try files(containing: #"NSWorkspace|NSSharingService"#) == ["MailComposer.swift"])
+        #expect(try files(containing: #"URLSession|URLRequest"#) == ["ConnectorTransport.swift"])
+        #expect(try files(containing: #"NWConnection|NWListener"#) == ["LoopbackRedirectListener.swift"])
+        #expect(try files(containing: #"CFNetwork|CFStream|\bsocket\("#).isEmpty)
+        #expect(try files(containing: #"NSWorkspace"#) == ["MailComposer.swift", "OAuthPKCEClient.swift"])
+        #expect(try files(containing: #"NSSharingService"#) == ["MailComposer.swift"])
         #expect(try files(containing: #"import EventKit|EKEventStore"#) == ["CalendarEventStore.swift"])
     }
 
