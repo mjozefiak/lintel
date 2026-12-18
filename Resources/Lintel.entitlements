@@ -17,5 +17,11 @@
 	-->
 	<key>com.apple.security.device.audio-input</key>
 	<true/>
+	<!--
+	Post-meeting actions add events to Calendar on this Mac (write-only access, asked on the first approve). It does
+	not change the designated requirement either.
+	-->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
 </dict>
 </plist>

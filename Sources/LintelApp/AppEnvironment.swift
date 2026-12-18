@@ -33,6 +33,9 @@ struct AppEnvironment {
     /// Accessibility client in the app (`live()`); the default (no windows, unsupported) everywhere else, so tests
     /// and QA mode never touch the tester's windows.
     var windowClient: any WindowClient = NoWindowClient()
+    /// The apps post-meeting actions go to (`PluginContext.connectors`). The user's mail app and calendar only in the
+    /// app (`live()`); nothing connected everywhere else, and fakes in QA mode.
+    var connectors: any ActionConnectors = NoConnectors()
     #if DEBUG
     /// QA mode only (`--qa-command-file`): where the QA command route reads its commands.
     var qaCommandFile: URL?
@@ -152,7 +155,8 @@ struct AppEnvironment {
             keptNoteCopies: keptNoteCopies,
             deleteKeptNoteCopies: deleteKeptNoteCopies,
             liveRecorder: liveRecorder,
-            speechLanguages: speechLanguages
+            speechLanguages: speechLanguages,
+            connectors: connectors
         )
     }
 
@@ -184,7 +188,8 @@ struct AppEnvironment {
             pasteboardName: nil,
             usage: openRanking(in: root),
             registersGlobalHotkeys: true,
-            windowClient: AXWindowClient()
+            windowClient: AXWindowClient(),
+            connectors: ConnectorHub.live()
         )
         environment.prepareModelsDirectory(fileManager: fileManager)
         return environment
@@ -249,6 +254,7 @@ struct AppEnvironment {
         } else {
             qaEnvironment.windowClient = options.fakeWindows ? QAWindowClient() : NoWindowClient()
         }
+        qaEnvironment.connectors = QAConnectorHub.make(dataRoot: root)
         qaEnvironment.qaCommandFile = options.commandFile
         qaEnvironment.qaReplaysCommands = options.replaysCommands
         qaEnvironment.prepareModelsDirectory(fileManager: fileManager)

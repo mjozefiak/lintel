@@ -28,10 +28,11 @@ assert_ok "Lintel-adhoc.entitlements has $key" "$pb" -c "Print :$key" "$ROOT/Res
 assert_ok "Lintel.entitlements keeps audio-input" "$pb" -c "Print :$audio" "$ROOT/Resources/Lintel.entitlements"
 assert_ok "Lintel-adhoc.entitlements keeps audio-input" "$pb" -c "Print :$audio" "$ROOT/Resources/Lintel-adhoc.entitlements"
 assert_ok "both entitlements files are valid plists" plutil -lint "$ROOT/Resources/Lintel.entitlements" "$ROOT/Resources/Lintel-adhoc.entitlements"
-# Same keys apart from the one: compare the key sets with the one removed.
-keys_a="$(plutil -convert json -o - "$ROOT/Resources/Lintel.entitlements" | tr ',' '\n' | sort)"
-keys_b="$(plutil -convert json -o - "$ROOT/Resources/Lintel-adhoc.entitlements" | tr ',' '\n' | grep -v disable-library-validation | sort)"
-assert_eq "$(print -r -- "$keys_a" | tr -d '{}')" "$(print -r -- "$keys_b" | tr -d '{}')" "the files differ only by disable-library-validation"
+# Same keys apart from the one: compare the key sets with the one removed. The braces go before the sort, or the key
+# next to one sorts differently.
+keys_a="$(plutil -convert json -o - "$ROOT/Resources/Lintel.entitlements" | tr -d '{}' | tr ',' '\n' | sort)"
+keys_b="$(plutil -convert json -o - "$ROOT/Resources/Lintel-adhoc.entitlements" | tr -d '{}' | tr ',' '\n' | grep -v disable-library-validation | sort)"
+assert_eq "$keys_a" "$keys_b" "the files differ only by disable-library-validation"
 
 # A real ad-hoc probe yields "TeamIdentifier=not set" and the ad-hoc file.
 dv="$(probe_signing_identity -)"
