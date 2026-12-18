@@ -52,16 +52,34 @@ struct ActionNames: Sendable, Equatable {
 
     /// Those of `people` (the words of each full name) these words are for, as places in the list. Of two with one first
     /// name, the one whose surname was said too.
-    ///
-    /// `listed`: whom the model says. Of several people only those it lists count, with the list they are said in
-    /// ("Tomkowi i Oli"); when it lists none of them, all do.
-    func recipients(among people: [[String]], listed: [[String]] = []) -> Set<Int> {
+    func recipients(among people: [[String]]) -> Set<Int> {
+        Self.people(at: recipientPlaces(of: people))
+    }
+
+    /// Those of `people` the words `quote` are plainly for: named in them, or beside them with nothing but the words of a
+    /// list between: directly after ("wyślę ofertę | Tomkowi i Oli"), or directly before and first in the clause ("Tomkowi
+    /// | wyślę ofertę", but not "zamiast Tomkowi | wyślę ofertę").
+    func recipients(among people: [[String]], beside quote: Range<Int>) -> Set<Int> {
         let places = recipientPlaces(of: people)
-        let all = Self.people(at: places)
-        let confirmed = all.filter { person in listed.contains { ActionNames.areSame($0, people[person]) } }
-        if confirmed.isEmpty { return all }
-        let said = inOneList(with: Set(confirmed.flatMap { places[$0] }), of: Set(places.joined()))
-        return all.filter { !places[$0].isDisjoint(with: said) }
+        let all = Set(places.joined())
+        var said = all.filter(quote.contains)
+        var index = quote.upperBound
+        while index < words.count, all.contains(index) || Self.betweenNames.contains(words[index].text),
+            !words[index].startsClause || index > quote.upperBound && all.contains(index)
+        {
+            if all.contains(index) { said.insert(index) }
+            index += 1
+        }
+        var before: Set<Int> = []
+        index = quote.lowerBound
+        while index > 0, !words[index].startsClause || all.contains(index),
+            all.contains(index - 1) || Self.betweenNames.contains(words[index - 1].text)
+        {
+            index -= 1
+            if all.contains(index) { before.insert(index) }
+        }
+        if index < quote.lowerBound, words[index].startsClause { said.formUnion(before) }
+        return Self.people(at: places.map { $0.intersection(said) })
     }
 
     /// Those of `people` a promise made in the words `quote` is for: named in these words or after them in their clause,
@@ -88,34 +106,9 @@ struct ActionNames: Sendable, Equatable {
         return Self.people(at: places.map { $0.intersection(said) })
     }
 
-    /// Those of `people` whose thing it may be: "oferty Tomka". Whether that is the offer for Tomek, the ending does not
-    /// say.
-    func owners(among people: [[String]]) -> Set<Int> {
-        guard isSent, !isEnglish else { return [] }
-        return Self.people(
-            at: people.map { person in
-                Set(
-                    words.indices.filter { index in
-                        isHeard(index, asOneOf: person) && words[index].written.hasSuffix("a")
-                            && !person.contains(words[index].text) && !Self.otherRoles.contains(lead(of: index).text)
-                    })
-            })
-    }
-
     /// Those of `people` who are named here at all, in whatever role.
     func mentioned(among people: [[String]]) -> Set<Int> {
         Self.people(at: people.map { person in Set(words.indices.filter { isHeard($0, asOneOf: person) }) })
-    }
-
-    /// Those of `people` the thing itself is for or about: "ofertę dla Oli", "the report for Ola".
-    func subjects(among people: [[String]]) -> Set<Int> {
-        Set(
-            people.indices.filter { person in
-                words.indices.contains { index in
-                    ["dla", "o", "for", "about"].contains(lead(of: index).text)
-                        && isHeard(index, asOneOf: people[person])
-                }
-            })
     }
 
     /// Where each of `people` is named as a recipient.
@@ -142,22 +135,18 @@ struct ActionNames: Sendable, Equatable {
             })
     }
 
-    /// These of the `places`, and those joined with them by nothing but "i", "and" or a comma.
+    /// These of the `places`, and those before them, joined with them by nothing but "i", "and" or a comma.
     private func inOneList(with some: Set<Int>, of places: Set<Int>) -> Set<Int> {
         var result = some
-        var last: Int?
-        func join(_ index: Int) {
-            if let last, result.contains(last),
-                words[min(last, index) + 1..<max(last, index)].allSatisfy({ Self.betweenNames.contains($0.text) })
+        var next: Int?
+        for index in places.sorted(by: >) {
+            if let next, result.contains(next),
+                words[index + 1..<next].allSatisfy({ Self.betweenNames.contains($0.text) })
             {
                 result.insert(index)
             }
-            last = index
+            next = index
         }
-        let ordered = places.sorted()
-        ordered.forEach(join)
-        last = nil
-        ordered.reversed().forEach(join)
         return result
     }
 

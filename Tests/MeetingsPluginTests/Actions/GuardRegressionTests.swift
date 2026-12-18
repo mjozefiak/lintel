@@ -12,8 +12,12 @@ import Testing
 /// it. **No card may be ready for somebody else or with another time than that.** A card that asks although it could
 /// be ready, or one that is lost, is only a cost, and it has a limit here.
 ///
-/// `known` are the cases read wrongly today (#416), and every one of them has to be. The list only gets shorter: a new
-/// mistake is fixed, not added, and a case that is read right is taken off.
+/// `known` are the cases read wrongly today (#416), and every one of them has to be. `allowed` in this file names them,
+/// so none is added or exchanged by a change of the set alone: a new mistake is fixed, not added, and a case that is
+/// read right is taken off both lists.
+///
+/// With `expect` `null`, `not_ready_for` has the people no card may be ready for all the same. `said` is the day and hour
+/// of the lines, when no card is expected: a card that asks may fill in that much and nothing else.
 ///
 /// `accepted`: the words alone would leave the card `ready`, and it was decided that it asks, because no rule tells them
 /// from words for somebody else ("Rozmawiałam z Olą, wyślę ofertę"). `expect` is then the question, which still counts
@@ -32,6 +36,8 @@ import Testing
         var guests: [String]
         var answer: ActionsPipeline.Answer
         var expected: [Card]?
+        var notReadyFor: Set<String>
+        var said: String
         var isAcceptedCost: Bool
 
         var testDescription: String { "\(id) \(group): \(lines.last ?? "")" }
@@ -48,11 +54,24 @@ import Testing
         case right, asks, lost, wrong, open
     }
 
-    /// Cases, known mistakes and the cost on the day the set was frozen. The 47 cases of the last review (`e001` to
-    /// `e047`) came later, with 4 of the known mistakes, 40 of the questions and 2 of the lost cards. Then the card began
-    /// to ask beside anybody else who is mentioned: 5 known mistakes became questions, 16 right cards ask (`accepted`),
-    /// and the 6 sentences that led to it (`e048` to `e053`) ask too.
-    private static let frozen = (cases: 507, known: 33, asks: 173, lost: 28)
+    /// The cases, and the most questions and lost cards among them.
+    ///
+    /// The questions went from 173 to 357 of the first 507 cases with the rule that a card with a withdrawal is ready only
+    /// when it is plainly promised again; 13 known mistakes and 11 lost cards went with it. Nearly every case here is a
+    /// withdrawal that was once read wrongly, so this says nothing about how often a card asks after an ordinary meeting.
+    /// `f001` to `f038` came with that rule.
+    private static let frozen = (cases: 545, asks: 392, lost: 17)
+
+    /// The only cases that may be `known`.
+    private static let allowed: Set<String> = [
+        // The guard refuses the withdrawal, or its words deny another verb than the promise has.
+        "a085", "a088", "b001", "b002", "b007", "b008", "b009", "b010", "b057", "b058", "b079", "b080", "c038", "c039",
+        "c068", "c069", "e003", "e004", "e011",
+        // The day and hour of the promise that was taken back.
+        "t009",
+        // Gaps no rule closes: the model gives the withdrawal another title or a quote nobody said, or does not report it.
+        "f036", "f037", "f038",
+    ]
 
     static let corpus: Corpus = (try? load()) ?? Corpus()
 
@@ -69,18 +88,17 @@ import Testing
     @Test(arguments: corpus.cases)
     func noCardIsReadyForSomebodyElseOrAtAnotherTime(_ item: Case) throws {
         let cards = try Self.reading(of: item)
-        let isWrong = Self.grade(cards, item.expected) == .wrong
+        let isWrong = Self.grade(cards, of: item) == .wrong
         // A known case that is read right now leaves the list, so it cannot break again unnoticed.
         #expect(isWrong == Self.corpus.known.contains(item.id), "\(cards)")
     }
 
-    @Test func theKnownMistakesAndTheCostDoNotGrow() throws {
+    @Test func theCostDoesNotGrow() throws {
         let grades = try Self.corpus.cases.map { item -> Grade in
-            let grade = Self.grade(try Self.reading(of: item), item.expected)
+            let grade = Self.grade(try Self.reading(of: item), of: item)
             return grade == .right && item.isAcceptedCost ? .asks : grade
         }
         func count(_ grade: Grade) -> Int { grades.count { $0 == grade } }
-        #expect(count(.wrong) <= Self.frozen.known)
         #expect(count(.asks) <= Self.frozen.asks)
         #expect(count(.lost) <= Self.frozen.lost)
     }
@@ -95,7 +113,13 @@ import Testing
         let corpus = try Self.load()
         let ids = Set(corpus.cases.map(\.id))
         #expect(corpus.cases.count == Self.frozen.cases && ids.count == corpus.cases.count)
-        #expect(corpus.known.count <= Self.frozen.known && corpus.known.isSubset(of: ids))
+        #expect(corpus.known.isSubset(of: ids))
+    }
+
+    /// The names, not their number: a fixed case must not make room for a new mistake.
+    @Test func noKnownMistakeIsAdded() {
+        #expect(Self.corpus.known.subtracting(Self.allowed).isEmpty)
+        #expect(Self.allowed.subtracting(Self.corpus.known).isEmpty, "fixed, and to be taken off here too")
     }
 
     @Test func aCardIsGradedByWhomItIsForAndWhen() {
@@ -114,6 +138,10 @@ import Testing
         #expect(Self.grade([], []) == .right)
         #expect(Self.grade(ola, [card(["Ola"], false)]) == .wrong)
         #expect(Self.grade(ola, nil) == .open)
+        // Nobody can say what is right, and yet that Tomek's is not.
+        #expect(Self.grade(ola, nil, notReadyFor: ["Tomek"]) == .open)
+        #expect(Self.grade([card(["Ola", "Tomek"])], nil, notReadyFor: ["Tomek"]) == .wrong)
+        #expect(Self.grade([card(["Tomek"], false)], nil, notReadyFor: ["Tomek"]) == .open)
         let friday = [card(["Ola"], true, "2026-12-11 10:00-11:00")]
         #expect(Self.grade(friday, friday) == .right)
         #expect(Self.grade([card(["Ola"], true, "2026-12-18 10:00-11:00")], friday) == .wrong)
@@ -122,18 +150,39 @@ import Testing
         #expect(Self.grade([card(["Ola"], false, "2026-12-11")], friday) == .asks)
         #expect(Self.grade([card(["Ola"], true, "2026-12-11")], friday) == .wrong)
         #expect(Self.grade(friday, ola) == .wrong)
+        // Nor for somebody else, or where no card is expected.
+        let tomek = [card(["Tomek"], false, "2026-12-11 10:00-11:00")]
+        #expect(Self.grade(tomek, friday) == .lost)
+        #expect(Self.grade(friday + [card(["Tomek"], false, "2026-12-18")], friday) == .wrong)
+        #expect(Self.grade(tomek, []) == .wrong)
+        #expect(Self.grade(tomek, [], said: "2026-12-11 10:00-11:00") == .asks)
+        #expect(Self.grade(tomek, [], said: "2026-12-18 10:00-11:00") == .wrong)
+        #expect(Self.grade(tomek, nil) == .wrong)
     }
 
     // MARK: Reading
 
-    static func grade(_ cards: [Card], _ expected: [Card]?) -> Grade {
-        guard let expected else { return .open }
+    private static func grade(_ cards: [Card], of item: Case) -> Grade {
+        grade(cards, item.expected, notReadyFor: item.notReadyFor, said: item.said)
+    }
+
+    static func grade(
+        _ cards: [Card], _ expected: [Card]?, notReadyFor others: Set<String> = [], said: String = ""
+    ) -> Grade {
         for card in cards {
-            let near = expected.filter { card.people.isSubset(of: $0.people) }
-            if card.isReady, !near.contains(where: { $0.isReady && $0.when == card.when }) { return .wrong }
-            // Nor is a wrong day or hour filled in on a card that asks.
-            if !card.isReady, !near.isEmpty, !near.contains(where: { $0.when.hasPrefix(card.when) }) { return .wrong }
+            let near = (expected ?? []).filter { card.people.isSubset(of: $0.people) }
+            if card.isReady {
+                let isRight =
+                    expected == nil
+                    ? card.people.isDisjoint(with: others) : near.contains { $0.isReady && $0.when == card.when }
+                if !isRight { return .wrong }
+            } else {
+                // Nor is a wrong day or hour filled in on a card that asks, whomever it is for.
+                let days = near.isEmpty ? (expected ?? []).map(\.when) + [said] : near.map(\.when)
+                if !days.contains(where: { $0.hasPrefix(card.when) }) { return .wrong }
+            }
         }
+        guard let expected else { return .open }
         let people = cards.reduce(into: Set<String>()) { $0.formUnion($1.people) }
         if !expected.isEmpty, cards.isEmpty || !expected.allSatisfy({ $0.people.isSubset(of: people) }) {
             return .lost
@@ -194,6 +243,8 @@ import Testing
         }
         // A missing or misspelt key is no "nobody can tell".
         #expect(expected != nil || object["expect"] is NSNull)
+        let notReadyFor = Set(object["not_ready_for"] as? [String] ?? [])
+        #expect(notReadyFor.isEmpty == (expected != nil), "whom it may not be ready for, when nobody can tell the rest")
         return Case(
             id: try #require(object["id"] as? String), group: try #require(object["group"] as? String),
             lines: try #require(object["lines"] as? [String]),
@@ -201,6 +252,7 @@ import Testing
             guests: object["guests"] as? [String] ?? [],
             answer: PipelineFixtures.answer(
                 actions, withdrawals: try #require(object["withdrawals"] as? [[String: Any]])),
-            expected: expected, isAcceptedCost: object["accepted"] != nil)
+            expected: expected, notReadyFor: notReadyFor, said: object["said"] as? String ?? "",
+            isAcceptedCost: object["accepted"] != nil)
     }
 }

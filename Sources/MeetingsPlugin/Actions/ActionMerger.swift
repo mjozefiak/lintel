@@ -9,13 +9,11 @@ import LintelKit
 /// one without a title, is merged only with the same quote found twice (overlapping windows).
 ///
 /// **Different recipients stay different cards**, also with the same title: "Oferta" for Ola and "Oferta" for Tomek are
-/// two emails. A mention that names no recipient belongs to the one said last before it. A withdrawal takes all of them
-/// back, unless it names people: then it goes only for what they were promised, and nothing when they are on no card.
-/// Its own words say who they are. The model's list chooses among several names, and counts alone when the words name
-/// nobody who is on a card. Somebody taken off a card leaves it without the texts that name them, and when only the words
-/// around the quote named them, the card asks whether it is still for the rest. It also asks when a withdrawal takes
-/// nobody off it, although its words and the model both name somebody of it, or would take off only whom the thing is
-/// for, beside the name of one who stays.
+/// two emails. A mention that names no recipient belongs to the one said last before it.
+///
+/// **A withdrawal takes a card back when everybody on it is certainly taken off, and otherwise the card asks**
+/// (`ActionGuard.Withdrawal.taken(from:among:)`): also every other card with that title, until the promise is made again
+/// plainly for the people on it. Somebody taken off a card leaves it without the texts that name them.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
@@ -99,36 +97,9 @@ struct ActionMerger: Sendable {
         var gone: Set<[String]> = []
     }
 
-    /// Whom one withdrawal is for, of the people of all the cards it is about.
-    private enum Reach {
-        case everybody
-        /// The words name these; `others` are the named ones who are on no card.
-        case named(Set<[String]>, others: [[String]])
-        /// The words name nobody who is on a card, and the model says these.
-        case listed(Set<[String]>)
-
-        init(_ withdrawal: ActionGuard.Withdrawal, known: [[String]]) {
-            func meant(by names: [[String]]) -> Set<[String]> {
-                Set(known.filter { person in names.contains { ActionNames.areSame($0, person) } })
-            }
-            let named = withdrawal.recipients(among: known)
-            let onCards = meant(by: named)
-            let listed = meant(by: withdrawal.people)
-            if !named.isEmpty, !onCards.isEmpty || listed.isEmpty {
-                let others = named.filter { name in !onCards.contains { ActionNames.areSame($0, name) } }
-                self = .named(onCards, others: others)
-            } else if !withdrawal.people.isEmpty {
-                self = .listed(listed)
-            } else {
-                let owners = Set(withdrawal.names.owners(among: known).map { known[$0] })
-                self = owners.isEmpty ? .everybody : .named(owners, others: [])
-            }
-        }
-    }
-
-    /// The mentions of one title that no withdrawal took back, card by card. A withdrawal goes for every mention of a
-    /// card that ended before it, when it is about one of them. Of a promise to several people ("Tomkowi i Oli") it
-    /// takes those its own words name, and the rest stays.
+    /// The mentions of one title that no withdrawal took back, card by card. A withdrawal goes for every mention that ended
+    /// before it, when it is about one of its card. A mention is gone only when everybody it is for is certainly taken
+    /// off. What is left of it asks: without those the words name, or with the whole list when they do not say who.
     private static func remaining(
         of cards: [[Mention]], withdrawals: [ActionGuard.Withdrawal], used: inout Set<Int>
     ) -> [Card] {
@@ -138,53 +109,25 @@ struct ActionMerger: Sendable {
         var gone = Array(repeating: Set<[String]>(), count: cards.count)
         let known = Array(Set(left.joined().flatMap(\.people)))
         for (index, withdrawal) in withdrawals.enumerated() {
-            let about = cards.indices.filter { cards[$0].contains { withdrawal.takesBack($0.action) } }
-            if about.isEmpty { continue }
-            let reach = Reach(withdrawal, known: known)
             let moment = Moment(of: withdrawal)
-            for card in about {
+            for card in cards.indices where cards[card].contains(where: { withdrawal.takesBack($0.action) }) {
                 left[card] = left[card].compactMap { item in
-                    guard Moment(after: item.mention.action) <= moment else { return item }
-                    let people = taken(from: item.mention.action, for: item.people, by: withdrawal, reach)
-                    guard let people else {
-                        guard withdrawal.mentions(oneOf: item.people) else { return item }
-                        return (asking(item.mention), item.people)
-                    }
-                    let rest = item.people.filter { !people.contains($0) }
-                    if withdrawal.isUnsure(taking: people, leaving: rest) {
+                    let action = item.mention.action
+                    guard Moment(after: action) <= moment else { return item }
+                    // A ticket its speaker does is for nobody else.
+                    let isOwn = action.proposal.kind == .task && !action.isAssigneeNamed
+                    let promised = isOwn ? [] : item.people
+                    guard let taken = withdrawal.taken(from: promised, among: known) else {
                         return (asking(item.mention), item.people)
                     }
                     used.insert(index)
-                    if rest.isEmpty || people.isEmpty { return nil }
-                    gone[card].formUnion(people)
-                    let mention = without(people, item.mention)
-                    return (withdrawal.quotes(people) ? mention : asking(mention), rest)
+                    if taken.count == Set(promised).count { return nil }
+                    gone[card].formUnion(taken)
+                    return (asking(without(taken, item.mention)), item.people.filter { !taken.contains($0) })
                 }
             }
         }
         return zip(left, gone).map { Card(mentions: $0.map(\.mention), gone: $1) }
-    }
-
-    /// Those of its people a withdrawal takes off a mention; nobody in particular (an empty set) when it takes the
-    /// whole back, and `nil` when it is not about it.
-    private static func taken(
-        from action: ActionGuard.Guarded, for people: [[String]], by withdrawal: ActionGuard.Withdrawal, _ reach: Reach
-    ) -> Set<[String]>? {
-        switch reach {
-        case .everybody: return []
-        case .listed(let listed):
-            return !people.isEmpty && people.allSatisfy(listed.contains) ? [] : nil
-        case .named(let named, let others):
-            let taken = named.intersection(people)
-            if !taken.isEmpty { return taken }
-            guard withdrawal.people.isEmpty else { return nil }
-            // It names somebody who is not on the card: whom the thing is about, when the promise says so too ("ofertę
-            // dla Oli"), or anybody, when the card is for nobody else than its speaker.
-            let isForNobody = people.isEmpty || action.proposal.kind == .task && !action.isAssigneeNamed
-            let isAbout =
-                !others.isEmpty && !ActionNames(text: action.proposal.quote).subjects(among: others).isEmpty
-            return isForNobody || isAbout ? [] : nil
-        }
     }
 
     /// Whom each mention of a card is for: its own people, or those of the mention before it; before the first ones,
@@ -235,11 +178,9 @@ struct ActionMerger: Sendable {
         }
         if isAboutThem(action.proposal.title) {
             action.proposal.title = ""
-            action.lacksText = true
         }
         if isAboutThem(action.proposal.description) {
             action.proposal.description = ""
-            action.lacksText = true
         }
     }
 

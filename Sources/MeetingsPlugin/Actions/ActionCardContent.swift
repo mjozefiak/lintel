@@ -58,7 +58,7 @@ enum ActionCardContent {
             title: proposal.title.isEmpty
                 ? ActionGuard.capped(proposal.quote, ActionGuard.Caps.title) : proposal.title,
             fields: fields, flags: flags(of: action),
-            readiness: isComplete && !action.lacksText && proposal.unreadable.isEmpty && action.speaker.role != .unsure
+            readiness: isComplete && proposal.unreadable.isEmpty && action.speaker.role != .unsure
                 ? .ready : .needsYou)
     }
 

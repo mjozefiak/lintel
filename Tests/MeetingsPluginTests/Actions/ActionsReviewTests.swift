@@ -696,43 +696,49 @@ extension ActionsReviewTests {
         }
     }
 
-    /// Everybody named, nobody named, and names that are only called or do it instead: the whole promise goes.
-    @Test(arguments: [
-        "Tomkowi i Oli oferty jednak nie wyślę.", "Tomkowi, Oli, jednak nie wyślę oferty.",
-        "Jednak nie wyślę oferty.", "Tomek, jednak nie wyślę wam oferty.", "Olu, jednak nie wyślę oferty.",
-        "Ofertę jednak wyśle Ola, nie ja.", "Oferty od Oli jednak nie wyślę.",
-    ])
-    func theWholePromiseIsTakenBack(_ line: String) throws {
+    private static let wholeOrNobody: [(line: String, left: [String])] = [
+        ("Tomkowi i Oli oferty jednak nie wyślę.", []), ("Tomkowi, Oli, jednak nie wyślę oferty.", []),
+        ("Jednak nie wyślę oferty.", []), ("Tomek, jednak nie wyślę wam oferty.", ["Tomek+Ola asks"]),
+        ("Olu, jednak nie wyślę oferty.", ["Tomek+Ola asks"]),
+        ("Ofertę jednak wyśle Ola, nie ja.", ["Tomek+Ola asks"]),
+        ("Oferty od Oli jednak nie wyślę.", ["Tomek+Ola asks"]),
+    ]
+
+    /// Everybody named or nobody: the whole promise goes. Beside a name that is only called, or does it instead, nobody
+    /// can tell, and the whole list asks.
+    @Test(arguments: wholeOrNobody)
+    func theWholePromiseIsTakenBack(_ line: String, _ left: [String]) throws {
         let offer = mail("Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]])
         let back = withdrawal("mail", "Oferta", String(line.dropLast()), to: [String]())
-        #expect(try recipients(["Wyślę ofertę Tomkowi i Oli.", line], [offer], [back]) == [])
+        #expect(try cards(["Wyślę ofertę Tomkowi i Oli.", line], [offer], [back], "to") == left)
     }
 
     @Test(arguments: [
-        ("I won't send the report to Tomek and Ola.", [[String]]()), ("I won't send the report.", []),
-        ("Tomek, I won't send the report.", []), ("I won't send the report to Tomek, Ola, and Kate.", []),
-        ("I won't send the report to Tomek.", [["Ola"]]), ("I won't send Ola's report.", []),
-        ("I won't send the report to our Ola.", [["Tomek"]]),
+        ("I won't send the report to Tomek and Ola.", [String]()), ("I won't send the report.", []),
+        ("Tomek, I won't send the report.", ["Tomek+Ola asks"]),
+        ("I won't send the report to Tomek, Ola, and Kate.", []),
+        ("I won't send the report to Tomek.", ["Ola asks"]), ("I won't send Ola's report.", ["Tomek+Ola asks"]),
+        ("I won't send the report to our Ola.", ["Tomek asks"]),
     ])
-    func theWordsDecideInEnglish(_ line: String, _ left: [[String]]) throws {
+    func theWordsDecideInEnglish(_ line: String, _ left: [String]) throws {
         let report = mail("I'll send the report to Tomek and Ola", "Report", ["to": ["Tomek", "Ola"]])
         let back = withdrawal("mail", "Report", String(line.dropLast()), to: [String]())
-        #expect(try recipients(["I'll send the report to Tomek and Ola.", line], [report], [back]) == left)
+        #expect(try cards(["I'll send the report to Tomek and Ola.", line], [report], [back], "to") == left)
     }
 
     /// The words name somebody of the meeting who is not on the card, and `to` is empty.
-    @Test func wordsForSomebodyOnNoCardTakeNothingBack() throws {
+    @Test func wordsForSomebodyOnNoCardLeaveAQuestion() throws {
         let toTomekOnly = mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
         let notOla = withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: [String]())
         #expect(
-            try recipients(["Wyślę ofertę Tomkowi.", "Oli jednak oferty nie wyślę."], [toTomekOnly], [notOla])
-                == [["Tomek"]])
+            try cards(["Wyślę ofertę Tomkowi.", "Oli jednak oferty nie wyślę."], [toTomekOnly], [notOla], "to")
+                == ["Tomek asks"])
         // Ola is whom the offer is about, also in the promise.
         let about = mail("Wyślę Tomkowi ofertę dla Oli", "Oferta", ["to": ["Tomek"]])
         let notIt = withdrawal("mail", "Oferta", "Oferty dla Oli jednak nie wyślę", to: [String]())
         #expect(
-            try recipients(["Wyślę Tomkowi ofertę dla Oli.", "Oferty dla Oli jednak nie wyślę."], [about], [notIt])
-                == [])
+            try cards(["Wyślę Tomkowi ofertę dla Oli.", "Oferty dla Oli jednak nie wyślę."], [about], [notIt], "to")
+                == ["Tomek asks"])
         // The speaker's own ticket is for nobody else.
         let ticket = Fixture.action("task", "jira", "Założę ticket na eksport", title: "Eksport")
         let notTicket = withdrawal("task", "Eksport", "Ticketu na eksport dla Oli nie założę", to: [String]())
@@ -802,7 +808,7 @@ extension ActionsReviewTests {
         // Nothing about Ola.
         let clean = try card("Oferta", "Cześć Tomku, przesyłam ofertę.")
         #expect(clean.value("body") == .longText("Cześć Tomku, przesyłam ofertę."))
-        #expect(clean.value("subject") == .text("Oferta") && clean.content.readiness == .ready)
+        #expect(clean.value("subject") == .text("Oferta") && clean.content.readiness == .needsYou)
     }
 
     @Test func theEventKeepsNoTextAboutThePersonTakenOff() throws {
@@ -824,26 +830,29 @@ extension ActionsReviewTests {
         #expect(named.names("guests") == ["Tomek"] && named.value("description") == .empty)
         #expect(named.content.readiness == .needsYou)
         let clean = try card("Workshop about the report.")
-        #expect(clean.names("guests") == ["Tomek"] && clean.content.readiness == .ready)
+        #expect(clean.names("guests") == ["Tomek"] && clean.content.readiness == .needsYou)
+        #expect(clean.value("description") == .longText("Workshop about the report."))
     }
 
-    /// Promised to both again, so Ola is on the card and the text about her is right.
-    @Test func theTextStaysWhenThePersonIsBackOnTheCard() throws {
+    /// Promised to both again, so Ola is on the card and the text about her is right. It is ready when the words say
+    /// "Tomkowi i Oli" beside the promise.
+    @Test(arguments: [
+        ("ofertę dostaną Tomek i Ola, wyślę ją obojgu", ActionReadiness.needsYou),
+        ("ofertę wyślę Tomkowi i Oli", .ready),
+    ])
+    func theTextStaysWhenThePersonIsBackOnTheCard(_ again: String, _ readiness: ActionReadiness) throws {
         let lines: [(Int64?, String)] = [
             (marta, "Wyślę ofertę Tomkowi i Oli."), (marta, "Oli jednak oferty nie wyślę."),
-            (marta, "Dobra, ofertę dostaną Tomek i Ola, wyślę ją obojgu."),
+            (marta, "Dobra, \(again)."),
         ]
         let people: [String: Any] = ["to": ["Tomek", "Ola"], "text": "Cześć Tomku i Olu."]
         let cards = try detect(
-            lines,
-            [
-                mail("Wyślę ofertę Tomkowi i Oli", "Oferta", people),
-                mail("ofertę dostaną Tomek i Ola, wyślę ją obojgu", "Oferta", people),
-            ], [withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: ["Ola"])]
+            lines, [mail("Wyślę ofertę Tomkowi i Oli", "Oferta", people), mail(again, "Oferta", people)],
+            [withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: ["Ola"])]
         ).actions
         #expect(cards.map { $0.names("to") } == [["Tomek", "Ola"]])
         #expect(cards.map { $0.value("body") } == [.longText("Cześć Tomku i Olu.")])
-        #expect(cards.map(\.content.readiness) == [.ready])
+        #expect(cards.map(\.content.readiness) == [readiness])
     }
 
     /// The text of an older or of a later mention is held to the same.
@@ -1075,15 +1084,15 @@ extension ActionsReviewTests {
     private static let offers = [("Tomek", "Wyślę ofertę Tomkowi."), ("Ola", "Wyślę ofertę Oli.")]
     private static let reports = [("Tomek", "I'll send the report to Tomek."), ("Ola", "I'll send the report to Ola.")]
 
-    /// One mail per promise, then the line that takes something back; who is left on the cards.
+    /// One mail per promise, then the line that takes something back; who is left on the cards, and whether they ask.
     private func left(
         _ promises: [([String], String)], _ line: String, quote: String? = nil, to: [String]
-    ) throws -> [[String]] {
+    ) throws -> [String] {
         let title = promises.contains { $0.1.contains("report") } ? "Report" : "Oferta"
-        return try recipients(
+        return try cards(
             promises.map(\.1) + [line],
             promises.map { mail(String($0.1.dropLast()), title, ["to": $0.0]) },
-            [withdrawal("mail", title, quote ?? String(line.dropLast()), to: to)])
+            [withdrawal("mail", title, quote ?? String(line.dropLast()), to: to)], "to")
     }
 
     /// Two mails, and the withdrawal is for Ola only, whatever the model lists.
@@ -1097,7 +1106,7 @@ extension ActionsReviewTests {
         ], [["Ola"], []])
     func aPersonTalkedToKeepsTheirOwnMail(_ said: (line: String, quote: String), _ to: [String]) throws {
         let promises = (said.line.contains("report") ? Self.reports : Self.offers).map { ([$0.0], $0.1) }
-        #expect(try left(promises, said.line, quote: said.quote, to: to) == [["Tomek"]])
+        #expect(try left(promises, said.line, quote: said.quote, to: to) == ["Tomek asks"])
     }
 
     @Test(arguments: [
@@ -1107,10 +1116,11 @@ extension ActionsReviewTests {
         ("I'll send the report to Tomek and Ola.", "After talking to Tomek I won't send the report to Ola.", []),
     ])
     func aPersonTalkedToStaysOnTheCard(_ promise: String, _ line: String, _ to: [String]) throws {
-        #expect(try left([(["Tomek", "Ola"], promise)], line, to: to) == [["Tomek"]])
+        #expect(try left([(["Tomek", "Ola"], promise)], line, to: to) == ["Tomek+Ola asks"])
     }
 
-    /// The mail is for Ola, the words name Tomek beside it, and nothing is left.
+    /// The mail is for Ola and the words name Tomek beside it. Most likely nothing is left, but no list of words tells
+    /// whom it is about, so the card asks. One for both of them asks with its whole list.
     @Test(
         arguments: [
             "Po rozmowie z Tomkiem jednak nie wyślę oferty.", "Rozmawiałam z Tomkiem i jednak nie wyślę oferty.",
@@ -1125,19 +1135,35 @@ extension ActionsReviewTests {
             "I had to talk to Tomek and I won't send the report.",
             "I had to speak to Tomek and I won't send the report.",
             "I had to say to Tomek that I won't send the report.",
+            "I won't talk to Tomek and I won't send the report.", "I won't speak to Tomek, so I won't send the report.",
+            "Nie wyślę oferty bo Olę to denerwuje.", "Po rozmowie z Kubą i Olą nie wyślę oferty.",
         ], [["Ola"], []])
-    func aPersonTalkedToDoesNotKeepThePromise(_ line: String, _ to: [String]) throws {
+    func aPersonTalkedToLeavesAQuestion(_ line: String, _ to: [String]) throws {
         let isEnglish = line.contains("report")
         let promise = isEnglish ? Self.reports[1].1 : Self.offers[1].1
-        #expect(try left([(["Ola"], promise)], line, to: to) == [])
+        #expect(try left([(["Ola"], promise)], line, to: to) == ["Ola asks"])
+        let both = isEnglish ? "I'll send the report to Tomek and Ola." : "Wyślę ofertę Tomkowi i Oli."
+        for list in [["Tomek", "Ola"], []] {
+            #expect(try left([(["Tomek", "Ola"], both)], line, to: list) == ["Tomek+Ola asks"], "\(list)")
+        }
     }
 
-    /// The words name only somebody without a card, and the model says whose promise it was.
-    @Test func theModelDecidesWhenTheWordsNameNobodyOnACard() throws {
+    /// The words name only somebody without a card. The model does not decide whose promise it was.
+    @Test(arguments: [["Ola"], ["Tomek"], []])
+    func theModelDoesNotDecideWhenTheWordsNameSomebody(_ to: [String]) throws {
         let line = "Powiedziałam Tomkowi i nie wyślę oferty."
-        #expect(try left([(["Ola"], Self.offers[1].1)], line, to: ["Ola"]) == [])
-        // Nobody says that it is Ola's.
-        #expect(try left([(["Ola"], Self.offers[1].1)], line, to: ["Tomek"]) == [["Ola"]])
+        #expect(try left([(["Ola"], Self.offers[1].1)], line, to: to) == ["Ola asks"])
+    }
+
+    private static let listsForNobody: [(to: [String], left: [String])] = [
+        (["Tomek", "Ola"], []), ([], []), (["Tomek"], ["Tomek+Ola asks"]), (["Kuba"], ["Tomek+Ola asks"]),
+    ]
+
+    /// The list counts when the words name nobody, and then it has to have everybody.
+    @Test(arguments: listsForNobody)
+    func theModelDecidesWhenTheWordsNameNobody(_ to: [String], _ expected: [String]) throws {
+        #expect(
+            try left([(["Tomek", "Ola"], "Wyślę ofertę Tomkowi i Oli.")], "Nie wyślę oferty.", to: to) == expected)
     }
 
     /// The mail is for Tomek, and Ola is named in a case nobody is sent a thing in.
@@ -1145,66 +1171,69 @@ extension ActionsReviewTests {
         "Po rozmowie z Kubą i Olą nie wyślę oferty.", "Nie wyślę oferty bo Olę to denerwuje.",
     ])
     func anotherCaseIsNoRecipient(_ line: String) throws {
-        #expect(try left([(["Tomek"], Self.offers[0].1)], line, to: []) == [])
+        #expect(try left([(["Tomek"], Self.offers[0].1)], line, to: []) == ["Tomek asks"])
     }
 
     @Test(arguments: [["Tomek", "Ola"], []])
-    func aPersonTalkedToDoesNotKeepTheOtherOfTwo(_ to: [String]) throws {
+    func aPersonTalkedToLeavesAQuestionAboutBoth(_ to: [String]) throws {
         let both = ["Tomek", "Ola"]
         #expect(
             try left(
                 [(both, "Wyślę ofertę Tomkowi i Oli.")], "Po rozmowie z Tomkiem jednak nie wyślę oferty.", to: to)
-                == [])
+                == ["Tomek+Ola asks"])
         #expect(
             try left(
                 [(both, "I'll send the report to Tomek and Ola.")], "After talking to Tomek I won't send the report.",
-                to: to) == [])
+                to: to) == ["Tomek+Ola asks"])
     }
 
-    private static let namedRecipients: [(line: String, left: [[String]])] = [
-        ("Tomkowi nie wyślę oferty.", [["Ola"]]), ("Do Tomka nie wyślę oferty.", [["Ola"]]),
-        ("Powiem że Tomkowi nie wyślę oferty.", [["Ola"]]), ("Dzięki, Tomkowi nie wyślę oferty.", [["Ola"]]),
-        // "Oferty Tomka": the offer for Tomek, when there is one.
-        ("Nie wyślę jednak oferty Tomka.", [["Ola"]]),
-        // Nobody is who it is for, so it is the whole.
-        ("Oferty od Tomka jednak nie wyślę.", []),
-        ("I won't send the report to Tomek.", [["Ola"]]), ("I won't talk and send the report to Tomek.", [["Ola"]]),
+    private static let namedRecipients: [(line: String, left: [String])] = [
+        ("Tomkowi nie wyślę oferty.", ["Ola asks"]), ("Do Tomka nie wyślę oferty.", ["Ola asks"]),
+        ("Powiem że Tomkowi nie wyślę oferty.", ["Ola asks"]), ("Dzięki, Tomkowi nie wyślę oferty.", ["Ola asks"]),
+        // The offer for Tomek, the one he made, or the one about him: the ending does not say it.
+        ("Nie wyślę jednak oferty Tomka.", ["Tomek asks", "Ola asks"]),
+        ("Oferty od Tomka jednak nie wyślę.", ["Tomek asks", "Ola asks"]),
+        ("I won't send the report to Tomek.", ["Ola asks"]),
+        ("I won't talk and send the report to Tomek.", ["Ola asks"]),
     ]
 
     /// The ordinary case beside each rule: here the name is whom it is for.
     @Test(arguments: namedRecipients)
-    func theNameOfTheRecipientStillCounts(_ line: String, _ expected: [[String]]) throws {
+    func theNameOfTheRecipientStillCounts(_ line: String, _ expected: [String]) throws {
         let promises = (line.contains("report") ? Self.reports : Self.offers).map { ([$0.0], $0.1) }
         #expect(try left(promises, line, to: []) == expected)
     }
 
-    private static let severalNames: [(line: String, to: [String], left: [[String]])] = [
-        ("Powiedziałam Tomkowi i dlatego nie wyślę oferty Oli.", ["Ola"], [["Tomek"]]),
-        ("Tomkowi i Oli nie wyślę oferty.", ["Ola"], []), ("Tomkowi i Oli nie wyślę oferty.", ["Tomek"], []),
-        ("Do Tomka ani do Oli nie wyślę oferty.", ["Tomek"], []),
-        ("Tomkowi oraz Oli nie wyślę oferty.", ["Ola"], []), ("Dla Tomka i dla Oli nie wyślę oferty.", ["Tomek"], []),
+    private static let severalNames: [(line: String, to: [String], left: [String])] = [
+        ("Powiedziałam Tomkowi i dlatego nie wyślę oferty Oli.", ["Ola"], ["Tomek asks"]),
+        ("Tomkowi i Oli nie wyślę oferty.", ["Ola"], ["Tomek asks"]),
+        ("Tomkowi i Oli nie wyślę oferty.", ["Tomek"], ["Ola asks"]),
+        ("Tomkowi i Oli nie wyślę oferty.", ["Tomek", "Ola"], []), ("Tomkowi i Oli nie wyślę oferty.", [], []),
+        ("Do Tomka ani do Oli nie wyślę oferty.", ["Tomek"], ["Ola asks"]),
+        ("Tomkowi oraz Oli nie wyślę oferty.", ["Ola"], ["Tomek asks"]),
+        ("Dla Tomka i dla Oli nie wyślę oferty.", ["Tomek"], ["Ola asks"]),
         // The model lists somebody without a card, and the words do not.
-        ("Oli nie wyślę oferty.", ["Kuba"], [["Tomek"]]),
+        ("Oli nie wyślę oferty.", ["Kuba"], ["Tomek asks", "Ola asks"]),
     ]
 
-    /// Words that name more people than the card's: those the model lists too count, with the list they stand in.
+    /// The model's list never makes the words mean fewer people: the card of the one it leaves out asks.
     @Test(arguments: severalNames)
-    func theModelChoosesOnlyAmongTheNames(_ line: String, _ to: [String], _ expected: [[String]]) throws {
+    func theModelsListDoesNotNarrowTheNames(_ line: String, _ to: [String], _ expected: [String]) throws {
         let others = "Kuba dzwonił."
         let lines = Self.offers.map(\.1) + [others, line]
         let offers = Self.offers.map { mail(String($0.1.dropLast()), "Oferta", ["to": [$0.0]]) }
         let kuba = mail("Kuba dzwonił", "Telefon", ["to": ["Kuba"]])
         let back = withdrawal("mail", "Oferta", String(line.dropLast()), to: to)
-        #expect(try recipients(lines, offers + [kuba], [back]).filter { $0 != ["Kuba"] } == expected)
+        #expect(try cards(lines, offers + [kuba], [back], "to").filter { $0 != "Kuba ready" } == expected)
     }
 
     @Test(
         arguments: [
             "I won't send the report to Tomek and Ola.", "I won't send the report to Tomek or to Ola.",
             "I won't send the report for Tomek and for Ola.",
-        ], [["Ola"], ["Tomek"]])
-    func aListInEnglishCountsWhole(_ line: String, _ to: [String]) throws {
-        #expect(try left(Self.reports.map { ([$0.0], $0.1) }, line, to: to) == [])
+        ], [(["Ola"], ["Tomek asks"]), (["Tomek"], ["Ola asks"]), (["Tomek", "Ola"], []), ([], [])])
+    func aListInEnglishCountsWhole(_ line: String, _ listed: (to: [String], left: [String])) throws {
+        #expect(try left(Self.reports.map { ([$0.0], $0.1) }, line, to: listed.to) == listed.left)
     }
 
     @Test(arguments: [
@@ -1215,15 +1244,20 @@ extension ActionsReviewTests {
         let promise = isEnglish ? "I'll schedule the demo with Tomek and Ola." : "Umówię przegląd z Tomkiem i Olą."
         let title = isEnglish ? "Demo" : "Przegląd"
         let review = event(String(promise.dropLast()), title, ["participants": ["Tomek", "Ola"]])
-        let back = withdrawal("event", title, String(line.dropLast()), to: ["Ola"])
-        #expect(try detect([(marta, promise), (marta, line)], [review], [back]).actions.isEmpty)
+        func left(_ to: [String]) throws -> [String] {
+            try cards(
+                [promise, line], [review], [withdrawal("event", title, String(line.dropLast()), to: to)], "guests")
+        }
+        #expect(try left([]) == [] && left(["Tomek", "Ola"]) == [])
+        #expect(try left(["Ola"]) == ["Tomek+Ola asks"])
     }
 
     private static let namedGuests: [(line: String, left: [[String]])] = [
         ("Przeglądu z Tomkiem jednak nie umówię.", [["Ola"]]), ("I won't schedule the demo with Tomek.", [["Ola"]]),
-        ("Po rozmowie z Tomkiem nie umówię przeglądu z Olą.", [["Tomek"]]),
-        ("Rozmawiałam z Tomkiem i nie umówię przeglądu z Olą.", [["Tomek"]]),
-        ("After talking with Tomek I won't schedule the demo with Ola.", [["Tomek"]]),
+        // Somebody else is in the sentence, so the whole list stays and asks.
+        ("Po rozmowie z Tomkiem nie umówię przeglądu z Olą.", [["Tomek", "Ola"]]),
+        ("Rozmawiałam z Tomkiem i nie umówię przeglądu z Olą.", [["Tomek", "Ola"]]),
+        ("After talking with Tomek I won't schedule the demo with Ola.", [["Tomek", "Ola"]]),
         ("I won't schedule the demo and the talk with Tomek.", [["Ola"]]),
     ]
 
@@ -1237,6 +1271,7 @@ extension ActionsReviewTests {
         let back = withdrawal("event", title, String(line.dropLast()), to: [String]())
         let cards = try detect([(marta, promise), (marta, line)], [demo], [back]).actions
         #expect(cards.map { $0.names("guests") } == expected)
+        #expect(cards.allSatisfy { $0.content.readiness == .needsYou })
     }
 
     // MARK: 2. A promise made again beside somebody who is only mentioned
@@ -1381,6 +1416,8 @@ extension ActionsReviewTests {
 
     // MARK: 2. Whom something is shared with
 
+    private static let both = [["Tomek", "Ola"]]
+
     private static let shared: [(promise: String, line: String, title: String, left: [[String]])] = [
         ("I'll share the report with Tomek and Ola.", "I won't share the report with Tomek.", "Report", [["Ola"]]),
         ("I'll share the report with Tomek and Ola.", "I won't be sharing the report with Tomek.", "Report", [["Ola"]]),
@@ -1417,39 +1454,42 @@ extension ActionsReviewTests {
             "I'll share the report with Tomek and Ola.", "I won't share the report with Tomek and with Ola.", "Report",
             []
         ),
-        // Met, in another statement.
-        ("I'll share the report with Tomek and Ola.", "I won't share the report and I met with Ola.", "Report", []),
-        ("I'll share the report with Tomek and Ola.", "I won't share the report, I met with Ola.", "Report", []),
-        // When it was done before, it is about the whole.
-        ("I'll send the offer to Tomek and Ola.", "After the follow-up with Ola I won't send the offer.", "Offer", []),
-        ("I'll send the offer to Tomek and Ola.", "I got in touch with Ola and I won't send the offer.", "Offer", []),
-        ("Wyślę ofertę Tomkowi i Oli.", "Skontaktowałam się z Olą i nie wyślę oferty.", "Oferta", []),
+        // Met, in another statement: nobody can tell that from the name of a recipient.
+        ("I'll share the report with Tomek and Ola.", "I won't share the report and I met with Ola.", "Report", both),
+        ("I'll share the report with Tomek and Ola.", "I won't share the report, I met with Ola.", "Report", both),
+        // Done before.
+        (
+            "I'll send the offer to Tomek and Ola.", "After the follow-up with Ola I won't send the offer.", "Offer",
+            both
+        ),
+        ("I'll send the offer to Tomek and Ola.", "I got in touch with Ola and I won't send the offer.", "Offer", both),
+        ("Wyślę ofertę Tomkowi i Oli.", "Skontaktowałam się z Olą i nie wyślę oferty.", "Oferta", both),
         // Both, also the one without a word before the name.
         ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Tomkiem i Olą.", "Raport", []),
         ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Olą i Tomkiem.", "Raport", []),
-        // Somebody in another statement, or talked to, is still only mentioned.
+        // Somebody in another statement, or talked to.
         (
             "Podzielę się raportem z Tomkiem i Olą.", "Byłam z Olą i nie mogę podzielić się raportem z Tomkiem.",
             "Raport",
-            [["Ola"]]
+            both
         ),
         (
             "Podzielę się raportem z Tomkiem i Olą.", "Byłam z Olą, nie mogę podzielić się raportem z Tomkiem.",
             "Raport",
-            [["Ola"]]
+            both
         ),
         (
             "I'll share the report with Tomek and Ola.", "I spoke with Ola and I won't share the report with Tomek.",
-            "Report", [["Ola"]]
+            "Report", both
         ),
-        // What was shared before is no promise.
+        // Shared before.
         (
-            "Wyślę raport Tomkowi i Oli.", "Podzieliłam się wątpliwościami z Olą i nie wyślę raportu.", "Raport", []
+            "Wyślę raport Tomkowi i Oli.", "Podzieliłam się wątpliwościami z Olą i nie wyślę raportu.", "Raport", both
         ),
-        // Neither is the thing somebody else's: "raportem Olę", "raportem Tomka".
+        // The thing is somebody else's.
         (
             "Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem Tomka z Olą.", "Raport",
-            [["Tomek"]]
+            both
         ),
     ]
 
@@ -1459,7 +1499,8 @@ extension ActionsReviewTests {
     ) throws {
         let offer = mail(String(promise.dropLast()), title, ["to": ["Tomek", "Ola"]])
         let back = withdrawal("mail", title, String(line.dropLast()), to: [String]())
-        #expect(try recipients([promise, line], [offer], [back]) == left)
+        let cards = try detect([(marta, promise), (marta, line)], [offer], [back]).actions
+        #expect(cards.map { $0.names("to") } == left && cards.allSatisfy { $0.content.readiness == .needsYou })
     }
 
     @Test(arguments: [
@@ -1499,27 +1540,33 @@ extension ActionsReviewTests {
             "Budget", [["Ola"]]
         ),
         ("Będę rozmawiać z Tomkiem i Olą o budżecie.", "Nie mogę rozmawiać z Tomkiem o budżecie.", "Budżet", [["Ola"]]),
-        // Somebody talked to them, and it is about the whole.
-        ("I'll schedule the demo with Tomek and Ola.", "I won't schedule the demo after talking to Tomek.", "Demo", []),
+        // Somebody talked to them, and nobody can tell whether it is about them.
+        (
+            "I'll schedule the demo with Tomek and Ola.", "I won't schedule the demo after talking to Tomek.", "Demo",
+            both
+        ),
         (
             "I'll schedule the demo with Tomek and Ola.",
             "I'm not sure, talking to Tomek helped and I won't schedule the demo.",
-            "Demo", []
+            "Demo", both
         ),
         (
             "I'll schedule the demo with Tomek and Ola.",
-            "I was not sure so talking to Tomek helped and I won't schedule the demo.", "Demo", []
+            "I was not sure so talking to Tomek helped and I won't schedule the demo.", "Demo", both
         ),
         (
             "I'll schedule the demo with Tomek and Ola.", "I had to talk to Tomek and I won't schedule the demo.",
-            "Demo", []
+            "Demo", both
         ),
         (
             "I'll schedule the demo with Tomek and Ola.",
             "I will not wait and after talking to Tomek I won't schedule the demo.", "Demo",
-            []
+            both
         ),
-        ("Umówię przegląd z Tomkiem i Olą.", "Skończyłam rozmawiać z Tomkiem i przeglądu nie umówię.", "Przegląd", []),
+        (
+            "Umówię przegląd z Tomkiem i Olą.", "Skończyłam rozmawiać z Tomkiem i przeglądu nie umówię.", "Przegląd",
+            both
+        ),
         // The comma parts the talk from the name.
         (
             "Umówię przegląd z Tomkiem i Olą.", "Skończyłam rozmawiać, z Tomkiem przeglądu nie umówię.", "Przegląd",
@@ -1532,14 +1579,14 @@ extension ActionsReviewTests {
         let talk = event(String(promise.dropLast()), title, ["participants": ["Tomek", "Ola"]])
         let back = withdrawal("event", title, String(line.dropLast()), to: [String]())
         let cards = try detect([(marta, promise), (marta, line)], [talk], [back]).actions
-        #expect(cards.map { $0.names("guests") } == left)
+        #expect(cards.map { $0.names("guests") } == left && cards.allSatisfy { $0.content.readiness == .needsYou })
     }
 
     /// A mail is no talk, whoever is or is not talked to.
-    @Test func aTalkThatIsDeniedDoesNotKeepAMail() throws {
+    @Test func aTalkThatIsDeniedLeavesAQuestion() throws {
         #expect(
-            try left([(["Ola"], Self.reports[1].1)], "I won't talk to Tomek and I won't send the report.", to: []) == []
-        )
+            try left([(["Ola"], Self.reports[1].1)], "I won't talk to Tomek and I won't send the report.", to: [])
+                == ["Ola asks"])
     }
 
     /// The quote can begin after "I'll", and the English "I" is no "i".
@@ -1628,10 +1675,14 @@ extension ActionsReviewTests {
         ("Oli i Kubie jutro wyślę ofertę.", ["Tomek asks"]),
         // The words of the promise themselves say it.
         ("Dobra, Oli jutro wyślę ofertę.", []), ("Dobra, wyślę ofertę, ale Oli.", []),
-        // Tomek is named, or nobody is, or only in another sentence.
-        ("Dobra, wyślę ofertę, tym razem Tomkowi.", ["Tomek ready"]), ("Co do Tomka, wyślę ofertę.", ["Tomek ready"]),
-        ("As for Tomek, I'll send the report.", ["Tomek ready"]), ("Dobra, wyślę ofertę.", ["Tomek ready"]),
-        ("Co do Oli, Tomkowi wyślę ofertę.", ["Tomek ready"]), ("Powiem Oli. Wyślę ofertę.", ["Tomek ready"]),
+        // Tomek is named, but not beside the promise, or nobody is.
+        ("Dobra, wyślę ofertę, tym razem Tomkowi.", ["Tomek asks"]), ("Co do Tomka, wyślę ofertę.", ["Tomek asks"]),
+        ("As for Tomek, I'll send the report.", ["Tomek asks"]), ("Dobra, wyślę ofertę.", ["Tomek asks"]),
+        ("Co do Oli, Tomkowi wyślę ofertę.", ["Tomek asks"]), ("Powiem Oli. Wyślę ofertę.", ["Tomek asks"]),
+        // Beside it, with nobody else in the sentence.
+        ("Dobra, wyślę ofertę Tomkowi.", ["Tomek ready"]), ("Tomkowi wyślę ofertę.", ["Tomek ready"]),
+        ("Dobra, wyślę ofertę do Tomka.", ["Tomek ready"]), ("Powiem Oli. Wyślę ofertę Tomkowi.", ["Tomek ready"]),
+        ("Okay, I'll send the report to Tomek.", ["Tomek ready"]), ("To Tomek I'll send the report.", ["Tomek ready"]),
         // The price of asking.
         ("To ważne dla Oli, więc wyślę ofertę.", ["Tomek asks"]), ("Ola prosiła, więc wyślę ofertę.", ["Tomek asks"]),
         ("Po rozmowie z Olą, wyślę ofertę.", ["Tomek asks"]),
@@ -1640,10 +1691,10 @@ extension ActionsReviewTests {
         #expect(try again(last) == expected)
     }
 
-    /// The mail for Ola is the one that is ready.
-    @Test func aPromiseAgainForAnotherLeavesOnlyTheirCardReady() throws {
+    /// The mail for Ola is another card with the same title, and the withdrawal names Tomek: both ask.
+    @Test func aPromiseAgainForAnotherLeavesBothAsking() throws {
         let last = "Dobra, wyślę ofertę, tym razem Oli"
-        #expect(try again(last + ".", [mail(last, "Oferta", ["to": ["Ola"]])]) == ["Tomek asks", "Ola ready"])
+        #expect(try again(last + ".", [mail(last, "Oferta", ["to": ["Ola"]])]) == ["Tomek asks", "Ola asks"])
     }
 
     /// A later promise without a name takes over the people and the question; one with the name answers it.
@@ -1657,7 +1708,8 @@ extension ActionsReviewTests {
 
     @Test(arguments: [
         ("Umówię demo, tym razem z Olą.", ["Tomek asks"]), ("Co do Oli, umówię demo.", ["Tomek asks"]),
-        ("Umówię demo, tym razem z Tomkiem.", ["Tomek ready"]), ("Dobra, umówię demo.", ["Tomek ready"]),
+        ("Umówię demo, tym razem z Tomkiem.", ["Tomek asks"]), ("Dobra, umówię demo.", ["Tomek asks"]),
+        ("Dobra, umówię demo z Tomkiem.", ["Tomek ready"]), ("Z Tomkiem umówię demo.", ["Tomek ready"]),
     ])
     func anEventAgainBesideAnotherNameAsks(_ last: String, _ expected: [String]) throws {
         let first = event("Umówię demo w piątek o 10 na godzinę z Tomkiem", "Demo", Self.hour(["Tomek"]))
@@ -1709,7 +1761,8 @@ extension ActionsReviewTests {
             return try cards(lines, [ticket], [back], "assignee")
         }
         #expect(try left("Co do Oli, sama założę ticket.") == ["Marta asks"])
-        #expect(try left("Dobra, sama założę ticket.") == ["Marta ready"])
+        // "Sama" names nobody beside the promise either.
+        #expect(try left("Dobra, sama założę ticket.") == ["Marta asks"])
     }
 
     // MARK: 2. Taken off by a name the quote does not have
@@ -1725,8 +1778,7 @@ extension ActionsReviewTests {
         (demoWithBoth, "Demo", "Nie mogę rozmawiać z Tomkiem i", "nie umówię demo"),
     ]
 
-    /// Nobody can tell whether it is Tomek who is taken off or only somebody the speaker met: the rest asks. When the
-    /// quote itself has the name, it is he.
+    /// Nobody can tell whether it is Tomek who is taken off or only somebody the speaker met: the rest asks.
     @Test(arguments: beside, [["Tomek", "Ola"], []])
     func whoIsTakenOffByTheWordsAroundTheQuoteLeavesAQuestion(
         _ said: (promise: String, title: String, before: String, quote: String), _ to: [String]
@@ -1745,7 +1797,7 @@ extension ActionsReviewTests {
     }
 
     @Test(arguments: [["Tomek"], []])
-    func whoIsTakenOffByTheQuoteItselfLeavesTheRestReady(_ to: [String]) throws {
+    func whoIsTakenOffByTheQuoteItselfLeavesTheRestAsking(_ to: [String]) throws {
         let both = ["to": ["Tomek", "Ola"]]
         func offer(_ line: String, _ quote: String, _ who: [String]) throws -> [String] {
             try cards(
@@ -1753,20 +1805,21 @@ extension ActionsReviewTests {
                 [withdrawal("mail", "Oferta", quote, to: who)], "to")
         }
         #expect(
-            try offer("Tomkowi jednak nie wyślę oferty.", "Tomkowi jednak nie wyślę oferty", to) == ["Ola ready"])
+            try offer("Tomkowi jednak nie wyślę oferty.", "Tomkowi jednak nie wyślę oferty", to) == ["Ola asks"])
         // The same words with the short quote.
         #expect(try offer("Tomkowi jednak nie wyślę oferty.", "nie wyślę oferty", to) == ["Ola asks"])
         #expect(try offer("Nie wyślę oferty.", "Nie wyślę oferty", []) == [])
-        #expect(try offer("Rozmawiałam z Tomkiem i nie wyślę oferty.", "nie wyślę oferty", []) == [])
+        #expect(
+            try offer("Rozmawiałam z Tomkiem i nie wyślę oferty.", "nie wyślę oferty", []) == ["Tomek+Ola asks"])
         let demo = event(String(Self.demoWithBoth.dropLast()), "Demo", Self.hour(["Tomek", "Ola"]))
         #expect(
             try cards(
                 [Self.demoWithBoth, "Nie umówię demo z Tomkiem."], [demo],
-                [withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: to)], "guests") == ["Ola ready"])
+                [withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: to)], "guests") == ["Ola asks"])
     }
 
-    /// Of two taken off, one is only in the words around the quote.
-    @Test func everybodyTakenOffHasToBeInTheQuote() throws {
+    /// Of two taken off, one is only in the words around the quote, or both are in it: whoever is left asks.
+    @Test func whoIsLeftOfThreeAsks() throws {
         let line = "Wyślę ofertę Tomkowi, Oli i Kubie."
         let promise = mail("Wyślę ofertę Tomkowi, Oli i Kubie", "Oferta", ["to": ["Tomek", "Ola", "Kuba"]])
         func left(_ quote: String) throws -> [String] {
@@ -1774,7 +1827,7 @@ extension ActionsReviewTests {
                 [line, "Tomkowi i Oli jednak nie wyślę oferty."], [promise],
                 [withdrawal("mail", "Oferta", quote, to: [String]())], "to")
         }
-        #expect(try left("Tomkowi i Oli jednak nie wyślę oferty") == ["Kuba ready"])
+        #expect(try left("Tomkowi i Oli jednak nie wyślę oferty") == ["Kuba asks"])
         #expect(try left("Oli jednak nie wyślę oferty") == ["Kuba asks"])
     }
 
@@ -1839,6 +1892,7 @@ extension ActionsReviewTests {
         #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek asks"])
     }
 
+    /// Tomek is only pointed to, or nobody is. What points to him has no end of forms either.
     @Test(arguments: [
         // It is Tomek, also beside Ola, or nobody is there.
         "Rozmawiałam z Tomkiem, jemu wyślę ofertę.", "Rozmawiałam z Olą i z Tomkiem, jemu wyślę ofertę.",
@@ -1847,8 +1901,8 @@ extension ActionsReviewTests {
         // In another sentence.
         "Rozmawiałam z Olą. Jej powiem jutro. Wyślę ofertę.", "I talked to Ola. She is fine. I'll send the report.",
     ])
-    func nobodyElseMentionedIsNoQuestion(_ last: String) throws {
-        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek ready"])
+    func aPromiseAgainWithoutItsRecipientAsks(_ last: String) throws {
+        #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek asks"])
     }
 
     /// Only a promise that was taken back and made again is asked about.
@@ -1931,13 +1985,15 @@ extension ActionsReviewTests {
     @Test(arguments: otherVerbs)
     func aWithdrawalWithAnotherVerbLeavesAQuestion(_ said: (promise: String, title: String, line: String)) throws {
         #expect(try afterOtherVerb(said, to: ["Tomek"]) == ["Tomek+Ola asks"])
-        // The model names somebody else, or the words nobody.
-        #expect(try afterOtherVerb(said, to: ["Ola"]) == ["Tomek+Ola ready"])
+        // Whomever the model names.
+        #expect(try afterOtherVerb(said, to: ["Ola"]) == ["Tomek+Ola asks"])
+        #expect(try afterOtherVerb(said, to: []) == ["Tomek+Ola asks"])
     }
 
-    @Test func aWithdrawalWhoseWordsNameNobodyOfTheCardIsNoQuestion() throws {
+    /// The model lists fewer people than the card has, and the words say nothing about it.
+    @Test func aWithdrawalWhoseWordsNameNobodyOfTheCardLeavesAQuestion() throws {
         let offer = ("Wyślę ofertę Tomkowi i Oli.", "Oferta", "Nie wyślę oferty.")
-        #expect(try afterOtherVerb(offer, to: ["Tomek"]) == ["Tomek+Ola ready"])
+        #expect(try afterOtherVerb(offer, to: ["Tomek"]) == ["Tomek+Ola asks"])
     }
 
     /// What is promised after it is no question, and before it one that asks has taken nothing back.
@@ -1981,11 +2037,11 @@ extension ActionsReviewTests {
             try afterOtherVerb(("Wyślę ofertę Tomkowi i Oli.", "Oferta", line), to: to)
         }
         // Nobody who stays is mentioned.
-        #expect(try left("Nie wyślę oferty dla Oli.") == ["Tomek ready"])
+        #expect(try left("Nie wyślę oferty dla Oli.") == ["Tomek asks"])
         // Nobody stays.
         #expect(try left("Nie wyślę oferty dla Oli i dla Tomka.", to: []) == [])
-        // The one who stays is mentioned, and the other is no "for".
-        #expect(try left("Rozmawiałam z Tomkiem i nie wyślę oferty Oli.") == ["Tomek ready"])
+        // The one who stays is mentioned.
+        #expect(try left("Rozmawiałam z Tomkiem i nie wyślę oferty Oli.") == ["Tomek+Ola asks"])
     }
 
     @Test func aQuestionAboutWhomTheThingIsForTakesNothingBack() throws {
@@ -2033,5 +2089,202 @@ extension ActionsReviewTests {
             try afterOtherVerb(
                 ("Wyślę ofertę Tomkowi i Oli.", "Oferta", "Nie będę konsultować oferty z Tomkiem."), to: ["Tomek"],
                 then: ["Ofertę wyślę jutro."], [later]) == ["Tomek+Ola asks"])
+    }
+}
+
+// MARK: - The ninth review
+
+/// After a withdrawal a card is ready only when the promise made again names everybody on it, in its words or directly
+/// beside them, and nobody else is mentioned there or in the withdrawal. Everything else asks.
+extension ActionsReviewTests {
+    private func afterWithdrawal(
+        _ promise: String, for people: [String], title: String = "Oferta", back line: String, to: [String] = ["Tomek"]
+    ) throws -> [String] {
+        try cards(
+            [promise, line + "."], [mail(String(promise.dropLast()), title, ["to": people])],
+            [withdrawal("mail", title, line, to: to)], "to")
+    }
+
+    /// The model quotes only the second promise.
+    private static let quotesAfter: [(last: String, left: String)] = [
+        ("Wyślę ofertę Tomkowi", "Tomek ready"), ("Prześlę Tomkowi tę ofertę", "Tomek ready"),
+        ("Tomkowi prześlę ofertę", "Tomek ready"),
+        // Named somewhere else in the sentence, or not at all.
+        ("Rozmawiałam z Olą o Tomku, więc jej wyślę ofertę", "Tomek asks"),
+        ("Ola to przejęła, prześlę ofertę", "Tomek asks"), ("Prześlę ofertę", "Tomek asks"),
+        // Somebody else beside him.
+        ("Wyślę ofertę Tomkowi, a Ola ma już swoją", "Tomek asks"),
+    ]
+
+    @Test(arguments: quotesAfter)
+    func aQuoteAfterTheWithdrawalIsHeldToTheSame(_ last: String, _ expected: String) throws {
+        let back = "Nie wyślę oferty Tomkowi"
+        #expect(
+            try cards(
+                ["Wyślę ofertę Tomkowi.", back + ".", last + "."], [mail(last, "Oferta", ["to": ["Tomek"]])],
+                [withdrawal("mail", "Oferta", back, to: ["Tomek"])], "to") == [expected])
+    }
+
+    /// The withdrawal was said before any promise.
+    @Test func aWithdrawalThatComesFirstCountsToo() throws {
+        func left(_ last: String) throws -> [String] {
+            try cards(
+                ["Nie wyślę oferty Tomkowi.", last], [mail("wyślę ofertę", "Oferta", ["to": ["Tomek"]])],
+                [withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi", to: ["Tomek"])], "to")
+        }
+        #expect(try left("Rozmawiałam z Olą o Tomku, więc jej wyślę ofertę.") == ["Tomek asks"])
+        #expect(try left("Dobra, wyślę ofertę Tomkowi.") == ["Tomek ready"])
+    }
+
+    /// Everybody on the card has to be named.
+    @Test(arguments: [
+        ("Wyślę ofertę Tomkowi i Oli.", "Tomek+Ola ready"), ("Tomkowi i Oli wyślę ofertę.", "Tomek+Ola ready"),
+        ("Wyślę ofertę Tomkowi, Oli.", "Tomek+Ola ready"), ("Wyślę ofertę Tomkowi.", "Tomek+Ola asks"),
+        ("Wyślę ofertę Oli.", "Tomek+Ola asks"), ("Wyślę ofertę obojgu.", "Tomek+Ola asks"),
+    ])
+    func everybodyOnTheCardIsNamedAgain(_ last: String, _ expected: String) throws {
+        let back = "Nie wyślę oferty Tomkowi i Oli"
+        #expect(
+            try cards(
+                ["Wyślę ofertę Tomkowi i Oli.", back + ".", last],
+                [mail("wyślę ofertę", "Oferta", ["to": ["Tomek", "Ola"]])],
+                [withdrawal("mail", "Oferta", back, to: ["Tomek", "Ola"])], "to") == [expected])
+    }
+
+    /// Somebody else in the sentence of the withdrawal leaves open who it was about.
+    @Test(arguments: [
+        ("Nie wyślę oferty Tomkowi", "Tomek ready"), ("Nie wyślę oferty Tomkowi, bo Ola ją ma", "Tomek asks"),
+        ("Ola pytała, ale nie wyślę oferty Tomkowi", "Tomek asks"), ("Nie wyślę oferty", "Tomek ready"),
+    ])
+    func somebodyElseBesideTheWithdrawalAsks(_ back: String, _ expected: String) throws {
+        let lines = ["Wyślę ofertę Tomkowi.", back + ".", "Dobra, wyślę ofertę Tomkowi."]
+        let offer = mail("wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
+        // The whole sentence is read around a short quote.
+        let withdrawn = withdrawal("mail", "Oferta", "nie wyślę oferty", to: ["Tomek"])
+        #expect(try cards(lines, [offer], [withdrawn], "to") == [expected])
+        // And the card can say it.
+        let outcome = try detect(lines.map { (marta, $0) }, [offer], [withdrawn])
+        let isAnother = back.contains("Ola")
+        #expect(outcome.questions == (isAnother ? [0: .anotherPersonMentioned] : [:]))
+    }
+
+    /// The reason is for a promise made again, not for one that was only taken back.
+    @Test func aWithdrawalSaidAfterThePromiseGivesNoReason() throws {
+        let lines: [(Int64?, String)] = [(marta, "Wyślę ofertę Oli."), (marta, "Nie wyślę oferty Tomkowi.")]
+        let outcome = try detect(
+            lines, [mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])],
+            [withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi", to: ["Tomek"])])
+        #expect(outcome.actions.map(\.content.readiness) == [.needsYou] && outcome.questions.isEmpty)
+    }
+
+    /// The model quotes the denial itself as the promise, or both in one quote: nothing new was promised.
+    @Test(arguments: [
+        ("Nie wyślę oferty Tomkowi", "wyślę oferty Tomkowi", "Nie wyślę oferty Tomkowi"),
+        (
+            "Wyślę ofertę Tomkowi, a jednak nie wyślę oferty", "Wyślę ofertę Tomkowi, a jednak nie wyślę oferty",
+            "jednak nie wyślę oferty"
+        ),
+    ])
+    func aPromiseWithWordsOfTheWithdrawalAsks(_ line: String, _ promise: String, _ back: String) throws {
+        #expect(
+            try cards(
+                [line + "."], [mail(promise, "Oferta", ["to": ["Tomek"]])],
+                [withdrawal("mail", "Oferta", back, to: ["Tomek"])], "to") == ["Tomek asks"])
+    }
+
+    /// Somebody only the model's list names is somebody else in the sentence too.
+    @Test func aPersonOfTheListAloneIsReadInTheWords() throws {
+        #expect(
+            try afterWithdrawal(
+                "Wyślę ofertę Tomkowi i Oli.", for: ["Tomek", "Ola"],
+                back: "Po rozmowie z Hanią nie wyślę oferty Tomkowi", to: ["Tomek", "Hania"]) == ["Tomek+Ola asks"])
+    }
+
+    /// Words of another title, kind or voice are no withdrawal of this card.
+    @Test func aWithdrawalOfSomethingElseLeavesTheCardReady() throws {
+        let lines = ["Nie wyślę raportu Tomkowi.", "Rozmawiałam z Olą, wyślę ofertę."]
+        let offer = mail("wyślę ofertę", "Oferta", ["to": ["Tomek"]])
+        #expect(
+            try cards(
+                ["Tomek czeka."] + lines, [offer], [withdrawal("mail", "Raport", "Nie wyślę raportu Tomkowi")], "to")
+                == ["Tomek ready"])
+    }
+
+    /// The model names one of two: whatever joins them, the card is neither ready for the other nor lost.
+    @Test(arguments: [
+        "Nie wyślę oferty ani Tomkowi, ani też Oli", "Tomkowi oferty nie wyślę, Oli też nie",
+        "Nie wyślę oferty Tomkowi, a także Oli", "Nie wyślę oferty Tomkowi czy Oli", "Nie wyślę oferty Tomkowi z Olą",
+        "Nie wyślę oferty Tomkowi i Oli",
+    ])
+    func theModelsListNeverNarrowsAWithdrawal(_ line: String) throws {
+        #expect(
+            try afterWithdrawal("Wyślę ofertę Tomkowi i Oli.", for: ["Tomek", "Ola"], back: line)
+                == ["Tomek+Ola asks"])
+        #expect(try afterWithdrawal("Wyślę ofertę Oli.", for: ["Ola"], back: line) == ["Ola asks"])
+    }
+
+    /// The words name somebody else than the model's person: the card is not lost.
+    @Test(arguments: [
+        ("Wyślę ofertę Tomkowi.", "Nie wyślę oferty Oli"),
+        ("I'll send the report to Tomek.", "I won't send the report to Ola"),
+    ])
+    func aWithdrawalForSomebodyElseLeavesAQuestion(_ promise: String, _ line: String) throws {
+        let title = line.contains("report") ? "Report" : "Oferta"
+        #expect(try afterWithdrawal(promise, for: ["Tomek"], title: title, back: line) == ["Tomek asks"])
+        #expect(try afterWithdrawal(promise, for: ["Tomek"], title: title, back: line, to: ["Ola"]) == ["Tomek asks"])
+    }
+
+    private static let namesBeside: [(text: String, people: Set<Int>)] = [
+        ("[wyślę ofertę] Tomkowi", [0]), ("[wyślę ofertę] Tomkowi i Oli", [0, 1]), ("[wyślę ofertę Tomkowi]", [0]),
+        ("[wyślę ofertę] do Tomka i do Oli", [0, 1]), ("Tomkowi [wyślę ofertę]", [0]),
+        ("Tomkowi i Oli [wyślę ofertę]", [0, 1]), ("Dobra, Tomkowi [wyślę ofertę]", [0]),
+        ("Tomkowi, Oli [wyślę ofertę]", [0, 1]), ("[wyślę ofertę] Tomkowi, Oli", [0, 1]),
+        // Every word of a list, and none of them alone.
+        ("[wyślę ofertę] Tomkowi oraz Oli", [0, 1]), ("[wyślę ofertę] ani Tomkowi ani Oli", [0, 1]),
+        ("[I will send it] to Tomek and Ola", [0, 1]), ("[I will send it] to Tomek or Ola", [0, 1]),
+        ("[I will send it] for Tomek and for Ola", [0, 1]), ("to Tomek [I will send it]", [0]),
+        // Something stands between, or before it in the clause; "a także Oli" and ", ani Oli" are not read either.
+        ("[wyślę ofertę] Tomkowi, ani Oli", [0]), ("[wyślę ofertę] Tomkowi, a także Oli", [0]),
+        ("[wyślę ofertę] jutro Tomkowi", []), ("[wyślę ofertę], Tomkowi", []), ("[wyślę ofertę], ale nie Tomkowi", []),
+        ("[wyślę ofertę] szefowi Tomka", []), ("zamiast Tomkowi [wyślę ofertę]", []),
+        ("nie Tomkowi [wyślę ofertę]", []), ("Tomkowi jutro [wyślę ofertę]", []), ("Tomkowi, [wyślę ofertę]", []),
+        ("[wyślę ofertę]", []),
+    ]
+
+    /// Named in the quote or with nothing but the words of a list between, as the text "quote" in brackets.
+    @Test(arguments: namesBeside)
+    func onlyANameBesideTheWordsCounts(_ text: String, _ expected: Set<Int>) throws {
+        var words: [ActionNames.Word] = []
+        var (from, to) = (0, 0)
+        var startsClause = true
+        for part in text.split(separator: " ") {
+            if part.hasPrefix("[") { from = words.count }
+            let written = part.trimmingCharacters(in: .init(charactersIn: "[],"))
+            words.append(
+                .init(
+                    text: ActionText.fold(written), written: written.lowercased(),
+                    isCapitalised: ActionNames.isCapitalised(written), startsClause: startsClause))
+            if part.contains("]") { to = words.count }
+            startsClause = part.hasSuffix(",")
+        }
+        let names = ActionNames(words: words, isEnglish: false, kind: .mail)
+        #expect(names.recipients(among: [["tomek"], ["ola"]], beside: from..<to) == expected)
+    }
+
+    /// Nobody says so many articles in a row, but a speech model in a loop could write them. A limit in seconds says
+    /// nothing on a slow machine, so it is the growth: eight times the words take about eight times as long, and sixty
+    /// when the articles before a word are read again at each of them.
+    @Test func theTimeGrowsWithTheWords() throws {
+        func time(_ count: Int) throws -> Duration {
+            let line = String(repeating: "the ", count: count) + "I won't send the report to Tomek"
+            let both = mail("I'll send the report to Tomek and Ola", "Report", ["to": ["Tomek", "Ola"]])
+            let back = withdrawal("mail", "Report", "I won't send the report to Tomek", to: ["Tomek"])
+            let lines = ["I'll send the report to Tomek and Ola.", line + ".", "I'll send the report to Ola."]
+            return try (0..<3).map { _ in
+                try ownTime { _ = try detect(lines.map { (marta, $0) }, [both], [back]) }
+            }.min() ?? .zero
+        }
+        let (short, long) = (try time(1_000), try time(8_000))
+        #expect(long < short * 24, "\(long / short)")
     }
 }
