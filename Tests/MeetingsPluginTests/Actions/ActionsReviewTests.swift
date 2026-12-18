@@ -1822,6 +1822,8 @@ extension ActionsReviewTests {
         "Rozmawiałam z Olą, jej wyślę ofertę.", "Rozmawiałam z Olą, wyślę ofertę do niej.",
         "Rozmawiałam z Olą i przed nią wyślę ofertę.", "I talked to Ola and I'll send the report to her.",
         "I talked to Ola, I'll send the report to them.",
+        // The names still count beside a pronoun: it is for Ola, and Tomek is only mentioned.
+        "Rozmawiałam z Tomkiem i z nim ustalone, wyślę ofertę, tym razem Oli.",
     ])
     func aPronounForSomebodyTalkedToAsks(_ last: String) throws {
         #expect(try againFor("Tomek", last.contains("report") ? "Tomek" : "Tomkowi", last) == ["Tomek asks"])
