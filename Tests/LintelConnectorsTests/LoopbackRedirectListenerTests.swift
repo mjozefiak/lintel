@@ -168,8 +168,11 @@ import Testing
         #expect(await second.answer() == "")
         await expectClosed(port)
         #expect(query(await listener.wait(within: .seconds(300), sleep: Self.never)) == ["code": "first"])
-        // Nothing is left for another wait.
-        #expect(query(await listener.wait(within: .seconds(300), sleep: Self.never)) == nil)
+        // Nothing is left for another wait. The limit only turns a hang into a failure.
+        guard case .ended = await listener.wait(within: .seconds(10), sleep: { try await Task.sleep(for: $0) }) else {
+            Issue.record("the listener still waits")
+            return
+        }
     }
 
     @Test func ofManyAtOnceOnlyOneIsTheReturn() async throws {
