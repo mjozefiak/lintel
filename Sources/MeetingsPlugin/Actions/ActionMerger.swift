@@ -12,7 +12,8 @@ import LintelKit
 /// two emails. A mention that names no recipient belongs to the one said last before it. A withdrawal takes all of them
 /// back, unless it names people: then it goes only for what they were promised, and nothing when they are on no card.
 /// Its own words say who they are. The model's list chooses among several names, and counts alone when the words name
-/// nobody who is on a card. Somebody taken off a card leaves it without the texts that name them.
+/// nobody who is on a card. Somebody taken off a card leaves it without the texts that name them, and when only the words
+/// around the quote named them, the card asks whether it is still for the rest.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
@@ -148,7 +149,12 @@ struct ActionMerger: Sendable {
                     let rest = item.people.filter { !people.contains($0) }
                     if rest.isEmpty || people.isEmpty { return nil }
                     gone[card].formUnion(people)
-                    return (without(people, item.mention), rest)
+                    var mention = without(people, item.mention)
+                    if !withdrawal.quotes(people) {
+                        let field = ActionGuard.peopleField(of: mention.action.proposal.kind)
+                        mention.action.proposal.unreadable.insert(field)
+                    }
+                    return (mention, rest)
                 }
             }
         }

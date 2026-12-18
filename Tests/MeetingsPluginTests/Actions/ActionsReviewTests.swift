@@ -1583,3 +1583,217 @@ extension ActionsReviewTests {
         #expect(try guests("\(promise) \(tomek)") == [["Tomek"]])
     }
 }
+
+// MARK: - The fifth review
+
+/// When the words do not say for whom it is, the card asks instead of being ready, and is not lost.
+extension ActionsReviewTests {
+    private static let demoWithBoth = "Umówię demo z Tomkiem i Olą w piątek o 10 na godzinę."
+
+    /// Who the mail is for and whether it is ready, after "Wyślę ofertę Tomkowi" was taken back and `last` was said.
+    private func again(_ last: String, then more: [String] = [], _ later: [[String: Any]] = []) throws -> [String] {
+        let isEnglish = last.contains("report")
+        let lines =
+            isEnglish
+            ? ["I'll send the report to Tomek.", "I won't send the report to Tomek."]
+            : ["Wyślę ofertę Tomkowi.", "Tomkowi jednak nie wyślę oferty."]
+        let title = isEnglish ? "Report" : "Oferta"
+        let promise = mail(isEnglish ? "I'll send the report" : "wyślę ofertę", title, ["to": ["Tomek"]])
+        let back = withdrawal("mail", title, String(lines[1].dropLast()), to: ["Tomek"])
+        return try cards((lines + [last] + more), [promise] + later, [back], "to")
+    }
+
+    private func cards(
+        _ lines: [String], _ actions: [[String: Any]], _ withdrawals: [[String: Any]], _ field: String
+    ) throws -> [String] {
+        try detect(lines.map { (marta, $0) }, actions, withdrawals).actions.map {
+            $0.names(field).joined(separator: "+") + ($0.content.readiness == .ready ? " ready" : " asks")
+        }
+    }
+
+    // MARK: 1. Promised again beside another name
+
+    @Test(arguments: [
+        // After a comma.
+        ("Dobra, wyślę ofertę, tym razem Oli.", ["Tomek asks"]), ("Dobra, wyślę ofertę, ale już Oli.", ["Tomek asks"]),
+        ("Dobra, wyślę ofertę, czyli dla Oli.", ["Tomek asks"]),
+        ("I'll send the report, maybe to Ola.", ["Tomek asks"]),
+        ("I'll send the report, but this time to Ola.", ["Tomek asks"]),
+        // Whose offer it is says nothing about who gets it.
+        ("Dobra, wyślę ofertę Tomka, tym razem Oli.", ["Tomek asks"]),
+        // Before one.
+        ("Co do Oli, wyślę ofertę.", ["Tomek asks"]), ("Oli, tak jak prosiła, wyślę ofertę.", ["Tomek asks"]),
+        ("As for Ola, I'll send the report.", ["Tomek asks"]), ("With Ola, I'll send the report.", ["Tomek asks"]),
+        // Kuba is nobody the meeting knows.
+        ("Oli i Kubie jutro wyślę ofertę.", ["Tomek asks"]),
+        // The words of the promise themselves say it.
+        ("Dobra, Oli jutro wyślę ofertę.", []), ("Dobra, wyślę ofertę, ale Oli.", []),
+        // Tomek is named, or nobody is as the one who gets something, or only in another sentence.
+        ("Dobra, wyślę ofertę, tym razem Tomkowi.", ["Tomek ready"]), ("Co do Tomka, wyślę ofertę.", ["Tomek ready"]),
+        ("As for Tomek, I'll send the report.", ["Tomek ready"]), ("Dobra, wyślę ofertę.", ["Tomek ready"]),
+        ("Co do Oli, Tomkowi wyślę ofertę.", ["Tomek ready"]), ("Ola prosiła, więc wyślę ofertę.", ["Tomek ready"]),
+        ("Po rozmowie z Olą, wyślę ofertę.", ["Tomek ready"]), ("Powiem Oli. Wyślę ofertę.", ["Tomek ready"]),
+        // The price of asking.
+        ("To ważne dla Oli, więc wyślę ofertę.", ["Tomek asks"]),
+    ])
+    func aPromiseAgainBesideAnotherNameAsks(_ last: String, _ expected: [String]) throws {
+        #expect(try again(last) == expected)
+    }
+
+    /// The mail for Ola is the one that is ready.
+    @Test func aPromiseAgainForAnotherLeavesOnlyTheirCardReady() throws {
+        let last = "Dobra, wyślę ofertę, tym razem Oli"
+        #expect(try again(last + ".", [mail(last, "Oferta", ["to": ["Ola"]])]) == ["Tomek asks", "Ola ready"])
+    }
+
+    /// A later promise without a name takes over the people and the question; one with the name answers it.
+    @Test func theQuestionGoesWithThePeople() throws {
+        let last = "Co do Oli, wyślę ofertę."
+        let open = mail("Ofertę wyślę w piątek", "Oferta")
+        #expect(try again(last, then: ["Ofertę wyślę w piątek."], [open]) == ["Tomek asks"])
+        let named = mail("Ofertę wyślę Tomkowi w piątek", "Oferta", ["to": ["Tomek"]])
+        #expect(try again(last, then: ["Ofertę wyślę Tomkowi w piątek."], [named]) == ["Tomek ready"])
+    }
+
+    @Test(arguments: [
+        ("Umówię demo, tym razem z Olą.", ["Tomek asks"]), ("Co do Oli, umówię demo.", ["Tomek asks"]),
+        ("Umówię demo, tym razem z Tomkiem.", ["Tomek ready"]), ("Dobra, umówię demo.", ["Tomek ready"]),
+    ])
+    func anEventAgainBesideAnotherNameAsks(_ last: String, _ expected: [String]) throws {
+        let first = event("Umówię demo w piątek o 10 na godzinę z Tomkiem", "Demo", Self.hour(["Tomek"]))
+        let short = event("umówię demo", "Demo", Self.hour(["Tomek"]))
+        let back = withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: ["Tomek"])
+        // The time is in the sentence the quote moves to.
+        let line = String(last.dropLast()) + " w piątek o 10 na godzinę."
+        #expect(
+            try cards(
+                ["Umówię demo w piątek o 10 na godzinę z Tomkiem.", "Nie umówię demo z Tomkiem.", line], [short],
+                [back], "guests") == expected)
+        #expect(
+            try cards(["Umówię demo w piątek o 10 na godzinę z Tomkiem."], [first], [], "guests") == ["Tomek ready"])
+    }
+
+    @Test func theQuestionGoesWithTheGuests() throws {
+        let hour = " w piątek o 10 na godzinę"
+        let lines = ["Umówię demo\(hour) z Tomkiem.", "Nie umówię demo z Tomkiem.", "Co do Oli, umówię demo\(hour)."]
+        let first = event("umówię demo", "Demo", Self.hour(["Tomek"]))
+        let back = withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: ["Tomek"])
+        func guests(_ later: String, _ who: [String]) throws -> [String] {
+            let again = event(later, "Demo", Self.hour(who))
+            return try cards(lines + [later + "."], [first, again], [back], "guests")
+        }
+        #expect(try guests("To demo umówię" + hour, []) == ["Tomek asks"])
+        #expect(try guests("To demo z Tomkiem umówię" + hour, ["Tomek"]) == ["Tomek ready"])
+    }
+
+    /// An event without guests has nobody to be mistaken for another.
+    @Test func anEventForNobodyAgainIsNoQuestion() throws {
+        let demo = event("umówię demo w piątek o 10 na godzinę", "Demo", Self.hour([]))
+        let lines = [
+            "Umówię demo w piątek o 10 na godzinę.", "Nie umówię demo.",
+            "Co do Oli, umówię demo w piątek o 10 na godzinę.",
+        ]
+        #expect(try cards(lines, [demo], [withdrawal("event", "Demo", "Nie umówię demo")], "guests") == [" ready"])
+    }
+
+    private static func hour(_ guests: [String]) -> [String: Any] {
+        ["participants": guests, "duration_min": 60].merging(fridayAtTen as [String: Any]) { $1 }
+    }
+
+    /// A ticket its speaker does herself.
+    @Test func aTicketAgainBesideAnotherNameAsks() throws {
+        func left(_ last: String) throws -> [String] {
+            let ticket = Fixture.action("task", "jira", "sama założę ticket", title: "Eksport", ["assignee": "Marta"])
+            let back = withdrawal("task", "Eksport", "Nie założę ticketu na eksport")
+            let lines = ["Na eksport sama założę ticket.", "Nie założę ticketu na eksport.", last]
+            return try cards(lines, [ticket], [back], "assignee")
+        }
+        #expect(try left("Co do Oli, sama założę ticket.") == ["Marta asks"])
+        #expect(try left("Dobra, sama założę ticket.") == ["Marta ready"])
+    }
+
+    // MARK: 2. Taken off by a name the quote does not have
+
+    private static let beside: [(promise: String, title: String, before: String, quote: String)] = [
+        ("I'll share the report with Tomek and Ola.", "Report", "After meeting with Tomek", "I won't share the report"),
+        (
+            "Podzielę się raportem z Tomkiem i Olą.", "Raport", "Po spotkaniu z Tomkiem",
+            "nie mogę podzielić się raportem"
+        ),
+        ("Wyślę ofertę Tomkowi i Oli.", "Oferta", "Dzwoniłam do Tomka i", "nie wyślę oferty"),
+        (demoWithBoth, "Demo", "I didn't talk to Tomek so", "I won't schedule the demo"),
+        (demoWithBoth, "Demo", "Nie mogę rozmawiać z Tomkiem i", "nie umówię demo"),
+    ]
+
+    /// Nobody can tell whether it is Tomek who is taken off or only somebody the speaker met: the rest asks. When the
+    /// quote itself has the name, it is he.
+    @Test(arguments: beside, [["Tomek", "Ola"], []])
+    func whoIsTakenOffByTheWordsAroundTheQuoteLeavesAQuestion(
+        _ said: (promise: String, title: String, before: String, quote: String), _ to: [String]
+    ) throws {
+        let isEvent = said.title == "Demo"
+        let quote = String(said.promise.dropLast())
+        let promise =
+            isEvent
+            ? event(quote, said.title, Self.hour(["Tomek", "Ola"])) : mail(quote, said.title, ["to": ["Tomek", "Ola"]])
+        func left(_ back: String) throws -> [String] {
+            try cards(
+                [said.promise, "\(said.before) \(said.quote)."], [promise],
+                [withdrawal(isEvent ? "event" : "mail", said.title, back, to: to)], isEvent ? "guests" : "to")
+        }
+        #expect(try left(said.quote) == ["Ola asks"])
+    }
+
+    @Test(arguments: [["Tomek"], []])
+    func whoIsTakenOffByTheQuoteItselfLeavesTheRestReady(_ to: [String]) throws {
+        let both = ["to": ["Tomek", "Ola"]]
+        func offer(_ line: String, _ quote: String, _ who: [String]) throws -> [String] {
+            try cards(
+                ["Wyślę ofertę Tomkowi i Oli.", line], [mail("Wyślę ofertę Tomkowi i Oli", "Oferta", both)],
+                [withdrawal("mail", "Oferta", quote, to: who)], "to")
+        }
+        #expect(
+            try offer("Tomkowi jednak nie wyślę oferty.", "Tomkowi jednak nie wyślę oferty", to) == ["Ola ready"])
+        // The same words with the short quote.
+        #expect(try offer("Tomkowi jednak nie wyślę oferty.", "nie wyślę oferty", to) == ["Ola asks"])
+        #expect(try offer("Nie wyślę oferty.", "Nie wyślę oferty", []) == [])
+        #expect(try offer("Rozmawiałam z Tomkiem i nie wyślę oferty.", "nie wyślę oferty", []) == [])
+        let demo = event(String(Self.demoWithBoth.dropLast()), "Demo", Self.hour(["Tomek", "Ola"]))
+        #expect(
+            try cards(
+                [Self.demoWithBoth, "Nie umówię demo z Tomkiem."], [demo],
+                [withdrawal("event", "Demo", "Nie umówię demo z Tomkiem", to: to)], "guests") == ["Ola ready"])
+    }
+
+    /// Of two taken off, one is only in the words around the quote.
+    @Test func everybodyTakenOffHasToBeInTheQuote() throws {
+        let line = "Wyślę ofertę Tomkowi, Oli i Kubie."
+        let promise = mail("Wyślę ofertę Tomkowi, Oli i Kubie", "Oferta", ["to": ["Tomek", "Ola", "Kuba"]])
+        func left(_ quote: String) throws -> [String] {
+            try cards(
+                [line, "Tomkowi i Oli jednak nie wyślę oferty."], [promise],
+                [withdrawal("mail", "Oferta", quote, to: [String]())], "to")
+        }
+        #expect(try left("Tomkowi i Oli jednak nie wyślę oferty") == ["Kuba ready"])
+        #expect(try left("Oli jednak nie wyślę oferty") == ["Kuba asks"])
+    }
+
+    // MARK: 3. Long clauses
+
+    /// Names and verbs that share, in one clause of 20,000 words. Looked for again at every name, the verbs of a clause
+    /// this long take minutes.
+    @Test(arguments: [
+        "Tomkowi i Oli ", "z Tomkiem i z Olą ", "podzielę się z Tomkiem ", "Tomkowi Oli Tomkowi Oli rozmawiać ",
+    ])
+    func aLongClauseIsReadOnce(_ piece: String) throws {
+        let count = piece.split(separator: " ").count
+        let filler = String(repeating: piece, count: 20_000 / count)
+        let offer = mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
+        let elapsed = try ContinuousClock().measure {
+            _ = try detect(
+                [(marta, "Wyślę ofertę Tomkowi."), (marta, filler + "nie wyślę oferty")], [offer],
+                [withdrawal("mail", "Oferta", "nie wyślę oferty", to: [String]())])
+        }
+        #expect(elapsed < .seconds(20), "\(piece)")
+    }
+}

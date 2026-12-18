@@ -20,6 +20,8 @@ struct ActionNames: Sendable, Equatable {
     /// A mail or a message: "z Olą" and "with Ola" is company, unless the verb shares. An event is with its guests.
     private let isSent: Bool
     private let isEvent: Bool
+    /// The words of a statement with a verb that shares, found once: a name is looked up here.
+    private let shared: Set<Int>
 
     init(words: [Word], isEnglish: Bool, kind: ActionKind? = nil) {
         self.words = words
@@ -27,6 +29,7 @@ struct ActionNames: Sendable, Equatable {
         isEvent = kind == .event
         // A short meeting, or one in two languages, does not say it for every line.
         self.isEnglish = isEnglish || words.contains { Self.englishWords.contains($0.text) }
+        shared = isSent ? Self.sharedWords(of: words) : []
     }
 
     /// Any text, also the model's own.
@@ -78,7 +81,7 @@ struct ActionNames: Sendable, Equatable {
         if next == words.count || words[next].startsClause { end = next }
 
         var start = quote.lowerBound
-        while start > 0, !isConjunction(start - 1) { start -= 1 }
+        while start > 0, !Self.isConjunction(words, start - 1) { start -= 1 }
 
         let all = Set(places.joined())
         let said = inOneList(with: all.filter { $0 >= start && $0 < end }, of: all.filter { $0 < end })
@@ -181,7 +184,7 @@ struct ActionNames: Sendable, Equatable {
     private func isRecipient(_ index: Int, names: [String]) -> Bool {
         let word = words[index]
         let (before, place) = lead(of: index)
-        let isShared = isSent && isShared(with: index)
+        let isShared = shared.contains(index)
         if (place.map { isTalk(before: $0) } ?? false) || isSent && !isShared && Self.company.contains(before) {
             return false
         }
@@ -218,37 +221,45 @@ struct ActionNames: Sendable, Equatable {
 
     /// "Podzielę się raportem z Olą", "z Olą nie podzielę się…", "share the report with Ola": whom the verb of the same
     /// statement reaches, not "byłam z Olą i podzielę się…" or "share the report and I met with Ola".
-    private func isShared(with index: Int) -> Bool {
-        words.indices.contains { verb in
-            isSharing(verb)
-                && !(min(verb, index)..<max(verb, index)).contains {
-                    (words[$0 + 1].startsClause || isConjunction($0)) && !isListed($0 + 1)
-                }
+    private static func sharedWords(of words: [Word]) -> Set<Int> {
+        var result: Set<Int> = []
+        var start = 0
+        var hasVerb = false
+        for index in words.indices {
+            hasVerb = hasVerb || isSharing(words, index)
+            let next = index + 1
+            guard
+                next == words.count
+                    || (words[next].startsClause || isConjunction(words, index)) && !isListed(words[next])
+            else { continue }
+            if hasVerb { result.formUnion(start..<next) }
+            (start, hasVerb) = (next, false)
         }
+        return result
     }
 
     /// After a comma or "and": one more name, "z Tomkiem, Olą i z Basią".
-    private func isListed(_ index: Int) -> Bool {
-        Self.company.contains(words[index].text) || words[index].isCapitalised && words[index].text != "i"
+    private static func isListed(_ word: Word) -> Bool {
+        company.contains(word.text) || word.isCapitalised && word.text != "i"
     }
 
     /// A verb whose "with" or "z" names whom it reaches. What was done before is no promise: "podzieliłam się",
     /// "shared", "got in touch", and neither is "the follow-up".
-    private func isSharing(_ index: Int) -> Bool {
+    private static func isSharing(_ words: [Word], _ index: Int) -> Bool {
         let word = words[index].text
         return switch word {
-        case "follow": index == 0 || !Self.articles.contains(words[index - 1].text)
+        case "follow": index == 0 || !articles.contains(words[index - 1].text)
         case "touch": index > 1 && words[index - 2].text != "got"
-        default: Self.share.contains(word) || word.hasPrefix("podziel") && !word.hasPrefix("podzielil")
+        default: share.contains(word) || word.hasPrefix("podziel") && !word.hasPrefix("podzielil")
         }
     }
 
     /// What stands here begins another statement: "i", "więc", "because". "I tak" only says "anyway", and a capital "I"
     /// after other words is the English one.
-    private func isConjunction(_ index: Int) -> Bool {
+    private static func isConjunction(_ words: [Word], _ index: Int) -> Bool {
         if words[index].isCapitalised { return false }
         if words[index].text == "i", index + 1 < words.count, words[index + 1].text == "tak" { return false }
-        return words[index].written == "że" || Self.conjunctions.contains(words[index].text)
+        return words[index].written == "że" || conjunctions.contains(words[index].text)
     }
 
     /// The word at `place` belongs to the one before it: "rozmawiałam | z", "talking | to", "thanks | to". An event can
@@ -258,7 +269,7 @@ struct ActionNames: Sendable, Equatable {
         let word = words[place - 1].text
         if isEvent, Self.talkToCome.contains(word) {
             var before = place - 1
-            while before > 0, place - before < 4, !words[before].startsClause, !isConjunction(before - 1) {
+            while before > 0, place - before < 4, !words[before].startsClause, !Self.isConjunction(words, before - 1) {
                 before -= 1
                 if Self.promised.contains(words[before].text) { return false }
             }

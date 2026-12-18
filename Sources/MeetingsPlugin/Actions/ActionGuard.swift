@@ -125,7 +125,8 @@ struct ActionGuard: Sendable {
         /// The label of the person the model says has promised it. Only a reason to drop the action, never a name on it.
         var promisedBy: String?
         /// Fields that were given in a form nobody can read ("2026-11-31", a number for a phrase, the user as the
-        /// recipient): empty here, and refused unless the transcript itself gives a value.
+        /// recipient): empty here, and refused unless the transcript itself gives a value. Also the people the card is
+        /// for, when the words leave it open whether it still is: then they stay, and the card asks.
         var unreadable: Set<Field> = []
 
         init(
@@ -214,12 +215,14 @@ struct ActionGuard: Sendable {
         private let evidence: [String]
         /// The quote with the rest of its clause ("Oli | jednak nie wyślę").
         let names: ActionNames
+        /// The quote alone.
+        private let quoted: ActionNames
         /// Everybody of the meeting but the one who speaks, as the words of each name.
         private let others: [[String]]
 
         fileprivate init(
             kind: ActionKind, title: String, people: [[String]], ownerID: String, utterance: Int, position: Int,
-            evidence: [String], names: ActionNames, others: [[String]]
+            evidence: [String], names: ActionNames, quoted: ActionNames, others: [[String]]
         ) {
             self.kind = kind
             self.title = title
@@ -229,6 +232,7 @@ struct ActionGuard: Sendable {
             self.position = position
             self.evidence = evidence
             self.names = names
+            self.quoted = quoted
             self.others = others
         }
 
@@ -252,6 +256,13 @@ struct ActionGuard: Sendable {
         func recipients(among known: [[String]]) -> [[String]] {
             let all = known + people + others
             return names.recipients(among: all, listed: people).map { all[$0] }
+        }
+
+        /// The quote itself names every one of `people`. Read only from the words around it ("I didn't talk to Tomek so
+        /// | I won't schedule the demo"), they may be somebody it is not about, and the whole may be taken back.
+        func quotes(_ people: Set<[String]>) -> Bool {
+            let people = Array(people)
+            return quoted.mentioned(among: people).count == people.count
         }
 
         /// The model's people are others than those the words are for.
@@ -377,7 +388,9 @@ struct ActionGuard: Sendable {
         guard let guarded = result.guarded,
             let again = promisedAgain(guarded, quote: quote, after: withdrawals, others: others)
         else { return result }
-        return checkAction(proposal, quote: again)
+        var second = checkAction(proposal, quote: again.quote)
+        if again.isUnsure { second.guarded?.proposal.unreadable.insert(Self.peopleField(of: proposal.kind)) }
+        return second
     }
 
     /// Every different name of the proposals, as its words.
@@ -397,9 +410,12 @@ struct ActionGuard: Sendable {
     /// **Of the places where one voice says the same words, a withdrawal counts at the last one that takes the promise
     /// back (`withdrawal(kind:title:quote:people:)`), and a promise at the first one after it whose own words name one
     /// of the action's people or nobody.** An action for nobody has nobody to be mistaken for somebody else.
+    ///
+    /// `isUnsure`: the rest of that sentence is for others only ("Co do Oli, | wyślę ofertę", "…, tym razem Oli"). The
+    /// rules of the words do not say which, so the card asks.
     private func promisedAgain(
         _ action: Guarded, quote: QuoteMatch, after withdrawals: [Withdrawal], others: [[String]]
-    ) -> QuoteMatch? {
+    ) -> (quote: QuoteMatch, isUnsure: Bool)? {
         let ends = withdrawals.filter { $0.takesBack(action) }.map { ($0.utterance, $0.position + $0.length) }
         guard let end = ends.max(by: <) else { return nil }
         let people = people(of: action).map { ActionText.fullName($0.name) }.filter { !$0.isEmpty }
@@ -412,7 +428,39 @@ struct ActionGuard: Sendable {
                     && !isForSomebodyElse(
                         place, count: quote.count, than: people, known: known, kind: action.proposal.kind)
             }
-            .map { quote.moved(to: $0, in: material) }
+            .map { place in
+                (
+                    quote.moved(to: place, in: material),
+                    isSentenceForOthers(
+                        place, count: quote.count, than: people, known: known, kind: action.proposal.kind)
+                )
+            }
+    }
+
+    /// The whole sentence of this place names others and none of these, also as company: "With Ola, | I'll send it".
+    private func isSentenceForOthers(
+        _ place: Place, count: Int, than people: [[String]], known: [[String]], kind: ActionKind
+    ) -> Bool {
+        guard !people.isEmpty else { return false }
+        let words = material.sentence(around: place.position..<place.position + count, line: place.line, reach: 40)
+        return [kind, .event].contains { kind in
+            let found = material.names(line: place.line, words: words, kind: kind).recipients(among: known)
+            return Self.areOthers(found.map { known[$0] }, than: people)
+        }
+    }
+
+    /// Somebody is named, and none of `people`.
+    private static func areOthers(_ named: [[String]], than people: [[String]]) -> Bool {
+        !named.isEmpty && !named.contains { name in people.contains { ActionNames.areSame($0, name) } }
+    }
+
+    /// Where whom the action is for stands.
+    static func peopleField(of kind: ActionKind) -> Field {
+        switch kind {
+        case .event: .participants
+        case .task: .assignee
+        default: .to
+        }
     }
 
     /// Whom the action is for. A ticket its speaker does is for nobody else.
@@ -440,9 +488,7 @@ struct ActionGuard: Sendable {
         let names = material.names(line: place.line, words: read, kind: kind)
         let quote = words.lowerBound - read.lowerBound..<words.upperBound - read.lowerBound
         let found = names.recipients(among: known, ofPromise: quote)
-        if !found.isEmpty {
-            return !found.contains { name in people.contains { ActionNames.areSame($0, known[name]) } }
-        }
+        if !found.isEmpty { return Self.areOthers(found.map { known[$0] }, than: people) }
         return isBeforeAStranger(words.upperBound, line: place.line, kind: kind)
             && names.mentioned(among: known).isEmpty
     }
@@ -621,7 +667,7 @@ struct ActionGuard: Sendable {
                 position: place.position, evidence: Array(line.folded.tokens[words]),
                 names: material.names(
                     line: place.line, words: material.clause(around: words, line: place.line), kind: kind),
-                others: others)
+                quoted: material.names(line: place.line, words: words, kind: kind), others: others)
             if !withdrawal.isForOthers { return withdrawal }
             last = last ?? withdrawal
         }

@@ -168,7 +168,7 @@ struct ActionsPipeline: Sendable {
     ) {
         let passed = zip(proposed, findings).filter { !$1.contains(where: \.dropsTheAction) }.map(\.0)
         for (index, proposal) in zip(kept.indices, passed) {
-            kept[index].proposal.unreadable = proposal.unreadable.intersection([.to, .participants])
+            kept[index].proposal.unreadable.formUnion(proposal.unreadable.intersection([.to, .participants]))
         }
     }
 
