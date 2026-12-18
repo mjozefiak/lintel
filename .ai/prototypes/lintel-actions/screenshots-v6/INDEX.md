@@ -73,3 +73,14 @@ Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All name
 | `server-sheet-key-rejected` | Error: the server answered but did not accept the key. | `screen=ai&sh=server&sp=badkey` |
 | `server-sheet-long-host` | A 60-character host name wraps and stays whole, so the consent never hides it. | `screen=ai&sh=server&sp=ok&long=1` |
 
+## "Needs you" with a reason (proposal)
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `needs-reason-person` **XL** | PROPOSAL. The email card waits for you and says why in plain words (two guests called Sigrid), shows what Lintel used, and has “Everything is right” next to Send. Confirming changes nothing. | `screen=note&tab=actions&item=ny&sel=n1&tall=1` |
+| `needs-reason-speaker` | PROPOSAL. The ticket card says two people shared one microphone and that Lintel assumed you; “Everything is right” confirms it without editing. | `screen=note&tab=actions&item=ny&sel=n2&tall=1` |
+| `needs-reason-words` | PROPOSAL. The reminder card says nobody said when, so the day is empty; confirming adds it without a due day. This reading of the third reason is an open question. | `screen=note&tab=actions&item=ny&sel=n3&tall=1` |
+| `needs-confirmed` | The card is Ready; the line says you confirmed it and nothing was changed, so there is no “Edited” mark. Whether the confirmation is saved is an open question. | `screen=note&tab=actions&item=ny&sel=n1&conf=n1&tall=1` |
+| `needs-list` | PROPOSAL. Three cards wait for you; each row says its reason under “Needs you”. | `screen=note&tab=actions&item=ny&sel=none` |
+| `needs-list-one-confirmed` | The confirmed card is Ready; the other two still wait with their reasons. | `screen=note&tab=actions&item=ny&sel=none&conf=n1` |
+

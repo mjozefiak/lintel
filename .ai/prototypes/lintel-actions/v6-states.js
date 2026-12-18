@@ -6,6 +6,7 @@
   'use strict';
   const NOTE = 'screen=note&tab=actions';
   const REM = `${NOTE}&item=rem`;
+  const NY = `${NOTE}&item=ny`;
   const S = [
     // ----- Apple Reminders (LIN-49 criterion 1) -----
     { id: 'reminders-ready', g: 'reminders', q: `${REM}&sel=r1`, w: 1280, h: 860, xl: true,
@@ -149,7 +150,26 @@
       shows_en: 'Error: the server answered but did not accept the key.', shows_pl: 'Błąd: serwer odpowiedział, ale nie przyjął klucza.' },
     { id: 'server-sheet-long-host', g: 'server', q: 'screen=ai&sh=server&sp=ok&long=1', w: 1000, h: 1000,
       en: 'Own server sheet: very long host name', pl: 'Arkusz własnego serwera: bardzo długa nazwa hosta',
-      shows_en: 'A 60-character host name wraps and stays whole, so the consent never hides it.', shows_pl: 'Nazwa hosta o 60 znakach zawija się i jest pokazana w całości, więc zgoda nigdy jej nie ukrywa.' }
+      shows_en: 'A 60-character host name wraps and stays whole, so the consent never hides it.', shows_pl: 'Nazwa hosta o 60 znakach zawija się i jest pokazana w całości, więc zgoda nigdy jej nie ukrywa.' },
+    // ----- "Needs you" with a reason (PROPOSAL, asked by L0 for #419) -----
+    { id: 'needs-reason-person', g: 'needs', q: `${NY}&sel=n1&tall=1`, w: 1280, h: 1260, xl: true,
+      en: 'Needs you: a person Lintel is not sure about', pl: 'Czeka na Ciebie: osoba, której Lintel nie jest pewien',
+      shows_en: 'PROPOSAL. The email card waits for you and says why in plain words (two guests called Sigrid), shows what Lintel used, and has “Everything is right” next to Send. Confirming changes nothing.', shows_pl: 'PROPOZYCJA. Karta maila czeka na Ciebie i prostymi słowami mówi dlaczego (dwie osoby o imieniu Sigrid), pokazuje, czego użył Lintel, i ma „Wszystko się zgadza” obok Wyślij. Potwierdzenie niczego nie zmienia.' },
+    { id: 'needs-reason-speaker', g: 'needs', q: `${NY}&sel=n2&tall=1`, w: 1280, h: 1260,
+      en: 'Needs you: a speaker Lintel could not tell', pl: 'Czeka na Ciebie: mówca, którego Lintel nie rozpoznał',
+      shows_en: 'PROPOSAL. The ticket card says two people shared one microphone and that Lintel assumed you; “Everything is right” confirms it without editing.', shows_pl: 'PROPOZYCJA. Karta ticketu mówi, że dwie osoby mówiły do jednego mikrofonu i że Lintel przyjął, że Ty; „Wszystko się zgadza” potwierdza to bez edycji.' },
+    { id: 'needs-reason-words', g: 'needs', q: `${NY}&sel=n3&tall=1`, w: 1280, h: 1260,
+      en: 'Needs you: a detail nobody said', pl: 'Czeka na Ciebie: szczegół, którego nikt nie powiedział',
+      shows_en: 'PROPOSAL. The reminder card says nobody said when, so the day is empty; confirming adds it without a due day. This reading of the third reason is an open question.', shows_pl: 'PROPOZYCJA. Karta przypomnienia mówi, że nikt nie powiedział kiedy, więc dzień jest pusty; potwierdzenie doda je bez terminu. To rozumienie trzeciego powodu jest otwartym pytaniem.' },
+    { id: 'needs-confirmed', g: 'needs', q: `${NY}&sel=n1&conf=n1&tall=1`, w: 1280, h: 1260,
+      en: 'Needs you: after “Everything is right”', pl: 'Czeka na Ciebie: po „Wszystko się zgadza”',
+      shows_en: 'The card is Ready; the line says you confirmed it and nothing was changed, so there is no “Edited” mark. Whether the confirmation is saved is an open question.', shows_pl: 'Karta jest gotowa; wiersz mówi, że potwierdzono i nic nie zmieniono, więc nie ma znacznika „Zmieniono”. Czy potwierdzenie jest zapisywane, to otwarte pytanie.' },
+    { id: 'needs-list', g: 'needs', q: `${NY}&sel=none`, w: 1280, h: 860, xl: false,
+      en: 'Needs you: a list of three cards', pl: 'Czeka na Ciebie: lista trzech kart',
+      shows_en: 'PROPOSAL. Three cards wait for you; each row says its reason under “Needs you”.', shows_pl: 'PROPOZYCJA. Trzy karty czekają na Ciebie; każdy wiersz podaje powód pod „Czeka na Ciebie”.' },
+    { id: 'needs-list-one-confirmed', g: 'needs', q: `${NY}&sel=none&conf=n1`, w: 1280, h: 860,
+      en: 'Needs you: a list after one confirmation', pl: 'Czeka na Ciebie: lista po jednym potwierdzeniu',
+      shows_en: 'The confirmed card is Ready; the other two still wait with their reasons.', shows_pl: 'Potwierdzona karta jest gotowa; dwie pozostałe nadal czekają ze swoimi powodami.' },
   ];
   if (typeof module !== 'undefined' && module.exports) module.exports = S;
   else window.LA6STATES = S;

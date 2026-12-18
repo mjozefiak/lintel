@@ -53,7 +53,7 @@
       const key = 'rl:' + id;
       const items = lists().map((l) => ({ label: l, on: l === a.list, act: `rlist:${id}|${l}` }));
       return `<div class="fg"><span class="k">${tr('Title', 'Tytuł')}</span>${LA.field(id, 'rtitle', a.rtitle)}
-        <span class="k">${tr('Due', 'Termin')}</span><div class="two"><button class="pop ${a.due ? '' : 'bad'}" aria-label="${tr('Due', 'Termin')}">${esc(dueOf(a))}${ic('chevd')}</button><span class="hint">${tr('The day only. No alarm time.', 'Sam dzień. Bez godziny alarmu.')}</span></div>
+        <span class="k">${tr('Due', 'Termin')}</span><div class="two"><button class="pop ${a.due || !a.needsDay ? '' : 'bad'}" aria-label="${tr('Due', 'Termin')}">${esc(dueOf(a))}${ic('chevd')}</button><span class="hint">${tr('The day only. No alarm time.', 'Sam dzień. Bez godziny alarmu.')}</span></div>
         <span class="k">${tr('List', 'Lista')}</span><div class="two"><span class="mwrap"><button class="pop" data-v5="menu:${key}" aria-haspopup="menu">${esc(a.list)}${ic('chevd')}</button>${LA.menu(key, items)}</span></div></div>`;
     },
     via: (c, id, a) => {

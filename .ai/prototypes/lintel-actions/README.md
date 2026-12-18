@@ -256,9 +256,37 @@ Tab reaches every new button in reading order; while a sheet or the macOS questi
 | `server-sheet-unreachable` | `screen=ai&sh=server&sp=unreachable` |
 | `server-sheet-key-rejected` | `screen=ai&sh=server&sp=badkey` |
 | `server-sheet-long-host` | `screen=ai&sh=server&sp=ok&long=1` |
+| `needs-reason-person` (XL) | `screen=note&tab=actions&item=ny&sel=n1&tall=1` |
+| `needs-reason-speaker` | `screen=note&tab=actions&item=ny&sel=n2&tall=1` |
+| `needs-reason-words` | `screen=note&tab=actions&item=ny&sel=n3&tall=1` |
+| `needs-confirmed` | `screen=note&tab=actions&item=ny&sel=n1&conf=n1&tall=1` |
+| `needs-list` | `screen=note&tab=actions&item=ny&sel=none` |
+| `needs-list-one-confirmed` | `screen=note&tab=actions&item=ny&sel=none&conf=n1` |
 
 
 New query parameters: `item=rem`, `rperm=before|allowed|denied`, `dlg=1` (the macOS question), `rtoast=1`, `h30=on|off`, `trunc=off|idle|searching|failed`, and for the AI assistant `screen=ai` with `chosen=mac|ollama|lms|cli|key|server`, `ollama=` and `lms=running|down|nomodel|checking`, `key=none|saved`, `srv=none|saved`, `sh=claudekey|server` with `sp=start|filled|testing|ok|invalid|noaccess|limit|offline` (key sheet) or `sp=start|filled|testing|ok|http|redirect|unreachable|badkey` (server sheet), `narrow=1`, `long=1`, `cap=0|1` (captions). The iteration-4 and iteration-5 parameters still work; iteration 6 sets `hooks=none` unless you pass `hooks=`, because it is not about webhooks.
+
+### "Needs you" with a reason and a confirmation (PROPOSAL, separate commit, asked for #419 / LIN-58)
+
+A new item "Planning call: Fjord Logistics" (`item=ny`) with three cards that wait for you, one for each reason. Every card says **why** in plain words, shows **what Lintel used**, and has **"Everything is right"** next to the approve button, so you can confirm without editing. Everything marked "Proposal" is wording and look for the owner to accept or change; nothing here is a decision.
+
+| Reason (plain words) | Card | What the card says | What "Everything is right" does |
+|---|---|---|---|
+| A person Lintel is not sure about ("unread person") | Email to Sigrid | "Lintel isn't sure who Sigrid is. The invite has two guests called Sigrid. Lintel chose the one who spoke in this meeting." Lintel used: Sigrid Dahl · sigrid.dahl@fjord.example (from the invite) | Keeps that address. |
+| A speaker Lintel could not tell ("unsure speaker") | Jira ticket | "Lintel couldn't tell who said this. Two people shared one microphone… Lintel assumed you." Lintel used: Anna Nowak (you) as the assignee | Keeps you as the assignee. |
+| A detail nobody said ("sentence without words") | Reminder | "Nobody said when. The sentence has no day or time, so Lintel left the day empty." Lintel used: no due day | Adds the reminder without a due day. |
+
+States: each reason (`needs-reason-*`), after the confirmation (`needs-confirmed`: the card is Ready, a quiet line says "You confirmed what Lintel used. Nothing was changed.", no "Edited" mark), and the list of several cards (`needs-list`: every row says its reason under "Needs you"; `needs-list-one-confirmed`: one card is Ready, two still wait). Changing a field yourself also makes the card Ready and shows "Edited" (what the L0 note for #419 describes); that one is already in the prototype, not new.
+
+URL: `item=ny`, `sel=n1|n2|n3|none`, `conf=` a list of confirmed cards (for example `conf=n1,n3`). XL text is shown for `needs-reason-person`.
+
+**Open questions (shown under every state in the caption, and for the owner here):**
+
+1. **Is the confirmation saved?** If you read the card again later, does it stay Ready? (Known: a saved card stays "Needs you" when it is read; a change you make may make it Ready, for now with the gate closed.) The mock-up shows the confirmation as kept only because the URL remembers it.
+2. **What does "Edited" show after a confirmation with no edit?** The mock-up shows nothing.
+3. **May Approve stay on before you confirm?** The mock-up keeps it on (a person can approve right away); the other option is to turn it on only after "Everything is right".
+4. **Is my reading of the three reasons right?** I read "unread person" as a person Lintel could not match with certainty, "unsure speaker" as a speaker Lintel guessed, and "sentence without words" as a detail nobody said (here: the day). The spec says an unsure speaker gets the "Who will do it?" card; here Lintel assumes you and you confirm. Which one do we want?
+5. **Is a pre-picked person acceptable?** The spec takes an address only from a unique match with the invite; here the invite is ambiguous and Lintel picks one of two, which would need an owner decision.
 
 ### Dates and numbers (checked, not assumed)
 

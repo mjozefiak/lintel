@@ -53,3 +53,11 @@ html.nochrome .stage{padding:24px}
 .usebtn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .status.trunc .btn .ic{color:var(--ink)}
 .status.trunc .btn.pri .ic{color:var(--onacc)}
+/* Needs you with a reason (proposal) */
+.guard .prop{align-self:flex-start;flex:none;padding:0 7px;border-radius:999px;background:var(--warnbg);color:var(--warn);font-weight:700;font-size:.846rem}
+.guard.why .used{margin-top:6px;color:var(--ink);font-weight:600}
+.guard.why .hint{margin-top:4px;color:var(--sec)}
+.stt.why2{display:inline-flex;flex-direction:column;align-items:flex-end;line-height:1.25}
+.stt.why2 small{font-weight:400;font-size:.846rem;color:var(--sec)}
+.v6conf{margin:10px 0 0}
+.v6cap .prop.q{background:var(--fill);color:var(--ink)}

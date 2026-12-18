@@ -9,6 +9,20 @@
   const P = () => `<span class="prop">${tr('Proposal', 'Propozycja')}</span>`;
   function caption() {
     const q = LA.qs;
+    if (S.screen === 'note' && S.item === 'ny') {
+      const Q = () => `<span class="prop q">${tr('Open question', 'Otwarte pytanie')}</span>`;
+      const conf = String(S.conf || '').split(',').includes(S.open);
+      if (S.open === 'none') {
+        return `${P()}${tr('Three cards wait for you; each row says why under “Needs you”.', 'Trzy karty czekają na Ciebie; każdy wiersz mówi dlaczego pod „Czeka na Ciebie”.')} ${S.conf ? tr('The confirmed one is Ready.', 'Potwierdzona jest gotowa.') : ''}<br>${Q()}${tr('Is the confirmation saved, so a card read again stays Ready? (So far: a saved card stays Needs you when it is read; a change you make may make it Ready.)', 'Czy potwierdzenie jest zapisywane, tak że karta wczytana ponownie zostaje gotowa? (Dotąd: zapisana karta zostaje „Czeka na Ciebie” przy odczycie; zmiana wprowadzona przez Ciebie może ją uczynić gotową.)')}`;
+      }
+      if (conf) {
+        return `${P()}${tr('After “Everything is right” the card is Ready. Nothing was edited, so there is no “Edited” mark.', 'Po „Wszystko się zgadza” karta jest gotowa. Nic nie edytowano, więc nie ma znacznika „Zmieniono”.')}<br>${Q()}${tr('Is the confirmation saved? What should “Edited” show after a confirmation with no edit (here: nothing)?', 'Czy potwierdzenie jest zapisywane? Co ma pokazywać „Zmieniono” po potwierdzeniu bez edycji (tu: nic)?')}`;
+      }
+      const why = { n1: tr('Is it right to pre-pick one of two people? (An address comes only from a unique match with the invite.)', 'Czy można z góry wybrać jedną z dwóch osób? (Adres bierzemy tylko z jednoznacznego dopasowania do zaproszenia.)'),
+        n2: tr('The spec asks “Who will do it?” when the speaker is unsure; here Lintel assumes you and you confirm. Which one?', 'Spec każe pytać „Kto to zrobi?”, gdy mówca jest niepewny; tu Lintel przyjmuje, że Ty, a Ty potwierdzasz. Które?'),
+        n3: tr('Is “nobody said it” the right reading of the third reason? Confirming adds the reminder with no due day.', 'Czy „nikt tego nie powiedział” to właściwe rozumienie trzeciego powodu? Potwierdzenie doda przypomnienie bez terminu.') };
+      return `${P()}${tr('A card that waits for you says why in plain words, shows what Lintel used, and can be confirmed without editing.', 'Karta, która czeka na Ciebie, prostymi słowami mówi dlaczego, pokazuje, czego użył Lintel, i można ją potwierdzić bez edycji.')}<br>${Q()}${why[S.open] || ''} ${tr('May Send stay on before you confirm (here: yes)?', 'Czy Wyślij ma być aktywne przed potwierdzeniem (tu: tak)?')}`;
+    }
     if (S.screen === 'note' && S.item === 'rem') {
       if (S.dlg === '1') return tr('Apple Reminders · the question macOS asks after the first click. Only its second paragraph is Lintel’s text (proposal).', 'Przypomnienia Apple · pytanie macOS po pierwszym kliknięciu. Tylko jego drugi akapit to tekst Lintela (propozycja).');
       if (S.code.r1 === 'remDenied') return tr('Apple Reminders · access refused. The task stays on the card; asking again would do nothing, so the button opens System Settings.', 'Przypomnienia Apple · odmowa dostępu. Zadanie zostaje na karcie; ponowne pytanie niczego by nie zmieniło, więc przycisk otwiera Ustawienia systemowe.');
