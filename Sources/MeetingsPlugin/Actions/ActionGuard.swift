@@ -272,6 +272,12 @@ struct ActionGuard: Sendable {
             return !names.mentioned(among: listed).isEmpty
         }
 
+        /// Those taken off are whom the thing is for, and the words mention one of the `rest` too: "Nie będę omawiać z
+        /// Tomkiem oferty dla Oli" may well be about Tomek.
+        func isUnsure(taking people: Set<[String]>, leaving rest: [[String]]) -> Bool {
+            !names.subjects(among: Array(people)).isEmpty && !names.mentioned(among: rest).isEmpty
+        }
+
         /// The model's people are others than those the words are for.
         fileprivate var isForOthers: Bool {
             let named = recipients(among: [])

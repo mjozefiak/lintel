@@ -12,7 +12,8 @@ import Testing
 /// it. **No card may be ready for somebody else or with another time than that.** A card that asks although it could
 /// be ready, or one that is lost, is only a cost, and it has a limit here.
 ///
-/// `known` are the cases read wrongly today (#416). The list only gets shorter: a new mistake is fixed, not added.
+/// `known` are the cases read wrongly today (#416), and every one of them has to be. The list only gets shorter: a new
+/// mistake is fixed, not added, and a case that is read right is taken off.
 struct GuardRegressionTests {
     struct Corpus {
         var known: Set<String> = []
@@ -42,8 +43,10 @@ struct GuardRegressionTests {
         case right, asks, lost, wrong, open
     }
 
-    /// Cases, known mistakes and the cost on the day the set was frozen.
-    private static let frozen = (cases: 454, known: 34, asks: 106, lost: 26)
+    /// Cases, known mistakes and the cost on the day the set was frozen. The 47 cases of the last review (`e001` to
+    /// `e047`) came later, with 4 of the known mistakes, 40 of the questions and 2 of the lost cards; they changed no
+    /// result of the 454 before them.
+    private static let frozen = (cases: 501, known: 38, asks: 146, lost: 28)
 
     static let corpus: Corpus = (try? load()) ?? Corpus()
 
@@ -53,7 +56,8 @@ struct GuardRegressionTests {
     func noCardIsReadyForSomebodyElseOrAtAnotherTime(_ item: Case) throws {
         let cards = try Self.cards(of: item)
         let isWrong = Self.grade(cards, item.expected) == .wrong
-        #expect(!isWrong || Self.corpus.known.contains(item.id), "\(cards)")
+        // A known case that is read right now leaves the list, so it cannot break again unnoticed.
+        #expect(isWrong == Self.corpus.known.contains(item.id), "\(cards)")
     }
 
     @Test func theKnownMistakesAndTheCostDoNotGrow() throws {

@@ -14,7 +14,8 @@ import LintelKit
 /// Its own words say who they are. The model's list chooses among several names, and counts alone when the words name
 /// nobody who is on a card. Somebody taken off a card leaves it without the texts that name them, and when only the words
 /// around the quote named them, the card asks whether it is still for the rest. It also asks when a withdrawal takes
-/// nobody off it, although its words and the model both name somebody of it.
+/// nobody off it, although its words and the model both name somebody of it, or would take off only whom the thing is
+/// for, beside the name of one who stays.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. The person
@@ -149,8 +150,11 @@ struct ActionMerger: Sendable {
                         guard withdrawal.mentions(oneOf: item.people) else { return item }
                         return (asking(item.mention), item.people)
                     }
-                    used.insert(index)
                     let rest = item.people.filter { !people.contains($0) }
+                    if withdrawal.isUnsure(taking: people, leaving: rest) {
+                        return (asking(item.mention), item.people)
+                    }
+                    used.insert(index)
                     if rest.isEmpty || people.isEmpty { return nil }
                     gone[card].formUnion(people)
                     let mention = without(people, item.mention)
