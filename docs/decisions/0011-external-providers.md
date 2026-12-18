@@ -484,9 +484,31 @@ The same content as on the Claude Code route, to the recipient chosen for that j
   ADR 0011 amendment", point 1).
 - **Dictation cleanup:** the dictated text.
 
-**Never:** audio, and the approved vocabulary terms. ADR 0013 (decision 2) allows the terms only with meeting notes written
-through Claude Code, so not through an API key (also to Anthropic) and not to the user's own address. The key goes only to
-the recipient it was entered for.
+The actions spec, point 1, also named the approved vocabulary terms. ADR 0013 allows them only with meeting notes, so they
+are not part of the actions request on any route until the owner decides (the actions spec, "Open owner questions", 1).
+
+**Never** (the closed list of the providers spec, "Co opuszcza Maca", translated with its sense unchanged; it was written for meeting
+notes, see "Not decided here", point 5):
+
+- audio and the spool;
+- the meeting title;
+- `source_bundle_id`;
+- the user's notes from the notepad (MEET-4.1);
+- the meetings vocabulary (MEET-5.2);
+- unapproved vocabulary suggestions, candidates below the threshold, rejected pairs and sentence fragments from auto-learn;
+- heard forms (variants) of vocabulary terms;
+- the terms of the dictation vocabulary by any route other than meeting notes through Claude Code (an API key, other
+  providers, dictation, "My server"), and the terms when Dictation is off;
+- dictation content and the DICT context (`FocusContext`, the clipboard, the selection, the window title, paths, the content
+  of a field read while watching for corrections);
+- the names and content of other meetings;
+- file paths.
+
+For dictation cleanup the dictated text itself is what is sent: pieces of the recognised utterance and the previous piece of
+the same utterance. Never `FocusContext`, the vocabulary, the clipboard, the selection, the window title or paths (the
+providers spec, step 4.x).
+
+The key goes only to the recipient it was entered for.
 
 ### When, and who decides
 
@@ -500,12 +522,15 @@ the recipient it was entered for.
 
 ### Limits the code must keep
 
-- `https` only, and only the exact host: the one the user typed, or the ones compiled into the descriptor. Redirects are
-  refused. Plain `http` is refused everywhere except on the loopback address of "My server".
+- `https` only, and only the exact host: the one the user typed, or the ones compiled into the descriptor. A redirect is
+  not followed: nothing goes to the address it names, although the host that answered has already received the request. Plain `http` is refused everywhere except on the loopback address of "My server".
 - The key is kept only in the Keychain. It never appears in settings, logs, error messages or arguments of a process.
 - A provider's error becomes one of a closed set of codes; its text is not logged.
-- The canary and `isolationVerified` (decisions 8 and 9) are about a child process with tools, hooks and files. A network
-  request has none of these, so they do not apply to these routes; they stay unchanged for the CLI route.
+- The canary (decisions 8 and 9) is about a child process with tools, hooks and files. A network request has none of these,
+  so the canary does not apply to these routes; it stays unchanged for the CLI route.
+- `isolationVerified` also does a second job: it keeps sending from being enabled without the visible notice (amendment of
+  2026-11-20, decision 4). These routes need that protection too. What provides it is not decided (see "Not decided here",
+  point 4).
 
 ### What this weakens
 
@@ -530,3 +555,8 @@ service" above stays accepted.
    2026-11-20 applies: a change of recipient asks nothing.
 3. What Anthropic keeps of API requests, and for how long. The providers spec asks for this and for the list of hosts in this
    ADR; neither was checked for this amendment. They are added with the descriptor (issue #450).
+4. What takes the place of `isolationVerified` on these routes, so that sending cannot be enabled without the visible notice
+   (for example with `defaults write`). Until the owner decides, that condition of 2026-11-20 stands.
+5. Whether the "Never" list above is complete for these recipients. It was written for meeting notes; finding actions and
+   dictation cleanup send other things. Until the owner decides, the list applies as it is, with dictation cleanup as
+   described under it.
