@@ -1,0 +1,53 @@
+/* Lintel actions prototype, iteration 6: additions on top of index-v6.html (a copy of the iteration-5 page) and v5.css. */
+.btn[disabled]{opacity:.45;cursor:default}
+.status:not(.warnst) .ic{color:var(--atext)}
+.status .ring{color:var(--accent);flex:none}
+/* AI assistant pane */
+.setw.ai{width:960px;height:auto;min-height:660px}
+.setw.ai.narrow{width:640px}
+.setw.ai.sheeted{min-height:900px}
+.setw.ai .side{align-self:stretch}
+.prow{align-items:flex-start}
+.prow .rt{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:48%}
+.prow .lbl{min-width:0}
+.radbtn{border:0;background:none;padding:2px 0;display:grid;place-items:center;flex:none;margin-top:3px}
+.radbtn .rad{margin-top:0}
+.cmd{display:flex;gap:8px;align-items:center;margin:8px 0 2px;flex-wrap:wrap}
+.cmd code{font:500 .923rem ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--fill);padding:3px 9px;border-radius:6px;overflow-wrap:anywhere}
+.hostwrap{overflow-wrap:anywhere;color:var(--ink)}
+.status.leaves,.sendsbox{align-items:flex-start;margin:0}
+.sendsbox{margin:12px 0 4px}
+.sendsbox .t,.status.leaves .t{margin-bottom:2px}
+.hostbox{margin:12px 0 4px;padding:10px 12px;border-radius:10px;background:var(--fill)}
+.hostbox .k2{display:block;color:var(--sec);font-size:.846rem}
+.hostname{display:block;font-size:1.154rem;overflow-wrap:anywhere}
+.cons{margin:4px 0 0;padding-left:18px}
+.cons li{margin:3px 0}
+.usebtn{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.narrow .prow{flex-wrap:wrap}
+.narrow .prow .rt{max-width:100%;justify-content:flex-start;flex-basis:100%;padding-left:60px}
+.sheet .fg2 .in2{min-width:0}
+/* Some tasks may be missing */
+.trunc{align-items:flex-start;margin:0 0 10px}
+.trunc .tacts{display:flex;gap:8px;align-items:center;flex:none}
+.trunc .hint{margin-top:3px}
+/* the 30-minute suggestion (proposal) */
+.sugg{display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;background:var(--tint);color:var(--atext);font-size:.846rem;font-weight:600;white-space:nowrap}
+/* the macOS question, drawn roughly */
+.scrim.sys{align-items:center;justify-content:center;flex-direction:column;gap:12px;background:rgba(0,0,0,.30)}
+.sysdlg{width:310px;padding:22px 20px 16px;border-radius:18px;background:var(--group);box-shadow:0 18px 50px rgba(0,0,0,.4),0 0 0 .5px var(--hair);text-align:center}
+.sd-ic{display:flex;justify-content:center;margin-bottom:10px;color:var(--ink)}
+.sd-t{font-weight:700;margin-bottom:6px}
+.sd-b{color:var(--sec);margin-bottom:14px;font-size:.923rem}
+.sd-a{display:flex;gap:8px}
+.sd-a .btn{flex:1;justify-content:center}
+.sd-note{color:#fff;font-size:.846rem;background:rgba(0,0,0,.6);padding:3px 12px;border-radius:999px;max-width:440px;text-align:center}
+/* caption under a screen (not part of the design) */
+.v6cap{max-width:1180px;margin:10px 4px 0;color:var(--sec);font-size:.923rem}
+.v6cap b{color:var(--ink)}
+.v6cap .prop{display:inline-block;margin-right:6px;padding:0 7px;border-radius:999px;background:var(--warnbg);color:var(--warn);font-weight:700;font-size:.846rem}
+html.nochrome .stage{padding:24px}
+#sk-bar select{font:13px -apple-system,system-ui,sans-serif;background:#2A261F;color:#F1EEE9;border:1px solid #5a544b;border-radius:7px;padding:3px 6px;max-width:340px}
+.sendsbox+.fg2,.okline+.fg2{margin-top:10px}
+.sheet .acts{flex-wrap:wrap}
+.usebtn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

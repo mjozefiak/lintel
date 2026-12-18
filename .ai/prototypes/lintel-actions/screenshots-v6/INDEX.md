@@ -1,0 +1,75 @@
+# LIN-49 evidence: actions mockups iteration 6
+
+Every state is rendered in 4 variants: `<id>-<lang>-<theme>.png` with lang `en`/`pl` and theme `light`/`dark`.
+States marked **XL** also have `<id>-xl-<lang>-<theme>.png` at text size XL (`ts=xl`).
+Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All names, hosts and addresses are fictional (`*.example`).
+
+
+## Apple Reminders
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `reminders-ready` **XL** | The Apple Reminders card of a task you promised. Title, due day and list can be changed. The line under the form says macOS asks for access only when you click Add to Reminders. | `screen=note&tab=actions&item=rem&sel=r1` |
+| `reminders-needs-you` | “Next Friday” has two readings, so Lintel leaves the day empty and asks. The button stays off until you choose. | `screen=note&tab=actions&item=rem&sel=r2` |
+| `reminders-access-request` **XL** | The macOS question that appears after the first click on Add to Reminders. Drawn as an approximation: macOS draws the real one, and only its second paragraph is Lintel’s text. | `screen=note&tab=actions&item=rem&sel=r1&dlg=1` |
+| `reminders-access-denied` **XL** | After “Don’t Allow”: the card stays, nothing is lost. Open System Settings, copy the text, or try again. | `screen=note&tab=actions&item=rem&sel=r1&rperm=denied` |
+| `reminders-done` | Both cards done. The toast says “Added to Reminders” with Undo for 6 seconds. Undo removes exactly that reminder. | `screen=note&tab=actions&item=rem&sel=r2&state=done&rperm=allowed&rtoast=1` |
+| `settings-reminders-not-asked` | Connected apps: one row for Reminders on this Mac. Nothing is asked until your first approval. | `screen=apps&rperm=before` |
+| `settings-reminders-allowed` | The row after you allowed access. | `screen=apps&rperm=allowed` |
+| `settings-reminders-denied` | The row after a refusal: one button, Open System Settings. | `screen=apps&rperm=denied` |
+
+## Event length (30 minutes)
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `event-length-suggestion` **XL** | PROPOSAL. Nobody said how long, so the event is 30 minutes, marked “Lintel’s suggestion”. Choosing a length removes the mark. | `screen=note&tab=actions&sel=a2&h30=on&tall=1` |
+
+## "Some tasks may be missing"
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `actions-missing-idle` **XL** | The warning above the list when the model’s answer was cut off, with Search Again. The tasks shown are complete. | `screen=note&tab=actions&sel=none&trunc=idle` |
+| `actions-missing-searching` | While Lintel searches again. The list stays usable. | `screen=note&tab=actions&sel=none&trunc=searching` |
+| `actions-missing-no-help` | The second search was cut off too. The warning stays and points to Notes. | `screen=note&tab=actions&sel=none&trunc=failed` |
+
+## Ollama and LM Studio
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `ai-overview` **XL** | The pane that lists who can write notes and find actions. Ollama and LM Studio run; the built-in model is in use. | `screen=ai` |
+| `ai-ollama-not-running` **XL** | Ollama is chosen but cannot be reached. The banner and the row say what to do. Nothing falls back to another recipient. | `screen=ai&ollama=down&chosen=ollama` |
+| `ai-ollama-no-model` | Ollama runs but nothing is downloaded. Ollama loads a model when asked, so the fix is to download one. | `screen=ai&ollama=nomodel&chosen=ollama` |
+| `ai-ollama-checking` | After Check Again, while Lintel asks Ollama. | `screen=ai&ollama=checking&chosen=ollama` |
+| `ai-lmstudio-not-running` **XL** | LM Studio is chosen but cannot be reached; its local server may be off. | `screen=ai&lms=down&chosen=lms` |
+| `ai-lmstudio-no-model` | The server answers, but no model is loaded in memory. | `screen=ai&lms=nomodel&chosen=lms` |
+| `ai-narrow` | The same pane in a narrow window: rows wrap and no text is cut. | `screen=ai&ollama=down&chosen=ollama&narrow=1` |
+
+## Claude API key
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `ai-claude-key-saved` | The key is saved and chosen. The panel at the bottom names who gets your transcripts and what never leaves the Mac. | `screen=ai&key=saved&chosen=key` |
+| `claude-key-empty` **XL** | Provider Claude, a key field, where the key is kept, what is sent. Save is off until there is a key. | `screen=ai&sh=claudekey&sp=start` |
+| `claude-key-filled` | The key is hidden as dots. Test Connection sends the key only, no meeting content. | `screen=ai&sh=claudekey&sp=filled` |
+| `claude-key-testing` | While the test runs. | `screen=ai&sh=claudekey&sp=testing` |
+| `claude-key-works` | Anthropic accepted the key. Save Key is on. | `screen=ai&sh=claudekey&sp=ok` |
+| `claude-key-rejected` **XL** | Error: Anthropic did not accept the key. Nothing is saved. | `screen=ai&sh=claudekey&sp=invalid` |
+| `claude-key-no-access` | Error: the key is valid but cannot use the models. | `screen=ai&sh=claudekey&sp=noaccess` |
+| `claude-key-no-credit` | Error: the key’s account is out of credit, or it is asked too often. | `screen=ai&sh=claudekey&sp=limit` |
+| `claude-key-offline` | Error: no internet, or Anthropic cannot be reached. | `screen=ai&sh=claudekey&sp=offline` |
+
+## Own HTTPS server
+
+| Name | What it shows | URL query |
+|---|---|---|
+| `ai-own-server-saved` **XL** | The server is chosen. The row and the bottom panel name the host that gets your transcripts. | `screen=ai&srv=saved&chosen=server` |
+| `server-sheet-empty` | Address, key, and the rule: https only. | `screen=ai&sh=server&sp=start` |
+| `server-sheet-host-named` **XL** | As soon as the address is valid, the sheet names the host and says what is sent there. | `screen=ai&sh=server&sp=filled` |
+| `server-sheet-testing` | While the test runs. The test sends the key, no meeting content. | `screen=ai&sh=server&sp=testing` |
+| `server-sheet-works` **XL** | The test found models. The main button names the host: choosing it is the consent. | `screen=ai&sh=server&sp=ok` |
+| `server-sheet-http-refused` | Error: the address is not an https address. Nothing was sent. | `screen=ai&sh=server&sp=http` |
+| `server-sheet-redirect-refused` | Error: the server sent Lintel to another address, and Lintel does not follow. | `screen=ai&sh=server&sp=redirect` |
+| `server-sheet-unreachable` | Error: nothing answered at the host. | `screen=ai&sh=server&sp=unreachable` |
+| `server-sheet-key-rejected` | Error: the server answered but did not accept the key. | `screen=ai&sh=server&sp=badkey` |
+| `server-sheet-long-host` | A 60-character host name wraps and stays whole, so the consent never hides it. | `screen=ai&sh=server&sp=ok&long=1` |
+

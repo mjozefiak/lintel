@@ -1,0 +1,63 @@
+/* Lintel actions prototype, iteration 6: the toolbar (title, "jump to a state"), the caption under each screen, focus for the macOS question and Esc for sheets.
+   Not part of the design. Loaded last. */
+(function () {
+  'use strict';
+  const LA = window.LA, S = LA.S, esc = LA.esc, tr = LA.tr;
+  LA.param('cap', ['1', '0'], '1');
+
+  // ---------- captions: what the state shows and what is only a proposal ----------
+  const P = () => `<span class="prop">${tr('Proposal', 'Propozycja')}</span>`;
+  function caption() {
+    const q = LA.qs;
+    if (S.screen === 'note' && S.item === 'rem') {
+      if (S.dlg === '1') return tr('Apple Reminders · the question macOS asks after the first click. Only its second paragraph is Lintel’s text (proposal).', 'Przypomnienia Apple · pytanie macOS po pierwszym kliknięciu. Tylko jego drugi akapit to tekst Lintela (propozycja).');
+      if (S.code.r1 === 'remDenied') return tr('Apple Reminders · access refused. The task stays on the card; asking again would do nothing, so the button opens System Settings.', 'Przypomnienia Apple · odmowa dostępu. Zadanie zostaje na karcie; ponowne pytanie niczego by nie zmieniło, więc przycisk otwiera Ustawienia systemowe.');
+      if (S.state === 'done') return tr('Apple Reminders · added. Created at once; Undo for 6 seconds removes exactly that reminder (assumption: no hold, like an event without guests).', 'Przypomnienia Apple · dodane. Tworzone od razu; Cofnij przez 6 sekund usuwa dokładnie to przypomnienie (założenie: bez wstrzymania, jak wydarzenie bez gości).');
+      if (S.open === 'r2') return tr('Apple Reminders · needs you. Assumption: an unclear day is not guessed and blocks the button.', 'Przypomnienia Apple · czeka na Ciebie. Założenie: niejasnego dnia nie zgadujemy, a przycisk jest zablokowany.');
+      return tr('Apple Reminders · ready. The line under the form says when macOS asks for access.', 'Przypomnienia Apple · gotowe. Wiersz pod formularzem mówi, kiedy macOS zapyta o dostęp.');
+    }
+    if (S.screen === 'note' && S.trunc !== 'off') return `${P()}${tr('“Some tasks may be missing” (EN text is a proposal; the Polish text is the owner’s). Alternative EN: “Lintel may have missed some tasks”. What happens after a failed second search is also open.', '„Może brakować części zadań” (polski tekst to decyzja właściciela; angielski to propozycja, alternatywa: „Lintel may have missed some tasks”). Co dalej po nieudanym drugim szukaniu, też jest do decyzji.')}`;
+    if (S.screen === 'note' && S.h30 === 'on' && S.open === 'a2') return `${P()}${tr('Nobody said how long, so the event is 30 minutes and marked “Lintel’s suggestion” (the 30 minutes is decided; the mark and its wording are not).', 'Nikt nie powiedział, jak długo, więc wydarzenie trwa 30 minut i ma oznaczenie „Podpowiedź Lintela” (30 minut jest zdecydowane; oznaczenie i jego tekst nie).')}`;
+    if (S.screen === 'apps') return tr('Connected apps, Stage 1: a Reminders row; no Zapier suggestions row and no Jira Data Center.', 'Połączone aplikacje, Etap 1: wiersz Przypomnień; bez wiersza propozycji Zapiera i bez Jira Data Center.');
+    if (S.screen === 'ai') {
+      if (S.sh === 'claudekey') return `${P()}${tr('Wording of the key sheet and its short list of errors (ADR 0011, 2026-12-18, leaves wording to this mock-up).', 'Teksty arkusza klucza i krótka lista błędów (ADR 0011 z 2026-12-18 zostawia teksty tej makiecie).')}`;
+      if (S.sh === 'server') return `${P()}${tr('The host is named before anything is sent. Whether typing another host later asks anything is open (ADR 0011, “Not decided here”); here it asks nothing.', 'Host jest nazwany, zanim cokolwiek zostanie wysłane. Czy zmiana hosta pyta o cokolwiek, jest otwarte (ADR 0011, „Not decided here”); tu nie pyta.')}`;
+      return `${P()}${tr('Where these choices live (Settings → AI assistant) is not decided. Ollama and LM Studio state texts use each app’s own behaviour.', 'Gdzie te wybory mieszkają (Ustawienia → Asystent AI), nie jest rozstrzygnięte. Teksty stanów Ollamy i LM Studio opierają się na zachowaniu każdej z aplikacji.')}`;
+    }
+    return '';
+  }
+  for (const k of ['note', 'inbox', 'apps', 'settings', 'ai']) {
+    const f = LA.screens[k];
+    LA.screens[k] = (c) => { const h = f(c), cp = S.cap === '1' ? caption() : ''; return cp ? `<div class="vstack">${h}<div class="v6cap">${cp}</div></div>` : h; };
+  }
+
+  // ---------- toolbar ----------
+  LA.barRows.unshift((c, seg) => {
+    const L = (en, pl) => `<label>${tr(en, pl)}</label>`;
+    const opts = window.LA6STATES.map((s) => `<option value="${s.id}">${esc(tr(s.en, s.pl))}</option>`).join('');
+    return `${L('Iteration 6', 'Iteracja 6')}${seg('screen', [['ai', tr('AI assistant', 'Asystent AI')]])}${L('Jump to a state', 'Przejdź do stanu')}<select data-v6jump aria-label="${tr('Jump to a state', 'Przejdź do stanu')}"><option value="">–</option>${opts}</select>${seg('cap', [['1', tr('Captions', 'Podpisy')], ['0', tr('No captions', 'Bez podpisów')]])}`;
+  });
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    if (!el.dataset || el.dataset.v6jump === undefined || !el.value) return;
+    const st = window.LA6STATES.find((x) => x.id === el.value);
+    if (st) location.search = `${st.q}&theme=${S.theme}&lang=${S.lang}${S.ts !== 'm' ? '&ts=' + S.ts : ''}`;
+  });
+
+  // ---------- title, focus, Esc ----------
+  const root = document.getElementById('app');
+  const fix = () => {
+    const b = document.querySelector('#sk-bar > b');
+    if (b && b.textContent.indexOf('iteration 5') >= 0) b.textContent = b.textContent.replace('iteration 5', 'iteration 6');
+    document.querySelectorAll('.win').forEach((w) => { // while a sheet or the macOS question is open, the window behind it is not reachable by Tab
+      const sc = w.querySelector(':scope > .scrim');
+      [...w.children].forEach((ch) => { if (ch === sc || ch.classList.contains('toast')) return; if (sc) ch.setAttribute('inert', ''); else ch.removeAttribute('inert'); });
+    });
+    const sheetFirst = document.querySelector('.scrim .sheet input:not([disabled])');
+    const af = document.querySelector('[data-af]') || sheetFirst;
+    if (af && (!document.activeElement || document.activeElement === document.body)) af.focus();
+  };
+  new MutationObserver(fix).observe(root, { childList: true });
+  fix();
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sh) { LA.act.sclose(); } });
+})();
