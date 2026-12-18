@@ -22,14 +22,14 @@ extension ActionDateResolver {
 
     // MARK: Words that move a day
 
-    /// "A week from Friday", "Friday week", "every other Friday", "the Monday after Christmas", "po świętach w
+    /// "Three weeks from Friday", "Friday week", "every other Friday", "the Monday after Christmas", "po świętach w
     /// piątek", "between Monday and Wednesday".
     static func movesTheDay(_ words: [String]) -> Bool {
         let text = " " + words.joined(separator: " ") + " "
         let count = "(?:a|one|two|three|\\d{1,2}|couple of|few)"
         let period = "swietach|swietami|nowym roku|christmas|new year|easter|holidays"
         let patterns = [
-            " \(count) weeks? (?:from|on) (?:next |this )?(?:\(dayWords)) ",
+            " \(count) weeks? (?:from|on) (?:(?:the|this|next|coming|following) )*(?:\(dayWords)) ",
             " (?:tydzien|tygodnie|tygodni) od (?:\(dayWords)) ",
             " (?:\(weekdayWords)) week ",
             " (?:co|every|each|kazd\\w*) (?:other |second |drugi\\w* |trzeci\\w* )?(?:\(weekdayWords)) ",
@@ -83,6 +83,99 @@ extension ActionDateResolver {
         }
     }
 
+    // MARK: Weeks from a day
+
+    /// "A week from Friday", "two weeks from tomorrow".
+    struct WeeksFromADay: Equatable, Sendable {
+        var words: Range<Int>
+        /// Two on a Friday, when "Friday" may be today.
+        var days: Set<ActionDay>
+        /// The words before it may make it a length or a rate: "for a week from Friday", "twice a week from Friday".
+        var isCertain: Bool
+    }
+
+    func weeksFromADay(in words: [String], breaks: Set<Int>) -> [WeeksFromADay] {
+        guard words.count > 3 else { return [] }
+        return (0..<words.count - 3).compactMap { start in
+            guard let weeks = ["a": 1, "one": 1, "two": 2][words[start]], ["week", "weeks"].contains(words[start + 1]),
+                words[start + 2] == "from", !(start..<start + 3).contains(where: breaks.contains)
+            else { return nil }
+            let bases: [ActionDay]
+            switch words[start + 3] {
+            case "today": bases = [meetingDay]
+            case "tomorrow": bases = [meetingDay.adding(days: 1)]
+            case let word:
+                guard let weekday = Self.enWeekdays.firstIndex(of: word) else { return nil }
+                let next = Self.nextWeekday(base: meetingDay, weekday: weekday)
+                bases = weekday == meetingDay.weekday ? [meetingDay, next] : [next]
+            }
+            var before = words[max(0, start - 3)..<start]
+            if let end = before.indices.last(where: breaks.contains) { before = before[(end + 1)...] }
+            return WeeksFromADay(
+                words: start..<start + 4, days: Set(bases.map { $0.adding(days: 7 * weeks) }),
+                isCertain: !before.contains(where: Self.countsPerWeek)
+                    && !(before.last.map(Self.beforeALength.contains) ?? false))
+        }
+    }
+
+    /// "Two drafts a week", "once a week", "20 hours a week".
+    private static func countsPerWeek(_ word: String) -> Bool {
+        ["once", "twice", "times", "hours", "days", "every", "each", "per"].contains(word)
+            || word.allSatisfy(\.isNumber) || ActionText.cardinal(word) != nil
+    }
+
+    /// Before "a week from Friday" these give how long it takes, about when it is, or another day.
+    private static let beforeALength: Set<String> = [
+        "for", "off", "take", "takes", "taking", "spend", "last", "lasts", "half", "within", "over", "about", "around",
+        "roughly", "almost", "after", "before", "until", "till", "not", "than", "have", "has", "had", "get", "got",
+        "need", "needs", "give", "gives", "want", "another",
+    ]
+
+    /// Whether the clause tells something done once, so that "two weeks from Monday" can only be its day. "I'll be on
+    /// leave two weeks from Monday" and "a week from Monday to test it" may also be a length that starts on Monday:
+    /// two readings, which leave the date to the user (spec rule 6). Only the words known to happen at one moment
+    /// count, so a verb that is missing here costs an empty field and never a wrong date.
+    private static func isDoneOnce(_ counted: WeeksFromADay, in words: [String], breaks: Set<Int>) -> Bool {
+        let start = words.indices.last { $0 < counted.words.lowerBound && breaks.contains($0) }.map { $0 + 1 } ?? 0
+        let end = words.indices.first { $0 >= counted.words.upperBound - 1 && breaks.contains($0) } ?? words.count - 1
+        let clause = words[start...end]
+        let after = words[counted.words.upperBound...]
+        let happensOnce =
+            clause.contains(where: momentVerbs.contains)
+            || clause.contains(where: bookingVerbs.contains) && isHour(after, breaks: breaks)
+        return happensOnce && !clause.contains(where: lengthWords.contains)
+            && after.first.map(rangeEnds.contains) != true
+    }
+
+    /// A verb whose result lasts is left out, because the weeks may be how long: "close the office", "share the desk",
+    /// "put Anna on support", "set the price", "run the pilot", "move it two weeks from Monday".
+    private static let momentVerbs: Set<String> = [
+        "send", "resend", "forward", "file", "call", "email", "mail", "message", "ping", "submit", "deliver", "post",
+        "publish", "release", "ship", "launch", "meet", "sign", "create", "start", "finish", "pay", "order", "announce",
+    ]
+    /// What is booked may last too ("book the lab two weeks from Monday"), but an hour after the day makes it a day:
+    /// "book the room a week from Friday at nine".
+    private static let bookingVerbs: Set<String> = ["book", "schedule"]
+
+    /// "At nine", "at 9:30", "at nine in the morning"; not "at two sites".
+    private static func isHour(_ after: ArraySlice<String>, breaks: Set<Int>) -> Bool {
+        let start = after.startIndex
+        guard after.count > 1, after[start] == "at", !breaks.contains(start - 1) else { return false }
+        let hour = after[start + 1]
+        if ActionRegex.fullMatch("noon|\\d{1,2}[:.]\\d{2}(?:am|pm)?|\\d{1,2}(?:am|pm)", hour) != nil { return true }
+        // A bare number may count something, so only the words of a clock follow it.
+        guard hour.allSatisfy(\.isNumber) || ActionText.cardinal(hour) != nil else { return false }
+        guard after.count > 2, !breaks.contains(start + 1) else { return true }
+        let next = after[start + 2]
+        return ["am", "pm", "o", "oclock", "sharp", "in"].contains(next) || ActionText.cardinal(next) != nil
+    }
+
+    private static let lengthWords: Set<String> = [
+        "leave", "away", "off", "vacation", "holiday", "holidays", "pto", "sabbatical", "trip", "busy", "free", "until",
+        "till", "through",
+    ]
+    private static let rangeEnds: Set<String> = ["to", "until", "till", "through"]
+
     // MARK: The next week
 
     /// The weekdays a phrase puts into the next week ("Friday next week", "za tydzień w piątek"), by weekday.
@@ -126,6 +219,11 @@ extension ActionDateResolver {
     func isDoubted(_ date: ActionDay, by sentence: String) -> Bool {
         guard !Self.isDoubtfulMay(sentence) else { return true }
         let (words, breaks) = Self.clauseWords(sentence)
+        // The phrase may be cut out of "twice a week from Friday" or "on leave a week from Friday".
+        let isLength = weeksFromADay(in: words, breaks: breaks).contains {
+            $0.days.contains(date) && !($0.isCertain && Self.isDoneOnce($0, in: words, breaks: breaks))
+        }
+        if isLength { return true }
         let day =
             "(?:(?:poniedzial|wtor|srod|czwart|piat|sobot|niedziel)\\w*|monday|tuesday|wednesday|thursday|friday"
             + "|saturday|sunday|tomorrow|today|jutr\\w*|\\d{1,2}(?:st|nd|rd|th)|\\w+(?:ego|nastym|dziestym))"

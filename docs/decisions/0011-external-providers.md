@@ -27,7 +27,8 @@ Claude Code CLI can be run in the way the decisions require.
    stores the CLI's credentials. Phase 2 (right after) adds a bring-your-own API key as a second channel to the
    same recipient, with the same gate (the chosen provider; see the amendment of 2026-11-20). No other provider in v1
    (Codex, Gemini and Grok are Phase 3, each with its own canary; whether choosing a new company asks anything is
-   open, see the amendment).
+   open, see the amendment). *(Extended 2026-12-18: the API key route is in Stage 1, and the user's own HTTPS address
+   is a new recipient; see the amendment of that date.)*
 2. **One consent, at the moment the provider and model are chosen in Settings.** *(Superseded 2026-11-20: the
    choice of the provider is the consent, with a fixed short notice and a "Details" link instead of a window; see
    the amendment. The original text follows.)* After it, every meeting goes to
@@ -450,3 +451,112 @@ The list stays as the record of what was rejected. The behaviour is the one with
 7. **[Closed 2026-11-20: D13]** The second sentence "Choosing this provider means your consent" stays in the notice.
 
 **Ręcznie wskazany plik CLI (2026-11-20, wariant A):** wymaga udanej sondy `--version` (bez treści) na tym samym, raz rozwiązanym pliku, z tożsamością pliku sprawdzaną tuż przed startem; nie chroni przed celowym skryptem o nazwie `claude` ani przed podmianą pliku tuż przed `posix_spawn` (zob. spec, `ProviderLocator`).
+
+## Amendment of 2026-12-18: new recipients (a provider with the user's API key, and the user's own HTTPS address)
+
+Source: the owner's decisions of 2026-12-15 on the split of the app into stages (Stage 1 is the official release),
+recorded in `.ai/specs/2026-12-09-post-meeting-actions.md`, "Round 6" (D22, Stage Q1, Stage Q7). This amendment is
+text only: nothing in it is built yet (issues #447, #450 and #451). It **extends decision 1**. Decisions 2 to 9 and the
+amendment of 2026-11-20 stay in force, also for the new recipients, as said below.
+
+### Who receives the data
+
+| Recipient | How | Status |
+|---|---|---|
+| Anthropic | the user's own, signed-in `claude` program (decision 1) | shipped; unchanged |
+| Anthropic | the user's own API key (the "Phase 2" of decision 1) | accepted for Stage 1; not built |
+| The host the user types: the user's or a company's server, or a provider with an OpenAI-compatible address | `https` only, with the user's key | accepted for Stage 1; not built |
+| Any other company as a provider of its own in the list | its own descriptor | not in Stage 1 and not accepted here |
+
+In Stage 1 the API of OpenAI, Google Gemini, Groq, OpenRouter and AWS Bedrock is meant to be reached by the third row:
+the user types the address and the key. None of them was tried yet.
+
+"My server" on this Mac is not a new recipient: it stays on the loopback address (`LoopbackPolicy`), and nothing sent to
+it leaves this Mac.
+
+### What is sent
+
+The same content as on the Claude Code route, to the recipient chosen for that job:
+
+- **Meeting notes:** the transcript with speaker names and segment times.
+- **Finding actions:** the transcript with speaker names, the notes' Tasks lines, the meeting date, the list of the
+  user's connected targets by type and the reduced tools of connected MCP servers (the actions spec, "Consent and the
+  ADR 0011 amendment", point 1).
+- **Dictation cleanup:** the dictated text.
+
+The actions spec, point 1, also named the approved vocabulary terms. ADR 0013 allows them only with meeting notes, so they
+are not part of the actions request on any route until the owner decides (the actions spec, "Open owner questions", 1).
+
+**Never** (the closed list of the providers spec, "Co opuszcza Maca", translated with its sense unchanged; it was written for meeting
+notes, see "Not decided here", point 5):
+
+- audio and the spool;
+- the meeting title;
+- `source_bundle_id`;
+- the user's notes from the notepad (MEET-4.1);
+- the meetings vocabulary (MEET-5.2);
+- unapproved vocabulary suggestions, candidates below the threshold, rejected pairs and sentence fragments from auto-learn;
+- heard forms (variants) of vocabulary terms;
+- the terms of the dictation vocabulary by any route other than meeting notes through Claude Code (an API key, other
+  providers, dictation, "My server"), and the terms when Dictation is off;
+- dictation content and the DICT context (`FocusContext`, the clipboard, the selection, the window title, paths, the content
+  of a field read while watching for corrections);
+- the names and content of other meetings;
+- file paths.
+
+For dictation cleanup the dictated text itself is what is sent: pieces of the recognised utterance and the previous piece of
+the same utterance. Never `FocusContext`, the vocabulary, the clipboard, the selection, the window title or paths (the
+providers spec, step 4.x).
+
+The key goes only to the recipient it was entered for.
+
+### When, and who decides
+
+- **The user decides, by choosing the recipient in Settings.** The choice is the consent (amendment of 2026-11-20,
+  decision 1). The notice names the recipient: the company from the descriptor or, for the user's own address, the host.
+- **Nothing is sent to a recipient that is not chosen.** The authorization of decision 3 runs directly before each network
+  request, as it does before each process. The default stays the built-in model.
+- **No silent fallback** for meeting notes and actions: after an error nothing goes to another recipient or to the local
+  model by itself (amendment of 2026-11-20, decision 6; the actions spec, "Detection").
+- **The connection test** starts only from the user's click and carries the key and no content (as decision 4).
+
+### Limits the code must keep
+
+- `https` only, and only the exact host: the one the user typed, or the ones compiled into the descriptor. A redirect is
+  not followed: nothing goes to the address it names, although the host that answered has already received the request. Plain `http` is refused everywhere except on the loopback address of "My server".
+- The key is kept only in the Keychain. It never appears in settings, logs, error messages or arguments of a process.
+- A provider's error becomes one of a closed set of codes; its text is not logged.
+- The canary (decisions 8 and 9) is about a child process with tools, hooks and files. A network request has none of these,
+  so the canary does not apply to these routes; it stays unchanged for the CLI route.
+- `isolationVerified` also does a second job: it keeps sending from being enabled without the visible notice (amendment of
+  2026-11-20, decision 4). These routes need that protection too. What provides it is not decided (see "Not decided here",
+  point 4).
+
+### What this weakens
+
+- **The user's own address is the widest exit so far.** Lintel can name the host but not who runs it, what it keeps or where
+  it processes the data.
+- **The host may not be the last recipient.** A router such as OpenRouter passes the request on to another company, which
+  Lintel cannot name.
+- **A change of recipient asks nothing,** as accepted on 2026-11-20; that now covers more recipients.
+- **With a key the user pays per use,** also for automatic runs.
+- **The quality of these routes is not measured** (issue #453).
+
+### Claude's terms of service
+
+The owner decided on 2026-12-15 that Lintel keeps running the user's own, unmodified `claude` program and sends no question to
+Anthropic. The API key route is built in any case; it is not a fallback that waits for an answer. The risk "Terms of
+service" above stays accepted.
+
+### Not decided here
+
+1. The wording and the look of the notice and of the key sheet: the mock-up (issue #425), then the owner.
+2. Whether typing a different host for an address already chosen asks anything. Until the owner decides, the rule of
+   2026-11-20 applies: a change of recipient asks nothing.
+3. What Anthropic keeps of API requests, and for how long. The providers spec asks for this and for the list of hosts in this
+   ADR; neither was checked for this amendment. They are added with the descriptor (issue #450).
+4. What takes the place of `isolationVerified` on these routes, so that sending cannot be enabled without the visible notice
+   (for example with `defaults write`). Until the owner decides, that condition of 2026-11-20 stands.
+5. Whether the "Never" list above is complete for these recipients. It was written for meeting notes; finding actions and
+   dictation cleanup send other things. Until the owner decides, the list applies as it is, with dictation cleanup as
+   described under it.

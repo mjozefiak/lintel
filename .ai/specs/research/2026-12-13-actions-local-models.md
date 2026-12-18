@@ -6,6 +6,9 @@
 > **Round 2 (section 9) goes further:** with a longer prompt and a JSON schema, both recommended models meet the minimum
 > on the padded corpus and the holdout. Sections 1 to 8 are round 1 as it was measured.
 
+> **Section 10 (2026-12-18)** measures Qwen3.6-35B-A3B again after the guard's date rule was fixed: both holdouts are at
+> the minimum, holdout v2 with no action to spare.
+
 ## 1. Result in short
 
 * **On the padded spike corpus, only Qwen3.6-35B-A3B meets the "not worse than the spike" minimum**: recall 0.97,
@@ -430,3 +433,85 @@ for CORPUS in "--pad 8" "" "--corpus holdout" "--corpus holdout2"; do
     --prompt v2+fields+days+ledger --schema --max-tokens 6000 --server-pid $SERVER --out <dir> ${=CORPUS}
 done   # zsh; in bash write $CORPUS
 ```
+
+## 10. Date rule fixed, both holdouts measured again (2026-12-18)
+
+The owner chose Qwen3.6-35B-A3B with the round 2 prompt on 2026-12-15 and asked for two things first: fix the guard's
+date rule, then measure both holdouts again **without changing the prompt** (issue #428).
+
+### 10.1 Result
+
+3 runs each, the configuration of 9.9. "Before" and "after" score **the same new answers** with the guard of
+`2f782c64` and with the fixed one, so the only difference is the date rule.
+
+| | Recall | Precision | Every field right | Traps per run | At the minimum |
+|---|---|---|---|---|---|
+| Minimum | 0.82 | 0.93 | 0.73 | at most 2 | |
+| Holdout, before | 1.00 | 0.97 | 0.97 (31 of 32) | 1 | yes |
+| **Holdout, after** | 1.00 | 0.97 | 0.97 (31 of 32) | 1 | **yes** |
+| Holdout v2, before | 0.92 | 0.95 | 0.69 (25 of 36) | 1 | no: fields |
+| **Holdout v2, after** | 0.92 | 0.95 | **0.75 (27 of 36)** | 1 | **yes** |
+
+* **The "before" rows are the numbers of 9.2 again**, with a fresh download of the model (SHA-256 checked). The three
+  runs of each holdout gave the same scores.
+* **Holdout v2 passes with no action to spare:** 26 of 36 would be 0.72.
+* Dates of events on holdout v2: 9 of 12 right before, 12 of 12 after. The guard no longer damages a correct date of a
+  scored action on either holdout, and it still repairs the one wrong date of the first one (`pl15-restaurant` `a2`).
+* **Still not read:** "do końca przyszłego tygodnia" ("by the end of next week"). The guard empties that date in
+  `pl16-dental` `a4`, an action of a type that is not scored. The app's resolver does not read it either.
+* Latency: median 10.5 s and 9.5 s, longest 16.6 s. Builds and tests ran on the Mac at the same time. Peak memory
+  23.4 GB.
+
+### 10.2 What was wrong
+
+The model gave the right date each time, and the guard damaged it:
+
+| Action | Date phrase of the model | Meeting | Model | Guard before | After |
+|---|---|---|---|---|---|
+| `h2en02-fieldlab` `a2` | "Thursday the twenty-eighth" | 2027-01-20 | 2027-01-28 | **2027-01-21** | 2027-01-28 |
+| `h2pl01-szkola` `a1` | "czwartek siedemnastego" | 2026-12-09 | 2026-12-17 | **2026-12-10** | 2026-12-17 |
+| `h2en03-festival` `a2` | "the twenty sixth" | 2027-02-15 | 2027-02-26 | removed | 2027-02-26 |
+
+The resolver (`dates.py`) read only the weekday and ignored the number beside it, so the nearest Thursday looked like the
+only reading and replaced the right date.
+
+### 10.3 What changed
+
+* **`scripts/actions-eval/dates.py` and `guard.py`:** a day of the month without its month is read as the next such day,
+  together with a weekday beside it. A day that cannot be placed ("Friday the 28th" when the 28th is a Thursday, "the 5th
+  of next month", "a week from this Friday") is removed and never replaced. "A week from Friday" is the Friday after the
+  coming one.
+* **The app's guard (`ActionDateResolver`)** already read a day of the month without its month (PR #396); the harness
+  had not followed it. New there: "a week from Friday", which it left empty. It gives a date only beside a verb for
+  something done once ("I'll send it a week from Friday"). "On leave two weeks from Monday", "book the lab two weeks
+  from Monday" and "a week from Monday to test it" may also be a length, so they stay empty (spec rule 6). With an hour
+  ("book the room a week from Friday at nine") it is a day.
+* The review of the PR added the cases of "this Friday" and of a length. Both holdouts were scored again after it, from
+  the same answers, and every number of 10.1 is the same.
+* Nothing else in the guard changed. Addresses and hours said in words, and "a hundred and sixty" (9.5), are as they were.
+
+### 10.4 The app's own guard
+
+The harness measures its Python guard, not the app's. As a check, the 68 found actions whose gold has a date field (both
+holdouts, first run) went through the Swift guard once, with the model's quote, date and date phrase. For 51 of them the
+gold gives a date, for the other 17 it says that there is none:
+
+* **No wrong date.** Of the 51 dates 48 are right and 3 are empty, where the model was right. The 17 without a date are
+  all empty, as they should be.
+* Two are empty on purpose, because the phrase has two readings and the app never takes the model's word for one (spec
+  rule 6): "na przyszły czwartek" (`pl14-architecture` `a1`) and "za dwa tygodnie we wtorek" (`h2pl06-budowa` `a4`).
+* One is a gap: in "dziesiąty grudnia, osiemnasta" (`h2pl05-wspolnota` `a2`) the hour is read as a second day of December.
+* **With these dates in place of the harness's, holdout v2 would have 26 of 36 (0.72) with every field right, just below
+  the minimum**, and the first holdout 30 of 32 (0.94). This is arithmetic, not a measurement: the app's rules for hours,
+  numbers and names differ from the harness too, and its prompt asks for a time phrase that this one does not have.
+
+The model stays chosen. The 0.73 minimum for "every field right" also holds for the app's own prompt and guard, and the
+gate of step 1.7 decides it (decided on 2026-12-18).
+
+### 10.5 Limits
+
+* **The holdouts are no longer blind for the guard.** Its errors on them were read (9.5) before this fix. The rule was
+  written for the general case and committed before the first new answer (`0e87cf09`), but the gain on holdout v2 is not a
+  forecast for new meetings. The prompt was not changed.
+* The limits of 9.8 still hold. **A 32 GB or 48 GB Mac has still not been tried**; every run was on a 128 GB Mac.
+* The padded spike corpus was not run again.
