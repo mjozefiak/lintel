@@ -91,6 +91,8 @@ public struct OAuthPKCEClient: Sendable {
     private let random: RandomBytes
     private let sleep: @Sendable (Duration) async throws -> Void
     private let now: @Sendable () -> Date
+    /// How the task that opens the browser starts; a test decides the order with it.
+    var startTask: @Sendable (@escaping @Sendable () async -> Void) -> Task<Void, Never> = { Task(operation: $0) }
 
     public init(
         transport: any ConnectorTransport, openBrowser: @escaping BrowserOpener = systemBrowser,
@@ -136,12 +138,16 @@ public struct OAuthPKCEClient: Sendable {
 
         let page = try signInPage(profile, pkce: pkce, state: state, redirect: listener.redirect)
         // Next to the wait, not before it: the limit and a cancellation also end a sign-in whose browser never opens.
-        let opening = Task { [openBrowser] in
-            if await !openBrowser(page) { listener.giveUp() }
+        // The task waits until a cancellation of the sign-in can reach it, so nothing opens after one that came early.
+        let (reachable, reach) = AsyncStream<Never>.makeStream()
+        let opening = startTask { [openBrowser] in
+            for await _ in reachable {}
+            if !Task.isCancelled, await !openBrowser(page) { listener.giveUp() }
         }
         defer { opening.cancel() }
         let end = await withTaskCancellationHandler {
-            await listener.wait(within: Self.signInLimit, sleep: sleep)
+            reach.finish()
+            return await listener.wait(within: Self.signInLimit, sleep: sleep)
         } onCancel: {
             opening.cancel()
         }
@@ -218,7 +224,9 @@ public struct OAuthPKCEClient: Sendable {
         case 500...: throw .serverError(httpStatus: response.status)
         default: throw .rejected(httpStatus: response.status)
         }
-        guard let tokens = Self.tokens(in: response.body, now: now()) else { throw .schemaChanged }
+        guard let tokens = Self.tokens(in: response.body, now: now()) else {
+            throw .serverError(httpStatus: response.status)
+        }
         return tokens
     }
 

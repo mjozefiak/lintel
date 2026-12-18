@@ -13,6 +13,8 @@ final class LoopbackServer: Sendable {
         case hangUp
         /// Takes the request and says nothing.
         case silence
+        /// Answers the first bytes, whatever they are, with a text that is neither TLS nor HTTP.
+        case plainText
     }
 
     let port: UInt16
@@ -57,6 +59,7 @@ final class LoopbackServer: Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
             guard let self, let data else { return connection.cancel() }
             let received = start + data
+            if case .plainText = reply { return respond(on: connection) }
             guard Self.isWhole(received) else { return receive(on: connection, after: received) }
             state.withLock { $0.requests.append(String(decoding: received, as: UTF8.self)) }
             arrived.increment()
@@ -74,6 +77,10 @@ final class LoopbackServer: Sendable {
     private func respond(on connection: NWConnection) {
         switch reply {
         case .silence: break
+        case .plainText:
+            connection.send(
+                content: Data("hello\r\n".utf8), contentContext: .finalMessage, isComplete: true,
+                completion: .contentProcessed { _ in connection.cancel() })
         case .hangUp: connection.cancel()
         case .answer(let status, let headers, let body):
             var head = "HTTP/1.1 \(status) Test\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"

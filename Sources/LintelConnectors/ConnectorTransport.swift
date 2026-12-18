@@ -157,13 +157,11 @@ final class HTTPSession: Sendable {
 }
 
 /// One call: gathers its answer and decides what its end means.
-private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
+final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
     typealias Outcome = Result<ConnectorResponse, ConnectorError>
 
     private struct State {
         var continuation: CheckedContinuation<Outcome, Never>?
-        /// Kept for `start` when the task ended before it.
-        var outcome: Outcome?
         var body = Data()
         var isTooLarge = false
         var isExpired = false
@@ -183,13 +181,14 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     func start(_ task: URLSessionTask, _ continuation: CheckedContinuation<Outcome, Never>) {
-        let early = state.withLock { state in
-            if state.outcome == nil { state.continuation = continuation }
-            return state.outcome
+        // Under the lock, so a call that is over never starts, also while its cancellation is still on the way.
+        let isOver = state.withLock { state in
+            if state.isExpired { return true }
+            state.continuation = continuation
+            task.resume()
+            return false
         }
-        if let early { return continuation.resume(returning: early) }
-        // A task cancelled before this still completes, with an error.
-        task.resume()
+        if isOver { continuation.resume(returning: .failure(.timeout)) }
     }
 
     /// The time is up, or the caller is gone.
@@ -241,7 +240,6 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         let (continuation, outcome) = state.withLock { state in
             let outcome = outcome(of: task, state, error)
-            state.outcome = outcome
             defer { state.continuation = nil }
             return (state.continuation, outcome)
         }
@@ -263,8 +261,8 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
         return .failure(
             ConnectorError.unfinished(
                 effect, bytesSent: task.countOfBytesSent, requestStarted: end.requestStarted,
-                isExpired: end.isExpired || (error as? URLError)?.code == .timedOut,
-                tooLargeAnswer: end.isTooLarge ? response?.statusCode : nil))
+                isExpired: end.isExpired, tooLargeAnswer: end.isTooLarge ? response?.statusCode : nil,
+                cause: (error as? URLError)?.code))
     }
 
     private static func headers(of response: HTTPURLResponse) -> [String: String] {
@@ -279,13 +277,23 @@ private final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
 extension ConnectorError {
     /// What a call without a usable answer means. A write that may have been sent is never `timeout` or `offline`,
     /// which the card shows as "nothing was sent".
-    /// - Parameter requestStarted: `nil` when the system did not say, which proves nothing.
+    /// - Parameters:
+    ///   - requestStarted: `nil` when the system did not say, which proves nothing.
+    ///   - cause: what the system says went wrong. Only a missing connection is `offline`: a certificate that is not
+    ///     trusted or an answer that is not HTTP is not the user's internet.
     static func unfinished(
         _ effect: ConnectorRequest.Effect, bytesSent: Int64, requestStarted: Bool?, isExpired: Bool,
-        tooLargeAnswer status: Int?
+        tooLargeAnswer status: Int?, cause: URLError.Code?
     ) -> ConnectorError {
         if effect == .write, bytesSent > 0 || requestStarted != false { return .unknownOutcome }
         if let status { return .serverError(httpStatus: status) }
-        return isExpired ? .timeout : .offline
+        if isExpired || cause == .timedOut { return .timeout }
+        guard let cause, !noConnection.contains(cause) else { return .offline }
+        return .serverError(httpStatus: nil)
     }
+
+    private static let noConnection: Set<URLError.Code> = [
+        .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed,
+        .internationalRoamingOff, .dataNotAllowed, .callIsActive,
+    ]
 }

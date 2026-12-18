@@ -199,6 +199,7 @@ import Testing
         let signIn = Task {
             await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
         }
+        await browser.called.wait(atLeast: 1)
         await clock.waitForSleepers(1)
         clock.advance(by: .seconds(299))
         #expect(clock.sleeperCount == 1)
@@ -215,6 +216,7 @@ import Testing
         let signIn = Task {
             await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
         }
+        await browser.called.wait(atLeast: 1)
         await clock.waitForSleepers(1)
         signIn.cancel()
         #expect(await signIn.value == .notConnected)
@@ -267,8 +269,9 @@ import Testing
             await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
         }
         await browser.called.wait(atLeast: 1)
-        await clock.waitForSleepers(1, guard: .seconds(10))
+        await clock.waitForSleepers(1)
         clock.advance(by: .seconds(300))
+        #expect(clock.finish() == 0)
         await expectClosed(try #require(browser.port))
         #expect(await signIn.value == .timeout)
         stuck.open()
@@ -297,6 +300,53 @@ import Testing
         // Before anything else can run on the main actor, where the page would open.
         #expect(told.isOpen)
         #expect(await signIn.value == .notConnected)
+    }
+
+    /// The cancellation comes as late as it can without anybody watching for it: right before the task that opens the
+    /// browser starts. That task then runs at once, up to its first suspension.
+    @Test func noBrowserOpensWhenTheCancellationComesRightBeforeIt() async {
+        let gate = Latch()
+        let running = Mutex<Task<ConnectorError?, Never>?>(nil)
+        let browser = FakeBrowser { _ in nil }
+        var client = Self.client(FakeTransport(), browser)
+        client.startTask = { operation in
+            running.withLock { $0?.cancel() }
+            return Task.immediate(operation: operation)
+        }
+        let signIn = Task { [client] in
+            await gate.wait()
+            return await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
+        }
+        running.withLock { $0 = signIn }
+        gate.open()
+        #expect(await signIn.value == .notConnected)
+        #expect(browser.opened.isEmpty)
+    }
+
+    @Test func aSignInThatTimesOutTellsTheBrowser() async {
+        let clock = TestClock()
+        let isOpening = Latch()
+        let told = Latch()
+        let browser = FakeBrowser(
+            whileOpening: {
+                await withTaskCancellationHandler {
+                    isOpening.open()
+                    try? await NeverClock().sleep(for: .seconds(1))
+                } onCancel: {
+                    told.open()
+                }
+            },
+            comeBack: { _ in nil })
+        let client = Self.client(FakeTransport(), browser, sleep: clock.sleeper)
+        let signIn = Task {
+            await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
+        }
+        await isOpening.wait()
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(300))
+        #expect(clock.finish() == 0)
+        #expect(await signIn.value == .timeout)
+        #expect(told.isOpen)
     }
 
     @MainActor @Test func thePageDoesNotOpenAfterTheCancellation() async {
@@ -420,6 +470,8 @@ import Testing
     @Test(arguments: [
         (400, ConnectorError.rejected(httpStatus: 400)), (401, .rejected(httpStatus: 401)), (429, .rateLimited),
         (500, .serverError(httpStatus: 500)), (503, .serverError(httpStatus: 503)), (201, .rejected(httpStatus: 201)),
+        // The answer makes no sense: their side, and nothing about the fields of a card (`schemaChanged`).
+        (200, .serverError(httpStatus: 200)),
     ])
     func aRefusedCodeKeepsOnlyTheStatus(_ status: Int, _ expected: ConnectorError) async {
         let transport = FakeTransport(

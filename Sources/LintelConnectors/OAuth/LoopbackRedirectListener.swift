@@ -205,7 +205,7 @@ final class LoopbackRedirectListener: Sendable, Redacted {
             content: page, contentContext: .finalMessage, isComplete: true,
             completion: .contentProcessed { _ in connection.cancel() })
         // `close` leaves this connection alone, so it ends here even if the system never takes the page.
-        queue.asyncAfter(deadline: .now() + .seconds(5)) { connection.cancel() }
+        queue.asyncAfter(deadline: .now() + .seconds(5)) { [weak connection] in connection?.cancel() }
     }
 
     private func drop(_ connection: NWConnection) {

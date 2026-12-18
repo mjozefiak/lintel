@@ -82,10 +82,15 @@ import Testing
         }
         #expect(server.requests.count == 2)
         for sent in server.requests {
-            #expect(sent.hasPrefix("POST /a?b=c HTTP/1.1\r\n"))
-            #expect(sent.contains("\r\nAuthorization: Bearer secret-token\r\n"))
-            #expect(sent.hasSuffix("\r\n\r\npayload"))
-            #expect(!sent.lowercased().contains("\r\ncookie:"))
+            // A failed `#expect` prints its operands, and this one holds a token.
+            let isThePost = sent.hasPrefix("POST /a?b=c HTTP/1.1\r\n")
+            let hasTheToken = sent.contains("\r\nAuthorization: Bearer secret-token\r\n")
+            let hasTheBody = sent.hasSuffix("\r\n\r\npayload")
+            let hasACookie = sent.lowercased().contains("\r\ncookie:")
+            #expect(isThePost)
+            #expect(hasTheToken)
+            #expect(hasTheBody)
+            #expect(!hasACookie)
         }
     }
 
@@ -238,6 +243,16 @@ import Testing
         #expect(error == .offline)
     }
 
+    @Test(arguments: [ConnectorRequest.Effect.read, .write])
+    func aServerThatDoesNotSpeakTLSIsNotOffline(_ effect: ConnectorRequest.Effect) async throws {
+        let server = try await LoopbackServer.start(.plainText)
+        var request = Self.request(server, effect, body: effect == .write ? "x" : nil)
+        request.url = try #require(URL(string: "https://127.0.0.1:\(server.port)/"))
+        let sent = request
+        let error = await connectorError { () throws(ConnectorError) in _ = try await HTTPSession().send(sent) }
+        #expect(error == .serverError(httpStatus: nil))
+    }
+
     @Test(arguments: [
         (ConnectorRequest.Effect.read, ConnectorError.timeout), (.write, .unknownOutcome),
     ])
@@ -274,12 +289,32 @@ import Testing
         #expect(clock.sleepCalls == 0)
     }
 
+    /// `expire` first notes that the call is over and then cancels the task. Between the two the call must not start:
+    /// the note is made here with the cancellation going to another task, so it never reaches this one.
+    @Test(arguments: [ConnectorRequest.Effect.read, .write])
+    func aCallThatIsOverDoesNotStartWhileItsCancellationIsOnTheWay(_ effect: ConnectorRequest.Effect) async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        let session = URLSession(configuration: HTTPSession.configuration())
+        defer { session.invalidateAndCancel() }
+        let exchange = HTTPExchange(effect: effect, limit: 1 << 10)
+        let call = session.dataTask(with: server.url())
+        call.delegate = exchange
+        exchange.expire(session.dataTask(with: server.url()))
+        let outcome = await withCheckedContinuation { exchange.start(call, $0) }
+        let error = await connectorError { () throws(ConnectorError) in _ = try outcome.get() }
+        #expect(error == .timeout)
+        #expect(call.state == .suspended)
+        #expect(server.requests.isEmpty)
+    }
+
     @Test func onlyAWriteThatProvablySentNothingMayBeTriedAgain() {
         func error(
-            _ effect: ConnectorRequest.Effect, _ started: Bool?, _ expired: Bool, _ status: Int? = nil, bytes: Int64 = 0
+            _ effect: ConnectorRequest.Effect, _ started: Bool?, _ expired: Bool, _ status: Int? = nil,
+            bytes: Int64 = 0, cause: URLError.Code? = nil
         ) -> ConnectorError {
             .unfinished(
-                effect, bytesSent: bytes, requestStarted: started, isExpired: expired, tooLargeAnswer: status)
+                effect, bytesSent: bytes, requestStarted: started, isExpired: expired, tooLargeAnswer: status,
+                cause: cause)
         }
         #expect(error(.write, true, true) == .unknownOutcome)
         #expect(error(.write, true, false) == .unknownOutcome)
@@ -293,6 +328,24 @@ import Testing
         #expect(error(.read, true, true) == .timeout)
         #expect(error(.read, true, false) == .offline)
         #expect(error(.read, true, false, 200) == .serverError(httpStatus: 200))
+        #expect(error(.read, false, false, cause: .timedOut) == .timeout)
+        for cause in [
+            URLError.Code.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+            .dnsLookupFailed,
+        ] {
+            #expect(error(.read, false, false, cause: cause) == .offline)
+            #expect(error(.write, false, false, cause: cause) == .offline)
+            #expect(error(.write, true, false, cause: cause) == .unknownOutcome)
+        }
+        // The server was reached, so it is not the internet connection.
+        for cause in [
+            URLError.Code.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+            .serverCertificateHasUnknownRoot, .secureConnectionFailed, .badServerResponse, .cannotParseResponse,
+        ] {
+            #expect(error(.read, true, false, cause: cause) == .serverError(httpStatus: nil))
+            #expect(error(.write, false, false, cause: cause) == .serverError(httpStatus: nil))
+            #expect(error(.write, true, false, cause: cause) == .unknownOutcome)
+        }
     }
 
     // MARK: What is kept and shown
