@@ -9433,24 +9433,6 @@
         }
       }
     },
-    "Go to a note" : {
-      "comment" : "Notes: shortcut hint",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Go to a note"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Przejdź do notatki"
-          }
-        }
-      }
-    },
     "Go to a note or run a command" : {
       "comment" : "Command palette: placeholder and accessibility label of the field",
       "extractionState" : "manual",
@@ -13556,7 +13538,7 @@
       }
     },
     "New note" : {
-      "comment" : "Notes: shortcut hint",
+      "comment" : "Accessibility label of the new-note button",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -17259,24 +17241,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywaj spotkanie / Zakończ nagrywanie"
-          }
-        }
-      }
-    },
-    "Record a meeting" : {
-      "comment" : "Notes: shortcut hint",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Record a meeting"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nagraj spotkanie"
           }
         }
       }
