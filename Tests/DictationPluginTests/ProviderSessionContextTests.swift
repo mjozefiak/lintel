@@ -8,13 +8,14 @@ import Testing
 
 /// What the privacy page says in its row "what can leave" for dictation (claim `privacy-dictation-provider`, LIN-117):
 /// a dictation session sends the dictated text and at most 300 characters from the end of the part before it, to
-/// the provider the user chose, and nothing else of theirs. Checked through the real `DictationSession` with a fake
+/// the provider the user chose, and nothing else of theirs (that nothing else is in the request is also pinned by
+/// `ProviderFormatterTests`, which check the bytes). Checked through the real `DictationSession` with a fake
 /// engine, a fake recording and a fake provider process (nothing real starts, no network). The words are invented.
 @Suite(.timeLimit(.minutes(1))) struct ProviderSessionContextTests {
     private static let second = AudioFormat.sampleRate
 
     /// Answers each closed segment with the next prepared text, in the order the segments were said.
-    private final class ScriptedEngine: SpeechEngine, @unchecked Sendable {
+    private final class ScriptedEngine: SpeechEngine {
         private let texts: [String]
         private let next = Mutex(0)
         init(_ texts: [String]) { self.texts = texts }
@@ -51,8 +52,10 @@ import Testing
         var contextBlocks: Int { stdin.components(separatedBy: "<context>").count - 1 }
     }
 
-    /// Runs one dictation (speech over the given seconds of a nine second recording) and returns what the provider got.
-    private static func dictate(segments texts: [String], speech: [Range<Int>]) async throws -> [Request] {
+    /// Runs one dictation (speech over the given sample ranges of a recording of `seconds` seconds, nine by default) and returns what the provider got.
+    private static func dictate(segments texts: [String], speech: [Range<Int>], seconds: Double = 9) async throws
+        -> [Request]
+    {
         let process = FakeProviderProcess { _, spec in
             let input = String(decoding: spec.stdin, as: UTF8.self)
             let text = input.components(separatedBy: "<transcript>").last?.components(separatedBy: "</transcript>")
@@ -64,7 +67,7 @@ import Testing
             runner: FakeProviderProcess.runner(process), selection: selection, level: .standard,
             currentSelection: { selection })
         let session = DictationSession(
-            audio: ScriptedAudioInput(seconds: 9), vad: RangeVAD(speech), engine: ScriptedEngine(texts),
+            audio: ScriptedAudioInput(seconds: seconds), vad: RangeVAD(speech), engine: ScriptedEngine(texts),
             formatter: formatter, modelFolder: URL(filePath: "/tmp/none"))
         try await session.start()
         _ = try await session.finish()
@@ -108,21 +111,30 @@ import Testing
     }
 
     @Test func aShorterEarlierPartIsSentWholeAndNeverPaddedOrJoinedWithOlderText() async throws {
-        // 45 short words (under 300 characters), then a pause of 3 s, then 5 words: two parts.
+        // Three parts, each of them under 300 characters: 45 short words, a pause of 3 s, 42 words (the segmenter
+        // closes a part at the end of a spoken segment once it has 40 words), a pause of 3 s, 5 words.
         let earlier = Self.words("ab", 1...45)
-        let later = Self.words("cd", 1...5)
+        let later = Self.words("cd", 1...42)
+        let last = Self.words("ef", 1...5)
         let second = Self.second
         let requests = try await Self.dictate(
-            segments: [earlier.joined(separator: " "), later.joined(separator: " ")],
-            speech: [second..<(3 * second), (6 * second)..<(8 * second)])
+            segments: [earlier.joined(separator: " "), later.joined(separator: " "), last.joined(separator: " ")],
+            speech: [second..<(3 * second), (6 * second)..<(8 * second), (11 * second)..<(13 * second)],
+            seconds: 15)
         let partOne = earlier.joined(separator: " ")
         let partTwo = later.joined(separator: " ")
-        #expect(partOne.count < 300)
-        #expect(requests.count == 2)
+        let partThree = last.joined(separator: " ")
+        #expect(partOne.count < 300 && partTwo.count < 300)
+        #expect(requests.count == 3)
         let one = try #require(requests.first { $0.transcript == partOne })
         let two = try #require(requests.first { $0.transcript == partTwo })
+        let three = try #require(requests.first { $0.transcript == partThree })
         #expect(one.context == nil)
         #expect(two.context == partOne, "the whole earlier part, because it is shorter than 300 characters")
         #expect(two.contextBlocks == 1)
+        // Only the part right before: the first part (older) is not joined to the second.
+        #expect(three.context == partTwo, "the part before, not padded with the one before that")
+        #expect(three.contextBlocks == 1)
+        #expect(!three.stdin.contains("ab001"), "nothing of the part two steps back")
     }
 }
