@@ -18,7 +18,7 @@ import Testing
 /// `accepted`: the words alone would leave the card `ready`, and it was decided that it asks, because no rule tells them
 /// from words for somebody else ("Rozmawiałam z Olą, wyślę ofertę"). `expect` is then the question, which still counts
 /// as a cost.
-struct GuardRegressionTests {
+@Suite(.ownThread) struct GuardRegressionTests {
     struct Corpus {
         var known: Set<String> = []
         var cases: [Case] = []
@@ -56,11 +56,19 @@ struct GuardRegressionTests {
 
     static let corpus: Corpus = (try? load()) ?? Corpus()
 
+    /// Every case, read once for all the tests here.
+    private static let readings = Dictionary(
+        uniqueKeysWithValues: corpus.cases.map { item in (item.id, Result { try cards(of: item) }) })
+
+    private static func reading(of item: Case) throws -> [Card] {
+        try #require(readings[item.id]).get()
+    }
+
     // MARK: The guard
 
     @Test(arguments: corpus.cases)
     func noCardIsReadyForSomebodyElseOrAtAnotherTime(_ item: Case) throws {
-        let cards = try Self.cards(of: item)
+        let cards = try Self.reading(of: item)
         let isWrong = Self.grade(cards, item.expected) == .wrong
         // A known case that is read right now leaves the list, so it cannot break again unnoticed.
         #expect(isWrong == Self.corpus.known.contains(item.id), "\(cards)")
@@ -68,7 +76,7 @@ struct GuardRegressionTests {
 
     @Test func theKnownMistakesAndTheCostDoNotGrow() throws {
         let grades = try Self.corpus.cases.map { item -> Grade in
-            let grade = Self.grade(try Self.cards(of: item), item.expected)
+            let grade = Self.grade(try Self.reading(of: item), item.expected)
             return grade == .right && item.isAcceptedCost ? .asks : grade
         }
         func count(_ grade: Grade) -> Int { grades.count { $0 == grade } }
@@ -78,6 +86,10 @@ struct GuardRegressionTests {
     }
 
     // MARK: The set
+
+    @Test func theSetIsReadOnItsOwnThread() {
+        #expect(OwnThreadTrait.isCurrent)
+    }
 
     @Test func theSetIsWhole() throws {
         let corpus = try Self.load()

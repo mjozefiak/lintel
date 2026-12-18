@@ -6,7 +6,7 @@ import Testing
 
 /// The findings of the review of PR #418, each with its own sentences and with the ordinary case beside it that must
 /// not change. The meeting is the one of `PipelineFixtures`: Wednesday 2026-12-09, Marta is the user.
-@Suite struct ActionsReviewTests {
+@Suite(.ownThread) struct ActionsReviewTests {
     private typealias Fixture = PipelineFixtures
     private let marta = Fixture.marta
     private let tomek = Fixture.tomek
@@ -1779,6 +1779,10 @@ extension ActionsReviewTests {
     }
 
     // MARK: 3. Long clauses
+
+    @Test func longClausesAreReadOnTheirOwnThread() {
+        #expect(OwnThreadTrait.isCurrent)
+    }
 
     /// Names and verbs that share, in one clause of 20,000 words. Looked for again at every name, the verbs of a clause
     /// this long take minutes.

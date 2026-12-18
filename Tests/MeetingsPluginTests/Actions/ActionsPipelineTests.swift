@@ -7,7 +7,7 @@ import Testing
 
 /// Step 1.5 end to end without a model: a synthetic meeting, the recorded answer of a writer, and the records the
 /// store takes.
-@Suite struct ActionsPipelineTests {
+@Suite(.ownThread) struct ActionsPipelineTests {
     private typealias Fixture = PipelineFixtures
     private let marta = Fixture.marta
     private let tomek = Fixture.tomek
@@ -689,7 +689,9 @@ import Testing
 
     /// Three hours, a line every six seconds. Two requests that overlap give the same cards as one, and the whole
     /// transcript is searched for each quote.
-    @Test func aThreeHourMeetingInOneRequestOrTwo() async throws {
+    @Test func aThreeHourMeetingInOneRequestOrTwo() throws {
+        // Not the cooperative pool, and not the main actor.
+        #expect(OwnThreadTrait.isCurrent)
         let talk = [
             "No więc wracając do tematu, klienci dalej pytają o ten raport i musimy to jakoś uporządkować.",
             "Zgadzam się, w zeszłym kwartale było podobnie i skończyło się na długiej dyskusji bez wniosków.",
@@ -707,8 +709,7 @@ import Testing
                     ["to": ["Tomek"], "due": "2026-12-11", "date_phrase": "do piątku", "text": "Przesyłam."]))
         }
         let document = Fixture.document(lines, gapMs: 6_000)
-        // A detached task: the pipeline is used away from the main actor.
-        let (one, two, messages, seconds) = try await Task.detached {
+        let (one, two, messages, seconds) = try {
             // This thread's CPU time, so the load of the machine does not count; nothing in here waits.
             let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
             let pipeline = Fixture.pipeline(document)
@@ -721,7 +722,7 @@ import Testing
             ]
             let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
             return (one, two, messages, seconds)
-        }.value
+        }()
         #expect(one.actions.count == 20)
         #expect(two.actions.map(\.content.title).sorted() == one.actions.map(\.content.title).sorted())
         #expect(two.counts.merged == 4)
