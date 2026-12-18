@@ -203,6 +203,7 @@ import Testing
             (getRequest("/callback?code=x", host: host, method: "POST"), 405),
             (getRequest("/callback?code=x", host: "evil.example"), 400),
             ("GET /callback?code=" + String(repeating: "x", count: 40_000), 431),
+            (getRequest("/callback?code=" + String(repeating: "x", count: 16 << 10), host: host), 431),
         ] {
             let client = try #require(await LoopbackClient(port: port))
             client.send(request)
@@ -211,6 +212,19 @@ import Testing
         let browser = try #require(await LoopbackClient(port: port))
         browser.send(getRequest("/callback?code=real", host: host))
         #expect(query(await listener.wait(within: .seconds(300), sleep: Self.never)) == ["code": "real"])
+    }
+
+    @Test func aRequestAsLongAsTheLimitIsTaken() async throws {
+        for (extra, status) in [(0, "200 OK"), (1, "431 Refused")] {
+            let listener = try await LoopbackRedirectListener.start(host: .address)
+            defer { listener.close() }
+            let host = "127.0.0.1:\(listener.redirect.port)"
+            let rest = getRequest("/callback?code=", host: host).utf8.count
+            let code = String(repeating: "x", count: (16 << 10) - rest + extra)
+            let client = try #require(await LoopbackClient(port: listener.redirect.port))
+            client.send(getRequest("/callback?code=\(code)", host: host))
+            #expect(await client.answer().hasPrefix("HTTP/1.1 \(status)\r\n"))
+        }
     }
 
     @Test func connectionsThatSayNothingDoNotBlockTheBrowser() async throws {

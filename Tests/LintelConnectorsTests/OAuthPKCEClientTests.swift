@@ -93,11 +93,12 @@ import Testing
         #expect(request.method == "POST")
         #expect(request.url == profile.tokenEndpoint)
         #expect(request.headers["Content-Type"] == "application/x-www-form-urlencoded")
-        #expect(
+        let isTheCodeRequest =
             transport.body
-                == "grant_type=authorization_code&code=4%2F0A%20b"
-                + "&redirect_uri=http%3A%2F%2F127.0.0.1%3A\(port)%2Fcallback&client_id=client-1"
-                + "&code_verifier=\(Self.verifier)")
+            == "grant_type=authorization_code&code=4%2F0A%20b"
+            + "&redirect_uri=http%3A%2F%2F127.0.0.1%3A\(port)%2Fcallback&client_id=client-1"
+            + "&code_verifier=\(Self.verifier)"
+        #expect(isTheCodeRequest)
         await expectClosed(port)
     }
 
@@ -107,11 +108,12 @@ import Testing
             let transport = FakeTransport()
             let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")" }
             _ = try await Self.client(transport, browser).signIn(Self.profile(), secret: secret)
-            let body = transport.body
-            let page = browser.opened.map(\.absoluteString).joined()
-            #expect(body.contains("client_secret") == (secret != nil))
-            #expect(body.contains("&client_secret=not%20a%20real%20secret") == (secret != nil))
-            #expect(!page.contains("secret"))
+            let isNamed = transport.body.contains("client_secret")
+            let isWhole = transport.body.contains("&client_secret=not%20a%20real%20secret")
+            let isInThePage = browser.opened.contains { $0.absoluteString.contains("secret") }
+            #expect(isNamed == (secret != nil))
+            #expect(isWhole == (secret != nil))
+            #expect(!isInThePage)
         }
     }
 
@@ -122,8 +124,8 @@ import Testing
         let transport = FakeTransport()
         _ = try await Self.client(transport, browser).signIn(profile)
         let port = try #require(browser.port)
-        #expect(
-            transport.body.contains("&redirect_uri=http%3A%2F%2Flocalhost%3A\(port)%2Fcallback&"))
+        let isLocalhost = transport.body.contains("&redirect_uri=http%3A%2F%2Flocalhost%3A\(port)%2Fcallback&")
+        #expect(isLocalhost)
     }
 
     // MARK: Answers that are not to this sign-in
@@ -163,11 +165,13 @@ import Testing
         }
     }
 
-    @Test func aPromisedNameNeedsOneToCompareWith() async {
+    @Test(arguments: [(nil, true, "https%3A%2F%2Fevil.example"), ("", true, ""), ("", false, "")])
+    func aPromisedNameNeedsOneToCompareWith(_ issuer: String?, _ isRequired: Bool, _ returned: String) async {
         var profile = Self.profile()
-        profile.requiresIssuer = true
+        profile.issuer = issuer
+        profile.requiresIssuer = isRequired
         let transport = FakeTransport()
-        let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")&iss=https%3A%2F%2Fevil.example" }
+        let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")&iss=\(returned)" }
         let error = await connectorError { () throws(ConnectorError) in
             _ = try await Self.client(transport, browser).signIn(profile)
         }
@@ -236,6 +240,100 @@ import Testing
         signIn.cancel()
         #expect(await signIn.value == .notConnected)
         await expectClosed(try #require(browser.port))
+    }
+
+    /// The sign-in ends although the browser has not opened yet and does not listen to the cancellation.
+    @Test func cancellingWhileTheBrowserOpensFreesThePort() async throws {
+        let stuck = Latch()
+        let browser = FakeBrowser(whileOpening: { await stuck.waitUncancelled() }, comeBack: { _ in nil })
+        let signIn = Task {
+            await connectorError { () throws(ConnectorError) in
+                _ = try await Self.client(FakeTransport(), browser).signIn(Self.profile())
+            }
+        }
+        await browser.called.wait(atLeast: 1)
+        signIn.cancel()
+        await expectClosed(try #require(browser.port))
+        #expect(await signIn.value == .notConnected)
+        stuck.open()
+    }
+
+    @Test func theFiveMinutesIncludeOpeningTheBrowser() async throws {
+        let clock = TestClock()
+        let stuck = Latch()
+        let browser = FakeBrowser(whileOpening: { await stuck.waitUncancelled() }, comeBack: { _ in nil })
+        let client = Self.client(FakeTransport(), browser, sleep: clock.sleeper)
+        let signIn = Task {
+            await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
+        }
+        await browser.called.wait(atLeast: 1)
+        await clock.waitForSleepers(1, guard: .seconds(10))
+        clock.advance(by: .seconds(300))
+        await expectClosed(try #require(browser.port))
+        #expect(await signIn.value == .timeout)
+        stuck.open()
+    }
+
+    @Test func aCancelledSignInTellsTheBrowserAtOnce() async {
+        let isOpening = Latch()
+        let told = Latch()
+        let browser = FakeBrowser(
+            whileOpening: {
+                await withTaskCancellationHandler {
+                    isOpening.open()
+                    try? await NeverClock().sleep(for: .seconds(1))
+                } onCancel: {
+                    told.open()
+                }
+            },
+            comeBack: { _ in nil })
+        let signIn = Task {
+            await connectorError { () throws(ConnectorError) in
+                _ = try await Self.client(FakeTransport(), browser).signIn(Self.profile())
+            }
+        }
+        await isOpening.wait()
+        signIn.cancel()
+        // Before anything else can run on the main actor, where the page would open.
+        #expect(told.isOpen)
+        #expect(await signIn.value == .notConnected)
+    }
+
+    @MainActor @Test func thePageDoesNotOpenAfterTheCancellation() async {
+        var opened: [URL] = []
+        let browser = browser {
+            opened.append($0)
+            return true
+        }
+        let page = Self.url("https://accounts.example.com/auth")
+        // The main actor is this test's until the first `await`.
+        let opening = Task.detached { await browser(page) }
+        opening.cancel()
+        #expect(await opening.value == false)
+        #expect(opened.isEmpty)
+        #expect(await browser(page))
+        #expect(await browser(Self.url("http://accounts.example.com/auth")) == false)
+        #expect(opened == [page])
+    }
+
+    @Test func aCodeThatArrivedBeforeTheCancellationIsNotTraded() async {
+        let transport = FakeTransport()
+        let browser = FakeBrowser { "code=a&state=\($0["state"] ?? "")" }
+        let gate = Latch()
+        let running = Mutex<Task<ConnectorError?, Never>?>(nil)
+        // The timer is cancelled once the browser is back, and the wait returns only after the timer has ended.
+        let client = Self.client(transport, browser) { _ in
+            try? await NeverClock().sleep(for: .seconds(1))
+            running.withLock { $0?.cancel() }
+        }
+        let signIn = Task {
+            await gate.wait()
+            return await connectorError { () throws(ConnectorError) in _ = try await client.signIn(Self.profile()) }
+        }
+        running.withLock { $0 = signIn }
+        gate.open()
+        #expect(await signIn.value == .notConnected)
+        #expect(transport.requests.isEmpty)
     }
 
     @Test func aTokenEndpointThatDoesNotAnswerIsATimeout() async {
@@ -346,6 +444,10 @@ import Testing
             #"{"access_token":"","token_type":"Bearer"}"#, #"{"access_token":"a","token_type":"mac"}"#,
             #"{"access_token":"a\r\nX-Evil: 1","token_type":"Bearer"}"#,
             #"{"access_token":"a","token_type":"Bearer","refresh_token":"a b"}"#,
+            #"{"access_token":"a","token_type":"Bearer","expires_in":-1}"#,
+            #"{"access_token":"a","token_type":"Bearer","expires_in":3599.5}"#,
+            #"{"access_token":"a","token_type":"Bearer","expires_in":"3599"}"#,
+            #"{"access_token":"a","token_type":"Bearer","expires_in":1e99}"#,
         ] { #expect(tokens(json) == nil, "\(json)") }
     }
 
@@ -401,7 +503,7 @@ private final class FakeTransport: ConnectorTransport {
     }
 
     var requests: [ConnectorRequest] { sent.withLock { $0 } }
-    /// Of the first request.
+    /// Of the first request. It holds the verifier, and a failed `#expect` prints its operands: compare outside it.
     var body: String { String(decoding: requests.first?.body ?? Data(), as: UTF8.self) }
 
     func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse {
@@ -414,15 +516,19 @@ private final class FakeTransport: ConnectorTransport {
 /// The user's browser: goes back to Lintel with the query `comeBack` makes from the page's own, or stays away.
 private final class FakeBrowser: Sendable {
     private let state = Mutex<(opened: [URL], port: UInt16?)>(([], nil))
+    /// One per page it was asked to open.
+    let called = CountLatch()
     private let opens: Bool
+    private let whileOpening: @Sendable () async -> Void
     private let address: NWEndpoint.Host
     private let comeBack: @Sendable ([String: String]) -> String?
 
     init(
         at address: NWEndpoint.Host = .ipv4(.loopback), opens: Bool = true,
+        whileOpening: @escaping @Sendable () async -> Void = {},
         comeBack: @escaping @Sendable ([String: String]) -> String?
     ) {
-        (self.address, self.opens, self.comeBack) = (address, opens, comeBack)
+        (self.address, self.opens, self.whileOpening, self.comeBack) = (address, opens, whileOpening, comeBack)
     }
 
     var opened: [URL] { state.withLock { $0.opened } }
@@ -435,6 +541,8 @@ private final class FakeBrowser: Sendable {
             let port = redirect.port.flatMap(UInt16.init(exactly:))
         else { return false }
         state.withLock { $0 = ($0.opened + [page], port) }
+        called.increment()
+        await whileOpening()
         guard opens else { return false }
         guard let answer = comeBack(query) else { return true }
         guard let client = await LoopbackClient(port: port, at: address) else { return false }
@@ -442,4 +550,9 @@ private final class FakeBrowser: Sendable {
         _ = await client.answer()
         return true
     }
+}
+
+extension Latch {
+    /// For a fake that does not listen to cancellation.
+    fileprivate func waitUncancelled() async { _ = await Task { await wait(guard: .seconds(20)) }.value }
 }

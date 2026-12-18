@@ -7,6 +7,7 @@ import Synchronization
 final class LoopbackRedirectListener: Sendable, Redacted {
     enum Wait: Redacted {
         case arrived([String: String]?)
+        case noBrowser
         case timedOut
         /// Closed, or the waiting task was cancelled.
         case ended
@@ -19,19 +20,20 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         var open: [NWConnection] = []
     }
 
+    /// With the empty line that ends it.
     private static let headLimit = 16 << 10
     private static let openLimit = 16
 
     let redirect: LoopbackRedirect
     private let state = Mutex(State())
     private let queue: DispatchQueue
-    private let arrivals: AsyncStream<[String: String]?>
-    private let arrival: AsyncStream<[String: String]?>.Continuation
+    private let ends: AsyncStream<Wait>
+    private let end: AsyncStream<Wait>.Continuation
 
     private init(redirect: LoopbackRedirect, queue: DispatchQueue) {
         self.redirect = redirect
         self.queue = queue
-        (arrivals, arrival) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(1))
+        (ends, end) = AsyncStream.makeStream(bufferingPolicy: .bufferingOldest(1))
     }
 
     // MARK: Start
@@ -117,10 +119,10 @@ final class LoopbackRedirectListener: Sendable, Redacted {
     func wait(
         within limit: Duration, sleep: @escaping @Sendable (Duration) async throws -> Void
     ) async -> Wait {
-        let arrivals = arrivals
+        let ends = ends
         return await withTaskGroup(of: Wait.self) { group in
             group.addTask {
-                for await query in arrivals { return .arrived(query) }
+                for await end in ends { return end }
                 return .ended
             }
             group.addTask {
@@ -132,6 +134,12 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         }
     }
 
+    /// The sign-in page did not open, so nobody will come.
+    func giveUp() {
+        end.yield(.noBrowser)
+        close()
+    }
+
     /// Frees the port at once. An answer already on its way to the browser is still delivered.
     func close() {
         let (listeners, open) = state.withLock { state in
@@ -140,7 +148,7 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         }
         for listener in listeners { listener.cancel() }
         for connection in open { connection.cancel() }
-        arrival.finish()
+        end.finish()
     }
 
     // MARK: Connections
@@ -162,7 +170,7 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         connection.receive(minimumIncompleteLength: 1, maximumLength: Self.headLimit) { [weak self] data, _, isEnd, _ in
             guard let self else { return connection.cancel() }
             let received = start + (data ?? Data())
-            if let end = received.firstRange(of: Data("\r\n\r\n".utf8)) {
+            if let end = received.firstRange(of: Data("\r\n\r\n".utf8)), end.upperBound <= Self.headLimit {
                 answer(connection, redirect.verdict(on: received[..<end.lowerBound]))
             } else if received.count > Self.headLimit {
                 answer(connection, .refused(431))
@@ -185,7 +193,7 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         switch verdict {
         case .callback(let query):
             send(LoopbackRedirect.page(status: 200), on: connection)
-            arrival.yield(query)
+            end.yield(.arrived(query))
             close()
         case .refused(let status):
             send(LoopbackRedirect.page(status: status), on: connection)
@@ -196,6 +204,8 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         connection.send(
             content: page, contentContext: .finalMessage, isComplete: true,
             completion: .contentProcessed { _ in connection.cancel() })
+        // `close` leaves this connection alone, so it ends here even if the system never takes the page.
+        queue.asyncAfter(deadline: .now() + .seconds(5)) { connection.cancel() }
     }
 
     private func drop(_ connection: NWConnection) {

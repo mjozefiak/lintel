@@ -74,10 +74,13 @@ public struct HTTPSConnectorTransport: ConnectorTransport {
 }
 
 extension HostAllowlist {
-    /// `https`, the default port, no user name, and exactly one of the hosts: no subdomain, no suffix.
+    /// `https`, the default port, no user name, and exactly one of the hosts: no subdomain, no suffix. `user`,
+    /// `password` and `port` are also `nil` when Foundation cannot read what is there, so this asks whether they are
+    /// there.
     func allows(_ url: URL) -> Bool {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), parts.scheme?.lowercased() == "https",
-            parts.user == nil, parts.password == nil, parts.port == nil || parts.port == 443,
+            parts.percentEncodedUser == nil, parts.percentEncodedPassword == nil,
+            parts.rangeOfPort == nil || parts.port == 443,
             let host = parts.percentEncodedHost?.lowercased()
         else { return false }
         return hosts.contains(host)
@@ -114,7 +117,9 @@ final class HTTPSession: Sendable {
 
     func send(_ request: ConnectorRequest) async throws(ConnectorError) -> ConnectorResponse {
         guard (request.body?.count ?? 0) <= Self.requestLimit else { throw .rejected(httpStatus: nil) }
-        guard request.headers.keys.allSatisfy(Self.isAllowed(header:)) else { throw .rejected(httpStatus: nil) }
+        guard Self.isToken(request.method), request.headers.allSatisfy(Self.isAllowed) else {
+            throw .rejected(httpStatus: nil)
+        }
         // A caller that is already gone sends nothing.
         guard !Task.isCancelled else { throw .timeout }
         var urlRequest = URLRequest(url: request.url)
@@ -141,9 +146,13 @@ final class HTTPSession: Sendable {
         return try result.get()
     }
 
-    /// A name with a line break would add a header line of its own, so only the characters of RFC 9110, section 5.6.2.
-    private static func isAllowed(header name: String) -> Bool {
-        name.lowercased() != "host" && name.wholeMatch(of: /[!#$%&'*+.^_`|~\-A-Za-z0-9]+/) != nil
+    private static func isAllowed(header name: String, value: String) -> Bool {
+        isToken(name) && name.lowercased() != "host" && value.utf8.allSatisfy { $0 >= 0x20 && $0 != 0x7F }
+    }
+
+    /// The characters of RFC 9110, section 5.6.2: a method or a name with a line break would add a header line.
+    private static func isToken(_ text: String) -> Bool {
+        text.wholeMatch(of: /[!#$%&'*+.^_`|~\-A-Za-z0-9]+/) != nil
     }
 }
 

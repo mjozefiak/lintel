@@ -114,8 +114,13 @@ final class LoopbackClient: Sendable {
         connection.send(content: Data(text.utf8), completion: .contentProcessed { _ in })
     }
 
-    /// Everything the other side sends until it closes.
+    /// Everything the other side sends until it closes. The limit only turns a hang into a failure.
     func answer() async -> String {
+        let limit = Task {
+            try await Task.sleep(for: .seconds(20))
+            connection.cancel()
+        }
+        defer { limit.cancel() }
         var all = Data()
         while true {
             let (data, isOver) = await withCheckedContinuation { continuation in

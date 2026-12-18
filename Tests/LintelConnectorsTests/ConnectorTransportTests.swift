@@ -22,7 +22,7 @@ import Testing
 
     @Test(arguments: [
         "https://oauth2.googleapis.com/token", "https://gmail.googleapis.com", "https://OAUTH2.GoogleAPIs.com/token",
-        "https://oauth2.googleapis.com:443/token?x=1",
+        "https://oauth2.googleapis.com:443/token?x=1", "https://oauth2.googleapis.com:/token",
     ])
     func aHostOfTheListIsAllowed(_ address: String) throws {
         #expect(Self.hosts.allows(try #require(URL(string: address))))
@@ -41,6 +41,12 @@ import Testing
         "https://oauth2.googleapis.com:8443/token", "https://user@oauth2.googleapis.com/token",
         "https://user:pass@oauth2.googleapis.com/token", "https:///token", "file:///etc/hosts",
         "http://127.0.0.1/token", "https://127.0.0.1/token",
+        // Foundation reads no user name, password or port from these.
+        "https://%FF@oauth2.googleapis.com/token", "https://:%FF@oauth2.googleapis.com/token",
+        "https://user:%FF@oauth2.googleapis.com/token", "https://@oauth2.googleapis.com/token",
+        "https://oauth2.googleapis.com:99999999999999999999/token", "https://oauth2.googleapis.com:0/token",
+        // A Cyrillic letter, as it is and in punycode.
+        "https://oauth2.googleap\u{0456}s.com/token", "https://oauth2.xn--googleaps-29h.com/token",
     ])
     func everyOtherAddressIsRefused(_ address: String) throws {
         #expect(!Self.hosts.allows(try #require(URL(string: address))))
@@ -126,6 +132,28 @@ import Testing
         let error = await connectorError { () throws(ConnectorError) in _ = try await HTTPSession().send(request) }
         #expect(error == .rejected(httpStatus: nil))
         #expect(server.requests.isEmpty)
+    }
+
+    @Test(arguments: ["", "GET /", "POST /other HTTP/1.1\r\nHost: evil.example\r\nX:", "GET\n", "PÓST"])
+    func aMethodThatIsNotOneWordIsRefused(_ method: String) async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        var request = Self.request(server)
+        request.method = method
+        let error = await connectorError { () throws(ConnectorError) in _ = try await HTTPSession().send(request) }
+        #expect(error == .rejected(httpStatus: nil))
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test(arguments: ["a\r\nHost: evil.example", "a\nb", "a\r", "\0", "a\u{7F}", "a\tb"])
+    func aHeaderValueWithAControlCharacterIsRefused(_ value: String) async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        var request = Self.request(server)
+        request.headers = ["X-Name": value]
+        let error = await connectorError { () throws(ConnectorError) in _ = try await HTTPSession().send(request) }
+        #expect(error == .rejected(httpStatus: nil))
+        #expect(server.requests.isEmpty)
+        request.headers = ["X-Name": "a b; ~é"]
+        #expect(try await HTTPSession().send(request).status == 200)
     }
 
     // MARK: Sizes

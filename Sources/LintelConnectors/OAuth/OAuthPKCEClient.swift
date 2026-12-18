@@ -69,12 +69,16 @@ public struct OAuthTokens: Sendable, Equatable, Redacted {
     public var scopes: [String]?
 }
 
-/// Opens the sign-in page in the user's browser. `false` when nothing was opened.
+/// Opens the sign-in page in the user's browser. `false` when nothing was opened. Its task is cancelled when the
+/// sign-in ends first.
 public typealias BrowserOpener = @Sendable (URL) async -> Bool
 
 /// The default browser of this Mac. The only file that opens a web page (`SourceScanTests`).
-public let systemBrowser: BrowserOpener = { url in
-    await MainActor.run { url.scheme == "https" && NSWorkspace.shared.open(url) }
+public let systemBrowser = browser { NSWorkspace.shared.open($0) }
+
+/// The main actor may be busy for a while, so the cancellation is checked there, right before the page opens.
+func browser(opening open: @escaping @MainActor @Sendable (URL) -> Bool) -> BrowserOpener {
+    { url in await MainActor.run { !Task.isCancelled && url.scheme == "https" && open(url) } }
 }
 
 /// Signs the user in to one app in their own browser and trades the code for tokens. Nothing of it is logged, and an
@@ -123,7 +127,7 @@ public struct OAuthPKCEClient: Sendable {
     private func run(
         _ profile: OAuthProfile, _ secret: OAuthClientSecret?
     ) async throws(ConnectorError) -> OAuthTokens {
-        guard !profile.requiresIssuer || profile.issuer != nil else { throw .unsupported }
+        guard profile.issuer.map({ !$0.isEmpty }) ?? !profile.requiresIssuer else { throw .unsupported }
         guard let pkce = PKCE(random: random), case let state = Data(random(32)).base64URL, state.utf8.count == 43
         else { throw .unsupported }
         let listener = try await LoopbackRedirectListener.start(
@@ -131,11 +135,20 @@ public struct OAuthPKCEClient: Sendable {
         defer { listener.close() }
 
         let page = try signInPage(profile, pkce: pkce, state: state, redirect: listener.redirect)
-        guard !Task.isCancelled else { throw .notConnected }
-        guard await openBrowser(page) else { throw .unsupported }
+        // Next to the wait, not before it: the limit and a cancellation also end a sign-in whose browser never opens.
+        let opening = Task { [openBrowser] in
+            if await !openBrowser(page) { listener.giveUp() }
+        }
+        defer { opening.cancel() }
+        let end = await withTaskCancellationHandler {
+            await listener.wait(within: Self.signInLimit, sleep: sleep)
+        } onCancel: {
+            opening.cancel()
+        }
         let code: String
-        switch await listener.wait(within: Self.signInLimit, sleep: sleep) {
+        switch end {
         case .arrived(let query): code = try Self.code(in: query, state: state, profile: profile)
+        case .noBrowser: throw .unsupported
         case .timedOut: throw .timeout
         case .ended: throw .notConnected
         }
@@ -191,6 +204,8 @@ public struct OAuthPKCEClient: Sendable {
         ]
         if let secret { fields.append(("client_secret", secret.value)) }
         try Self.add(profile.tokenParameters, to: &fields)
+        // The browser may have been back before the cancellation.
+        guard !Task.isCancelled else { throw .notConnected }
         // A lost answer leaves nothing behind for the user: they sign in again. So it is no `write`.
         let response = try await transport.send(
             ConnectorRequest(
@@ -221,7 +236,8 @@ public struct OAuthPKCEClient: Sendable {
         let accessToken: String
         let tokenType: String
         let refreshToken: String?
-        let expiresIn: Double?
+        /// Whole seconds (RFC 6749, appendix A.14).
+        let expiresIn: Int?
         let scope: String?
 
         enum CodingKeys: String, CodingKey {
@@ -237,11 +253,11 @@ public struct OAuthPKCEClient: Sendable {
     static func tokens(in body: Data, now: Date) -> OAuthTokens? {
         guard let answer = try? JSONDecoder().decode(TokenAnswer.self, from: body),
             answer.tokenType.lowercased() == "bearer", isToken(answer.accessToken),
-            answer.refreshToken.map(isToken) ?? true
+            answer.refreshToken.map(isToken) ?? true, answer.expiresIn ?? 0 >= 0
         else { return nil }
         return OAuthTokens(
             access: answer.accessToken, refresh: answer.refreshToken,
-            expiresAt: answer.expiresIn.map { now.addingTimeInterval($0) },
+            expiresAt: answer.expiresIn.map { now.addingTimeInterval(TimeInterval($0)) },
             scopes: answer.scope.map { $0.split(separator: " ").map(String.init) })
     }
 
