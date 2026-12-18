@@ -19,6 +19,24 @@
         }
       }
     },
+    "NSCalendarsWriteOnlyAccessUsageDescription" : {
+      "comment" : "Shown in the system calendar permission prompt (write-only access, asked on the first approved event)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel adds an event to your calendar only when you approve it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel dodaje wydarzenie do Twojego kalendarza dopiero wtedy, gdy je zatwierdzisz."
+          }
+        }
+      }
+    },
     "NSMicrophoneUsageDescription" : {
       "comment" : "Shown in the system microphone permission prompt",
       "extractionState" : "manual",

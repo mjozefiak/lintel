@@ -166,6 +166,31 @@ private let repositoryRoot = URL(filePath: #filePath)
         #expect(english == plist["NSMicrophoneUsageDescription"] as? String)
     }
 
+    /// Owner decision of 2026-12-18 (#408 question 1): the calendar prompt says the event is added only on approval.
+    /// `EventKitCalendarStore` reads the text from `Info.plist` itself (a text only in `InfoPlist.strings` does not
+    /// count), so the base string must be there and tell the same story as the English catalog value.
+    @Test func calendarUsageTextSaysTheEventIsAddedOnlyOnApproval() throws {
+        let key = "NSCalendarsWriteOnlyAccessUsageDescription"
+        let english = "Lintel adds an event to your calendar only when you approve it."
+        let polish = "Lintel dodaje wydarzenie do Twojego kalendarza dopiero wtedy, gdy je zatwierdzisz."
+        let data = try Data(contentsOf: repositoryRoot.appending(path: "Resources/InfoPlist.xcstrings"))
+        let catalog = try JSONDecoder().decode(Catalog.self, from: data)
+        let entry = try #require(catalog.strings[key], "\(key) is not in InfoPlist.xcstrings")
+        for language in ["en", "pl"] {
+            #expect(entry.localizations?[language]?.stringUnit?.state == "translated", "\(key) \(language)")
+        }
+        #expect(entry.localizations?["en"]?.stringUnit?.value == english)
+        #expect(entry.localizations?["pl"]?.stringUnit?.value == polish)
+        let plist = try #require(
+            try PropertyListSerialization.propertyList(
+                from: Data(contentsOf: repositoryRoot.appending(path: "Resources/Info.plist")), format: nil)
+                as? [String: Any])
+        #expect(plist[key] as? String == english)
+        // Only the write-only text: reading the guests of an invite is a separate, later decision (D1, D23).
+        #expect(plist["NSCalendarsFullAccessUsageDescription"] == nil)
+        #expect(catalog.strings["NSCalendarsFullAccessUsageDescription"] == nil)
+    }
+
     @Test func menuStringsAreInTheCatalog() throws {
         let data = try Data(contentsOf: repositoryRoot.appending(path: "Resources/Localizable.xcstrings"))
         let catalog = try JSONDecoder().decode(Catalog.self, from: data)
