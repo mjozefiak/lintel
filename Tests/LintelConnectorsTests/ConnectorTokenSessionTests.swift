@@ -420,13 +420,15 @@ extension OAuthTokens {
         #expect(!keychain.calls.contains("delete"))
     }
 
-    @Test func twoRefreshesWhileTheKeychainIsLockedKeepTheNewestRefreshToken() async throws {
+    @Test func aLockedKeychainAfterAnUnwrittenRotationDoesNotRefreshAgainAndKeepsTheNewestRefreshToken() async throws {
         let (keychain, store, server, refresher, session) = try rotating(writeFailure: .interactionNotAllowed)
-        // Read once, then the Keychain locks completely.
+        // The first refresh could be asked, and written by nobody: the Keychain took no write.
         #expect(try await call(session).status == 200)
         keychain.state.withLock { $0.readFailure = .interactionNotAllowed }
         server.valid.withLock { $0 = ["gone"] }
-        #expect(try await call(session).status == 200)
+        // Locked completely: no refresh (its answer could not be kept), the call ends.
+        await #expect(throws: ConnectorError.notConnected) { try await call(session) }
+        #expect(refresher.asked.withLock { $0 } == ["r-0"])
         keychain.state.withLock {
             $0.readFailure = nil
             $0.writeFailure = nil
@@ -583,6 +585,132 @@ extension OAuthTokens {
         // The rotated token is still the one in use, and it is written now; the server was asked once.
         #expect(rig.refresher.count.withLock { $0 } == 1)
         #expect(try rig.store.load(id).refresh == "OLD2-r")
+    }
+
+    // MARK: The table of Keychain cases (spec, "Tokens"; owner decision of 2026-12-19)
+
+    private func lock(_ rig: Rig, _ failure: KeychainError) {
+        rig.keychain.state.withLock {
+            $0.readFailure = failure
+            $0.writeFailure = failure
+        }
+    }
+
+    @Test func aLockedKeychainLetsAHeldTokenWorkUntilItExpiresWithoutARefreshAndRefreshesAfterTheUnlock() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "next-1", refresh: "r-1")), valid: "a-0")
+        rig.refresher.gate.open()
+        #expect(try await call(rig.session).status == 200)
+        lock(rig, .interactionNotAllowed)
+        // Goes on from memory.
+        #expect(try await call(rig.session).status == 200)
+        #expect(!rig.keychain.calls.contains("delete"))
+        // The token stops working: no refresh while the Keychain cannot take its answer.
+        rig.server.valid.withLock { $0 = ["gone"] }
+        await #expect(throws: ConnectorError.notConnected) { try await call(rig.session) }
+        #expect(rig.refresher.count.withLock { $0 } == 0)
+        // What is held is kept: it works again as soon as the server takes it.
+        rig.server.valid.withLock { $0 = ["a-0"] }
+        #expect(try await call(rig.session).status == 200)
+        // After the unlock the refresh works without signing in again.
+        rig.keychain.state.withLock {
+            $0.readFailure = nil
+            $0.writeFailure = nil
+        }
+        rig.server.valid.withLock { $0 = ["gone"] }
+        #expect(try await call(rig.session).status == 200)
+        #expect(rig.refresher.count.withLock { $0 } == 1)
+        #expect(try rig.store.load(id).refresh == "r-1")
+    }
+
+    @Test func aTokenThatExpiresWhileTheKeychainIsLockedIsNotConnectedUntilTheUnlock() async throws {
+        let start = Date(timeIntervalSince1970: 10_000)
+        let clock = Mutex(start)
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(
+            StoredTokens(access: "a-0", refresh: "r-0", expiresAt: start.addingTimeInterval(100), account: "me@x"),
+            for: id)
+        let server = Server()
+        server.valid.withLock { $0 = ["a-0", "next-1"] }
+        let refresher = GatedRefresher(.success(OAuthTokens(access: "next-1", refresh: "r-1")))
+        refresher.gate.open()
+        let session = ConnectorTokenSession(
+            id: id, store: store, refresher: refresher, transport: server, now: { clock.withLock { $0 } })
+        #expect(try await call(session).status == 200)
+        keychain.state.withLock {
+            $0.readFailure = .interactionNotAllowed
+            $0.writeFailure = .interactionNotAllowed
+        }
+        // Still valid: from memory.
+        #expect(try await call(session).status == 200)
+        // Expired: no refresh while locked, and the call ends.
+        clock.withLock { $0 = start.addingTimeInterval(200) }
+        await #expect(throws: ConnectorError.notConnected) { try await call(session) }
+        #expect(refresher.count.withLock { $0 } == 0)
+        // After the unlock the refresh works, without signing in again.
+        keychain.state.withLock {
+            $0.readFailure = nil
+            $0.writeFailure = nil
+        }
+        #expect(try await call(session).status == 200)
+        #expect(refresher.count.withLock { $0 } == 1)
+        #expect(try store.load(id).refresh == "r-1")
+    }
+
+    @Test(arguments: [KeychainError.accessDenied, .unexpected(status: -1)])
+    func aRefusalOrAnUnknownErrorEndsTheCallAndDropsWhatIsHeld(_ failure: KeychainError) async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "next-1", refresh: "r-1")), valid: "a-0")
+        rig.refresher.gate.open()
+        #expect(try await call(rig.session).status == 200)
+        // The server turns the token down, and the Keychain answers with a refusal.
+        rig.server.valid.withLock { $0 = ["gone"] }
+        lock(rig, failure)
+        await #expect(throws: ConnectorError.notConnected) { try await call(rig.session) }
+        #expect(rig.refresher.count.withLock { $0 } == 0)
+        // Memory was dropped: the old token is not served although the server takes it again.
+        rig.server.valid.withLock { $0 = ["a-0"] }
+        await #expect(throws: ConnectorError.notConnected) { try await call(rig.session) }
+        #expect(!rig.keychain.calls.contains("delete"))
+        #expect(rig.keychain.items.count == 1)
+    }
+
+    @Test func aMissingItemEndsTheCallAndDropsWhatIsHeld() async throws {
+        let rig = try Rig(id: id, next: .success(OAuthTokens(access: "next-1", refresh: "r-1")), valid: "a-0")
+        rig.refresher.gate.open()
+        #expect(try await call(rig.session).status == 200)
+        try rig.store.delete(id)
+        rig.server.valid.withLock { $0 = ["gone"] }
+        await #expect(throws: ConnectorError.notConnected) { try await call(rig.session) }
+        #expect(rig.refresher.count.withLock { $0 } == 0)
+        rig.server.valid.withLock { $0 = ["a-0"] }
+        await #expect(throws: ConnectorError.notConnected) { try await call(rig.session) }
+    }
+
+    @Test(arguments: [KeychainError.interactionNotAllowed, .accessDenied, .unexpected(status: -1)])
+    func withoutATokenInMemoryAnyKeychainFailureIsNotConnected(_ failure: KeychainError) async throws {
+        let rig = try Rig(id: id, next: .failure(.offline), valid: "a-0")
+        lock(rig, failure)
+        await #expect(throws: ConnectorError.notConnected) { try await call(rig.session) }
+        #expect(rig.server.seen.withLock { $0 }.isEmpty)
+        #expect(rig.keychain.items.count == 1)
+    }
+
+    @Test func aCallThatIsAlreadyCancelledStartsNoRefresh() async throws {
+        let rig = try Rig(
+            id: id, next: .success(OAuthTokens(access: "next-1", refresh: "r-1")),
+            tokens: StoredTokens(access: "a-0", refresh: "r-0", expiresAt: .distantPast, account: "me@example.com"))
+        rig.refresher.gate.open()
+        let session = rig.session
+        let result = await Task { () -> ConnectorError? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            do throws(ConnectorError) {
+                _ = try await self.call(session)
+                return nil
+            } catch { return error }
+        }.value
+        #expect(result == .timeout)
+        #expect(rig.refresher.count.withLock { $0 } == 0)
+        #expect(rig.server.seen.withLock { $0 }.isEmpty)
     }
 }
 

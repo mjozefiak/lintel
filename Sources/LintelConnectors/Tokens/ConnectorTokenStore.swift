@@ -42,8 +42,14 @@ extension StoredTokens {
 public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     /// There is no item: the app was never connected, or the user disconnected it.
     case notFound
-    /// The Keychain did not answer (locked, access denied, any other status). Nothing was changed.
+    /// The Keychain is locked for now (`errSecInteractionNotAllowed`). Nothing was changed, and it answers again after
+    /// the unlock.
     case unavailable
+    /// The user refused access or cancelled the prompt (`errSecAuthFailed`, `errSecUserCanceled`): their decision.
+    /// Nothing was changed.
+    case denied
+    /// Any other Keychain status. Nothing was changed.
+    case failed
     /// The item is JSON of a version this build does not know (a newer Lintel wrote it). Kept as it is.
     case unsupportedVersion
     /// The item is no JSON this build can read. Kept as it is.
@@ -52,9 +58,9 @@ public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     /// was written.
     case changed
 
-    /// What a connector reports. Whatever the reason, the app is `notConnected` for now (spec, "Failures": a locked or
-    /// denied Keychain leaves the connection `notConnected` and deletes nothing), and connecting again replaces the
-    /// item.
+    /// What a connector reports. Whatever the reason, a call that needs the Keychain ends `notConnected` (spec, "Tokens":
+    /// the table of Keychain cases) and nothing is deleted; connecting again replaces the item. What the session does
+    /// with the tokens it holds depends on the reason (`unavailable` keeps them, the others drop them).
     public var connectorError: ConnectorError { .notConnected }
 }
 
@@ -108,14 +114,18 @@ public struct ConnectorTokenStore: Sendable {
             scopes: tokens.scopes ?? old.scopes, account: old.account)
     }
 
+    /// Whether the item is still `old`: nothing is written. `changed` when it is another one.
+    public func verify(_ id: ConnectorID, is old: StoredTokens) throws(ConnectorTokenStoreError) {
+        guard try load(id).isSameConnection(as: old) else { throw .changed }
+    }
+
     /// Writes `tokens` over `old` and over nothing else: when the item is not `old` any more (a newer connection, a
     /// newer account), nothing is written and the answer is `changed`. A missing item is `notFound`.
     public func replace(
         _ id: ConnectorID, expecting old: StoredTokens, with tokens: StoredTokens
     ) throws(ConnectorTokenStoreError) {
-        let current = try load(id)
         // The whole state, not the account: signing in again as the same account is a newer connection too.
-        guard current.isSameConnection(as: old) else { throw .changed }
+        try verify(id, is: old)
         let data = try Self.encode(tokens)
         do {
             try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)
@@ -173,6 +183,11 @@ public struct ConnectorTokenStore: Sendable {
     }
 
     private static func map(_ error: KeychainError) -> ConnectorTokenStoreError {
-        error == .itemNotFound ? .notFound : .unavailable
+        switch error {
+        case .itemNotFound: .notFound
+        case .interactionNotAllowed: .unavailable
+        case .accessDenied: .denied
+        case .unexpected: .failed
+        }
     }
 }

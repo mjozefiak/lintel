@@ -137,24 +137,29 @@ final class FakeKeychain: KeychainClient {
         }
     }
 
-    @Test func aLockedOrDeniedKeychainDeletesNothing() throws {
-        for failure in [KeychainError.interactionNotAllowed, .accessDenied, .unexpected(status: -1)] {
-            let (keychain, store) = fixture()
-            try store.save(Self.tokens, for: Self.id)
-            let before = keychain.items
-            keychain.state.withLock { $0.readFailure = failure }
-            #expect(throws: ConnectorTokenStoreError.unavailable) { try store.load(Self.id) }
-            #expect(throws: ConnectorTokenStoreError.unavailable) {
-                _ = try refresh(store, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
-            }
-            keychain.state.withLock {
-                $0.readFailure = nil
-                $0.writeFailure = failure
-            }
-            #expect(throws: ConnectorTokenStoreError.unavailable) { try store.save(Self.tokens, for: Self.id) }
-            #expect(keychain.items == before)
-            #expect(!keychain.calls.contains("delete"))
+    @Test(arguments: [
+        (KeychainError.interactionNotAllowed, ConnectorTokenStoreError.unavailable),
+        (.accessDenied, .denied), (.unexpected(status: -1), .failed),
+    ])
+    func eachKeychainFailureHasItsOwnErrorAndDeletesNothing(
+        _ failure: KeychainError, _ expected: ConnectorTokenStoreError
+    ) throws {
+        let (keychain, store) = fixture()
+        try store.save(Self.tokens, for: Self.id)
+        let before = keychain.items
+        keychain.state.withLock { $0.readFailure = failure }
+        #expect(throws: expected) { try store.load(Self.id) }
+        #expect(throws: expected) { try store.verify(Self.id, is: Self.tokens) }
+        #expect(throws: expected) {
+            _ = try refresh(store, with: OAuthTokens(access: "x", refresh: nil, expiresAt: nil, scopes: nil))
         }
+        keychain.state.withLock {
+            $0.readFailure = nil
+            $0.writeFailure = failure
+        }
+        #expect(throws: expected) { try store.save(Self.tokens, for: Self.id) }
+        #expect(keychain.items == before)
+        #expect(!keychain.calls.contains("delete"))
     }
 
     @Test func aMissingItemIsNotFoundNotUnavailable() {
@@ -165,7 +170,9 @@ final class FakeKeychain: KeychainClient {
         }
         #expect(ConnectorTokenStoreError.notFound.connectorError == .notConnected)
         // A locked or denied Keychain is `notConnected` too, as the spec's table of cases says.
-        for error in [ConnectorTokenStoreError.unavailable, .unsupportedVersion, .unreadable, .changed] {
+        for error in [
+            ConnectorTokenStoreError.unavailable, .denied, .failed, .unsupportedVersion, .unreadable, .changed,
+        ] {
             #expect(error.connectorError == .notConnected)
         }
     }

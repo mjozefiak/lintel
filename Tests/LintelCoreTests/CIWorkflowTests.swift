@@ -21,7 +21,8 @@ import Testing
         "ToyStrategyTests", "TilingEngineTests", "ZoneEngineTests", "ZoneDragControllerTests", "ZoneDragSignalTests",
         "LintelProvidersTests", "ProviderNotesMatrixTests", "ProviderNotesGeneratorTests",
         "ConnectorTransportTests", "LoopbackRedirectListenerTests", "OAuthPKCEClientTests", "OAuthPKCEReachTests",
-        "ConnectorTokenSessionTests", "ConnectorTokenSessionGapTests", "OAuthTokenRefresherTests",
+        "ConnectorTokenSessionTests", "ConnectorTokenSessionGapTests", "ConnectorTokenSessionRaceTests",
+        "OAuthTokenRefresherTests",
         "LintelTestSupportTests",
     ]
 

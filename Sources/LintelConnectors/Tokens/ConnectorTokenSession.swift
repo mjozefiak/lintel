@@ -71,6 +71,10 @@ private struct RunningRefresh: Redacted {
 /// **One refresh per call.** A 401 gives one refresh and one retry; a second 401 is `signInExpired`, never a third
 /// try. Calls that fail with the same token share one refresh.
 ///
+/// **One session per connector.** `ConnectorTokenStore.replace` reads the item and writes it in two Keychain calls, which
+/// is not atomic: this actor serializes the calls of one session, not of two. Whoever builds sessions (the connector
+/// hub, step 3.3) keeps one for each connector.
+///
 /// **A new connection goes through `connect`**, and Disconnect through `disconnect`: both replace what is held, and the
 /// answer of a refresh in progress is dropped when it comes (the refresh is not cancelled), so a refresh that started
 /// for the old connection never writes over the new one (and
@@ -174,11 +178,18 @@ public actor ConnectorTokenSession {
         } catch .unavailable {
             return
         } catch {
-            // The item is not the one this refresh started from: it is no longer ours to write.
-            self.cached = nil
-            unsaved = nil
-            generation += 1
+            // Not the item this refresh started from, or the user refused, or the Keychain failed: what is held is no
+            // longer ours to use.
+            drop()
         }
+    }
+
+    /// Forgets the tokens held, and ends the calls that started on them. For a connection that is gone or replaced,
+    /// and for the user's refusal of the Keychain; never for a Keychain that is only locked.
+    private func drop() {
+        cached = nil
+        unsaved = nil
+        generation += 1
     }
 
     /// `failed` is the access token that did not work. Calls that fail with the same token share one refresh: a
@@ -186,10 +197,18 @@ public actor ConnectorTokenSession {
     private func refresh(replacing failed: String) async throws(ConnectorError) -> StoredTokens {
         let held = try current()
         if held.access != failed { return held }
-        if let running, running.failed == failed { return try await running.task.value.get() }
+        let started = generation
+        if let running, running.failed == failed {
+            let outcome = await running.task.value
+            return try settled(outcome, startedOn: started)
+        }
+        // A caller that is already gone starts nothing; a refresh that runs goes on for the others.
+        guard !Task.isCancelled else { throw .timeout }
         let task = Task<Result<StoredTokens, ConnectorError>, Never> {
             let outcome: Result<StoredTokens, ConnectorError>
-            do throws(ConnectorError) { outcome = .success(try await self.performRefresh(of: held)) } catch {
+            do throws(ConnectorError) {
+                outcome = .success(try await self.performRefresh(of: held, startedOn: started))
+            } catch {
                 outcome = .failure(error)
             }
             return outcome
@@ -198,18 +217,41 @@ public actor ConnectorTokenSession {
         let outcome = await task.value
         // Not a newer refresh, which may have started while this one was waiting to be read.
         if let running, running.failed == failed, running.task == task { self.running = nil }
+        return try settled(outcome, startedOn: started)
+    }
+
+    /// What a refresh gave, or failed with, counts only while its connection is still the one in use.
+    private func settled(
+        _ outcome: Result<StoredTokens, ConnectorError>, startedOn started: Int
+    ) throws(ConnectorError) -> StoredTokens {
+        guard started == generation else { return try current() }
         return try outcome.get()
     }
 
-    private func performRefresh(of held: StoredTokens) async throws(ConnectorError) -> StoredTokens {
+    private func performRefresh(
+        of held: StoredTokens, startedOn started: Int
+    ) async throws(ConnectorError) -> StoredTokens {
+        // The connection was replaced before this task ran: the old refresh token is not used any more.
+        guard started == generation else { return try current() }
         guard let refreshToken = held.refresh else { throw .signInExpired }
-        let started = generation
+        // No refresh while the Keychain cannot be read: the new refresh token could not be written, and the old one is
+        // spent at the server, so the connection would be lost for good. What is held goes on until it expires.
+        let baseline = unsaved ?? held
+        do {
+            try store.verify(id, is: baseline)
+        } catch .unavailable {
+            throw .notConnected
+        } catch .changed {
+            drop()
+            return try current()
+        } catch {
+            drop()
+            throw .notConnected
+        }
         let tokens = try await refresher.refresh(refreshToken)
         // The user connected again, or disconnected, while the server was asked: these tokens belong to the old one.
         guard started == generation else { return try current() }
         let merged = ConnectorTokenStore.merge(held, with: tokens)
-        // What the Keychain holds: when an earlier rotation is still unwritten, `held` came from memory.
-        let baseline = unsaved ?? held
         do {
             try store.replace(id, expecting: baseline, with: merged)
         } catch .unavailable {
@@ -219,14 +261,11 @@ public actor ConnectorTokenSession {
             return merged
         } catch .changed {
             // Someone else replaced the item: another connection, for the calls that started on this one.
-            cached = nil
-            unsaved = nil
-            generation += 1
+            drop()
             return try current()
         } catch {
-            // The item is gone (or unreadable): nothing held in memory belongs to a connection any more.
-            cached = nil
-            unsaved = nil
+            // The item is gone, the user refused, or the Keychain failed: nothing held belongs to a connection now.
+            drop()
             throw error.connectorError
         }
         cached = merged
