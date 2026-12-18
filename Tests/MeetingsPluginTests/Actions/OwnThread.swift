@@ -25,6 +25,14 @@ extension Trait where Self == OwnThreadTrait {
     static var ownThread: Self { Self() }
 }
 
+/// How long this thread computes `body`, which must not wait for anything. The load of the machine does not count, so a
+/// limit on it says something about the code also where the thread gives way to others.
+func ownTime(_ body: () throws -> Void) rethrows -> Duration {
+    let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    try body()
+    return .nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+}
+
 private final class OwnThreadExecutor: TaskExecutor {
     private static let key = DispatchSpecificKey<Bool>()
     private let queue = DispatchQueue(label: "MeetingsPluginTests.ownThread", qos: .utility)

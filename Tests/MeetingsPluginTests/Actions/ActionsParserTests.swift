@@ -4,7 +4,11 @@ import Testing
 
 @testable import MeetingsPlugin
 
-@Suite struct ActionsParserTests {
+@Suite(.ownThread) struct ActionsParserTests {
+    @Test func theseRunOnTheirOwnThread() {
+        #expect(OwnThreadTrait.isCurrent)
+    }
+
     private func parse(_ raw: String, limits: ActionsParser.Limits = .init()) throws -> ActionsParser.Parsed {
         try ActionsParser.parse(raw, targets: ActionsFixtures.targets, limits: limits)
     }

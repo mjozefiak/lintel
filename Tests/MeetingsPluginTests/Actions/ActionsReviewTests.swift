@@ -1793,7 +1793,7 @@ extension ActionsReviewTests {
         let count = piece.split(separator: " ").count
         let filler = String(repeating: piece, count: 20_000 / count)
         let offer = mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
-        let elapsed = try ContinuousClock().measure {
+        let elapsed = try ownTime {
             _ = try detect(
                 [(marta, "Wyślę ofertę Tomkowi."), (marta, filler + "nie wyślę oferty")], [offer],
                 [withdrawal("mail", "Oferta", "nie wyślę oferty", to: [String]())])
