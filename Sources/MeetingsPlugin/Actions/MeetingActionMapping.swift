@@ -13,16 +13,19 @@ struct ActionCardContext: Sendable {
 
 /// Turns a stored action into the card the Notes section draws. Pure.
 enum MeetingActionMapping {
+    /// `changedByUser`: the card as it is right after the user's own change of it (`MeetingActionSource.change`), the
+    /// only moment a stored `needsYou` may become `ready`.
     static func item(
         _ action: StoredAction, speakers: [MeetingsStore.SpeakerRow], context: ActionCardContext, selfName: String?,
-        pluginID: PluginID
+        pluginID: PluginID, changedByUser: Bool = false
     ) -> ActionItem {
         let fields = fields(action, speakers: speakers, specs: context.specs)
         let speaker = speaker(action, speakers: speakers, selfName: selfName)
         let layout = layout(action)
         // The user's choice, whatever the preference says by now; an account the apps do not name is never replaced.
         let account = action.edits.account
-        var state = state(action, fields: fields, speaker: speaker, specs: context.specs)
+        var state = state(
+            action, fields: fields, speaker: speaker, specs: context.specs, changedByUser: changedByUser)
         if state == .ready, account != nil, context.accounts.isEmpty { state = .notConnected }
         let revision = revision(action, fields: fields, speaker: speaker, account: account)
         let key = ActionKey(pluginID: pluginID, id: action.uuid)
@@ -129,13 +132,16 @@ enum MeetingActionMapping {
     // MARK: State
 
     private static func state(
-        _ action: StoredAction, fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec]
+        _ action: StoredAction, fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec],
+        changedByUser: Bool
     ) -> ActionState {
         switch action.state {
         case .ready, .needsYou:
             if needsUser(fields: fields, speaker: speaker, specs: specs) { return .needsYou }
-            // Without the app's fields nobody can say that nothing is missing any more.
-            return action.state == .needsYou && specs.isEmpty ? .needsYou : .ready
+            // The detection may have asked about something no field shows (a person it could not read, a sentence
+            // without words): reading the card again does not answer that, only the user's own change of it does. And
+            // without the app's fields nobody can say that nothing is missing any more.
+            return action.state == .needsYou && (!changedByUser || specs.isEmpty) ? .needsYou : .ready
         case .holding: return .holding(until: action.holdUntil ?? action.decidedAt ?? action.createdAt)
         case .running: return .running
         case .done:
