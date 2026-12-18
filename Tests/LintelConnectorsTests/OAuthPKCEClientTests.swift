@@ -439,7 +439,7 @@ import Testing
 
     @Test(arguments: [
         "state", "redirect_uri", "code_challenge", "code_challenge_method", "client_id", "response_type", "scope",
-        "client_secret",
+        "client_secret", "code_verifier", "access_token", "refresh_token",
     ])
     func aProfileCannotReplaceWhatTheSignInSets(_ name: String) async {
         var profile = Self.profile()
@@ -509,7 +509,13 @@ import Testing
         let secret = try #require(OAuthClientSecret("canary"))
         let pkce = try #require(PKCE(verifier: String(repeating: "canary", count: 10)))
         let tokens = OAuthTokens(access: "canary", refresh: "canary", expiresAt: nil, scopes: ["canary"])
-        for text in printed(secret) + printed(pkce) + printed(tokens) { #expect(!text.contains("canary"), "\(text)") }
+        var profile = Self.profile()
+        profile.clientID = "canary"
+        profile.authorizationParameters = ["login_hint": "canary"]
+        profile.tokenParameters = ["resource": "canary"]
+        for text in printed(secret) + printed(pkce) + printed(tokens) + printed(profile) {
+            #expect(!text.contains("canary"), "\(text)")
+        }
     }
 
     // MARK: Fakes

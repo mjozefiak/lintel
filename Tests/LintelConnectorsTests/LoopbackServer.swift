@@ -20,6 +20,8 @@ final class LoopbackServer: Sendable {
     let port: UInt16
     /// One per whole request.
     let arrived = CountLatch()
+    /// One per piece of data, of whatever protocol.
+    let touched = CountLatch()
     private let listener: NWListener
     private let queue: DispatchQueue
     private let reply: Reply
@@ -58,6 +60,7 @@ final class LoopbackServer: Sendable {
     private func receive(on connection: NWConnection, after start: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, _, _ in
             guard let self, let data else { return connection.cancel() }
+            touched.increment()
             let received = start + data
             if case .plainText = reply { return respond(on: connection) }
             guard Self.isWhole(received) else { return receive(on: connection, after: received) }

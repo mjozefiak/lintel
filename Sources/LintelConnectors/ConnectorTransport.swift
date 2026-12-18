@@ -120,8 +120,8 @@ final class HTTPSession: Sendable {
         guard Self.isToken(request.method), request.headers.allSatisfy(Self.isAllowed) else {
             throw .rejected(httpStatus: nil)
         }
-        // A caller that is already gone sends nothing.
-        guard !Task.isCancelled else { throw .timeout }
+        // A caller that is already gone, or has no time left, sends nothing.
+        guard !Task.isCancelled, request.timeLimit > .zero else { throw .timeout }
         var urlRequest = URLRequest(url: request.url)
         urlRequest.httpMethod = request.method
         urlRequest.httpBody = request.body
@@ -233,8 +233,13 @@ final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
     ) {
-        let started = metrics.transactionMetrics.contains { $0.requestStartDate != nil }
+        let started = Self.requestStarted(metrics.transactionMetrics.map(\.requestStartDate))
         state.withLock { $0.requestStarted = started }
+    }
+
+    /// `nil` without a single attempt on record: that proves nothing.
+    static func requestStarted(_ attempts: [Date?]) -> Bool? {
+        attempts.isEmpty ? nil : attempts.contains { $0 != nil }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
@@ -275,20 +280,22 @@ final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
 }
 
 extension ConnectorError {
-    /// What a call without a usable answer means. A write that may have been sent is never `timeout` or `offline`,
-    /// which the card shows as "nothing was sent".
+    /// What a call that started and has no usable answer means. A write that may have been sent is never `timeout` or
+    /// `offline`, which the card shows as "nothing was sent". A write that was ended from this side may still be sent:
+    /// the system can finish connecting after it has reported the end, and then the whole request goes out.
     /// - Parameters:
     ///   - requestStarted: `nil` when the system did not say, which proves nothing.
     ///   - cause: what the system says went wrong. Only a missing connection is `offline`: a certificate that is not
-    ///     trusted or an answer that is not HTTP is not the user's internet.
+    ///     trusted, an answer that is not HTTP or a reason nobody knows is not the user's internet.
     static func unfinished(
         _ effect: ConnectorRequest.Effect, bytesSent: Int64, requestStarted: Bool?, isExpired: Bool,
         tooLargeAnswer status: Int?, cause: URLError.Code?
     ) -> ConnectorError {
-        if effect == .write, bytesSent > 0 || requestStarted != false { return .unknownOutcome }
+        let isEnded = isExpired || cause == .timedOut
+        if effect == .write, isEnded || bytesSent > 0 || requestStarted != false { return .unknownOutcome }
         if let status { return .serverError(httpStatus: status) }
-        if isExpired || cause == .timedOut { return .timeout }
-        guard let cause, !noConnection.contains(cause) else { return .offline }
+        if isEnded { return .timeout }
+        if let cause, noConnection.contains(cause) { return .offline }
         return .serverError(httpStatus: nil)
     }
 

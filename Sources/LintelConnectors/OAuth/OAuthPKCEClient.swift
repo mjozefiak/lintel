@@ -14,7 +14,7 @@ public struct OAuthClientSecret: Sendable, Redacted {
 }
 
 /// How one app signs its users in (authorization code flow with PKCE, RFC 6749 and RFC 8252).
-public struct OAuthProfile: Sendable {
+public struct OAuthProfile: Sendable, Redacted {
     /// Which address of this Mac the app accepts for the way back.
     public enum Redirect: Sendable {
         /// `http://127.0.0.1:<port>/callback`
@@ -231,11 +231,13 @@ public struct OAuthPKCEClient: Sendable {
     }
 
     /// Adds in the order of the names, and refuses one the flow has set: a profile cannot replace the redirect, the
-    /// proof key or the state.
+    /// proof key or the state. It also refuses the names of secrets, which would show in the browser's address.
     private static func add(
         _ parameters: [String: String], to fields: inout [FormEncoding.Field]
     ) throws(ConnectorError) {
-        let taken = Set(fields.map(\.name)).union(["scope", "client_secret"])
+        let taken = Set(fields.map(\.name)).union([
+            "scope", "client_secret", "code_verifier", "access_token", "refresh_token",
+        ])
         guard taken.isDisjoint(with: parameters.keys) else { throw .unsupported }
         fields += parameters.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }

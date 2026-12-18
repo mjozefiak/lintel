@@ -268,6 +268,49 @@ import Testing
         #expect(await call.value == expected)
     }
 
+    /// The server takes the connection and never finishes the TLS greeting, so the request itself cannot have started
+    /// when the call ends. A write is still `unknownOutcome`: the system may finish connecting later and send it.
+    @Test(
+        arguments: [true, false],
+        [
+            (ConnectorRequest.Effect.read, ConnectorError.timeout), (.write, .unknownOutcome),
+        ])
+    func aCallThatEndsWhileItConnects(
+        byTheCaller: Bool, _ expected: (effect: ConnectorRequest.Effect, error: ConnectorError)
+    ) async throws {
+        let server = try await LoopbackServer.start(.silence)
+        let clock = TestClock()
+        let session = HTTPSession(sleep: clock.sleeper)
+        var request = Self.request(server, expected.effect, body: expected.effect == .write ? "x" : nil)
+        request.url = try #require(URL(string: "https://127.0.0.1:\(server.port)/"))
+        let call = Task { [request] in
+            await connectorError { () throws(ConnectorError) in _ = try await session.send(request) }
+        }
+        await server.touched.wait(atLeast: 1)
+        await clock.waitForSleepers(1)
+        if byTheCaller { call.cancel() } else { clock.advance(by: request.timeLimit) }
+        #expect(await call.value == expected.error)
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test(arguments: [Duration.zero, .seconds(-1)], [ConnectorRequest.Effect.read, .write])
+    func aCallWithoutTimeIsNotStarted(_ limit: Duration, _ effect: ConnectorRequest.Effect) async throws {
+        let server = try await LoopbackServer.start(.answer(status: 200))
+        let clock = TestClock()
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await HTTPSession(sleep: clock.sleeper).send(Self.request(server, effect, limit: limit))
+        }
+        #expect(error == .timeout)
+        #expect(server.requests.isEmpty)
+    }
+
+    @Test func onlyAnAttemptOnRecordProvesThatNothingStarted() {
+        #expect(HTTPExchange.requestStarted([]) == nil)
+        #expect(HTTPExchange.requestStarted([nil]) == false)
+        #expect(HTTPExchange.requestStarted([nil, nil]) == false)
+        #expect(HTTPExchange.requestStarted([nil, Date(timeIntervalSince1970: 0)]) == true)
+    }
+
     @Test func aCallerThatIsGoneSendsNothing() async throws {
         let server = try await LoopbackServer.start(.answer(status: 200))
         let clock = TestClock()
@@ -323,15 +366,19 @@ import Testing
         #expect(error(.write, nil, true) == .unknownOutcome)
         #expect(error(.write, nil, false) == .unknownOutcome)
         #expect(error(.write, false, false, bytes: 1) == .unknownOutcome)
-        #expect(error(.write, false, true) == .timeout)
-        #expect(error(.write, false, false) == .offline)
+        // Ended from this side, by Lintel or by the system's own limit: not started yet, but it may still go out.
+        #expect(error(.write, false, true) == .unknownOutcome)
+        #expect(error(.write, false, false, cause: .timedOut) == .unknownOutcome)
+        // A reason nobody knows is not the internet connection.
+        #expect(error(.write, false, false) == .serverError(httpStatus: nil))
         #expect(error(.read, true, true) == .timeout)
-        #expect(error(.read, true, false) == .offline)
+        #expect(error(.read, true, false) == .serverError(httpStatus: nil))
+        #expect(error(.read, true, false, cause: .unknown) == .serverError(httpStatus: nil))
         #expect(error(.read, true, false, 200) == .serverError(httpStatus: 200))
         #expect(error(.read, false, false, cause: .timedOut) == .timeout)
         for cause in [
             URLError.Code.notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
-            .dnsLookupFailed,
+            .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed, .callIsActive,
         ] {
             #expect(error(.read, false, false, cause: cause) == .offline)
             #expect(error(.write, false, false, cause: cause) == .offline)

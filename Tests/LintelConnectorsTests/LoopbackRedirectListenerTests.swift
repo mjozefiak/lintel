@@ -123,6 +123,35 @@ import Testing
         #expect(listener.redirect.port == tried.last)
     }
 
+    private static let sharing: [[Int32]] = [[], [SO_REUSEADDR], [SO_REUSEPORT], [SO_REUSEADDR, SO_REUSEPORT]]
+
+    /// Whatever the other program asks for: nothing, or to share the address, the port or both.
+    @Test(arguments: sharing, [AF_INET, AF_INET6])
+    func nobodyElseGetsThePort(_ options: [Int32], _ family: Int32) async throws {
+        let listener = try await LoopbackRedirectListener.start(host: .address)
+        defer { listener.close() }
+        #expect(throws: POSIXError(.EADDRINUSE)) {
+            _ = try OtherProgram(port: listener.redirect.port, family, options)
+        }
+        // The same attempt works on a port that is free.
+        #expect(try OtherProgram(port: 0, family, options).port != 0)
+    }
+
+    /// The second listener of a sign-in asks for the port of the first, which another program may have in the other
+    /// address family. It does not join that program, even if the program would share.
+    @Test(arguments: sharing, [AF_INET, AF_INET6])
+    func aPortThatAnotherProgramWouldShareIsTaken(_ options: [Int32], _ family: Int32) async throws {
+        let other = try OtherProgram(port: 0, family, options)
+        let host = family == AF_INET ? NWEndpoint.Host.ipv4(.loopback) : .ipv6(.loopback)
+        let port = try #require(NWEndpoint.Port(rawValue: other.port))
+        let binding = await LoopbackRedirectListener.bind(host, port, DispatchQueue(label: "lintel.tests.join"))
+        defer { binding.listener?.cancel() }
+        guard case .taken = binding else {
+            Issue.record("the port is shared")
+            return
+        }
+    }
+
     @Test func aPortAnotherProgramHasIsTaken() async throws {
         let listener = try await LoopbackRedirectListener.start(host: .address)
         defer { listener.close() }
@@ -336,5 +365,53 @@ func expectClosed(_ port: UInt16) async {
         await pollUntil("port \(port) is closed on \(address)", guard: .seconds(20)) {
             await LoopbackClient(port: port, at: address) == nil
         }
+    }
+}
+
+/// Another program that listens on the loopback address: a plain socket, which can set every option.
+private final class OtherProgram {
+    private let descriptor: Int32
+    private(set) var port: UInt16 = 0
+
+    init(port: UInt16, _ family: Int32, _ options: [Int32]) throws {
+        descriptor = socket(family, SOCK_STREAM, 0)
+        try Self.check(descriptor)
+        var on: Int32 = 1
+        for option in options {
+            try Self.check(setsockopt(descriptor, SOL_SOCKET, option, &on, socklen_t(MemoryLayout<Int32>.size)))
+        }
+        if family == AF_INET {
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(family)
+            address.sin_port = port.bigEndian
+            address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+            try listen(on: &address)
+            self.port = UInt16(bigEndian: address.sin_port)
+        } else {
+            var address = sockaddr_in6()
+            address.sin6_family = sa_family_t(family)
+            address.sin6_port = port.bigEndian
+            address.sin6_addr = in6addr_loopback
+            try listen(on: &address)
+            self.port = UInt16(bigEndian: address.sin6_port)
+        }
+    }
+
+    deinit { close(descriptor) }
+
+    /// Puts the address the system chose in `address`.
+    private func listen<Address>(on address: inout Address) throws {
+        var size = socklen_t(MemoryLayout<Address>.size)
+        try withUnsafeMutablePointer(to: &address) { pointer in
+            try pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                try Self.check(bind(descriptor, address, size))
+                try Self.check(Darwin.listen(descriptor, 1))
+                try Self.check(getsockname(descriptor, address, &size))
+            }
+        }
+    }
+
+    private static func check(_ result: Int32) throws {
+        if result < 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 }
