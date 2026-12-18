@@ -479,17 +479,24 @@ only reading and replaced the right date.
 
 * **`scripts/actions-eval/dates.py` and `guard.py`:** a day of the month without its month is read as the next such day,
   together with a weekday beside it. A day that cannot be placed ("Friday the 28th" when the 28th is a Thursday, "the 5th
-  of next month") is removed and never replaced. "A week from Friday" is the Friday after the coming one.
+  of next month", "a week from this Friday") is removed and never replaced. "A week from Friday" is the Friday after the
+  coming one.
 * **The app's guard (`ActionDateResolver`)** already read a day of the month without its month (PR #396); the harness
-  had not followed it. New there: "a week from Friday", which it left empty.
+  had not followed it. New there: "a week from Friday", which it left empty. It gives a date only beside a verb for
+  something done once ("I'll send it a week from Friday"). "On leave two weeks from Monday" and "a week from Monday to
+  test it" may also be a length, so they stay empty (spec rule 6).
+* The review of the PR added the cases of "this Friday" and of a length. Both holdouts were scored again after it, from
+  the same answers, and every number of 10.1 is the same.
 * Nothing else in the guard changed. Addresses and hours said in words, and "a hundred and sixty" (9.5), are as they were.
 
 ### 10.4 The app's own guard
 
-The harness measures its Python guard, not the app's. As a check, the 68 found actions with a date in their gold (both
-holdouts, first run) went through the Swift guard once, with the model's quote, date and date phrase:
+The harness measures its Python guard, not the app's. As a check, the 68 found actions whose gold has a date field (both
+holdouts, first run) went through the Swift guard once, with the model's quote, date and date phrase. For 51 of them the
+gold gives a date, for the other 17 it says that there is none:
 
-* **No wrong date.** 65 of 68 are right and 3 are empty, where the model was right.
+* **No wrong date.** Of the 51 dates 48 are right and 3 are empty, where the model was right. The 17 without a date are
+  all empty, as they should be.
 * Two are empty on purpose, because the phrase has two readings and the app never takes the model's word for one (spec
   rule 6): "na przyszły czwartek" (`pl14-architecture` `a1`) and "za dwa tygodnie we wtorek" (`h2pl06-budowa` `a4`).
 * One is a gap: in "dziesiąty grudnia, osiemnasta" (`h2pl05-wspolnota` `a2`) the hour is read as a second day of December.
@@ -497,7 +504,8 @@ holdouts, first run) went through the Swift guard once, with the model's quote, 
   the minimum**, and the first holdout 30 of 32 (0.94). This is arithmetic, not a measurement: the app's rules for hours,
   numbers and names differ from the harness too, and its prompt asks for a time phrase that this one does not have.
 
-The gate of step 1.7 runs the app's own prompt and guard, so that is where this is decided.
+The model stays chosen. The 0.73 minimum for "every field right" also holds for the app's own prompt and guard, and the
+gate of step 1.7 decides it (decided on 2026-12-18).
 
 ### 10.5 Limits
 

@@ -39,14 +39,44 @@ import Testing
         Said("I'll send it a week from Friday, no, Monday.", "a week from Friday"),
         Said("I'll send it a week from next Friday.", "a week from next Friday"),
         Said("I'll send it three weeks from Friday.", "Friday"),
+        Said("I'll send it a week from this Friday.", "a week from this Friday"),
+        Said("I'll send it a week from the coming Friday.", "a week from the coming Friday"),
+        Said("It takes a week. From Friday I'll send it daily.", "a week. From Friday"),
     ])
     func anUncertainOneStaysEmpty(_ said: Said) {
         #expect(ActionReviewLine.date(said) == said.meant)
     }
 
-    /// A number in the clause before says nothing about the weeks.
+    /// Without "for" it may still be how long something takes from that day: two readings (spec rule 6).
+    @Test(arguments: [
+        Said("I'll be on leave two weeks from Monday.", "two weeks from Monday"),
+        Said("I'll be away a week from Friday until Monday.", "a week from Friday"),
+        Said("I'll have a week from Monday to test it.", "a week from Monday"),
+        Said("Two weeks from Monday I'm on vacation.", "Two weeks from Monday"),
+        Said("I'll book my leave two weeks from Monday.", "two weeks from Monday"),
+        Said("I'll book the van a week from Friday until Monday.", "a week from Friday"),
+        Said("I'll book the lab a week from Monday to test it.", "a week from Monday"),
+        Said("I'll run the pilot two weeks from Monday.", "two weeks from Monday"),
+        Said("I'll move it two weeks from Monday.", "two weeks from Monday"),
+        Said("I'll set the reply, I'm in Rome two weeks from Monday.", "two weeks from Monday"),
+    ])
+    func aLengthWithoutForStaysEmpty(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == said.meant)
+    }
+
+    /// What is said in another clause changes nothing.
+    @Test(arguments: [
+        Said("A week from Friday I'll send it.", "A week from Friday", "2026-12-18"),
+        Said("I'm on leave now, I'll send it a week from Friday.", "a week from Friday", "2026-12-18"),
+        Said("I'll have to send it a week from Friday.", "a week from Friday", "2026-12-18"),
+    ])
+    func aDayOfSomethingDoneOnceIsKept(_ said: Said) {
+        #expect(ActionReviewLine.date(said) == said.meant)
+    }
+
+    /// The "3" stands within three words of the phrase, but in the clause before it.
     @Test func aCountOfAnotherClauseIsNoRate() {
-        let said = Said("I have all 3, I'll send it a week from Friday.", "a week from Friday", "2026-12-18")
+        let said = Said("I have 3, book it a week from Friday.", "a week from Friday", "2026-12-18")
         #expect(ActionReviewLine.date(said) == said.meant)
     }
 

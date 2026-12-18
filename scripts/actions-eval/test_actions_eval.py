@@ -140,6 +140,7 @@ class DateTests(unittest.TestCase):
         self.assertEqual(resolve("do piętnastego", wed), {D(2027, 2, 15)})
         self.assertEqual(resolve("drugiego", D(2026, 12, 9)), {D(2027, 1, 2)})
         self.assertEqual(resolve("the 29th", D(2027, 2, 1)), {D(2027, 3, 29)})
+        self.assertEqual(resolve("the 31st", D(2026, 11, 2)), {D(2026, 12, 31)})
         self.assertEqual(resolve("the 3rd of December", D(2026, 11, 18)), {D(2026, 12, 3)})
         self.assertEqual(resolve("December the 3rd", D(2026, 11, 18)), {D(2026, 12, 3)})
 
@@ -149,7 +150,7 @@ class DateTests(unittest.TestCase):
                 "co pierwszego", "każdego piętnastego", "the 28th of next month", "the 3rd of this month",
                 "dwudziestego ósmego przyszłego miesiąca", "w grudniu piątego", "Friday the 28th",
                 "w piątek dwudziestego ósmego", "w czwartek 17", "Thursday the third", "the 28th of Feb",
-                "w czwartek 28 XI"):
+                "w czwartek 28 XI", "after Thursday the 28th", "a week from this Friday", "a week from next Friday"):
             self.assertEqual(read(phrase, D(2027, 1, 20)), (set(), True), phrase)
 
     def test_other_numbers_are_no_days(self):
@@ -254,9 +255,34 @@ class GuardTests(unittest.TestCase):
 
     def test_a_day_the_resolver_cannot_place_is_removed_not_replaced(self):
         wed = D(2027, 1, 20)
-        for phrase in ("Friday the twenty-eighth", "three weeks from Friday", "the 5th of next month"):
+        for phrase in ("Friday the twenty-eighth", "three weeks from Friday", "the 5th of next month",
+                       "after Thursday the 28th"):
             line = "We meet on Monday, and I'll book it for %s" % phrase
             self.assertIsNone(self.day_action(wed, line, phrase, "2027-01-28"), phrase)
+
+    def test_a_week_from_this_friday_is_removed_not_replaced(self):
+        """The app leaves it empty; the coming Friday would be wrong."""
+        line = "I'll send it a week from this Friday"
+        for phrase in ("a week from this Friday", "this Friday", "Friday"):
+            self.assertIsNone(self.day_action(D(2026, 12, 9), line, phrase, "2026-12-18"), phrase)
+
+    def lines_action(self, lines, quote, phrase, value):
+        """What the guard leaves of a date on Wednesday 2027-01-20, with these lines of one speaker."""
+        said = [corpus.Utterance(n, 0, "Me", text) for n, text in enumerate(lines, 1)]
+        m = corpus.Meeting("t", "en", D(2027, 1, 20), "Me", "t", said, {"actions": []})
+        kept, _, _ = guard.check(m, [{"type": "calendar", "quote": quote, "speaker": "Me", "title": "Trip",
+                                      "date": value, "date_phrase": phrase}])
+        return kept[0]["date"]
+
+    def test_the_phrase_is_read_on_the_line_of_the_quote_first(self):
+        """Another line says the same weekday with another day."""
+        lines = ["The board meets on Thursday the 28th", "I'll book the trip for Thursday"]
+        self.assertEqual(self.lines_action(lines, lines[1], "Thursday", "2027-01-21"), "2027-01-21")
+
+    def test_an_open_day_is_not_kept_because_a_neighbour_says_it(self):
+        # The phrase stands outside the two lines around the quote, and one of those says the same date.
+        lines = ["I'll book the trip then", "The board meets on the 28th", "So be it", "Good", "Friday the 28th it is"]
+        self.assertIsNone(self.lines_action(lines, lines[0], "Friday the 28th", "2027-01-28"))
 
     def test_dates(self):
         kept, report, _ = guard.check(self.m, [self.action(due="2026-11-21")])

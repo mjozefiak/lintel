@@ -79,7 +79,8 @@ _AFTER_A_DAY = set((
     "what when where which while who will with works would yet you your everyone latest").split()) - {"day"}
 # A Polish noun after "pierwszego" that it counts ends like this ("drugiego etapu", "pierwszego dnia").
 _POLISH_COUNTED = re.compile(r"\w+(?:a|u|ego)")
-_POLISH_AFTER_A_DAY = {"a", "da", "dla", "ja", "ma", "na", "za", "u", "tu", "trzeba", "mozna", "godzina", "tego", "biezacego"}
+_POLISH_AFTER_A_DAY = {"a", "da", "dla", "ja", "ma", "na", "za", "u", "tu", "trzeba", "mozna", "godzina", "tego",
+                       "biezacego"}
 _MOVES_A_DAY = {"after", "before", "po", "przed", "since", "past", "every", "each", "co", "kazdego", "kazdy", "last",
                 "zeszlego", "ubieglego", "nie", "not"}
 # A month the day may belong to that is not computed here: named without its day, cut short or in Roman figures.
@@ -202,6 +203,9 @@ def _bare_days(text, base):
     return dates, " " + " ".join(kept) + " ", is_open
 
 
+_WHICH = r"(?:(?:the|this|next|coming|following) )*"
+
+
 def _weeks_from(text, base):
     """"A week from Friday" is the Friday after the coming one. (dates, the text without these words, whether another
     number of weeks is left)."""
@@ -223,15 +227,19 @@ def _weeks_from(text, base):
         return " _ "
 
     rest = re.sub(r" (a|one|two) weeks? from (%s|today|tomorrow) " % "|".join(_EN_WEEKDAY), read, text)
-    return dates, rest, bool(re.search(r" weeks? from (?:%s|today|tomorrow) " % "|".join(_EN_WEEKDAY), rest))
+    # "Three weeks from Friday" and "a week from this Friday" are not computed, as in the app.
+    uncounted = r" weeks? from %s(?:%s|today|tomorrow) " % (_WHICH, "|".join(_EN_WEEKDAY))
+    return dates, rest, bool(re.search(uncounted, rest))
 
 
 def in_context(phrase, text):
     """The phrase with the words of the text that change its weekday: "Thursday" out of "Thursday the 28th" and
     "Friday" out of "a week from Friday". The phrase as it is when the text does not hold it."""
     said = fold(phrase)
-    before = r"(?:(?:for )?(?:a|one|two) weeks? from )?" if re.match(r"(?:%s)\b" % "|".join(_EN_WEEKDAY), said) else ""
-    ordinal = r"(?:%s|\d{1,2}(?:st|nd|rd|th|go|ego))" % "|".join(w for w in ORDINALS if not w.endswith(("a", "ej", "e")))
+    is_day = re.match(r"%s(?:%s)\b" % (_WHICH, "|".join(_EN_WEEKDAY)), said)
+    before = r"(?:(?:for )?\w+ weeks? from %s)?" % _WHICH if is_day else ""
+    days = (w for w in ORDINALS if not w.endswith(("a", "ej", "e")))
+    ordinal = r"(?:%s|\d{1,2}(?:st|nd|rd|th|go|ego))" % "|".join(days)
     after = r"(?: (?:(?:the|on|na|do|czyli) )*(?:(?:%s) )?%s\b(?: (?:of )?(?:%s|%s))?)?" % (
         "|".join(_TENS), ordinal, _PL_MONTH_RE, _EN_MONTH_RE) if re.search(r"\b(?:%s)$" % _WEEKDAY_RE, said) else ""
     match = re.search(r"(?<!\S)%s%s(?!\S)%s" % (before, re.escape(said), after), fold(text)) if said else None

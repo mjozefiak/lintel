@@ -29,7 +29,7 @@ extension ActionDateResolver {
         let count = "(?:a|one|two|three|\\d{1,2}|couple of|few)"
         let period = "swietach|swietami|nowym roku|christmas|new year|easter|holidays"
         let patterns = [
-            " \(count) weeks? (?:from|on) (?:next |this )?(?:\(dayWords)) ",
+            " \(count) weeks? (?:from|on) (?:(?:the|this|next|coming|following) )*(?:\(dayWords)) ",
             " (?:tydzien|tygodnie|tygodni) od (?:\(dayWords)) ",
             " (?:\(weekdayWords)) week ",
             " (?:co|every|each|kazd\\w*) (?:other |second |drugi\\w* |trzeci\\w* )?(?:\(weekdayWords)) ",
@@ -127,8 +127,36 @@ extension ActionDateResolver {
     /// Before "a week from Friday" these give how long it takes, about when it is, or another day.
     private static let beforeALength: Set<String> = [
         "for", "off", "take", "takes", "taking", "spend", "last", "lasts", "half", "within", "over", "about", "around",
-        "roughly", "almost", "after", "before", "until", "till", "not", "than",
+        "roughly", "almost", "after", "before", "until", "till", "not", "than", "have", "has", "had", "get", "got",
+        "need", "needs", "give", "gives", "want", "another",
     ]
+
+    /// Whether the clause tells something done once, so that "two weeks from Monday" can only be its day. "I'll be on
+    /// leave two weeks from Monday" and "a week from Monday to test it" may also be a length that starts on Monday:
+    /// two readings, which leave the date to the user (spec rule 6). Only the words known to happen at one moment
+    /// count, so a verb that is missing here costs an empty field and never a wrong date.
+    private static func isDoneOnce(_ counted: WeeksFromADay, in words: [String], breaks: Set<Int>) -> Bool {
+        let start = words.indices.last { $0 < counted.words.lowerBound && breaks.contains($0) }.map { $0 + 1 } ?? 0
+        let end = words.indices.first { $0 >= counted.words.upperBound - 1 && breaks.contains($0) } ?? words.count - 1
+        let clause = words[start...end]
+        let after = words[counted.words.upperBound...]
+        return clause.contains(where: momentVerbs.contains) && !clause.contains(where: lengthWords.contains)
+            && after.first.map(rangeEnds.contains) != true
+    }
+
+    /// "Move", "write" and "run" are left out: "move it two weeks from Monday" and "run it a week from Monday" may be
+    /// how far or how long.
+    private static let momentVerbs: Set<String> = [
+        "send", "resend", "forward", "book", "schedule", "file", "call", "email", "mail", "message", "ping", "invite",
+        "share", "submit", "deliver", "post", "publish", "release", "ship", "launch", "set", "meet", "present", "sign",
+        "create", "add", "put", "start", "finish", "close", "bring", "pay", "order", "raise", "announce", "arrange",
+        "organise", "organize",
+    ]
+    private static let lengthWords: Set<String> = [
+        "leave", "away", "off", "vacation", "holiday", "holidays", "pto", "sabbatical", "trip", "busy", "free", "until",
+        "till", "through",
+    ]
+    private static let rangeEnds: Set<String> = ["to", "until", "till", "through"]
 
     // MARK: The next week
 
@@ -173,10 +201,11 @@ extension ActionDateResolver {
     func isDoubted(_ date: ActionDay, by sentence: String) -> Bool {
         guard !Self.isDoubtfulMay(sentence) else { return true }
         let (words, breaks) = Self.clauseWords(sentence)
-        // The phrase may be cut out of "twice a week from Friday".
-        if weeksFromADay(in: words, breaks: breaks).contains(where: { !$0.isCertain && $0.days.contains(date) }) {
-            return true
+        // The phrase may be cut out of "twice a week from Friday" or "on leave a week from Friday".
+        let isLength = weeksFromADay(in: words, breaks: breaks).contains {
+            $0.days.contains(date) && !($0.isCertain && Self.isDoneOnce($0, in: words, breaks: breaks))
         }
+        if isLength { return true }
         let day =
             "(?:(?:poniedzial|wtor|srod|czwart|piat|sobot|niedziel)\\w*|monday|tuesday|wednesday|thursday|friday"
             + "|saturday|sunday|tomorrow|today|jutr\\w*|\\d{1,2}(?:st|nd|rd|th)|\\w+(?:ego|nastym|dziestym))"
