@@ -214,6 +214,54 @@ import Testing
         #expect(try rig.service.board.status(of: rig.uuid(id)) == .none)
     }
 
+    /// The same, when the end of that run cannot be written: what the transaction decided is what the board and the
+    /// next claim see, so the new notes are looked at.
+    @Test func aFailureForNotesThatChangedIsNoFailureAlsoWhenItCannotBeWritten() async throws {
+        let release = LintelTestSupport.Latch()
+        let fails = Shared(true)
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            guard fails.get() else { return ActionsFixtureSet.detection(for: material) }
+            await release.wait()
+            throw .writerFailed
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        let speaker = try #require(try rig.store.speakers(meetingID: id).first).id
+        try rig.store.renameSpeaker(speaker, label: "Ewa Testowa")
+        try Self.refuseTheEndOfARun(in: rig.store)
+        release.open()
+        await rig.settle()
+        #expect(try rig.status(id) == .running)
+        #expect(try rig.service.board.status(of: rig.uuid(id)) == .none)
+
+        try rig.store.write { try $0.execute(sql: "DROP TRIGGER refuse") }
+        fails.update { $0 = false }
+        try Self.writeNotesAgain(id, in: rig.store)
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == .ok)
+    }
+
+    private static func refuseTheEndOfARun(in store: MeetingsStore) throws {
+        try store.write {
+            try $0.execute(
+                sql: """
+                    CREATE TRIGGER refuse BEFORE UPDATE OF actions_status ON meeting WHEN OLD.actions_status = 'running'
+                    BEGIN SELECT RAISE(ABORT, 'no'); END
+                    """)
+        }
+    }
+
+    private static func writeNotesAgain(_ id: Int64, in store: MeetingsStore, at seconds: Double = 2) throws {
+        _ = try store.beginNotes(id)
+        try store.finishNotes(
+            id, markdown: "Notes again", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
+            providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: seconds))
+    }
+
     // MARK: The board
 
     /// The database refuses to end the run: the board does not go on saying "finding", and the meeting can be tried
@@ -291,6 +339,63 @@ import Testing
         release.open()
         await rig.settle()
         #expect(rig.detector.meetings == [busy, failed, last])
+        #expect(try rig.status(failed) == .ok)
+    }
+
+    /// A retry runs and new notes are stored, so the waiting job is a retry too; the running one ends with "nothing to
+    /// ask" and the meeting is `none` again. The new notes are still looked at.
+    @Test func newNotesDuringARetryThatHasNothingToAskAreLookedAt() async throws {
+        let calls = CountLatch()
+        let release = LintelTestSupport.Latch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            switch calls.increment() {
+            case 1: throw .writerFailed
+            case 2:
+                await release.wait()
+                throw .nothingToAsk
+            default: return ActionsFixtureSet.detection(for: material)
+            }
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == .failed)
+        #expect(await rig.service.retry(id))
+        await detector.started.wait(atLeast: 2)
+        try Self.writeNotesAgain(id, in: rig.store)
+        rig.notesStored(id)
+        release.open()
+        await rig.settle()
+        #expect(detector.meetings.count == 3)
+        #expect(try rig.status(id) == .ok)
+    }
+
+    /// The user's Try Again was accepted while the worker was busy; when its turn comes, the notes are being written
+    /// again. The retry waits for them instead of being lost: the new notes are looked at, although the meeting still
+    /// says `failed`.
+    @Test func aRetryWaitsForNotesThatAreBeingWrittenAgain() async throws {
+        let release = LintelTestSupport.Latch()
+        let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let busy = try await rig.meeting()
+        let failed = try await rig.meeting()
+        _ = try rig.store.beginDetection(failed)
+        _ = try rig.store.settleDetection(failed, as: .failed)
+        rig.notesStored(busy)
+        await rig.detector.started.wait(atLeast: 1)
+        #expect(await rig.service.retry(failed))
+        _ = try rig.store.beginNotes(failed)
+        release.open()
+        await rig.settle()
+        #expect(rig.detector.meetings == [busy])
+        try rig.store.finishNotes(
+            failed, markdown: "Notes again", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
+            providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
+        rig.notesStored(failed)
+        await rig.settle()
+        #expect(rig.detector.meetings == [busy, failed])
         #expect(try rig.status(failed) == .ok)
     }
 

@@ -89,6 +89,12 @@ extension MeetingsStore {
         detectionHolds.withLock { if $0[claim.meetingID] == .claimed(claim.id) { $0[claim.meetingID] = hold } }
     }
 
+    /// The status this store answers with for a run whose end could not be written; `nil` when none is pending.
+    func unsettledStatus(of meetingID: Int64) -> ActionsStatus? {
+        guard case .unsettled(let status) = detectionHolds.withLock({ $0[meetingID] }) else { return nil }
+        return status
+    }
+
     /// A row left `running` because its end could not be written counts as what it should say.
     private func shown(_ status: ActionsStatus, of meetingID: Int64) -> ActionsStatus {
         guard status == .running, case .unsettled(let settled) = detectionHolds.withLock({ $0[meetingID] }) else {

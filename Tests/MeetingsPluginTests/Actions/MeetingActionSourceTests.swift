@@ -241,6 +241,42 @@ private final class SourceRig {
         }
     }
 
+    /// The user's answer stays while its speaker has a name and is on that track, also when the two names the question
+    /// offers are others by now: it is one more entry after them.
+    @Test func aChosenOwnerStaysWhenAnotherSpeakerIsNamed() async throws {
+        let rig = try SourceRig()
+        let iwona = try rig.store.insertSpeaker(
+            meetingID: rig.meeting, label: "Iwona Testowa", isSelf: false, channel: .system)
+        let key = try #require(try rig.detect([rig.detected(role: .unsure)]).first)
+        try rig.store.renameSpeaker(rig.marek, label: "Mówca 2")
+        let answered = try await rig.source.chooseOwner(key, String(iwona))
+        #expect(answered.speaker?.candidates.map(\.id) == ["self", String(rig.anna), String(iwona)])
+        try rig.store.renameSpeaker(rig.marek, label: "Marek Testowy")
+        let card = try await rig.card(key)
+        #expect(card.speaker?.candidates.map(\.id) == ["self", String(rig.anna), String(rig.marek), String(iwona)])
+        #expect(card.speaker?.chosenCandidateID == String(iwona))
+        #expect(card.state == .ready)
+        // Without a name the answer names nobody to choose.
+        try rig.store.renameSpeaker(iwona, label: "Mówca 3")
+        let unnamed = try await rig.card(key)
+        #expect(unnamed.speaker?.candidates.map(\.id) == ["self", String(rig.anna), String(rig.marek)])
+        #expect(unnamed.speaker?.chosenCandidateID == nil && unnamed.state == .needsYou)
+    }
+
+    /// A chosen speaker of the other track is no candidate for this card's question.
+    @Test func aChosenOwnerOfAnotherTrackIsNotKept() async throws {
+        let rig = try SourceRig()
+        let key = try #require(try rig.detect([rig.detected(role: .unsure)]).first)
+        try await rig.source.chooseOwner(key, String(rig.marek))
+        try rig.store.write {
+            try $0.execute(
+                sql: "UPDATE meeting_speaker SET source_channel = 'mic' WHERE id = ?", arguments: [rig.marek])
+        }
+        let card = try await rig.card(key)
+        #expect(card.speaker?.candidates.map(\.id) == ["self", String(rig.anna)])
+        #expect(card.speaker?.chosenCandidateID == nil && card.state == .needsYou)
+    }
+
     /// The track of the speaker the card names counts, also when the quoted sentence was heard on the other one.
     @Test func theCandidatesAreOfTheTrackOfTheCardsSpeaker() async throws {
         let rig = try SourceRig()
@@ -390,6 +426,8 @@ private final class SourceRig {
         try rig.force(key, "proposed_json = '\(json)'")
         let card = try await rig.card(key)
         #expect(card.fields.map(\.isEditable) == [false, true])
+        // Reported as `unsupported` (the contract of `ActionValue`), never as the value it seems to carry.
+        #expect(card.fields.first?.value.isUnsupported == true)
         let before = try ActionsRig.dump(rig.store)
         for value in [ActionValue.text("x"), .empty] {
             await #expect(throws: MeetingActionSourceError.invalidArgument) {
@@ -412,10 +450,28 @@ private final class SourceRig {
                 ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: ActionFieldType(rawValue: "map"))
             ]))
         let key = try #require(try rig.detect([rig.detected()]).first)
-        #expect(try await rig.card(key).fields.map(\.isEditable) == [false])
+        let card = try await rig.card(key)
+        #expect(card.fields.map(\.isEditable) == [false])
+        #expect(card.fields.first?.value == .unsupported(reason: "map"))
         await #expect(throws: MeetingActionSourceError.invalidArgument) {
             try await rig.source.edit(key, field: subject, value: .empty)
         }
+    }
+
+    /// A required field of a type this build does not know cannot be sent, whatever text its JSON carries: the card
+    /// asks, and approving is refused.
+    @Test func aRequiredFieldOfAnUnknownTypeKeepsTheCardAsking() async throws {
+        let rig = try SourceRig(
+            DrawOnlyConnectors(specs: [
+                ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: .text, isRequired: true)
+            ]))
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        let json = #"{"v":1,"fields":[{"id":"subject","type":"map","value":{"text":"52.2,21.0","type":"text"}}]}"#
+        try rig.force(key, "proposed_json = '\(json)'")
+        let card = try await rig.card(key)
+        #expect(card.fields.first?.value == .unsupported(reason: "map"))
+        #expect(card.state == .needsYou)
+        #expect(try await rig.source.approve(key, revision: card.revision, shownAccountID: nil) == .needsYou)
     }
 
     /// The same for a value that came with an edit of a newer build.
@@ -751,5 +807,12 @@ private final class SourceRig {
         await #expect(throws: MeetingActionSourceError.storeUnavailable) {
             _ = try await rig.source.actions(for: rig.note)
         }
+    }
+}
+
+extension ActionValue {
+    fileprivate var isUnsupported: Bool {
+        if case .unsupported = self { return true }
+        return false
     }
 }
