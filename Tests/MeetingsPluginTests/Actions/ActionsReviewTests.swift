@@ -1327,3 +1327,259 @@ extension ActionsReviewTests {
         #expect(cards.map(\.content.readiness) == [.needsYou, .ready])
     }
 }
+
+// MARK: - The fourth review
+
+/// Sentences the rules of the third review read worse than before them, each with the case beside it that must not
+/// change.
+extension ActionsReviewTests {
+    // MARK: 1. A name farther before the promise
+
+    @Test(arguments: [
+        "jutro", "dzisiaj", "w piątek", "zaraz", "od razu", "na pewno", "za to", "oczywiście", "już", "też", "i tak",
+    ])
+    func wordsBetweenTheNameAndThePromiseDoNotPartThem(_ between: String) throws {
+        try aLaterPlaceCountsForThePeopleOfTheActionOrNobody("Dobra, Oli \(between) wyślę ofertę.", false)
+        try aLaterPlaceCountsForThePeopleOfTheActionOrNobody("Dobra, Tomkowi \(between) wyślę ofertę.", true)
+    }
+
+    @Test(arguments: [
+        "Obiecałam to Oli i dobra wyślę ofertę.", "To ważne dla Oli więc jutro wyślę ofertę.",
+        "Powiem to Oli bo jutro wyślę ofertę.", "To ważne dla Oli dlatego jutro wyślę ofertę.",
+        "Obiecałam Oli wczoraj że jutro wyślę ofertę.", "Obiecałam Oli, wyślę ofertę.",
+    ])
+    func aConjunctionPartsTheNameFromThePromise(_ last: String) throws {
+        try aLaterPlaceCountsForThePeopleOfTheActionOrNobody(last, true)
+    }
+
+    @Test(arguments: [
+        ("I gave my word to Ola and tomorrow I'll send the report.", true),
+        ("It matters to Ola so tomorrow I'll send the report.", true),
+        ("I wrote to Ola because tomorrow I'll send the report.", true),
+        ("I promised to Ola yesterday that I'll send the report.", true),
+        ("To Ola tomorrow I'll send the report.", false),
+    ])
+    func aConjunctionPartsTheNameFromThePromiseInEnglish(_ last: String, _ isAgain: Bool) throws {
+        try aLaterPlaceCountsForThePeopleOfTheActionInEnglish(last, isAgain)
+    }
+
+    /// The mail taken back stays away beside the one for Ola, as the model answers with the shortest quote.
+    @Test func aMailTakenBackDoesNotReturnWithTheWordsForAnother() throws {
+        let last = "Za to Oli na pewno wyślę ofertę"
+        #expect(
+            try recipients(
+                ["Wyślę ofertę Tomkowi.", "Tomkowi jednak nie wyślę oferty.", last + "."],
+                [mail("Wyślę ofertę", "Oferta", ["to": ["Tomek"]]), mail(last, "Oferta", ["to": ["Ola"]])],
+                [withdrawal("mail", "Oferta", "Tomkowi jednak nie wyślę oferty", to: ["Tomek"])]) == [["Ola"]])
+    }
+
+    /// A name with a capital letter after the words is no stranger when the meeting knows it.
+    @Test func aKnownNameAfterThePromiseIsNoStranger() throws {
+        try aLaterPlaceCountsForThePeopleOfTheActionInEnglish("I'll send the report Ola asked for.", true)
+        try aLaterPlaceCountsForThePeopleOfTheActionInEnglish("I'll send the report to Kate.", false)
+    }
+
+    // MARK: 2. Whom something is shared with
+
+    private static let shared: [(promise: String, line: String, title: String, left: [[String]])] = [
+        ("I'll share the report with Tomek and Ola.", "I won't share the report with Tomek.", "Report", [["Ola"]]),
+        ("I'll share the report with Tomek and Ola.", "I won't be sharing the report with Tomek.", "Report", [["Ola"]]),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę się podzielić raportem z Tomkiem.", "Raport", [["Ola"]]),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Tomkiem.", "Raport", [["Ola"]]),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie będę się dzielić raportem z Tomkiem.", "Raport", [["Ola"]]),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Z Tomkiem nie mogę podzielić się raportem.", "Raport", [["Ola"]]),
+        // The other verbs that reach somebody "with" or "z".
+        (
+            "I'll follow up with Tomek and Ola on the offer.", "I won't follow up with Tomek on the offer.", "Offer",
+            [["Ola"]]
+        ),
+        (
+            "I'll follow up with Tomek and Ola on the offer.", "I won't be following up with Tomek on the offer.",
+            "Offer", [["Ola"]]
+        ),
+        (
+            "I'll get in touch with Tomek and Ola about the offer.", "I won't get in touch with Tomek about the offer.",
+            "Offer", [["Ola"]]
+        ),
+        (
+            "Skontaktuję się z Tomkiem i Olą w sprawie oferty.", "Nie będę się kontaktować z Tomkiem w sprawie oferty.",
+            "Oferta", [["Ola"]]
+        ),
+        (
+            "Skontaktuję się z Tomkiem i Olą w sprawie oferty.",
+            "Nie mogę skontaktować się z Tomkiem w sprawie oferty.", "Oferta", [["Ola"]]
+        ),
+        // More than one, in every place of the sentence.
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Tomkiem, Olą.", "Raport", []),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Tomkiem i z Olą.", "Raport", []),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Z Tomkiem i Olą nie mogę podzielić się raportem.", "Raport", []),
+        (
+            "I'll share the report with Tomek and Ola.", "I won't share the report with Tomek and with Ola.", "Report",
+            []
+        ),
+        // Met, in another statement.
+        ("I'll share the report with Tomek and Ola.", "I won't share the report and I met with Ola.", "Report", []),
+        ("I'll share the report with Tomek and Ola.", "I won't share the report, I met with Ola.", "Report", []),
+        // When it was done before, it is about the whole.
+        ("I'll send the offer to Tomek and Ola.", "After the follow-up with Ola I won't send the offer.", "Offer", []),
+        ("I'll send the offer to Tomek and Ola.", "I got in touch with Ola and I won't send the offer.", "Offer", []),
+        ("Wyślę ofertę Tomkowi i Oli.", "Skontaktowałam się z Olą i nie wyślę oferty.", "Oferta", []),
+        // Both, also the one without a word before the name.
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Tomkiem i Olą.", "Raport", []),
+        ("Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem z Olą i Tomkiem.", "Raport", []),
+        // Somebody in another statement, or talked to, is still only mentioned.
+        (
+            "Podzielę się raportem z Tomkiem i Olą.", "Byłam z Olą i nie mogę podzielić się raportem z Tomkiem.",
+            "Raport",
+            [["Ola"]]
+        ),
+        (
+            "Podzielę się raportem z Tomkiem i Olą.", "Byłam z Olą, nie mogę podzielić się raportem z Tomkiem.",
+            "Raport",
+            [["Ola"]]
+        ),
+        (
+            "I'll share the report with Tomek and Ola.", "I spoke with Ola and I won't share the report with Tomek.",
+            "Report", [["Ola"]]
+        ),
+        // What was shared before is no promise.
+        (
+            "Wyślę raport Tomkowi i Oli.", "Podzieliłam się wątpliwościami z Olą i nie wyślę raportu.", "Raport", []
+        ),
+        // Neither is the thing somebody else's: "raportem Olę", "raportem Tomka".
+        (
+            "Podzielę się raportem z Tomkiem i Olą.", "Nie mogę podzielić się raportem Tomka z Olą.", "Raport",
+            [["Tomek"]]
+        ),
+    ]
+
+    @Test(arguments: shared)
+    func somethingIsSharedWithItsRecipient(
+        _ promise: String, _ line: String, _ title: String, _ left: [[String]]
+    ) throws {
+        let offer = mail(String(promise.dropLast()), title, ["to": ["Tomek", "Ola"]])
+        let back = withdrawal("mail", title, String(line.dropLast()), to: [String]())
+        #expect(try recipients([promise, line], [offer], [back]) == left)
+    }
+
+    @Test(arguments: [
+        ("I'll share the report", "Report", "with Tomek", "I won't share the report", "with Ola"),
+        ("I'll follow up", "Offer", "with Tomek", "I won't follow up on the offer", "with Ola"),
+        ("Skontaktuję się", "Oferta", "z Tomkiem", "Nie będę się kontaktować w sprawie oferty", "z Olą"),
+        ("Dzielę się raportem", "Raport", "z Tomkiem", "Nie będę się dzielić raportem", "z Olą"),
+        ("Podzielę się raportem", "Raport", "z Tomkiem", "Nie mogę podzielić się raportem", "z Olą"),
+    ])
+    func whatIsSharedWithAnotherIsNotThePromiseAgain(
+        _ promise: String, _ title: String, _ tomek: String, _ denied: String, _ ola: String
+    ) throws {
+        let offer = mail(promise, title, ["to": ["Tomek"]])
+        let back = withdrawal("mail", title, denied + " " + tomek, to: ["Tomek"])
+        let lines = ["\(promise) \(tomek).", "\(denied) \(tomek)."]
+        #expect(try recipients(lines + ["\(promise) \(ola)."], [offer], [back]) == [])
+        #expect(try recipients(lines + ["\(promise) \(tomek)."], [offer], [back]) == [["Tomek"]])
+    }
+
+    // MARK: 3. An event that is the talk itself
+
+    private static let talks: [(promise: String, line: String, title: String, left: [[String]])] = [
+        ("I'll talk to Tomek and Ola on Friday.", "I won't talk to Tomek.", "Talk", [["Ola"]]),
+        ("I'll talk to Tomek and Ola on Friday.", "I will not talk to Tomek.", "Talk", [["Ola"]]),
+        ("I'll talk to Tomek and Ola on Friday.", "I won't be talking to Tomek.", "Talk", [["Ola"]]),
+        (
+            "I'll speak with Tomek and Ola about the budget.", "I won't speak with Tomek about the budget.", "Budget",
+            [["Ola"]]
+        ),
+        (
+            "I'll speak with Tomek and Ola about the budget.", "I won't be speaking with Tomek about the budget.",
+            "Budget", [["Ola"]]
+        ),
+        ("Będę rozmawiać z Tomkiem i Olą o budżecie.", "Nie będę rozmawiać z Tomkiem o budżecie.", "Budżet", [["Ola"]]),
+        (
+            "I'll speak with Tomek and Ola about the budget.", "I'm not going to talk to Tomek about the budget.",
+            "Budget", [["Ola"]]
+        ),
+        ("Będę rozmawiać z Tomkiem i Olą o budżecie.", "Nie mogę rozmawiać z Tomkiem o budżecie.", "Budżet", [["Ola"]]),
+        // Somebody talked to them, and it is about the whole.
+        ("I'll schedule the demo with Tomek and Ola.", "I won't schedule the demo after talking to Tomek.", "Demo", []),
+        (
+            "I'll schedule the demo with Tomek and Ola.",
+            "I'm not sure, talking to Tomek helped and I won't schedule the demo.",
+            "Demo", []
+        ),
+        (
+            "I'll schedule the demo with Tomek and Ola.",
+            "I was not sure so talking to Tomek helped and I won't schedule the demo.", "Demo", []
+        ),
+        (
+            "I'll schedule the demo with Tomek and Ola.", "I had to talk to Tomek and I won't schedule the demo.",
+            "Demo", []
+        ),
+        (
+            "I'll schedule the demo with Tomek and Ola.",
+            "I will not wait and after talking to Tomek I won't schedule the demo.", "Demo",
+            []
+        ),
+        ("Umówię przegląd z Tomkiem i Olą.", "Skończyłam rozmawiać z Tomkiem i przeglądu nie umówię.", "Przegląd", []),
+        // The comma parts the talk from the name.
+        (
+            "Umówię przegląd z Tomkiem i Olą.", "Skończyłam rozmawiać, z Tomkiem przeglądu nie umówię.", "Przegląd",
+            [["Ola"]]
+        ),
+    ]
+
+    @Test(arguments: talks)
+    func anEventCanBeTheTalkItself(_ promise: String, _ line: String, _ title: String, _ left: [[String]]) throws {
+        let talk = event(String(promise.dropLast()), title, ["participants": ["Tomek", "Ola"]])
+        let back = withdrawal("event", title, String(line.dropLast()), to: [String]())
+        let cards = try detect([(marta, promise), (marta, line)], [talk], [back]).actions
+        #expect(cards.map { $0.names("guests") } == left)
+    }
+
+    /// A mail is no talk, whoever is or is not talked to.
+    @Test func aTalkThatIsDeniedDoesNotKeepAMail() throws {
+        #expect(
+            try left([(["Ola"], Self.reports[1].1)], "I won't talk to Tomek and I won't send the report.", to: []) == []
+        )
+    }
+
+    /// The quote can begin after "I'll", and the English "I" is no "i".
+    @Test func theEnglishPronounDoesNotPartTheNameFromThePromise() {
+        func names(_ text: String) -> Set<Int> {
+            let words = text.split(separator: " ").enumerated().map { index, word in
+                ActionNames.Word(
+                    text: word.lowercased(), written: word.lowercased(), isCapitalised: word.first?.isUppercase == true,
+                    startsClause: index == 0)
+            }
+            return ActionNames(words: words, isEnglish: true, kind: .mail)
+                .recipients(among: [["ola"]], ofPromise: words.count - 3..<words.count)
+        }
+        #expect(names("To Ola tomorrow I ll send the report") == [0])
+        #expect(names("To Ola and I ll send the report") == [])
+    }
+
+    /// A name that looks like the verb is still a name.
+    @Test func aNameThatLooksLikeSharingIsRead() {
+        let names = ActionNames(
+            words: [.init(text: "podziel", written: "podziel", isCapitalised: true, startsClause: true)],
+            isEnglish: false, kind: .mail)
+        #expect(names.recipients(among: [["podziel"]]).isEmpty)
+    }
+
+    @Test(arguments: [
+        ("I'll talk", "to Tomek", "to Ola", "I won't talk to Tomek", "Talk"),
+        ("I will talk", "to Tomek", "to Ola", "I won't talk to Tomek", "Talk"),
+        ("Będę rozmawiać", "z Tomkiem", "z Olą", "Nie będę rozmawiać z Tomkiem o budżecie", "Budżet"),
+    ])
+    func aTalkWithAnotherIsNotThePromiseAgain(
+        _ promise: String, _ tomek: String, _ ola: String, _ denied: String, _ title: String
+    ) throws {
+        let talk = event(promise, title, ["participants": ["Tomek"]])
+        let back = withdrawal("event", title, denied, to: ["Tomek"])
+        func guests(_ last: String) throws -> [[String]] {
+            let lines = ["\(promise) \(tomek).", denied + ".", last + "."].map { (Optional(marta), $0) }
+            return try detect(lines, [talk], [back]).actions.map { $0.names("guests") }
+        }
+        #expect(try guests("\(promise) \(ola)") == [])
+        #expect(try guests("\(promise) \(tomek)") == [["Tomek"]])
+    }
+}
