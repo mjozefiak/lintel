@@ -1,9 +1,9 @@
 import Foundation
 import LintelSpeech
 
-/// The one way to run a process with content. It asks the consumer's authorization directly before every start,
-/// after the request has left the queue; a refusal, an unverified descriptor or an argv that breaks an isolation
-/// requirement ends in an error and no process. The consumers are `MeetingsPlugin`'s `ProviderNotesGenerator` and
+/// The one way to run a process with content. It asks the consumer's authorization twice for every start: after the
+/// request has left the queue, and directly before the process. A refusal, an unverified descriptor or an argv that
+/// breaks an isolation requirement ends in an error and no process with content. The consumers are `MeetingsPlugin`'s `ProviderNotesGenerator` and
 /// `DictationPlugin`'s `ProviderFormatter`; the authorization of each is "the provider is chosen in settings right
 /// now".
 public struct ProviderRunner: Sendable {
@@ -62,17 +62,16 @@ public struct ProviderRunner: Sendable {
         let system = self.system
         let started = ContinuousClock.now
         let output: ProviderProcessOutput = try await gate.withSlot(id, lane: request.lane) {
-            // After the queue, directly before the start: the consumer's answer at this moment.
-            if case .denied(let reason) = await authorization() {
-                ProviderLog.record(.refusedNotAuthorized, provider: id)
-                throw ProviderError.notAuthorized(reason)
-            }
+            // After the queue: the consumer's answer at this moment.
+            try await Self.check(authorization, provider: id)
             try Task.checkCancellation()
             let binary = try await prepareBinary(descriptor)
             let spec = try makeSpec(
                 binary: binary.url, descriptor: descriptor, arguments: argv, stdin: stdin, timeout: request.timeout)
             defer { spec.workspace.remove() }
-            // Directly before the start: the file is still the one that answered the probe.
+            // Directly before the start: the answer once more, because the probe of a hand-picked binary may have taken
+            // half a minute, and the file is still the one that answered it.
+            try await Self.check(authorization, provider: id)
             try binary.recheck()
             ProviderLog.record(.contentProcessStarted, provider: id)
             return try await system.process.runContent(spec.value)
@@ -81,6 +80,12 @@ public struct ProviderRunner: Sendable {
         ProviderLog.record(.processFinished, provider: id, millis: Self.millis(since: started))
         if let exact = descriptor.exactModel(stdout: output.stdout) { onExactModel?(exact) }
         return try interpret(output, descriptor: descriptor)
+    }
+
+    private static func check(_ authorization: ProviderAuthorization, provider id: ProviderID) async throws {
+        guard case .denied(let reason) = await authorization() else { return }
+        ProviderLog.record(.refusedNotAuthorized, provider: id)
+        throw ProviderError.notAuthorized(reason)
     }
 
     // MARK: probes (no user content)

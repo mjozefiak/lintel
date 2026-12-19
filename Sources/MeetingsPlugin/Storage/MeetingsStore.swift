@@ -3,12 +3,16 @@ import GRDB
 import LintelPersistence
 import Synchronization
 
-enum MeetingsStoreError: Error {
+enum MeetingsStoreError: Error, Equatable {
     /// The store was closed (the plugin deactivated) while background work still used it.
     case closed
     /// A newer Lintel migrated the database: actions are read, never written or inserted (`MeetingsStore+Actions`);
     /// a permanent delete of a meeting still takes its action rows along through the foreign key.
     case schemaNewer
+    /// SQLite refused the statement; only its extended result code.
+    case database(code: Int32)
+    /// A stored value has another type than its column.
+    case unreadable
 }
 
 /// `meeting.status` (spec: Data Model).
@@ -64,6 +68,9 @@ final class MeetingsStore: Sendable {
 
     private let database: DatabaseQueue
     private let closed = Mutex(false)
+    /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
+    /// process is settled by `recoverInterruptedDetection` before anyone has the store.
+    let detectionHolds = Mutex<[Int64: DetectionHold]>([:])
     /// The capture counters next to the database (`open(in:)`); every delete prunes the entries of the meetings
     /// it removed, so no counters outlive their meeting. `nil` for a store built on a bare queue.
     let captureCounters: CaptureCountersStore?
@@ -109,14 +116,25 @@ final class MeetingsStore: Sendable {
         try database.close()
     }
 
+    /// GRDB's errors describe the statement with its arguments, or the row: titles, quotes and names of other people.
+    /// So none of them leaves the store, whoever prints the error; only SQLite's code does.
+    private func contentFree(_ error: any Error) -> any Error {
+        switch error {
+        case let error as DatabaseError:
+            // An access that lost the race with `close()` reports GRDB's misuse error; it is "closed" to callers.
+            return isClosed
+                ? MeetingsStoreError.closed : MeetingsStoreError.database(code: error.extendedResultCode.rawValue)
+        case is RowDecodingError: return MeetingsStoreError.unreadable
+        default: return error
+        }
+    }
+
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
         guard !isClosed else { throw MeetingsStoreError.closed }
         do {
             return try body(database)
         } catch {
-            // An access that lost the race with `close()` reports GRDB's misuse error; it is "closed" to callers.
-            if isClosed, error is DatabaseError { throw MeetingsStoreError.closed }
-            throw error
+            throw contentFree(error)
         }
     }
 

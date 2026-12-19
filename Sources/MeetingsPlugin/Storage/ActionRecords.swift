@@ -26,6 +26,8 @@ enum ActionStoreError: Error, Equatable {
     /// Undo from `done` deletes the event through EventKit; only an event this app created locally with no invited
     /// guests carries that proof in its receipt.
     case notALocalEvent
+    /// An account id cannot hold a NUL.
+    case accountWithNUL
     /// A finished card cannot both have gone to a webhook and be an event this app created locally.
     case contradictoryReceipt
 }
@@ -104,6 +106,8 @@ struct StoredAction: Equatable, Sendable {
     var uuid: String
     var meetingID: Int64
     var meetingUUID: String
+    var meetingTitle: String?
+    var meetingStartedAt: Date
     var ordinal: Int
     var kind: ActionKind
     var connector: ConnectorID
@@ -119,8 +123,11 @@ struct StoredAction: Equatable, Sendable {
     var quoteSegmentID: Int64?
     /// Where the quoted sentence is now; `nil` when the transcript no longer has it.
     var quoteStartMs: Int?
+    /// The track the quoted sentence was heard on; `nil` like `quoteStartMs`.
+    var quoteChannel: AudioChannel?
     var speakerID: Int64?
-    /// The speaker's name now, or the name at detection when there is no speaker row; `nil` for a manual card.
+    /// The speaker's name now. Without a speaker row it is who the transcript gives the quoted sentence to, or else
+    /// the name at detection; `nil` for a manual card.
     var speakerName: String?
     var speakerRole: ActionSpeaker.Role?
     /// The answer to "Who will do it?": a speaker id, or `self`.
@@ -302,6 +309,24 @@ struct StoredActionField: Codable, Equatable, Sendable {
 
     func encode(to encoder: any Encoder) throws {
         try FieldJSON(id: id, type: type, value: ValueJSON(value)).encode(to: encoder)
+    }
+
+    /// Whether this build knows both the type and the value. A field it does not know is read-only, whatever the app
+    /// says of it: an edit would replace what a newer build stored.
+    var isKnown: Bool {
+        if case .unsupported = value { return false }
+        return type.isKnown
+    }
+}
+
+extension ActionFieldType {
+    /// One this build has an editor for; `unsupported` and a type of a newer build have none.
+    var isKnown: Bool {
+        switch self {
+        case .text, .longText, .people, .date, .dateTime, .timeRange, .choice, .choices, .number, .toggle, .textList:
+            true
+        default: false
+        }
     }
 }
 
