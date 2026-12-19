@@ -42,6 +42,8 @@ import Testing
         case otherUnderscores, onlyASign, joiners
         /// `ActionsParser.nonEmpty`: a control character or a blank sign goes, and the words it parted are one.
         case controls, blankSigns
+        /// `ActionText.folding`: a letter with two canonical spellings, whole and with its accent apart.
+        case letterInTwoSpellings, letterInTwoSpellingsApart
     }
 
     /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
@@ -104,6 +106,10 @@ import Testing
             Example(title: "Raport\u{2}nowy", shown: "Raportnowy", back: "Raport nowy", other: "Raport nowy")
         case .blankSigns:
             Example(title: "Raport\u{2800}nowy", shown: "Raportnowy", back: "Raport nowy", other: "Raport nowy")
+        case .letterInTwoSpellings:
+            Example(title: "Ǿkonomi", shown: "Ǿkonomi", back: "Ø\u{301}konomi", other: "Okonomi")
+        case .letterInTwoSpellingsApart:
+            Example(title: "Ø\u{301}konomi", shown: "Ø\u{301}konomi", back: "ǿkonomi", other: "Okonomi")
         case .joiners:
             Example(title: "Ra\u{200C}port", shown: "Ra\u{200C}port", back: "Raport", other: "Raport")
         }
@@ -158,6 +164,22 @@ import Testing
         let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
         #expect(left.map(\.content.title) == ["Wyślę raport Tomkowi", "77"])
         #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// `ActionText.folding`: every letter folds the same whole and decomposed, and "Ǿ" is "o" like "Ø".
+    @Test func aLetterFoldsTheSameInEveryCanonicalSpelling() {
+        var different: [String] = []
+        for value in UInt32(0x80)...0x10FFFF {
+            guard let letter = Unicode.Scalar(value), letter.properties.isAlphabetic else { continue }
+            let whole = String(letter)
+            for other in [whole.decomposedStringWithCanonicalMapping, whole.precomposedStringWithCanonicalMapping]
+            where ActionText.fold(other) != ActionText.fold(whole) {
+                different.append(String(value, radix: 16))
+            }
+        }
+        #expect(different.isEmpty, "\(different.count): \(different.prefix(20))")
+        #expect(ActionText.fold("Ǿkonomi") == "okonomi")
+        #expect(ActionText.fold("Ø\u{301}konomi") == "okonomi")
     }
 
     /// Only letters and digits make a word of a title. Every other sign of Unicode parts two words, and one that draws

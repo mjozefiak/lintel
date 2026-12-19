@@ -105,17 +105,12 @@ enum ActionText {
 
     /// One non-ASCII scalar as Python folds it: NFKD, no combining marks, `casefold`.
     private static func folding(_ scalar: Unicode.Scalar) -> [Unicode.Scalar] {
-        switch scalar {
-        // These do not decompose into a base letter and a mark.
-        case "ł", "Ł": return ["l"]
-        case "đ", "Đ": return ["d"]
-        case "ø", "Ø": return ["o"]
-        default: break
-        }
         var result: [Unicode.Scalar] = []
         for part in String(scalar).decomposedStringWithCompatibilityMapping.unicodeScalars
         where part.properties.canonicalCombiningClass == .notReordered {
-            if let digit = decimalDigit(part) {
+            if let letter = strokedLetter(part) {
+                result.append(letter)
+            } else if let digit = decimalDigit(part) {
                 result.append(digit)
             } else if part == "ı" {
                 result.append(part)
@@ -129,6 +124,17 @@ enum ActionText {
             }
         }
         return result
+    }
+
+    /// A letter that does not decompose into a base letter and a mark, as its base letter. It is read after the
+    /// decomposition, so that a letter with two spellings folds the same in both: "Ǿ" is "Ø" and an acute accent.
+    private static func strokedLetter(_ scalar: Unicode.Scalar) -> Unicode.Scalar? {
+        switch scalar {
+        case "ł", "Ł": "l"
+        case "đ", "Đ": "d"
+        case "ø", "Ø": "o"
+        default: nil
+        }
     }
 
     /// The ASCII digit of a decimal digit of any script, else `nil`.
