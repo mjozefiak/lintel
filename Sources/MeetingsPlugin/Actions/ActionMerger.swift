@@ -78,7 +78,9 @@ struct ActionMerger: Sendable {
             let isOpen = reported.contains {
                 $0.kind == key.kind && ($0.title.isEmpty || own.contains($0.title) || !titles.contains($0))
             }
-            for card in left.indices { left[card].isOpen = isOpen }
+            // The guard goes by a title after the cut and the cleaning, so it can take somebody off a card with another
+            // one, and the card may show its quote after that. It asks too.
+            for card in left.indices { left[card].isOpen = isOpen || !left[card].gone.isEmpty }
             groups += left.filter { !$0.mentions.isEmpty }
         }
         let merged = groups.compactMap { group -> Mention? in

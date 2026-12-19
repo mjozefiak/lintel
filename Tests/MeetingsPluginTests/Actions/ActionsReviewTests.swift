@@ -2452,6 +2452,45 @@ extension ActionsReviewTests {
         #expect(left == ["Tomek asks", "Ola asks"])
     }
 
+    /// The guard keeps a link only as it was said, so "Raport Firma.pl" takes Ola off the card "Raport". That card asks too:
+    /// without the title that names her it can show the very title of the withdrawal.
+    @Test func aCardThatAWithdrawalTookSomebodyOffAsksWhateverItsTitle() throws {
+        func left(_ lines: [String], _ both: (String, String), _ one: (String, String), _ back: (String, String)) throws
+            -> [String]
+        {
+            try cards(
+                lines,
+                [mail(both.0, both.1, ["to": ["Tomek", "Ola"]]), mail(one.0, one.1, ["to": ["Ola"]])],
+                [withdrawal("mail", back.0, back.1)], "to")
+        }
+        let asks = ["Tomek asks", "Ola asks"]
+        #expect(
+            try left(
+                [
+                    "To jest na firma.pl.", "Wyślę też raport Tomkowi i Oli.", "Wyślę raport Oli.",
+                    "Nie wyślę raportu Oli.",
+                ],
+                ("Wyślę też raport Tomkowi i Oli", "Raport"), ("Wyślę raport Oli", "Raport firma.pl"),
+                ("Raport Firma.pl", "Nie wyślę raportu Oli")) == asks)
+        #expect(
+            try left(
+                [
+                    "To jest na firma.pl.", "Tomkowi i Oli wyślę raport dla Oli firma.pl.", "Wyślę Oli inną rzecz.",
+                    "Nie wyślę raportu Oli.",
+                ],
+                ("raport dla Oli firma.pl", "Raport dla Oli"), ("Wyślę Oli inną rzecz", "Raport dla Oli firma.pl"),
+                ("Raport dla Oli Firma.pl", "Nie wyślę raportu Oli")) == asks)
+        #expect(
+            try left(
+                [
+                    "It is on firma.pl.", "To Tomek and Ola I'll send the report for Ola firma.pl.",
+                    "I'll send Ola another thing.", "I won't send the report to Ola.",
+                ],
+                ("the report for Ola firma.pl", "The report for Ola"),
+                ("I'll send Ola another thing", "The report for Ola firma.pl"),
+                ("The report for Ola Firma.pl", "I won't send the report to Ola")) == asks)
+    }
+
     /// One answer per window of a long meeting: the withdrawals of every one count, not only those of the last.
     @Test func theWithdrawalsOfEveryAnswerCount() throws {
         let pipeline = Fixture.pipeline([(marta, "Wyślę ofertę Oli."), (marta, "Wyślę raport Tomkowi.")])

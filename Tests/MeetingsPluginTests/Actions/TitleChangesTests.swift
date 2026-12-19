@@ -38,6 +38,8 @@ import Testing
         case letterCase, accents, width, punctuation
         /// `ActionText.title`: "_Raport_" is "Raport" in Markdown, and "___" has no word.
         case underscores, onlyUnderscores
+        /// `ActionText.title`: the same sign in another width, the one other sign `fold` keeps, and joiners.
+        case otherUnderscores, onlyASign, joiners
     }
 
     /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
@@ -93,6 +95,11 @@ import Testing
         case .underscores:
             Example(title: "Raport_nowy", shown: "Raport_nowy", back: "Raport nowy", other: "Raport nowy")
         case .onlyUnderscores: Example(title: "—", shown: "—", back: "___", other: "___")
+        case .otherUnderscores:
+            Example(title: "Raport＿nowy", shown: "Raport＿nowy", back: "Raport nowy", other: "Raport nowy")
+        case .onlyASign: Example(title: "—", shown: "—", back: "@", other: "@")
+        case .joiners:
+            Example(title: "Ra\u{200C}port", shown: "Ra\u{200C}port", back: "Raport", other: "Raport")
         }
     }
 
@@ -119,12 +126,79 @@ import Testing
         }
         let alone = try card(taken)
         #expect(alone?.content.title == example.shown)
-        guard let shown = example.shown else { return }
+        guard let shown = example.shown else {
+            // Its card is gone, so no card has the title, and every one asks.
+            let back = [Self.withdrawal("mail", example.title, Self.nobodySaid)]
+            let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+            #expect(left.map(\.content.readiness) == [.needsYou])
+            return
+        }
         #expect(alone?.content.readiness == (isForBoth ? .needsYou : .ready))
         for title in [example.back ?? example.title, shown, example.title] where !title.isEmpty {
             let back = taken + [Self.withdrawal("mail", title, Self.nobodySaid)]
             #expect(try card(back)?.content.readiness == .needsYou, "\(title.prefix(60))")
         }
+    }
+
+    /// Only letters and digits make a word of a title. Every other sign of Unicode parts two words, and one that draws
+    /// nothing parts none: in the middle of a word, at either edge, beside the four signs `fold` keeps, and in every
+    /// width of them. All of punctuation (P), symbols (S), format (Cf), marks (M), separators (Z) and controls (Cc),
+    /// not a list of signs; a sign that is a letter, a digit or a number of any script is a word and is left out.
+    @Test func noSignIsAWordOfATitle() {
+        let classes: Set<Unicode.GeneralCategory> = [
+            .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation,
+            .finalPunctuation, .otherPunctuation, .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol, .format,
+            .nonspacingMark, .spacingMark, .enclosingMark, .spaceSeparator, .lineSeparator, .paragraphSeparator,
+            .control,
+        ]
+        // Beside the sign: what `fold` keeps ("_", "@", ".", ":"), a space, the underscore in full width, a joiner and
+        // a mark that is taken off its letter.
+        let partners: [Unicode.Scalar] = ["_", "@", ".", ":", " ", "\u{FF3F}", "\u{200C}", "\u{0301}"]
+        func isSeparator(_ sign: Unicode.Scalar) -> Bool {
+            let category = sign.properties.generalCategory
+            return
+                !(sign.properties.isDefaultIgnorableCodePoint || category == .format
+                || [.nonspacingMark, .spacingMark, .enclosingMark].contains(category))
+        }
+        var covered: Set<Unicode.GeneralCategory> = []
+        var words: [String] = []
+        for value in UInt32(0)...0x10FFFF {
+            guard let sign = Unicode.Scalar(value) else { continue }
+            let properties = sign.properties
+            let category = properties.generalCategory
+            if [.unassigned, .privateUse, .modifierLetter].contains(category) { continue }
+            let parts = String(sign).decomposedStringWithCompatibilityMapping.unicodeScalars
+            if parts.contains(where: { $0.properties.isAlphabetic || $0.properties.numericType != nil }) { continue }
+            covered.insert(category)
+            let isHidden = properties.isDefaultIgnorableCodePoint || category == .format
+            let isMark = [.nonspacingMark, .spacingMark, .enclosingMark].contains(category)
+            let apart = isHidden ? "" : " "
+            var isWrong = !ActionText.title(String(sign)).isEmpty
+            for (first, last) in [("raport", "plan"), ("1", "5")] {
+                // A mark may stay with its letter or part the word, but it is never a word of its own.
+                let inside = ActionText.title("\(first)\(sign)\(last)")
+                if inside != first + apart + last && !(isMark && inside == first + last) { isWrong = true }
+                // At the edges there is nothing to part, and the signs in a row part as one.
+                if ActionText.title("\(sign)\(first)") != first || ActionText.title("\(first)\(sign)") != first {
+                    isWrong = true
+                }
+                let around = ActionText.title("\(sign)\(first)\(sign)\(last)\(sign)")
+                if around != first + apart + last && !(isMark && around == first + last) { isWrong = true }
+                if isMark { continue }
+                for partner in partners {
+                    // A word is parted when either of the two signs parts it.
+                    let expected = isSeparator(sign) || isSeparator(partner) ? "\(first) \(last)" : first + last
+                    if ActionText.title("\(first)\(sign)\(partner)\(last)") != expected
+                        || ActionText.title("\(first)\(partner)\(sign)\(last)") != expected
+                    {
+                        isWrong = true
+                    }
+                }
+            }
+            if isWrong { words.append(String(value, radix: 16)) }
+        }
+        #expect(words.isEmpty, "\(words.count): \(words.prefix(20))")
+        #expect(covered.isSuperset(of: classes), "not tried: \(classes.subtracting(covered))")
     }
 
     // MARK: At random
