@@ -25,6 +25,29 @@ import Testing
         #expect(writer == "cli:claude-code/sonnet")
     }
 
+    /// A rig's library and its service are released when the rig goes: the library's close hook holds the service
+    /// weakly, as the plugin's wiring does.
+    @Test func anActionsRigIsReleasedWithItsLibrary() throws {
+        let refs = try weakRefsOfARig()
+
+        #expect(refs.library == nil)
+        #expect(refs.service == nil)
+    }
+
+    private final class WeakRefs {
+        weak var library: MeetingsLibrary?
+        weak var service: ActionsService?
+    }
+
+    private func weakRefsOfARig() throws -> WeakRefs {
+        let refs = WeakRefs()
+        let rig = try ActionsRig()
+        refs.library = rig.library
+        refs.service = rig.service
+        rig.library.close()
+        return refs
+    }
+
     /// The constant of the build.
     @Test func theReleaseGateIsOff() throws {
         #expect(!ActionsReleaseGate.enabled)

@@ -154,6 +154,7 @@ struct QueueSeed: RandomNumberGenerator {
                 try await script.detect(material)
             }
         ) { $0.sleep = clock.sleeper }
+        defer { rig.library.close() }
         await rig.service.start()
         var ids: [Int64] = []
         for _ in 0..<3 { ids.append(try await rig.meeting()) }

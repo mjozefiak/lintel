@@ -111,8 +111,9 @@ final class ActionsRig {
                 bell.ring()
             })
         adjust(&dependencies)
-        service = ActionsService(dependencies)
-        library.onWillClose = { [service] in service.cancelJobs() }
+        let service = ActionsService(dependencies)
+        self.service = service
+        library.onWillClose = { [weak service] in service?.cancelJobs() }
     }
 
     /// A `ready` meeting whose notes the chosen provider wrote.
