@@ -40,6 +40,36 @@ final class ScriptedDiarizer: Diarizer {
     func release() async { state.withLock { $0.releases += 1 } }
 }
 
+/// A diarizer whose track takes longer than any test budget allows; it stops when the finalizer cancels it.
+final class StallingDiarizer: Diarizer {
+    private struct State {
+        var calls = 0
+        var releases = 0
+        var cancelled = false
+    }
+
+    let modelID = "diarization-test"
+    private let state = Mutex(State())
+
+    var calls: Int { state.withLock { $0.calls } }
+    var releases: Int { state.withLock { $0.releases } }
+    var cancelled: Bool { state.withLock { $0.cancelled } }
+
+    func diarize(_ source: any AudioSampleSource, maximumSamples: Int) async throws -> [DiarizedSpan] {
+        state.withLock { $0.calls += 1 }
+        _ = try DiarizationAudioBuffer.read(from: source, maximumSamples: maximumSamples)
+        do {
+            try await Task.sleep(for: .seconds(2))
+        } catch {
+            state.withLock { $0.cancelled = true }
+            throw error
+        }
+        return []
+    }
+
+    func release() async { state.withLock { $0.releases += 1 } }
+}
+
 private struct Rig {
     let directory = try! TemporaryDirectory()
     let keys: MeetingKeys
@@ -72,11 +102,12 @@ private struct Rig {
 
     func finalizer(
         enabled: Bool = true, folder: URL? = URL(filePath: "/models"), diarizer: ScriptedDiarizer,
-        budget: DiarizationBudget = DiarizationBudget(), outcomes: OutcomeLog? = nil
+        budget: DiarizationBudget = DiarizationBudget(), availableMemory: @escaping @Sendable () -> UInt64 = { .max },
+        outcomes: OutcomeLog? = nil
     ) -> MeetingFinalizer {
         MeetingFinalizer(
             store: store, keys: keys, spool: spool, isEnabled: { enabled }, modelFolder: { folder },
-            makeDiarizer: { _ in diarizer }, budget: budget,
+            makeDiarizer: { _ in diarizer }, budget: budget, availableMemory: availableMemory,
             onOutcome: { id, outcome in outcomes?.record(id, outcome) })
     }
 }
@@ -386,6 +417,49 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
         #expect(diarizer.maximums == [5 * SpoolFormat.sampleRate])
         #expect(diarizer.releases == 1)
+    }
+
+    @Test func tooLittleFreeMemorySkipsDiarizationAndFallsBackToChannels() async throws {
+        let rig = try Rig()
+        let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 9_000)])])
+        let made = Mutex(0)
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") },
+            makeDiarizer: { _ in
+                made.withLock { $0 += 1 }
+                return diarizer
+            }, budget: DiarizationBudget(minimumAvailableMemoryBytes: 2_000), availableMemory: { 1_999 })
+        let outcome = await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid)
+        #expect(outcome == .fallback(.insufficientMemory))
+        // Nothing was loaded or diarized; the meeting has channel labels, so its window shows the speakers banner.
+        #expect(made.withLock { $0 } == 0)
+        #expect(diarizer.calls == 0)
+        #expect(diarizer.releases == 0)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
+    }
+
+    @Test func aTrackOverTheTimeLimitIsCancelledAndFallsBackToChannels() async throws {
+        let rig = try Rig()
+        let diarizer = StallingDiarizer()
+        let budget = DiarizationBudget(maximumProcessingDuration: .milliseconds(50))
+        let log = OutcomeLog()
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer }, budget: budget,
+            onOutcome: { id, outcome in log.record(id, outcome) })
+        let started = ContinuousClock.now
+        let timedOut = await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid)
+        let elapsed = ContinuousClock.now - started
+        #expect(timedOut == .fallback(.timedOut))
+        #expect(elapsed < .seconds(1))
+        #expect(diarizer.calls == 1)
+        #expect(diarizer.cancelled)
+        #expect(diarizer.releases == 1)
+        #expect(log.outcomes.last == .fallback(.timedOut))
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
     }
 
     @Test func aMissingModelFallsBackWithoutCreatingADiarizer() async throws {

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// One stretch of one speaker on one track, as the diarizer reports it. `cluster` is only meaningful inside
@@ -13,6 +14,10 @@ enum DiarizationError: Error, Equatable {
     case overBudget(maximumSamples: Int)
     /// The model folder is missing a file or a model could not be opened. Nothing is downloaded to repair it.
     case modelsUnavailable
+    /// The machine had less free memory than `DiarizationBudget.minimumAvailableMemoryBytes` before the run.
+    case insufficientMemory
+    /// One track took longer than `DiarizationBudget.maximumProcessingDuration`.
+    case timedOut
     case failed
 }
 
@@ -23,22 +28,61 @@ enum DiarizationError: Error, Equatable {
 /// memory as 16-bit integers (2 bytes a sample, half of the `Float32` an array source would need). The samples
 /// are the smaller part, though: the clustering (AHC and VBx) works on the embeddings of the whole track,
 /// about one per two seconds per slot, and its distance matrices grow roughly with the square of that number.
-/// The budget is therefore a **duration**, not a sample count.
+/// The budget is therefore a **duration**, not a sample count, and the measured limits below cover the longest
+/// meeting Lintel supports (3 hours): `docs/perf.md`, "Meeting diarization".
 ///
-/// **UNMEASURED, tighten after the benchmark.** 90 minutes is a conservative guess, not a measurement: the
-/// peak memory of FluidAudio for 1 h and 3 h is the open item of spike 0.0 (ADR 0007, `docs/perf.md`) and is
-/// what `DiarizationBenchmarks` (`LINTEL_DIARIZATION_BENCH_AUDIO`) measures. Until it has run, a track longer
-/// than this falls back to the channel labels instead of risking the process.
+/// The values are derived from the measurements of 2026-12-19 on an Apple M4 Max (128 GB), synthetic 4-speaker
+/// WAV, `DiarizationBenchmarks` (debug build, `swift test --skip-build`): see `docs/perf.md` for the table, the
+/// formula and what was not measured. A track longer than the limit, a machine with less free memory than the
+/// limit, or a track that runs past the time limit falls back to the channel labels instead of risking the
+/// process.
 struct DiarizationBudget: Equatable, Sendable {
-    /// UNMEASURED, tighten (or raise) after the benchmark. See the type's comment.
-    static let unmeasuredMaximumDuration: Duration = .seconds(90 * 60)
+    /// The longest meeting Lintel supports: 3 hours of one track.
+    static let maximumDuration: Duration = .seconds(3 * 60 * 60)
 
-    static let defaultMaximumSamples = Int(unmeasuredMaximumDuration.components.seconds) * SpoolFormat.sampleRate
+    static let defaultMaximumSamples = Int(maximumDuration.components.seconds) * SpoolFormat.sampleRate
+
+    /// Free memory required before a track starts: the measured 3 h peak resident memory (1,731,821,568 bytes =
+    /// 1,651.6 MiB, `docs/perf.md`) times 1.5 = 2,597,732,352 bytes (2,477.4 MiB). Checked against
+    /// `DiarizationMemory.availableBytes()` before the models are loaded.
+    static let defaultMinimumAvailableMemoryBytes: UInt64 = 2_597_732_352
+
+    /// Wall-clock limit for one track: the measured 3 h time (314.4 s, `docs/perf.md`) doubled and rounded up:
+    /// 629 s. The diarizer is cancelled when it passes.
+    static let defaultProcessingTimeLimit: Duration = .seconds(629)
 
     var maximumSamplesPerTrack: Int
+    var minimumAvailableMemoryBytes: UInt64
+    var maximumProcessingDuration: Duration
 
-    init(maximumSamplesPerTrack: Int = Self.defaultMaximumSamples) {
+    init(
+        maximumSamplesPerTrack: Int = Self.defaultMaximumSamples,
+        minimumAvailableMemoryBytes: UInt64 = Self.defaultMinimumAvailableMemoryBytes,
+        maximumProcessingDuration: Duration = Self.defaultProcessingTimeLimit
+    ) {
         self.maximumSamplesPerTrack = max(0, maximumSamplesPerTrack)
+        self.minimumAvailableMemoryBytes = minimumAvailableMemoryBytes
+        self.maximumProcessingDuration = maximumProcessingDuration
+    }
+}
+
+/// What the machine currently has available for new allocations: free, inactive and speculative pages, the
+/// numbers `vm_stat` reports as available. A failed read answers 0, so the caller skips diarization instead of
+/// starting without knowing whether the memory is there.
+enum DiarizationMemory {
+    static func availableBytes() -> UInt64 {
+        var statistics = vm_statistics64()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
+        let result = withUnsafeMutablePointer(to: &statistics) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return 0 }
+        let pages =
+            UInt64(statistics.free_count) + UInt64(statistics.inactive_count) + UInt64(statistics.speculative_count)
+        return pages * UInt64(getpagesize())
     }
 }
 

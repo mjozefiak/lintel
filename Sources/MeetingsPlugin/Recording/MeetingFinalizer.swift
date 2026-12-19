@@ -23,6 +23,8 @@ enum DiarizationOutcome: Equatable, Sendable {
     enum Reason: Equatable, Sendable {
         case modelMissing
         case overBudget
+        case insufficientMemory
+        case timedOut
         case failed
         case spoolUnavailable
     }
@@ -31,7 +33,8 @@ enum DiarizationOutcome: Equatable, Sendable {
 /// Runs after the transcript is complete and before the meeting becomes `ready` (the `beforeReady` hook of
 /// `MeetingSession`): diarize each track from its spool, assign speakers, write them, then run the language
 /// repair (`LanguageRepair`) on every path that leaves a transcript. Whatever happens, the
-/// transcript stays: a failure, a missing model or a track over the memory budget end in a fallback plan, never
+/// transcript stays: a failure, a missing model, a track over the memory budget, a machine without enough free
+/// memory or a track over the time limit end in a fallback plan, never
 /// in an error that would stop the meeting from becoming `ready`. The session deletes the spool afterwards, so
 /// the spool goes only after a success or a deliberate fallback. A recognised plan that cannot be stored never
 /// costs a meeting its recognised speakers; only track labels (`channels`) are written again, by the fallback. A
@@ -48,6 +51,9 @@ struct MeetingFinalizer: Sendable {
     let modelFolder: @Sendable () async -> URL?
     let makeDiarizer: @Sendable (URL) -> any Diarizer
     let budget: DiarizationBudget
+    /// Free memory reported by the machine before any model is loaded; the app passes
+    /// `DiarizationMemory.availableBytes`, tests pass `.max` unless they check the memory fallback.
+    let availableMemory: @Sendable () -> UInt64
     let onOutcome: @Sendable (Int64, DiarizationOutcome) -> Void
     /// The language repair that runs after the speaker step (spec `2026-11-23-automatic-language-detection`,
     /// step 2.4); `nil` runs none.
@@ -59,6 +65,7 @@ struct MeetingFinalizer: Sendable {
         modelFolder: @escaping @Sendable () async -> URL?,
         makeDiarizer: @escaping @Sendable (URL) -> any Diarizer = { FluidDiarizer(modelFolder: $0) },
         budget: DiarizationBudget = DiarizationBudget(),
+        availableMemory: @escaping @Sendable () -> UInt64 = { .max },
         onOutcome: @escaping @Sendable (Int64, DiarizationOutcome) -> Void = { _, _ in },
         languageRepair: LanguageRepair? = nil,
         logger: Logger = Logger(subsystem: "com.lintelapp", category: "meetings")
@@ -70,6 +77,7 @@ struct MeetingFinalizer: Sendable {
         self.modelFolder = modelFolder
         self.makeDiarizer = makeDiarizer
         self.budget = budget
+        self.availableMemory = availableMemory
         self.onOutcome = onOutcome
         self.languageRepair = languageRepair
         self.logger = logger
@@ -114,6 +122,10 @@ struct MeetingFinalizer: Sendable {
             logger.notice("Diarization skipped: the model is not installed")
             return fallback(.modelMissing, segments: segments, meetingID: meetingID)
         }
+        guard availableMemory() >= budget.minimumAvailableMemoryBytes else {
+            logger.notice("Diarization skipped: not enough available memory")
+            return fallback(.insufficientMemory, segments: segments, meetingID: meetingID)
+        }
 
         let diarizer = makeDiarizer(folder)
         var spans: [AudioChannel: [DiarizedSpan]] = [:]
@@ -126,7 +138,13 @@ struct MeetingFinalizer: Sendable {
                 cancelled = true
             } catch let error as DiarizationError {
                 logger.error("Diarization of the \(channel.rawValue, privacy: .public) track failed")
-                failure = error == .modelsUnavailable ? .modelMissing : error.isOverBudget ? .overBudget : .failed
+                switch error {
+                case .modelsUnavailable: failure = .modelMissing
+                case .overBudget: failure = .overBudget
+                case .insufficientMemory: failure = .insufficientMemory
+                case .timedOut: failure = .timedOut
+                case .failed: failure = .failed
+                }
             } catch is SpoolError {
                 logger.error("Diarization: the \(channel.rawValue, privacy: .public) spool could not be read")
                 failure = .spoolUnavailable
@@ -188,7 +206,27 @@ struct MeetingFinalizer: Sendable {
     {
         guard let track = SpoolTrack(rawValue: channel.rawValue) else { throw DiarizationError.failed }
         let reader = try SpoolReader(file: spool.file(for: uuid, track: track), meeting: uuid, track: track, keys: keys)
-        return try await diarizer.diarize(reader, maximumSamples: budget.maximumSamplesPerTrack)
+        return try await Self.withTimeLimit(budget.maximumProcessingDuration) {
+            try await diarizer.diarize(reader, maximumSamples: budget.maximumSamplesPerTrack)
+        }
+    }
+
+    /// Runs one track under the budget's wall-clock limit. The timeout throws `timedOut` and cancels the
+    /// diarizer; the task group waits for it to stop (FluidAudio checks cancellation between chunks), so no work
+    /// keeps holding memory after the fallback is written.
+    private static func withTimeLimit<T: Sendable>(
+        _ limit: Duration, _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(for: limit)
+                throw DiarizationError.timedOut
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw DiarizationError.timedOut }
+            return result
+        }
     }
 
     private func fallback(_ reason: DiarizationOutcome.Reason, segments: [SegmentRef], meetingID: Int64)
@@ -219,12 +257,5 @@ extension DiarizationOutcome {
         case .fallback(let reason): reason != .spoolUnavailable
         case .cancelled, .nothingToLabel: false
         }
-    }
-}
-
-extension DiarizationError {
-    fileprivate var isOverBudget: Bool {
-        if case .overBudget = self { return true }
-        return false
     }
 }

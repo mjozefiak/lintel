@@ -76,10 +76,18 @@ final class CountingSource: AudioSampleSource {
         #expect(try DiarizationAudioBuffer.read(from: quiet, maximumSamples: 2).samples == [-32_768, -32_768])
     }
 
-    @Test func theDefaultBudgetIsTheUnmeasuredNinetyMinuteCap() {
-        #expect(DiarizationBudget.unmeasuredMaximumDuration == .seconds(90 * 60))
-        #expect(DiarizationBudget().maximumSamplesPerTrack == 90 * 60 * 16_000)
+    @Test func theDefaultBudgetCoversThreeHoursWithinMeasuredLimits() {
+        // The limits come from the 3 h measurement in docs/perf.md ("Meeting diarization"); changing one of
+        // these numbers is changing that budget on purpose, together with the table.
+        #expect(DiarizationBudget.maximumDuration == .seconds(3 * 60 * 60))
+        let budget = DiarizationBudget()
+        #expect(budget.maximumSamplesPerTrack == 3 * 60 * 60 * 16_000)
+        #expect(budget.maximumSamplesPerTrack == 172_800_000)
+        #expect(budget.minimumAvailableMemoryBytes == 2_597_732_352)
+        #expect(budget.maximumProcessingDuration == .seconds(629))
         #expect(DiarizationBudget(maximumSamplesPerTrack: -5).maximumSamplesPerTrack == 0)
+        #expect(DiarizationBudget(minimumAvailableMemoryBytes: 1).minimumAvailableMemoryBytes == 1)
+        #expect(DiarizationBudget(maximumProcessingDuration: .seconds(1)).maximumProcessingDuration == .seconds(1))
     }
 
     @Test func aCancelledTaskStopsTheReadBetweenChunks() async {
