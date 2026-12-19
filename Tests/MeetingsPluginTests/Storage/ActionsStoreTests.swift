@@ -1019,6 +1019,18 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.read(uuid).state == (isReported ? .needsYou : .ready))
     }
 
+    /// A damaged flag is no "no": the card is not shown without its warning.
+    @Test(arguments: ["\"yes\"", "1", "[true]"])
+    func aFlagOfAnotherTypeIsNotReadAsNo(_ value: String) throws {
+        let library = try Library()
+        let uuid = try library.add()
+        try library.queue.write {
+            try $0.execute(
+                sql: "UPDATE meeting_action SET flags_json = ?", arguments: ["{\"withdrawalReported\":\(value)}"])
+        }
+        #expect(try library.store.action(uuid: uuid) == nil)
+    }
+
     /// Nothing of what was said goes into the flags: yes and no, and the list of a connector's fields, empty here.
     @Test func theFlagsHoldNoWordsOfTheMeeting() throws {
         let library = try Library()

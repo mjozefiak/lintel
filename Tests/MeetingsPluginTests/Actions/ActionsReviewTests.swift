@@ -2400,6 +2400,38 @@ extension ActionsReviewTests {
             try left(["Umowa", "Umowa Firma.pl", "Umowa firma.pl"], "Umowa Firma.pl") == ["Tomek asks", "Ola asks"])
     }
 
+    /// One answer per window of a long meeting: the withdrawals of every one count, not only those of the last.
+    @Test func theWithdrawalsOfEveryAnswerCount() throws {
+        let pipeline = Fixture.pipeline([(marta, "Wyślę ofertę Oli."), (marta, "Wyślę raport Tomkowi.")])
+        let offer = [mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])]
+        let report = [mail("Wyślę raport Tomkowi", "Raport", ["to": ["Tomek"]])]
+        func asks(_ first: [String], _ second: [String]) throws -> [Bool] {
+            func back(_ titles: [String]) -> [[String: Any]] {
+                titles.map { withdrawal("mail", $0, "tego nikt nie powiedział") }
+            }
+            return try pipeline.detect([
+                Fixture.answer(offer, withdrawals: back(first)), Fixture.answer(report, withdrawals: back(second)),
+            ]).actions.map { $0.content.readiness == .needsYou }
+        }
+        #expect(try asks([], []) == [false, false])
+        #expect(try asks(["Oferta"], []) == [true, false])
+        #expect(try asks([], ["Oferta"]) == [true, false])
+        #expect(try asks(["Oferta"], ["Raport"]) == [true, true])
+    }
+
+    /// The case, the accents and the punctuation of a withdrawal's title do not matter: it is the title of this card, so
+    /// the other one does not ask.
+    @Test(arguments: ["Żółty raport", "żółty raport", "ZOLTY RAPORT", "„Zolty raport”."])
+    func aTitleWrittenInAnotherWayIsTheSameTitle(_ title: String) throws {
+        #expect(
+            try cards(
+                ["Wyślę żółty raport Oli.", "Wyślę ofertę Tomkowi."],
+                [
+                    mail("Wyślę żółty raport Oli", "Żółty raport", ["to": ["Ola"]]),
+                    mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]]),
+                ], [withdrawal("mail", title, "tego nikt nie powiedział")], "to") == ["Ola asks", "Tomek ready"])
+    }
+
     /// Somebody in another clause of the sentence leaves open whose promise was taken back, so the card stays and asks.
     @Test func theWholeSentenceOfAWithdrawalIsRead() throws {
         func left(_ back: String) throws -> [String] {
@@ -2409,6 +2441,27 @@ extension ActionsReviewTests {
         }
         #expect(try left("Pytał o to wczoraj Tomek, ale nie wyślę oferty.") == ["Ola asks"])
         #expect(try left("Pytał o to wczoraj klient, ale nie wyślę oferty.") == [])
+    }
+
+    /// The task of the notes an older promise belonged to is not taken over beside a withdrawal, as no other field is.
+    /// The card keeps its own.
+    @Test func theNotesTaskOfAPromiseBesideAWithdrawalIsNotTakenOver() throws {
+        func task(_ first: Int, _ again: Int?, _ back: [[String: Any]]) throws -> [Int?] {
+            let pipeline = Fixture.pipeline(
+                [(marta, "Wyślę ofertę Oli."), (marta, "Wyślę tę ofertę Oli.")],
+                notes: "## Zadania\n- [ ] Wysłać ofertę\n- [ ] Przygotować cennik")
+            let own: [String: Any] = again.map { ["task": $0] } ?? [:]
+            let actions = [
+                mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"], "task": first]),
+                mail("Wyślę tę ofertę Oli", "Oferta", own.merging(["to": ["Ola"]]) { $1 }),
+            ]
+            return try pipeline.detect([Fixture.answer(actions, withdrawals: back)]).actions.map(\.taskRef?.ordinal)
+        }
+        let back = [withdrawal("mail", "Oferta", "tego nikt nie powiedział")]
+        #expect(try task(1, nil, []) == [1])
+        #expect(try task(1, 2, []) == [2])
+        #expect(try task(1, nil, back) == [nil])
+        #expect(try task(1, 2, back) == [2])
     }
 
     /// That the promise depended on something stays on the card that asks.

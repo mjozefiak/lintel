@@ -319,10 +319,9 @@ struct ActionMerger: Sendable {
         take(.assignee, ifMissing: !later.isAssigneeNamed) {
             guard earlier.isAssigneeNamed else { return }
             $0.assignee = old.assignee
-            if old.unreadable.contains(.assignee) { $0.unreadable.insert(.assignee) }
         }
         if !later.refused.contains(.assignee), earlier.isAssigneeNamed { later.isAssigneeNamed = true }
-        if later.proposal.task == nil { later.proposal.task = old.task }
+        if !isOpen, later.proposal.task == nil { later.proposal.task = old.task }
     }
 
     /// When something was said: the line, then the word in it.
