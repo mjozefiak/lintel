@@ -500,11 +500,13 @@ private enum ActionsIO {
         guard !Task.isCancelled else { return Claiming(claim: nil, state: nil) }
         return await database {
             var seen: DetectionState?
-            let claim = try? store.claimDetection(id, if: { state, document in
-                (fits(state, expected: expected, writer: writer)
-                    || expected == .failed && fits(state, expected: .none, writer: writer))
-                    && !document.segments.isEmpty
-            }, saw: { seen = $0 })
+            let claim = try? store.claimDetection(
+                id,
+                if: { state, document in
+                    (fits(state, expected: expected, writer: writer)
+                        || expected == .failed && fits(state, expected: .none, writer: writer))
+                        && !document.segments.isEmpty
+                }, saw: { seen = $0 })
             return Claiming(claim: claim, state: seen)
         }
     }

@@ -351,7 +351,8 @@ struct QueueSeed: RandomNumberGenerator {
                 rig.service.libraryChanged()
                 _ = await waitFor("the look to end") { !rig.service.isLookingAtTheLibrary }
                 if try rig.status(id) != ActionsStatus.none {
-                    Issue.record(fail("a failed look of a trashed meeting left \(String(describing: try rig.status(id)))"))
+                    Issue.record(
+                        fail("a failed look of a trashed meeting left \(String(describing: try rig.status(id)))"))
                 }
             case .trash:
                 guard live.contains(id) else {

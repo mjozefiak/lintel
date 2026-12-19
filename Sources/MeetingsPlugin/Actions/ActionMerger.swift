@@ -76,10 +76,12 @@ struct ActionMerger: Sendable {
             var left = remaining(of: byRecipients(mentions), withdrawals: withdrawals, used: &used)
             // As the model gave it and as the card shows it: a cut or the guard may take words out, and a quote stands
             // for no title.
-            let own = Set(mentions.flatMap {
-                [ActionText.title($0.action.givenTitle), ActionText.title($0.action.shownTitle)]
-            })
-                .union([key.title])
+            let own = Set(
+                mentions.flatMap {
+                    [ActionText.title($0.action.givenTitle), ActionText.title($0.action.shownTitle)]
+                }
+            )
+            .union([key.title])
             // A title without a word says nothing about which card is meant.
             let isOpen = reported.contains {
                 $0.kind == key.kind && ($0.title.isEmpty || own.contains($0.title) || !titles.contains($0))
