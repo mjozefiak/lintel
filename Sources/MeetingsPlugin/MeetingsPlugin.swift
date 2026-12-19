@@ -122,8 +122,10 @@ public final class MeetingsPlugin: LintelPlugin {
             logger: context.logger)
         // The one runner: the notes jobs run content through it, the settings only probe and test through it.
         let providerRunner = system.makeProviderRunner(context.cachesDirectory) { settings.notesProviderBinary }
-        let actions = ActionsService(
-            ActionsService.Dependencies(library: library, settings: settings, changed: changed, logger: context.logger))
+        var actionsDependencies = ActionsService.Dependencies(
+            library: library, settings: settings, changed: changed, logger: context.logger)
+        actionsDependencies.boardChanged = { actionChanges.notify() }
+        let actions = ActionsService(actionsDependencies)
         self.actions = actions
         // With the gate off there is never a job, so a change of the library has nothing to tell the service.
         if actions.isReleased { actionsRelay.connect { [weak actions] in actions?.libraryChanged() } }

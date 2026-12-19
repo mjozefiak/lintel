@@ -123,7 +123,7 @@ extension MeetingsStore {
                 sql: """
                     SELECT m.id, m.uuid, m.actions_status,
                         (SELECT count(*) FROM meeting_action a WHERE a.meeting_id = m.id) AS actions
-                    FROM meeting m WHERE m.actions_status <> 'none'
+                    FROM meeting m WHERE m.actions_status <> 'none' AND m.deleted_at IS NULL
                     """
             ).compactMap { row in
                 let columns = ActionColumns(row: row)

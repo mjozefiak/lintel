@@ -1075,7 +1075,7 @@ import Testing
             #expect(text.firstMatch(of: /:[^\n{]*\bActionsDetecting\b[^\n{]*\{/) == nil, "\(file.lastPathComponent)")
         }
         let facade = try String(contentsOf: TestPaths.meetingsSource(named: "MeetingsPlugin.swift"), encoding: .utf8)
-        #expect(facade.contains("ActionsService.Dependencies(library: library, settings: settings, changed:"))
+        #expect(facade.contains("ActionsService.Dependencies("))
         #expect(!facade.contains("detector: any") && !facade.contains("isReleased:"))
     }
 

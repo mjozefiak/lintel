@@ -128,11 +128,14 @@ enum MeetingActionMapping {
         guard let name = action.speakerName else { return nil }
         let role = action.speakerRole ?? .unsure
         guard role == .unsure else { return ActionSpeaker(name: name, role: role) }
+        let all = speakers.map {
+            ActionGuard.Speaker(id: String($0.id), label: $0.label, isSelf: $0.isSelf, channel: $0.channel)
+        }
+        // The one who said it comes first, as when the guard asked: with three named speakers on a track it must not
+        // be left out of the two the question offers.
         let candidates = ActionGuard.owners(
-            among: speakers.map {
-                ActionGuard.Speaker(id: String($0.id), label: $0.label, isSelf: $0.isSelf, channel: $0.channel)
-            },
-            channel: speakers.first { $0.id == action.speakerID }?.channel ?? action.quoteChannel, userName: selfName,
+            among: all, channel: speakers.first { $0.id == action.speakerID }?.channel ?? action.quoteChannel,
+            userName: selfName, first: all.first { $0.id == action.speakerID.map(String.init) },
             keeping: action.chosenOwner)
         // "self" was the answer before a speaker was marked as the user.
         let user = candidates.first(where: \.isSelf)?.id

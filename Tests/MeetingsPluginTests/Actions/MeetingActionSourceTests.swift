@@ -241,6 +241,19 @@ private final class SourceRig {
         }
     }
 
+    /// Codex C5: three named speakers on a track and nobody marked as the user; the third one promised it. The question
+    /// offers the one who said it, as the guard did, not the first two by id.
+    @Test func theQuestionOffersTheOneWhoSaidIt() async throws {
+        let rig = try SourceRig()
+        let iwona = try rig.store.insertSpeaker(
+            meetingID: rig.meeting, label: "Iwona Testowa", isSelf: false, channel: .system)
+        var action = rig.detected(role: .unsure)
+        action.evidence.speakerID = iwona
+        let key = try #require(try rig.detect([action]).first)
+        let card = try await rig.card(key)
+        #expect(card.speaker?.candidates.map(\.id) == ["self", String(iwona), String(rig.anna)])
+    }
+
     /// The detection asked because of something no field shows (a person or a day it could not read):
     /// with the app's fields known and the required ones filled, the card still asks, also when it is read again, until
     /// the user changes it.

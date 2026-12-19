@@ -22,6 +22,8 @@ final class ActionsBoard: Sendable {
 
     func removeAll() { state.withLock { $0 = [:] } }
 
+    var snapshot: [String: ActionDetectionStatus] { state.withLock { $0 } }
+
     var meetings: Set<String> { state.withLock { Set($0.keys) } }
 
     func remove(_ uuids: Set<String>) {
@@ -59,8 +61,15 @@ final class ActionsService {
         /// How long `shutDown` waits for a job that does not stop.
         var shutdownLimit: Duration = .seconds(5)
         var changed: @Sendable () -> Void = {}
+        /// The board changed without a job: a meeting came back from Recently deleted, or one went. Not `changed`, which
+        /// also tells the service that the library changed.
+        var boardChanged: @Sendable () -> Void = {}
+        /// Where a test holds a job; never set in the app.
+        var pause: @Sendable (Pause) async -> Void = { _ in }
         var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
     }
+
+    enum Pause: Sendable { case claimFailed }
 
     private struct Job: Equatable {
         var meetingID: Int64
@@ -77,6 +86,8 @@ final class ActionsService {
     private var worker: Task<Void, Never>?
     private var jobTask: Task<Void, Never>?
     private var liveCheck: Task<Void, Never>?
+    /// The looks at the library that have not ended (`libraryChanged`), a cancelled one too until it returns.
+    private var looks = 0
     /// Asked for while a job of the same meeting runs: its notes were stored again. It starts after the running one and
     /// ends at its first check when that one stored a result.
     private var again: Job?
@@ -86,6 +97,13 @@ final class ActionsService {
     /// A job whose claim failed because the row says `running`: a job an earlier start left behind still holds it, and
     /// these notes were not its. When that one ends (`requeueBehind`, the only place) the meeting is queued again, once.
     private var behindLateJob: [Int64: Job] = [:]
+    /// The meetings whose `process` is under way, across starts: a job an earlier start left behind is still in it.
+    /// Only the main actor reads and changes it, so "a job of this meeting runs" has no window.
+    private var running: Set<Int64> = []
+    /// What the job that just ended read and whether it left a result; for the one that asked for another look.
+    private var lastEnd: (meetingID: Int64, notes: NotesIdentity, hasResult: Bool)?
+    /// Counts every request in `again`: a look at the notes that began before a newer request is not about it.
+    private var againCount = 0
     /// Bumped by `shutDown`: a job that did not stop in time must not touch the state of a later start.
     private var epoch = 0
     private var accepting = false
@@ -96,7 +114,12 @@ final class ActionsService {
 
     var isReleased: Bool { deps.isReleased }
     var isBusy: Bool { current != nil || !queue.isEmpty }
+    /// A job runs, also one an earlier start left behind.
+    var isRunningAnyJob: Bool { !running.isEmpty }
     var queuedMeetings: [Int64] { queue.map(\.meetingID) }
+    /// Meetings whose job waits for something else than its turn: a late job's end, or the notes of a retry.
+    var parkedMeetings: [Int64] { Array(behindLateJob.keys) + Array(waitingForNotes.keys) }
+    var isLookingAtTheLibrary: Bool { looks > 0 }
 
     // MARK: Lifecycle
 
@@ -175,17 +198,25 @@ final class ActionsService {
     /// replaces an earlier one, so it always sees the latest change; a job queued after it is checked when it starts.
     func libraryChanged() {
         guard let store = deps.library.store else { return }
-        let ids = Set(queue.map(\.meetingID) + [current?.meetingID].compactMap { $0 })
+        let ids = Set(
+            queue.map(\.meetingID) + [current?.meetingID, again?.meetingID].compactMap { $0 } + parkedMeetings)
         let shown = board.meetings
-        guard !ids.isEmpty || !shown.isEmpty else { return }
         liveCheck?.cancel()
+        looks += 1
         liveCheck = Task { [weak self] in
             async let liveIDs = ActionsIO.live(ids, in: store)
             async let liveUUIDs = ActionsIO.live(uuids: shown, in: store)
-            let (live, alive) = await (liveIDs, liveUUIDs)
-            guard !Task.isCancelled else { return }
-            if let live { self?.drop(ids.subtracting(live)) }
-            if let alive { self?.board.remove(shown.subtracting(alive)) }
+            async let stored = ActionsIO.statuses(in: store)
+            let (live, alive, statuses) = await (liveIDs, liveUUIDs, stored)
+            self?.looks -= 1
+            guard !Task.isCancelled, let self, self.deps.library.store === store else { return }
+            let before = board.snapshot
+            if let live { drop(ids.subtracting(live)) }
+            if let alive { board.remove(shown.subtracting(alive)) }
+            // What the database says now, for a meeting that came back from Recently deleted. A status the service
+            // has set stays. `boardChanged`, not `changed`: that one calls this method again.
+            board.fill(statuses)
+            if board.snapshot != before { deps.boardChanged() }
         }
     }
 
@@ -214,6 +245,7 @@ final class ActionsService {
         if let waiting = behindLateJob.removeValue(forKey: job.meetingID) { job = Self.job(job, after: waiting) }
         if let current, current.meetingID == job.meetingID {
             again = Self.job(job, after: again ?? current)
+            againCount += 1
             return true
         }
         if let index = queue.firstIndex(where: { $0.meetingID == job.meetingID }) {
@@ -240,30 +272,60 @@ final class ActionsService {
         while epoch == self.epoch, !queue.isEmpty {
             let job = queue.removeFirst()
             current = job
+            lastEnd = nil
             let task = Task { await self.process(job) }
             jobTask = task
             await task.value
+            guard epoch == self.epoch else { return }
+            let skipAgain = await readItAlready()
             guard epoch == self.epoch else { return }
             jobTask = nil
             current = nil
             if let next = again {
                 again = nil
-                enqueue(next)
+                if !skipAgain { enqueue(next) }
             }
             deps.changed()
         }
         if epoch == self.epoch { worker = nil }
     }
 
+    /// Notes that were stored again while the job ended with a result had been read by it already (it claimed the
+    /// meeting after they were written): nothing new to look at. The answer is read from the database, and a request
+    /// that came while it was read is not covered.
+    private func readItAlready() async -> Bool {
+        let ended = lastEnd
+        lastEnd = nil
+        guard again != nil, let ended, ended.hasResult, ended.meetingID == current?.meetingID,
+            let store = deps.library.store
+        else { return false }
+        let count = againCount
+        let notes = await ActionsIO.notes(of: ended.meetingID, in: store)
+        return count == againCount && notes == ended.notes
+    }
+
     private func process(_ job: Job) async {
-        guard mayRun(job), let detector = deps.detector, let store = deps.library.store else { return }
+        guard mayRun(job), deps.detector != nil, let store = deps.library.store else { return }
         let epoch = epoch
         let id = job.meetingID
+        // A job of this meeting that an earlier start left behind still holds its row: this one waits for its end
+        // (`requeueBehind`), before it asks the database, because the late job may end at any step of that.
+        guard running.insert(id).inserted else {
+            behindLateJob[id] = job
+            return
+        }
+        await run(job, store: store, epoch: epoch)
+        running.remove(id)
+        if accepting { requeueBehind(id) }
+    }
+
+    private func run(_ job: Job, store: MeetingsStore, epoch: Int) async {
+        guard let detector = deps.detector else { return }
+        let id = job.meetingID
         guard let claim = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store) else {
+            await deps.pause(.claimFailed)
             if job.expected == .failed, await ActionsIO.awaitsNotes(id, in: store), epoch == self.epoch, accepting {
                 waitingForNotes[id] = job
-            } else if await ActionsIO.isRunning(id, in: store), epoch == self.epoch, accepting {
-                behindLateJob[id] = job
             }
             return
         }
@@ -291,10 +353,8 @@ final class ActionsService {
         log(end)
         show(end.status, of: claim, in: store)
         // A job an earlier start left behind: nobody else announces its end.
-        if epoch != self.epoch, accepting {
-            deps.changed()
-            requeueBehind(claim.meetingID)
-        }
+        if epoch == self.epoch { lastEnd = (id, claim.notes, hasResult: end.hasResult) }
+        if epoch != self.epoch, accepting { deps.changed() }
     }
 
     /// The one rule for a job that waited for a late one: it is queued again once, the claim checks the row as for any
@@ -337,6 +397,14 @@ private enum ActionsIO {
 
         var outcome: Outcome
         var status: ActionDetectionStatus
+
+        /// The run stored its actions or settled `failed`: the notes it read have their answer.
+        var hasResult: Bool {
+            switch outcome {
+            case .stored, .failed: true
+            case .putBack, .nothingToAsk: false
+            }
+        }
     }
 
     /// Runs a call of the store on a thread of Dispatch. The store blocks while another transaction runs (a `VACUUM`,
@@ -394,9 +462,9 @@ private enum ActionsIO {
             && candidate.notesProvider == writer.selection.provider.rawValue
     }
 
-    /// The meeting is live and a job (one of an earlier start) still holds its run.
-    @concurrent static func isRunning(_ id: Int64, in store: MeetingsStore) async -> Bool {
-        await database { (try? store.detectionCandidate(id)).map { $0.isLive && $0.status == .running } ?? false }
+    /// The notes of the meeting as they are now; `nil` when the library cannot say.
+    @concurrent static func notes(of id: Int64, in store: MeetingsStore) async -> NotesIdentity? {
+        await database { try? store.read { try MeetingsStore.notesIdentity(id, in: $0) } }
     }
 
     /// The meeting is live and its notes are being written again (or are stale): a retry waits for the next ones.
