@@ -230,9 +230,13 @@ actor NumberedUsage: UsageRecorder {
         defer { stuckGate.open() }
         let coordinator = SearchCoordinator(host: host, usage: SpyUsageRecorder())
         let search = Task { await coordinator.search("") }
-        // Only the stuck source can still be waiting on its deadline: move the clock until that one fires.
+        // Every source is given a deadline; the instant and failing ones answer at once, so only the stuck one is
+        // still waiting on its deadline. Move the clock until it fires.
         let advancer = Task {
             while await clock.waitForSleepers(1) { clock.advance(by: .milliseconds(50)) }
+            // The wait ended by its guard (an Issue is recorded) or by cancellation. When the guard expired the
+            // budget never slept: open the gate so the stuck source answers and the search below cannot hang.
+            if !Task.isCancelled { stuckGate.open() }
         }
         let empty = try #require(await search.value)
         advancer.cancel()
