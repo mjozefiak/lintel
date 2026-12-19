@@ -236,7 +236,7 @@ public struct OAuthPKCEClient: Sendable {
         _ parameters: [String: String], to fields: inout [FormEncoding.Field]
     ) throws(ConnectorError) {
         let taken = Set(fields.map(\.name)).union([
-            "scope", "client_secret", "code_verifier", "access_token", "refresh_token",
+            "scope", "code", "client_secret", "code_verifier", "access_token", "refresh_token",
         ])
         guard taken.isDisjoint(with: parameters.keys) else { throw .unsupported }
         fields += parameters.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }

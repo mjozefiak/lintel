@@ -20,7 +20,10 @@ import Testing
         "EchoAndJournalOrderTests", "RecoveryTests", "StartStopRaceTests", "WaiterLeakTests", "LayoutStrategyTests",
         "ToyStrategyTests", "TilingEngineTests", "ZoneEngineTests", "ZoneDragControllerTests", "ZoneDragSignalTests",
         "LintelProvidersTests", "ProviderNotesMatrixTests", "ProviderNotesGeneratorTests",
-        "ConnectorTransportTests", "LoopbackRedirectListenerTests", "OAuthPKCEClientTests",
+        "ConnectorTransportTests", "LoopbackRedirectListenerTests", "OAuthPKCEClientTests", "OAuthPKCEReachTests",
+        "ConnectorTokenSessionTests", "ConnectorTokenSessionGapTests", "ConnectorTokenSessionRaceTests",
+        "ConnectorTokenSessionSpentTests",
+        "OAuthTokenRefresherTests",
         "LintelTestSupportTests",
     ]
 

@@ -439,7 +439,7 @@ import Testing
 
     @Test(arguments: [
         "state", "redirect_uri", "code_challenge", "code_challenge_method", "client_id", "response_type", "scope",
-        "client_secret", "code_verifier", "access_token", "refresh_token",
+        "code", "client_secret", "code_verifier", "access_token", "refresh_token",
     ])
     func aProfileCannotReplaceWhatTheSignInSets(_ name: String) async {
         var profile = Self.profile()

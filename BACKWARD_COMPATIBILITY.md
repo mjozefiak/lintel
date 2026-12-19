@@ -127,7 +127,7 @@ Location: `~/Library/Application Support/Lintel/`. All files are `0600`; each pl
 - Downgrades are not supported, but a newer database must not be corrupted by an older build: an older build that sees a newer schema disables the feature with a message instead of migrating.
 - Since v1.0, Settings → Advanced → Reset Ranking deletes every row of `usage_stat` and `query_association` (`UsageRepository.removeAllUsage()`), after the user confirms. Like Erase Data, it is an explicit user action, not a migration; the schema is unchanged.
 
-**Planned, not built: post-meeting actions** (same spec): a new Keychain service `com.lintelapp.connectors` (one item per connected app and per webhook, owned by the shell). The database side (`v6-actions`, above) exists; nothing writes it yet.
+**Post-meeting actions, partly built** (same spec): a new Keychain service `com.lintelapp.connectors` (one item per connected app and per webhook, owned by the shell). The database side (`v6-actions`, above) exists. The item's value format is built (`ConnectorTokenStore`, step 3.2): JSON `{"v":1,"refresh","access","expiresAt" (Unix seconds),"scopes","account"}`; a build that reads a version it does not know refuses it and keeps the item, and a write drops fields it does not know, so a new field needs `v:2`. Nothing writes an item yet (the first connector, step 3.3); the entry for the accounts stays with step 6.5 as the spec says.
 
 ## 3. User settings keys (`UserDefaults`)
 
