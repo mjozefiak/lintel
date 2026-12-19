@@ -11,8 +11,22 @@ struct ActionCardContext: Sendable {
     var accounts: [ActionAccount] = []
 }
 
+/// Why a card asks, where its fields do not say (`ActionFlags`): a reason of the model, never a sentence of the UI. The
+/// words come with the screen that shows it. A closed set a build adds a case to, never changes one of.
+enum ActionAskReason: Sendable, Equatable {
+    /// The promise was said to be taken back (`ActionFlags.withdrawalReported`) and the user has not answered yet.
+    case withdrawalReported
+}
+
 /// Turns a stored action into the card the Notes section draws. Pure.
 enum MeetingActionMapping {
+    /// The reason the card asks that its row names, from the flag and so the same after every read. `nil` for a card the
+    /// user has answered, and for one that is past asking (approved, running, finished, dismissed or failed).
+    static func askReason(of action: StoredAction) -> ActionAskReason? {
+        guard action.state == .ready || action.state == .needsYou, action.flags.withdrawalReported else { return nil }
+        return .withdrawalReported
+    }
+
     /// `changedByUser`: the card as it is right after the user's own change of it (`MeetingActionSource.change`), the
     /// only moment a stored `needsYou` may become `ready`.
     static func item(
@@ -137,9 +151,12 @@ enum MeetingActionMapping {
     ) -> ActionState {
         switch action.state {
         case .ready, .needsYou:
+            // The flag decides, not the row: a card stored as `ready` with it asks, and so does one the user has
+            // changed, until `answerReportedWithdrawal` has cleared it (`MeetingActionSource.change`).
+            if action.flags.withdrawalReported { return .needsYou }
             if needsUser(fields: fields, speaker: speaker, specs: specs) { return .needsYou }
-            // The detection may have asked about something no field shows (a person it could not read, a sentence
-            // without words): reading the card again does not answer that, only the user's own change of it does. And
+            // The detection may have asked about something no field shows (a person or a day it could not read,
+            // see `ActionCardContent`): reading the card again does not answer that, only the user's own change of it does. And
             // without the app's fields nobody can say that nothing is missing any more.
             return action.state == .needsYou && (!changedByUser || specs.isEmpty) ? .needsYou : .ready
         case .holding: return .holding(until: action.holdUntil ?? action.decidedAt ?? action.createdAt)

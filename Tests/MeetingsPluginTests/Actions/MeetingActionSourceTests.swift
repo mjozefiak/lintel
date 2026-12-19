@@ -123,13 +123,13 @@ private final class SourceRig {
 
     func detected(
         role: ActionSpeaker.Role = .other, kind: ActionKind = .mail, readiness: ActionReadiness = .ready,
-        fields: [StoredActionField]? = nil
+        fields: [StoredActionField]? = nil, flags: ActionFlags = ActionFlags()
     ) -> DetectedAction {
         DetectedAction(
             content: NewActionContent(
                 kind: kind, connector: ConnectorID(rawValue: "google"), title: "Send the offer",
                 fields: fields ?? [StoredActionField(id: subject, type: .text, value: .text("Offer"))],
-                readiness: readiness),
+                flags: flags, readiness: readiness),
             evidence: ActionEvidence(
                 quote: "I will send it", segmentID: segment, speakerID: anna, speakerName: "Speaker 1",
                 speakerRole: role),
@@ -241,7 +241,7 @@ private final class SourceRig {
         }
     }
 
-    /// The detection asked because of something no field shows (a person it could not read, a sentence without words):
+    /// The detection asked because of something no field shows (a person or a day it could not read):
     /// with the app's fields known and the required ones filled, the card still asks, also when it is read again, until
     /// the user changes it.
     @Test func aCardTheDetectionAskedAboutAsksUntilTheUserChangesIt() async throws {
@@ -823,6 +823,173 @@ private final class SourceRig {
         await #expect(throws: MeetingActionSourceError.storeUnavailable) {
             _ = try await rig.source.actions(for: rig.note)
         }
+    }
+}
+
+// MARK: A reported withdrawal (`ActionFlags.withdrawalReported`, PR #418)
+
+extension MeetingActionSourceTests {
+    private static let reported = ActionFlags(conditional: true, withdrawalReported: true)
+
+    /// The reason the card asks is in the model after every read, from the stored flag alone: also for a row that says
+    /// `ready`, and in the inbox, and approving it does not answer the question.
+    @Test func aCardWithAReportedWithdrawalAsksWithItsReasonAfterEveryRead() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let card = try await rig.card(key)
+        #expect(card.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == .withdrawalReported)
+        // Whatever the row says: the flag decides.
+        try rig.force(key, "state = 'ready'")
+        let read = try await rig.card(key)
+        #expect(read.state == .needsYou && read.revision == card.revision)
+        #expect(try await rig.source.inbox(after: nil, limit: 10).map(\.state) == [.needsYou])
+        #expect(try await rig.source.askReason(of: key) == .withdrawalReported)
+        #expect(try await rig.source.approve(key, revision: read.revision, shownAccountID: nil) == .needsYou)
+        // Reading changes nothing in the row: the flag stays, and so does what the row says.
+        #expect(try rig.store.action(uuid: key.id)?.flags == Self.reported)
+        let row = try rig.store.write {
+            try String.fetchOne($0, sql: "SELECT state FROM meeting_action WHERE uuid = ?", arguments: [key.id])
+        }
+        #expect(row == "ready")
+    }
+
+    /// Without the app's fields nobody can say nothing is missing: the card keeps asking, with its reason.
+    @Test func aCardWithAReportedWithdrawalAsksWhileNoAppIsConnected() async throws {
+        let rig = try SourceRig()
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        #expect(try await rig.card(key).state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == .withdrawalReported)
+        let edited = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(edited.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == nil)
+    }
+
+    /// An edit of a field, on purpose, answers the question: the flag goes, in the same transaction, and the card may be
+    /// `ready` (row and card).
+    @Test func anEditAnswersAReportedWithdrawalAndTheCardMayBeReady() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let edited = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(edited.state == .ready && edited.isEdited)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        let stored = try #require(try rig.store.action(uuid: key.id))
+        #expect(stored.flags == ActionFlags(conditional: true) && stored.state == .ready)
+        #expect(try await rig.card(key).state == .ready)
+    }
+
+    /// The answer is not the readiness: a card that still misses something after the answer asks about that, without the
+    /// reason of the withdrawal.
+    @Test func aCardThatStillMissesSomethingAsksAfterTheAnswer() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let edited = try await rig.source.edit(key, field: subject, value: .empty)
+        #expect(edited.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        #expect(try rig.store.action(uuid: key.id)?.flags.withdrawalReported == false)
+        let filled = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(filled.state == .ready)
+    }
+
+    /// The owner answer is a deliberate one too.
+    @Test func theOwnerAnswerAnswersAReportedWithdrawal() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(role: .unsure, flags: Self.reported)]).first)
+        #expect(try await rig.card(key).state == .needsYou)
+        let answered = try await rig.source.chooseOwner(key, String(rig.marek))
+        #expect(answered.state == .ready)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        #expect(try rig.store.action(uuid: key.id)?.flags.withdrawalReported == false)
+    }
+
+    /// The sender says nothing of the promise: the choice leaves the question, and the flag.
+    @Test func theSendersAccountDoesNotAnswerAReportedWithdrawal() async throws {
+        let accounts = ["a", "b"].map {
+            ActionAccount(
+                id: $0, connectorID: ConnectorID(rawValue: "google"), appName: "Google", address: "\($0)@example.com")
+        }
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs, accounts: accounts))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let chosen = try await rig.source.chooseAccount(key, "b")
+        #expect(chosen.chosenAccountID == "b" && chosen.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == .withdrawalReported)
+        #expect(try rig.store.action(uuid: key.id)?.flags == Self.reported)
+    }
+
+    /// The user confirms the promise without changing the card: the question goes and nothing else does.
+    @Test func confirmingAnswersAReportedWithdrawalWithoutChangingTheCard() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let asked = try await rig.card(key)
+        let confirmed = try await rig.source.confirmReportedWithdrawal(key)
+        #expect(confirmed.state == .ready && !confirmed.isEdited && confirmed.fields == asked.fields)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        let stored = try #require(try rig.store.action(uuid: key.id))
+        #expect(stored.flags == ActionFlags(conditional: true) && stored.state == .ready && stored.edits.values.isEmpty)
+        #expect(rig.changes.get() == 1)
+        // The question is answered once: another confirmation has nothing to answer.
+        await #expect(throws: MeetingActionSourceError.unavailable) {
+            try await rig.source.confirmReportedWithdrawal(key)
+        }
+    }
+
+    /// Without the app's fields the confirmation cannot make the card `ready`; the question is answered all the same.
+    @Test func aConfirmationWithoutTheAppsFieldsKeepsTheCardAsking() async throws {
+        let rig = try SourceRig()
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let confirmed = try await rig.source.confirmReportedWithdrawal(key)
+        #expect(confirmed.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        #expect(try rig.store.action(uuid: key.id)?.flags.withdrawalReported == false)
+    }
+
+    /// Nothing to confirm on a card that does not ask, or that is past asking, and nothing is written.
+    @Test func thereIsNothingToConfirmWithoutAReportedWithdrawal() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let keys = try rig.detect([rig.detected(), rig.detected(flags: Self.reported)])
+        try rig.force(keys[1], "state = 'holding'")
+        let before = try ActionsRig.dump(rig.store)
+        await #expect(throws: MeetingActionSourceError.unavailable) {
+            try await rig.source.confirmReportedWithdrawal(keys[0])
+        }
+        // What was approved stays as it is.
+        await #expect(throws: MeetingActionSourceError.notEditable) {
+            try await rig.source.confirmReportedWithdrawal(keys[1])
+        }
+        for key in keys { #expect(try await rig.source.askReason(of: key) == nil) }
+        #expect(try ActionsRig.dump(rig.store) == before && rig.changes.get() == 0)
+    }
+
+    /// A change the card refuses leaves the question where it was.
+    @Test func aRefusedChangeKeepsTheQuestion() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let before = try ActionsRig.dump(rig.store)
+        await #expect(throws: MeetingActionSourceError.invalidArgument) {
+            try await rig.source.edit(key, field: subject, value: .text("A subject that is far too long"))
+        }
+        await #expect(throws: MeetingActionSourceError.invalidArgument) {
+            try await rig.source.edit(key, field: body, value: .longText("Not editable"))
+        }
+        await #expect(throws: MeetingActionSourceError.invalidArgument) {
+            try await rig.source.chooseOwner(key, String(rig.marek))
+        }
+        #expect(try ActionsRig.dump(rig.store) == before && rig.changes.get() == 0)
+        #expect(try await rig.source.askReason(of: key) == .withdrawalReported)
+    }
+
+    /// What an older build stored has no such key, and what a newer one adds is ignored: only a plain yes asks.
+    @Test(arguments: [
+        (#"{}"#, false), (#"{"conditional":true}"#, false), (#"{"withdrawalReported":false}"#, false),
+        (#"{"somethingNewer":{"a":[1]}}"#, false), (#"{"withdrawalReported":true}"#, true),
+        (#"{"somethingNewer":"a","withdrawalReported":true}"#, true),
+    ])
+    func theReasonComesFromTheStoredFlagAlone(json: String, asks: Bool) async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected()]).first)
+        try rig.force(key, "flags_json = '\(json)'")
+        #expect(try await rig.source.askReason(of: key) == (asks ? .withdrawalReported : nil))
+        #expect(try await rig.card(key).state == (asks ? .needsYou : .ready))
     }
 }
 
