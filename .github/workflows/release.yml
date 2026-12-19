@@ -254,8 +254,17 @@ jobs:
       - name: Select Xcode
         run: |
           XCODE="$(ls -d /Applications/Xcode_27.3*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)"
-          if [[ -n "$XCODE" ]]; then
-            sudo xcode-select -s "$XCODE/Contents/Developer"
+          if [[ -z "$XCODE" ]]; then
+            echo "::error::Xcode 27.3 is not installed on this runner (looked for /Applications/Xcode_27.3*.app); refusing to sign with another version. See the comment above on how to move the pin." >&2
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          # No pipe in the capture: `xcodebuild -version | head -n 1` can report SIGPIPE when pipefail is on.
+          XCODE_VERSION="$(xcodebuild -version)"
+          XCODE_VERSION="${XCODE_VERSION%%$'\n'*}"
+          if [[ "$XCODE_VERSION" != "Xcode 27.3"* ]]; then
+            echo "::error::Xcode 27.3 is not installed on this runner (selected $XCODE reports '$XCODE_VERSION'); refusing to sign with another version. See the comment above on how to move the pin." >&2
+            exit 1
           fi
           echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
           xcodebuild -version
