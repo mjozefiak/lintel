@@ -22,6 +22,7 @@ import Testing
         "LintelProvidersTests", "ProviderNotesMatrixTests", "ProviderNotesGeneratorTests",
         "ConnectorTransportTests", "LoopbackRedirectListenerTests", "OAuthPKCEClientTests", "OAuthPKCEReachTests",
         "ConnectorTokenSessionTests", "ConnectorTokenSessionGapTests", "ConnectorTokenSessionRaceTests",
+        "ConnectorTokenSessionSpentTests",
         "OAuthTokenRefresherTests",
         "LintelTestSupportTests",
     ]

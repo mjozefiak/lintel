@@ -190,7 +190,7 @@ public actor ConnectorTokenSession {
         } catch {
             // Not the item this refresh started from, or the user refused, or the Keychain failed: what is held is no
             // longer ours to use.
-            if case .denied = error { giveUp(spent: baseline) } else if case .failed = error { giveUp(spent: baseline) }
+            giveUp(error, stored: baseline, newest: cached)
             drop()
         }
     }
@@ -198,7 +198,9 @@ public actor ConnectorTokenSession {
     /// The server rotated the refresh token and the new one cannot be written. The one in the Keychain is spent, and a
     /// server may take its second use for theft and revoke everything: it is never sent again. The connection needs a
     /// new sign-in; the spent item is deleted if the Keychain lets us, tried once.
-    private func giveUp(spent baseline: StoredTokens) {
+    /// Nothing is spent when the server kept the refresh token: the item stays, and the next call starts from it.
+    private func giveUp(_ error: ConnectorTokenStoreError, stored baseline: StoredTokens, newest: StoredTokens) {
+        guard error == .denied || error == .failed, newest.refresh != baseline.refresh else { return }
         signInRequired = .notConnected
         do {
             try store.verify(id, is: baseline)
@@ -270,6 +272,8 @@ public actor ConnectorTokenSession {
             drop()
             return try current()
         } catch {
+            // An earlier rotation still waits in memory: the one in the Keychain is spent.
+            if let unsaved { giveUp(error, stored: unsaved, newest: held) }
             drop()
             throw .notConnected
         }
@@ -299,7 +303,7 @@ public actor ConnectorTokenSession {
             return try current()
         } catch {
             // The item is gone, the user refused, or the Keychain failed: nothing held belongs to a connection now.
-            if case .denied = error { giveUp(spent: baseline) } else if case .failed = error { giveUp(spent: baseline) }
+            giveUp(error, stored: baseline, newest: merged)
             drop()
             throw error.connectorError
         }

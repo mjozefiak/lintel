@@ -269,6 +269,7 @@ private func oldTokens(account: String? = "old@x") -> StoredTokens {
         #expect(first == "notConnected")
         // Nothing of the old connection went out after the replacement, locked or not.
         #expect(!sent.contains { $0.hasPrefix("OLD") }, "a call used the old account after \(how): \(sent)")
+        #expect(!provider.used.contains("OLD-r0"), "the old refresh token was used after \(how)")
         if how == .disconnect {
             #expect(next == "notConnected")
         } else if !locks {

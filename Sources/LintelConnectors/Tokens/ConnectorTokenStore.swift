@@ -67,8 +67,9 @@ public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
 /// Keychain generic passwords through the `KeychainClient` port: service `com.lintelapp.connectors`, one account per
 /// connector. The value is a versioned JSON.
 ///
-/// The one rule of this type: **nothing is deleted except by `delete`** (Disconnect). A locked Keychain, a denied
-/// prompt, a newer version and a damaged value all leave the item as it is.
+/// The one rule of this type: **nothing is deleted except by `delete`**, which Disconnect calls, and which the session
+/// calls once for a refresh token the server spent when the new one could not be written (owner decision, L0
+/// 2026-12-19). A locked Keychain, a denied prompt, a newer version and a damaged value all leave the item as it is.
 public struct ConnectorTokenStore: Sendable {
     public static let service = "com.lintelapp.connectors"
     /// The only version this build reads and writes.
