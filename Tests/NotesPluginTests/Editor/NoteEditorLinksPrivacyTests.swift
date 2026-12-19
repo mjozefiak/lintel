@@ -6,8 +6,8 @@ import Testing
 
 /// What the privacy page says in its row "what can leave" for web links (claim `privacy-external-links`, LIN-117), for
 /// the editor of a note: the text typed or pasted there, with addresses, Markdown links and images, stays plain text.
-/// The editor does not detect links or data, and neither the text set into it nor an address typed after it gets a `link` attribute. The addresses are
-/// invented (`tracker.example.org`).
+/// The editor does not detect links or data, and neither the text set into it nor an address typed after it gets a
+/// `link` attribute. The addresses are invented (`tracker.example.org`).
 @Suite @MainActor struct NoteEditorLinksPrivacyTests {
     private static let text = """
         a bare address https://tracker.example.org/x here

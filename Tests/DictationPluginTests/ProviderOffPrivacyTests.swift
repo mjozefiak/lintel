@@ -15,7 +15,7 @@ import Testing
 @Suite(.timeLimit(.minutes(1))) struct ProviderOffPrivacyTests {
     private static let second = AudioFormat.sampleRate
 
-    private final class OneSentenceEngine: SpeechEngine, @unchecked Sendable {
+    private final class OneSentenceEngine: SpeechEngine {
         var isLoaded: Bool { true }
         func load(modelFolder: URL) async throws {}
         func transcribe(_ samples: [Float]) async throws -> TranscriptSegment {
