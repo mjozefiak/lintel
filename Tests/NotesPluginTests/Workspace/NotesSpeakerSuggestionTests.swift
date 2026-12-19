@@ -36,7 +36,7 @@ private final class SpeakerRig {
     var rejectCalls: [(NoteKey, String, String)] = []
     var failure: (any Error)?
     let answerGate = Gate()
-    let answers = CountLatch()
+    let answers = LintelTestSupport.CountLatch()
 
     init(
         speakers: [NoteSpeaker] = SpeakerRig.suggesting, editable: Bool = true,
@@ -255,9 +255,9 @@ struct NotesSpeakerSuggestionTests {
         #expect(document.answeringSpeaker == "2")
         document.answer(suggestion, confirm: true)
         document.answer(suggestion, confirm: false)
-        await rig.answers.wait(atLeast: 1)
+        #expect(await rig.answers.wait(atLeast: 1))
         rig.answerGate.release()
-        let finished = await pollUntil("the answer to finish", guard: .seconds(10)) {
+        let finished = await waitForObserved("the answer to finish") {
             document.answeringSpeaker == nil
         }
         #expect(finished)
