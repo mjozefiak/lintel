@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -123,17 +124,24 @@ final class OtherSuggestingPlugin: LintelPlugin {
 final class BrokenSuggestionsPlugin: LintelPlugin {
     static let manifest = PluginManifest(id: "broken", displayName: "Broken", symbolName: "b.circle", order: 0)
 
-    init(context: PluginContext) {}
+    private let gate: Gate
 
-    var suggestionSources: [any SuggestionSource] { [FailingSuggestions(), StuckSuggestions()] }
+    init(context: PluginContext) {
+        gate = context.services.value(StuckGateKey.self, for: context)
+    }
+
+    var suggestionSources: [any SuggestionSource] { [FailingSuggestions(), StuckSuggestions(gate: gate)] }
 }
 
-/// Never answers and ignores cancellation.
+/// Never answers and ignores cancellation until the test opens its gate, like a source stuck in blocking work.
+/// It waits on a gate instead of blocking a thread: under `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` a blocked
+/// cooperative thread is not replaced and would stall every other task in the process.
 nonisolated struct StuckSuggestions: SuggestionSource {
     let id: SourceID = "stuck.suggestions"
+    let gate: Gate
 
     func suggestions(limit: Int) async throws -> [Candidate] {
-        await Task.detached { blockCurrentThread(microseconds: 1_000_000) }.value
+        await Task.detached { await gate.wait() }.value
         return []
     }
 }
@@ -212,12 +220,23 @@ actor NumberedUsage: UsageRecorder {
     @Test func aFailingOrSlowSourceLosesOnlyTheSuggestions() async throws {
         let test = try TestEnvironment()
         defer { test.tearDown() }
-        let host = test.makeHost([BrokenSuggestionsPlugin.self, PlainPlugin.self], budget: .milliseconds(50))
+        // Time moves only when the test advances it: the budget is measured in events, not against the wall clock.
+        let clock = TestClock()
+        let host = test.makeHost(
+            [BrokenSuggestionsPlugin.self, PlainPlugin.self], budget: .milliseconds(50), clock: clock)
         await host.start()
+        let stuckGate = test.environment.services.value(
+            StuckGateKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
+        defer { stuckGate.open() }
         let coordinator = SearchCoordinator(host: host, usage: SpyUsageRecorder())
-        let start = ContinuousClock.now
-        let empty = try #require(await coordinator.search(""))
-        #expect(ContinuousClock.now - start < .milliseconds(900))
+        let search = Task { await coordinator.search("") }
+        // Only the stuck source can still be waiting on its deadline: move the clock until that one fires.
+        let advancer = Task {
+            while await clock.waitForSleepers(1) { clock.advance(by: .milliseconds(50)) }
+        }
+        let empty = try #require(await search.value)
+        advancer.cancel()
+        await advancer.value
         #expect(!empty.sections.contains { $0.kind == .suggested })
         let typed = try #require(await coordinator.search("res"))
         #expect(typed.sections.map(\.id) == ["plain:plain.instant"])
