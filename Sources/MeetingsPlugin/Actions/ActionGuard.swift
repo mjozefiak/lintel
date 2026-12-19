@@ -203,6 +203,8 @@ struct ActionGuard: Sendable {
         var isConditional = false
         /// An address or a link was taken out of the fields.
         var hadContact = false
+        /// The title as the model gave it, folded. The guard may take a link out of one of two equal titles.
+        var givenTitle = ""
     }
 
     /// A promise taken back, with its evidence. Only `withdrawal(kind:title:quote:people:)` makes one, so `ActionMerger`
@@ -623,7 +625,8 @@ struct ActionGuard: Sendable {
             proposal: action, speaker: speaker, utterance: line.utterance.id, position: quote.position,
             length: quote.count, ownerID: isOneVoice(quote) ? line.speaker?.id : nil, refused: refused,
             isAssigneeNamed: assignee.isNamed, isConditional: isConditional,
-            hadContact: findings.contains { $0 == .emailRemoved || $0 == .linkRemoved })
+            hadContact: findings.contains { $0 == .emailRemoved || $0 == .linkRemoved },
+            givenTitle: ActionText.fold(proposal.title))
         return (guarded, findings)
     }
 

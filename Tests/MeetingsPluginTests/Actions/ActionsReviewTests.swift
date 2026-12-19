@@ -2365,6 +2365,41 @@ extension ActionsReviewTests {
         #expect(try back("Oferta", "Raport") == ["Ola asks", "Tomek asks", "Ola ready"])
     }
 
+    /// The guard keeps a link only as the user said it, so one of two equal titles can lose it. Both cards still ask,
+    /// and so does every card when the withdrawal's title has no word.
+    @Test(arguments: [
+        ("Umowa Firma.pl", "Umowa firma.pl", "Umowa Firma.pl"), ("Umowa Firma.pl", "Umowa firma.pl", "Umowa firma.pl"),
+        ("Umowa", "", "—"),
+    ])
+    func aTitleIsComparedAsTheModelGaveIt(_ first: String, _ second: String, _ back: String) throws {
+        let lines: [(Int64?, String)] = [
+            (PipelineFixtures.tomek, "Firma.pl czeka na umowę."), (marta, "Wyślę tę umowę Tomkowi."),
+            (marta, "Wyślę Oli umowę firma.pl."), (marta, "Umowa dla Tomka odpada."),
+        ]
+        let outcome = try detect(
+            lines,
+            [
+                mail("Wyślę tę umowę Tomkowi", first, ["to": ["Tomek"]]),
+                mail("Wyślę Oli umowę firma.pl", second, ["to": ["Ola"]]),
+            ], [withdrawal("mail", back, "Umowa dla Tomka odpada", to: ["Tomek"])])
+        #expect(outcome.actions.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// A withdrawal without the link that the card lost too, and one with the title only the second mention had.
+    @Test func theTitleOnTheCardCountsAndEveryTitleGivenForIt() throws {
+        func left(_ titles: [String], _ back: String) throws -> [String] {
+            try cards(
+                ["Umowa jest na firma.pl.", "Wyślę umowę Tomkowi.", "Wyślę tę umowę Tomkowi.", "Wyślę umowę Oli."],
+                zip(["Wyślę umowę Tomkowi", "Wyślę tę umowę Tomkowi", "Wyślę umowę Oli"], titles).map {
+                    mail($0, $1, ["to": [$0.hasSuffix("Oli") ? "Ola" : "Tomek"]])
+                }, [withdrawal("mail", back, "tego nikt nie powiedział")], "to")
+        }
+        #expect(
+            try left(["Umowa obca.example", "Umowa obca.example", "Oferta"], "Umowa") == ["Tomek asks", "Ola ready"])
+        #expect(
+            try left(["Umowa", "Umowa Firma.pl", "Umowa firma.pl"], "Umowa Firma.pl") == ["Tomek asks", "Ola asks"])
+    }
+
     /// Somebody in another clause of the sentence leaves open whose promise was taken back, so the card stays and asks.
     @Test func theWholeSentenceOfAWithdrawalIsRead() throws {
         func left(_ back: String) throws -> [String] {

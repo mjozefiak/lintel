@@ -14,7 +14,8 @@ import LintelKit
 /// **A withdrawal takes a card back when everybody on it is certainly taken off**
 /// (`ActionGuard.Withdrawal.taken(from:among:)`). **Every card that is left beside a reported withdrawal asks**, whether
 /// the guard believed it or not and whatever was said later: one with its title, or every card of its kind when no card
-/// has that title. Somebody taken off a card leaves it without the texts that name them.
+/// has that title or it has no word. The title is the one on the card or the one the model gave, before the guard took
+/// anything out of it. Somebody taken off a card leaves it without the texts that name them.
 ///
 /// The latest mention wins. A field it does not speak about comes from the mention before it, together with its source
 /// phrase; a field the guard refused there stays empty, because an older value is no longer what was said. Beside a
@@ -66,8 +67,11 @@ struct ActionMerger: Sendable {
         let titles = Set(all.keys.map { Reported(kind: $0.kind, title: $0.title) })
         for (key, mentions) in all {
             var left = remaining(of: byRecipients(mentions), withdrawals: withdrawals, used: &used)
+            // A withdrawal has the model's title, and the one on the card may have lost a link.
+            let own = Set(mentions.map(\.action.givenTitle)).union([key.title])
+            // A title without a word says nothing about which card is meant.
             let isOpen = reported.contains {
-                $0.kind == key.kind && ($0.title == key.title || !titles.contains($0))
+                $0.kind == key.kind && ($0.title.isEmpty || own.contains($0.title) || !titles.contains($0))
             }
             for card in left.indices { left[card].isOpen = isOpen }
             groups += left.filter { !$0.mentions.isEmpty }
