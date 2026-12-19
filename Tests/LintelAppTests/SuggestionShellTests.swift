@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -123,19 +124,46 @@ final class OtherSuggestingPlugin: LintelPlugin {
 final class BrokenSuggestionsPlugin: LintelPlugin {
     static let manifest = PluginManifest(id: "broken", displayName: "Broken", symbolName: "b.circle", order: 0)
 
-    init(context: PluginContext) {}
+    private let gate: Gate
+    private let probe: StuckSuggestionsProbe
 
-    var suggestionSources: [any SuggestionSource] { [FailingSuggestions(), StuckSuggestions()] }
+    init(context: PluginContext) {
+        gate = context.services.value(StuckGateKey.self, for: context)
+        probe = context.services.value(StuckSuggestionsProbeKey.self, for: context)
+    }
+
+    var suggestionSources: [any SuggestionSource] {
+        [FailingSuggestions(), StuckSuggestions(gate: gate, probe: probe)]
+    }
 }
 
-/// Never answers and ignores cancellation.
+/// Never answers and ignores cancellation until the test opens its gate, like a source stuck in blocking work.
+/// It waits on a gate instead of blocking a thread: under `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` a blocked
+/// cooperative thread is not replaced and would stall every other task in the process.
 nonisolated struct StuckSuggestions: SuggestionSource {
     let id: SourceID = "stuck.suggestions"
+    let gate: Gate
+    let probe: StuckSuggestionsProbe
 
     func suggestions(limit: Int) async throws -> [Candidate] {
-        await Task.detached { blockCurrentThread(microseconds: 1_000_000) }.value
+        probe.asked.increment()
+        await withTaskCancellationHandler {
+            await Task.detached { await gate.wait() }.value
+        } onCancel: {
+            probe.cancelled.open()
+        }
         return []
     }
+}
+
+/// What the stuck source saw: how often it was asked, and whether the search told it to stop.
+nonisolated final class StuckSuggestionsProbe: Sendable {
+    let asked = CountLatch()
+    let cancelled = Latch()
+}
+
+nonisolated enum StuckSuggestionsProbeKey: PluginServiceKey {
+    static func make(context: PluginContext) -> StuckSuggestionsProbe { StuckSuggestionsProbe() }
 }
 
 /// `lib:kN` has frecency 100 − N; records which keys were asked for.
@@ -212,15 +240,39 @@ actor NumberedUsage: UsageRecorder {
     @Test func aFailingOrSlowSourceLosesOnlyTheSuggestions() async throws {
         let test = try TestEnvironment()
         defer { test.tearDown() }
-        let host = test.makeHost([BrokenSuggestionsPlugin.self, PlainPlugin.self], budget: .milliseconds(50))
+        // Time moves only when the test advances it: the budget is measured in events, not against the wall clock.
+        let clock = TestClock()
+        let host = test.makeHost(
+            [BrokenSuggestionsPlugin.self, PlainPlugin.self], budget: .milliseconds(50), clock: clock)
         await host.start()
+        let stuckGate = test.environment.services.value(
+            StuckGateKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
+        defer { stuckGate.open() }
+        let probe = test.environment.services.value(
+            StuckSuggestionsProbeKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
         let coordinator = SearchCoordinator(host: host, usage: SpyUsageRecorder())
-        let start = ContinuousClock.now
-        let empty = try #require(await coordinator.search(""))
-        #expect(ContinuousClock.now - start < .milliseconds(900))
+        let search = Task { await coordinator.search("") }
+        // Every source is given a deadline; the instant and failing ones answer at once, so only the stuck one is
+        // still waiting on its deadline. Move the clock until it fires.
+        let advancer = Task {
+            // Only deadlines within the budget count: a longer one would otherwise be reached by advancing again.
+            while await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) { clock.advance(by: .milliseconds(50)) }
+            // The wait ended by its guard (an Issue is recorded) or by cancellation. When the guard expired no
+            // deadline kept the budget: open the gate so the stuck source answers and the search below cannot hang.
+            if !Task.isCancelled { stuckGate.open() }
+        }
+        let empty = try #require(await search.value)
+        advancer.cancel()
+        await advancer.value
         #expect(!empty.sections.contains { $0.kind == .suggested })
+        // The source that overran was told to stop (the guard of the wait records an Issue if it never was).
+        await probe.cancelled.wait("the stuck source to be told to stop")
+        // A typed query has no suggestions. The gate is opened first: a regression that asked the stuck source again
+        // must end in the count below, not in a search that waits for a deadline nobody advances.
+        stuckGate.open()
         let typed = try #require(await coordinator.search("res"))
         #expect(typed.sections.map(\.id) == ["plain:plain.instant"])
+        #expect(probe.asked.count == 1)
         await host.stop()
     }
 

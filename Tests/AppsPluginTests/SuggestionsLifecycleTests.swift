@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 import os
@@ -57,11 +58,15 @@ import os
         harness.workspace.frontmost = { _ in "com.example.notes" }
         harness.workspace.activationsContinuation.yield(
             RunningApplication(processIdentifier: 9, bundleIdentifier: "com.example.notes"))
-        #expect(await eventually { await harness.plugin.activity.snapshot.apps["com.example.notes"] != nil })
+        #expect(
+            await pollUntil("the activation to be recorded") {
+                await harness.plugin.activity.snapshot.apps["com.example.notes"] != nil
+            })
         harness.workspace.frontmost = { _ in nil }
         #expect(try await suggestedKeys(harness.plugin) == ["apps:com.example.notes"])
         // Spotlight is off, so the seed is skipped once the first scan finished.
-        #expect(await eventually { await harness.plugin.activity.snapshot.seededAt == ActivityStore.seedSkipped })
+        await harness.plugin.waitForSeed()
+        #expect(harness.plugin.activity.snapshot.seededAt == ActivityStore.seedSkipped)
         await harness.plugin.deactivate()
         await harness.plugin.deactivate()
         #expect(harness.plugin.tracker == nil)
@@ -72,13 +77,16 @@ import os
         defer { harness.fixture.remove() }
         try await harness.plugin.activate()
         await harness.plugin.waitForRefresh()
+        // Opens when the tracker stops listening; an activation sent after that can reach nobody.
+        let stopped = Latch()
+        harness.workspace.activationsContinuation.onTermination = { _ in stopped.open() }
         let model = harness.plugin.makeSettingsModel()
         model.setSuggestionsEnabled(false)
         #expect(harness.plugin.tracker == nil)
+        #expect(await stopped.wait())
         harness.workspace.frontmost = { _ in "com.example.mail" }
         harness.workspace.activationsContinuation.yield(
             RunningApplication(processIdentifier: 9, bundleIdentifier: "com.example.mail"))
-        try await Task.sleep(for: .milliseconds(50))
         #expect(harness.plugin.activity.snapshot.apps.isEmpty)
         #expect(try await suggestedKeys(harness.plugin).isEmpty)
 
@@ -182,6 +190,24 @@ import os
         #expect(reader.paths.withLock { Set($0) } == ["Mail.app", "Notes.app"])
         let seededAt = harness.plugin.activity.snapshot.seededAt
         #expect(seededAt != nil && seededAt != ActivityStore.seedSkipped)
+        await harness.plugin.deactivate()
+    }
+
+    /// `AppsSettingsTests` installs its own callback on a bare model, so only this test covers the wiring that
+    /// `makeSettingsModel()` does: clearing the activity must stop the seed of the plugin (pending or running).
+    @Test func clearingActivityInTheSettingsPaneStopsThePluginSeed() async throws {
+        let harness = try makeHarness { settings in
+            settings.setValue(.bool(true), forKey: "plugins.apps.spotlight")
+        }
+        defer { harness.fixture.remove() }
+        let metadata = QuietMetadataSource()
+        harness.plugin.makeMetadataSource = { metadata }
+        try await harness.plugin.activate()
+        let model = harness.plugin.makeSettingsModel()
+        await model.clearActivity()
+        // Whether the first scan has finished or not, nothing is left to seed: no pending seed, no task kept.
+        #expect(!harness.plugin.seedPending)
+        #expect(harness.plugin.seedTask == nil)
         await harness.plugin.deactivate()
     }
 
