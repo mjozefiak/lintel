@@ -72,7 +72,30 @@ public enum LLMModelCatalog {
         residentBytes: 18_893_225_984,
         minimumMemoryBytes: 32 * gibibyte)
 
-    public static let all: [LLMModel] = [qwen3Small, qwen3Large]
+    /// Qwen3.6-35B-A3B, UD-Q4_K_M: the actions model (owner decision 2026-12-15; spec
+    /// `2026-12-09-post-meeting-actions`, step 0.2). Downloaded on request only, like every model here; a Mac
+    /// below the 48 GB memory floor is too weak for it (D8). Measured peak memory at 32k context: 23.4 GB.
+    public static let actionsModel = LLMModel(
+        package: ModelPackage(
+            id: "llm-qwen3.6-35b-a3b-ud-q4km",
+            title: "Qwen3.6 35B A3B",
+            license: "Apache-2.0",
+            attribution: "Qwen3.6-35B-A3B by Alibaba Cloud (Qwen), GGUF quantization by Unsloth. Apache 2.0.",
+            sources: [
+                ModelSource(
+                    repository: "unsloth/Qwen3.6-35B-A3B-GGUF",
+                    revision: "a483e9e6cbd595906af30beda3187c2663a1118c",
+                    into: "",
+                    files: [
+                        ModelFile(
+                            path: "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf", size: 22_134_528_992,
+                            sha256: "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61")
+                    ])
+            ]),
+        residentBytes: 23_400_000_000,
+        minimumMemoryBytes: 48 * gibibyte)
+
+    public static let all: [LLMModel] = [qwen3Small, qwen3Large, actionsModel]
 
     public static let defaultModel = qwen3Small
 

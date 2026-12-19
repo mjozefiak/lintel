@@ -41,6 +41,45 @@ import Testing
         let speech = Set(ModelCatalog.all.map(\.id))
         #expect(speech.isDisjoint(with: Set(LLMModelCatalog.all.map(\.id))))
     }
+
+    /// The actions model of step 0.2 (owner decision 2026-12-15): Qwen3.6-35B-A3B, UD-Q4_K_M, pinned to the
+    /// repository's revision and the file's SHA-256 (`scripts/actions-eval/models.json`).
+    @Test func theActionsModelIsQwen36PinnedToItsRevisionAndSHA256() throws {
+        let model = LLMModelCatalog.actionsModel
+        let package = model.package
+        #expect(package.id == "llm-qwen3.6-35b-a3b-ud-q4km")
+        #expect(package.title == "Qwen3.6 35B A3B")
+        #expect(package.license == "Apache-2.0")
+        #expect(package.sources.count == 1)
+        let source = try #require(package.sources.first)
+        #expect(source.repository == "unsloth/Qwen3.6-35B-A3B-GGUF")
+        #expect(source.revision == "a483e9e6cbd595906af30beda3187c2663a1118c")
+        #expect(source.into.isEmpty)
+        #expect(source.files.count == 1)
+        let file = try #require(source.files.first)
+        #expect(file.path == "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf")
+        #expect(file.size == 22_134_528_992)
+        #expect(file.sha256 == "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61")
+        #expect(model.minimumMemoryBytes == 48 << 30)
+        #expect(model.residentBytes > file.size)
+        #expect(LLMModelCatalog.model(id: model.id) == model)
+        #expect(LLMModelCatalog.all.contains(model))
+    }
+
+    /// 48 GB is the memory floor until the model is tried on a 32 GB Mac (D8, research 2026-12-13 §6).
+    @Test func theActionsModelNeedsAtLeast48GB() {
+        let floor = UInt64(48) << 30
+        #expect(!LLMModelCatalog.available(physicalMemory: floor - 1).contains(LLMModelCatalog.actionsModel))
+        #expect(LLMModelCatalog.available(physicalMemory: floor).contains(LLMModelCatalog.actionsModel))
+        #expect(!LLMModelCatalog.available(physicalMemory: UInt64(32) << 30).contains(LLMModelCatalog.actionsModel))
+    }
+
+    /// D8: the 4B is never the actions model.
+    @Test func the4BIsNeverTheActionsModel() {
+        #expect(LLMModelCatalog.actionsModel.id != LLMModelCatalog.qwen3Small.id)
+        #expect(LLMModelCatalog.actionsModel.id != LLMModelCatalog.defaultModel.id)
+        #expect(LLMModelCatalog.actionsModel.minimumMemoryBytes >= 48 << 30)
+    }
 }
 
 /// A one-file GGUF-shaped package goes through the same download path as a speech model.
