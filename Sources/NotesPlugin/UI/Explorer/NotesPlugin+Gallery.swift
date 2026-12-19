@@ -121,6 +121,11 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     }
     let model = NotesWorkspaceModel(environment: environment)
     model.animationsDisabled = true
+    // The collection and the query are the model's before its view is made: a list that changes its placeholder or
+    // its text in the `.task` after the first layout can catch the snapshot between two layout passes of the AppKit
+    // text field (a goldens flake: the placeholder sat a point higher).
+    model.prepareCollection(scenario.collection)
+    if let query = scenario.query { model.searchText = query }
     return model
 }
 
@@ -182,9 +187,7 @@ private struct NotesExplorerGalleryHost: View {
         .background(LintelBrand.windowBackground)
         .task {
             guard scenario.readsList else { return }
-            model.prepareCollection(scenario.collection)
-            if let query = scenario.query {
-                model.searchText = query
+            if scenario.query != nil {
                 await model.runSearch()
             } else {
                 await model.refresh()

@@ -58,6 +58,21 @@ struct NotesGalleryTests {
         }
     }
 
+    @Test("the explorer's models start in the collection and query the state draws, before the first layout")
+    func explorerModelsStartInTheirState() {
+        // The search field must not change its placeholder or text in the `.task` after the first layout: the
+        // gallery's goldens caught it between two AppKit layout passes and the placeholder sat a point higher.
+        let meetings = galleryModel(NotesExplorerGalleryCase(collection: .meetings))
+        #expect(meetings.collection == .meetings)
+        let dictations = galleryModel(NotesExplorerGalleryCase(collection: .dictations))
+        #expect(dictations.collection == .dictations)
+        let search = galleryModel(NotesExplorerGalleryCase(query: "postpone"))
+        #expect(search.searchText == "postpone")
+        let notes = galleryModel(NotesExplorerGalleryCase())
+        #expect(notes.collection == .all)
+        #expect(notes.searchText.isEmpty)
+    }
+
     @Test("a state is made fresh each time, and the states differ from one another")
     func statesAreIndependent() async throws {
         let states = try #require(NotesPlugin.galleryScenes.first { $0.id == "notes.preview" }).states
