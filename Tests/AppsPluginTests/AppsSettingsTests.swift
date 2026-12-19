@@ -35,16 +35,12 @@ import Testing
     /// Runs the seed on a private queue instead of the cooperative pool: the reader blocks its thread on
     /// purpose, and under `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` a blocked cooperative thread is never replaced,
     /// so every other task of the process (the main actor's resumptions included) would wait forever.
-    final class OffPoolExecutor: SerialExecutor, TaskExecutor, @unchecked Sendable {
+    final class OffPoolExecutor: TaskExecutor {
         private let queue = DispatchQueue(label: "LintelTests.AppsSettings.seed")
 
         func enqueue(_ job: consuming ExecutorJob) {
             let job = UnownedJob(job)
-            queue.async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
-        }
-
-        func asUnownedSerialExecutor() -> UnownedSerialExecutor {
-            UnownedSerialExecutor(ordinary: self)
+            queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
         }
     }
 
