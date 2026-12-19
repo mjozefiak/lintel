@@ -329,6 +329,94 @@ import Testing
         #expect(try rig.status(ids[1]) == .ok && rig.status(ids[2]) == .ok)
     }
 
+    /// Codex 6(a): without a job the entry of a deleted meeting must not stay on the board.
+    @Test(arguments: [true, false])
+    func aDeletedMeetingLeavesTheBoardWithoutAJob(permanently: Bool) async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let gone = try await rig.meeting()
+        let kept = try await rig.meeting()
+        for id in [gone, kept] { rig.notesStored(id) }
+        await rig.settle()
+        let goneUUID = try rig.uuid(gone)
+        let keptUUID = try rig.uuid(kept)
+        #expect(rig.service.board.status(of: goneUUID) == .ready(count: 1))
+        #expect(!rig.service.isBusy)
+        if permanently {
+            try rig.store.deleteMeetings([gone])
+        } else {
+            _ = try rig.store.trash(uuid: goneUUID, at: .now)
+        }
+        rig.service.libraryChanged()
+        #expect(await waitFor("the board to forget the meeting") { rig.service.board.status(of: goneUUID) == .none })
+        #expect(rig.service.board.status(of: keptUUID) == .ready(count: 1))
+    }
+
+    /// A job an earlier start left behind holds the row `running`; the notes were written again meanwhile, so its end
+    /// stores nothing and the meeting is queued again, once.
+    @Test func aJobThatAnEarlierJobHeldOffRunsWhenThatOneEnds() async throws {
+        let (rig, detector, late, clock) = try await leftBehind()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        try await restart(rig, clock)
+        try rewriteNotes(rig, id)
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(try rig.status(id) == .running)
+        late.set()
+        #expect(await waitFor("the meeting to be looked at again") { (try? rig.status(id)) == .ok })
+        await rig.settle()
+        #expect(detector.meetings == [id, id])
+        #expect(try rig.actions(id).count == 1)
+    }
+
+    /// Several requests behind one late job (the shutdown cancelled it, so it put the status back): one more job, not
+    /// one for each, and nothing after it.
+    @Test func severalRequestsBehindALateJobMakeOneJob() async throws {
+        let (rig, detector, late, clock) = try await leftBehind()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        try await restart(rig, clock)
+        rig.notesStored(id)
+        rig.notesStored(id)
+        await rig.settle()
+        late.set()
+        #expect(await waitFor("the meeting to be looked at again") { (try? rig.status(id)) == .ok })
+        await rig.settle()
+        #expect(detector.meetings == [id, id])
+        #expect(try rig.actions(id).count == 1)
+    }
+
+    private func leftBehind() async throws -> (ActionsRig, FakeDetector, Flag, LintelTestSupport.TestClock) {
+        let late = Flag()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            if calls.increment() == 1 { _ = await Task.detached { await late.wait() }.value }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let clock = LintelTestSupport.TestClock()
+        let rig = try ActionsRig(detector) { $0.sleep = clock.sleeper }
+        await rig.service.start()
+        return (rig, detector, late, clock)
+    }
+
+    private func restart(_ rig: ActionsRig, _ clock: LintelTestSupport.TestClock) async throws {
+        let stopping = Task { await rig.service.shutDown() }
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(5))
+        await stopping.value
+        await rig.service.start()
+    }
+
+    private func rewriteNotes(_ rig: ActionsRig, _ id: Int64) throws {
+        _ = try rig.store.beginNotes(id)
+        try rig.store.finishNotes(
+            id, markdown: "Other notes", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
+            providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
+    }
+
     @Test(arguments: [
         ActionsDetectionFailure.writerUnavailable, .timedOut, .writerFailed, .unusableAnswer,
     ])
