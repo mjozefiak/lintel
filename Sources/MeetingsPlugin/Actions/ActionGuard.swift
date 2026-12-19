@@ -178,8 +178,8 @@ struct ActionGuard: Sendable {
 
     /// What the user has to answer, for the card to say it in words.
     enum Question: Sendable, Hashable {
-        /// The action was taken back and promised again, and one of the sentences is about somebody who is not on the card.
-        case anotherPersonMentioned
+        /// A withdrawal was reported for it, so it may no longer hold.
+        case withdrawalReported
     }
 
     /// A proposal that passed: its fields, the line's speaker and role, and that line.
@@ -224,14 +224,6 @@ struct ActionGuard: Sendable {
         private let sentence: ActionNames
         /// Everybody of the meeting but the one who speaks, as the words of each name.
         private let others: [[String]]
-        /// The last time the same words took something back, when they were then for others than the model says.
-        private var later: Later?
-
-        private struct Later: Sendable, Equatable {
-            var utterance: Int
-            var position: Int
-            var sentence: ActionNames
-        }
 
         fileprivate init(
             kind: ActionKind, title: String, people: [[String]], ownerID: String, utterance: Int, position: Int,
@@ -256,34 +248,6 @@ struct ActionGuard: Sendable {
         func takesBack(_ action: Guarded) -> Bool {
             isOfTheSameTitle(as: action)
                 && (action.utterance, action.position + action.length) <= (utterance, position) && refers(to: action)
-        }
-
-        /// The same words were said once more after this promise, and that sentence speaks about one of `people`, whom the
-        /// promise is to. The model's list says they are not for them, and the list alone proves nothing.
-        func isSaidAgain(after action: Guarded, about people: [[String]] = []) -> Bool {
-            guard let later, isOfTheSameTitle(as: action), refers(to: action) else { return false }
-            return (action.utterance, action.position + action.length) <= (later.utterance, later.position)
-                && (people.isEmpty || !later.sentence.mentioned(among: people).isEmpty)
-        }
-
-        fileprivate func saidAgain(at last: Withdrawal?) -> Withdrawal {
-            var withdrawal = self
-            withdrawal.later = last.map {
-                Later(utterance: $0.utterance, position: $0.position, sentence: $0.sentence)
-            }
-            return withdrawal
-        }
-
-        /// The promise has the same kind, voice and title, and has not ended before this was said: `takesBack` cannot be
-        /// true of it.
-        fileprivate func isBefore(_ action: Guarded) -> Bool {
-            isOfTheSameTitle(as: action)
-                && (utterance, position) < (action.utterance, action.position + action.length)
-        }
-
-        /// Of a withdrawal that `isBefore`: the promise has words of it, so it is the one taken back and no new one.
-        fileprivate func overlaps(_ action: Guarded) -> Bool {
-            (utterance, position + length) > (action.utterance, action.position)
         }
 
         private func isOfTheSameTitle(as action: Guarded) -> Bool {
@@ -316,11 +280,6 @@ struct ActionGuard: Sendable {
             }
             let taken = promised.filter { areAll([$0], in: named) }
             return taken.isEmpty || !areAll(mentioned, in: named) ? nil : Set(taken)
-        }
-
-        /// The sentence mentions somebody of `known` who is none of `people`.
-        fileprivate func mentionsOthers(than people: [[String]], among known: [[String]]) -> Bool {
-            ActionGuard.mentionsOthers(sentence, than: people, among: known)
         }
 
         /// The model's people are others than those the words are for.
@@ -443,21 +402,12 @@ struct ActionGuard: Sendable {
         _ proposal: Proposal, withdrawing withdrawals: [Withdrawal] = [], others: [[String]] = []
     ) -> (guarded: Guarded?, findings: [Finding]) {
         guard let quote = matchQuote(proposal.quote) else { return (nil, [.droppedQuote]) }
-        var result = checkAction(proposal, quote: quote)
+        let result = checkAction(proposal, quote: quote)
         guard !withdrawals.isEmpty, let first = result.guarded else { return result }
         let people = people(of: first).map { ActionText.fullName($0.name) }.filter { !$0.isEmpty }
         let known = people + others + material.otherNames(than: material.lines[quote.line].speaker)
-        var place = quote
-        if let again = promisedAgain(first, quote: quote, after: withdrawals, people: people, known: known) {
-            place = again
-            result = checkAction(proposal, quote: again)
-        }
-        guard let action = result.guarded, !people.isEmpty else { return result }
-        let before = withdrawals.filter { $0.isBefore(action) }
-        if !before.isEmpty {
-            ask(&result.guarded, unlessPlainlyFor: people, known: known, at: place, after: before)
-        }
-        return result
+        return promisedAgain(first, quote: quote, after: withdrawals, people: people, known: known)
+            .map { checkAction(proposal, quote: $0) } ?? result
     }
 
     /// Every different name of the proposals, as its words.
@@ -491,38 +441,6 @@ struct ActionGuard: Sendable {
                         place, count: quote.count, than: people, known: known, kind: action.proposal.kind)
             }
             .map { quote.moved(to: $0, in: material) }
-    }
-
-    /// **After a withdrawal the card asks for whom it is, unless the promise is plainly for everybody on it:** its words
-    /// name all of them as recipients, in the quote or directly beside it, and neither its sentence nor those of the
-    /// withdrawals mention anybody else. Nothing else in the words is proof: "Rozmawiałam z Olą o Tomku, więc jej | wyślę
-    /// ofertę" names both, and no list of words says whom it is for.
-    private func ask(
-        _ action: inout Guarded?, unlessPlainlyFor people: [[String]], known: [[String]], at quote: QuoteMatch,
-        after withdrawals: [Withdrawal]
-    ) {
-        guard let promise = action else { return }
-        let kind = promise.proposal.kind
-        let words = quote.position..<quote.position + quote.count
-        let read = material.sentence(around: words, line: quote.line, reach: 40)
-        let names = material.names(line: quote.line, words: read, kind: kind)
-        let named = names.recipients(
-            among: known, beside: words.lowerBound - read.lowerBound..<words.upperBound - read.lowerBound)
-        let isAnotherMentioned =
-            Self.mentionsOthers(names, than: people, among: known)
-            || withdrawals.contains { $0.mentionsOthers(than: people, among: known) }
-        let areAllNamed = people.allSatisfy { person in named.contains { ActionNames.areSame(known[$0], person) } }
-        if areAllNamed, !isAnotherMentioned, !withdrawals.contains(where: { $0.overlaps(promise) }) { return }
-        action?.proposal.unreadable.insert(Self.peopleField(of: kind))
-        if isAnotherMentioned { action?.proposal.question = .anotherPersonMentioned }
-    }
-
-    private static func mentionsOthers(
-        _ names: ActionNames, than people: [[String]], among known: [[String]]
-    ) -> Bool {
-        names.mentioned(among: known).contains { place in
-            !people.contains { ActionNames.areSame(known[place], $0) }
-        }
     }
 
     /// Somebody is named, and none of `people`.
@@ -724,7 +642,7 @@ struct ActionGuard: Sendable {
     ///
     /// Said more than once, it counts the last time it takes the promise back, so that "Nie, nie wyślę oferty" also
     /// ends what was promised again in between; words that are for others than `people` count only when there are no
-    /// better ones, and otherwise leave a card open that they speak about (`Withdrawal.isSaidAgain(after:about:)`).
+    /// better ones.
     func withdrawal(kind: ActionKind, title: String, quote: String, people: [String] = []) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
@@ -746,7 +664,7 @@ struct ActionGuard: Sendable {
                 sentence: material.names(
                     line: place.line, words: material.sentence(around: words, line: place.line), kind: kind),
                 others: others)
-            if !withdrawal.isForOthers { return withdrawal.saidAgain(at: last) }
+            if !withdrawal.isForOthers { return withdrawal }
             last = last ?? withdrawal
         }
         return last

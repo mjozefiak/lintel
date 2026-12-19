@@ -213,7 +213,8 @@ struct ActionEdits: VersionedActionJSON, Equatable, Sendable {
     var account: String?
 }
 
-/// `flags_json`: what the guard and the connector noted about the card. A missing key is `false`.
+/// `flags_json`: what the guard and the connector noted about the card, never words of the meeting. A missing key is
+/// `false`, a key this build does not know is ignored.
 struct ActionFlags: Codable, Equatable, Sendable {
     var otherSpeakerAddress = false
     var ambiguousDate = false
@@ -222,11 +223,14 @@ struct ActionFlags: Codable, Equatable, Sendable {
     var vendorAIFields: [ActionFieldID] = []
     var notYetEnabled = false
     var enabledInZapier = false
+    /// The model reported that this promise was taken back (`ActionGuard.Question.withdrawalReported`), and the user has
+    /// not answered yet. Such a card is never `ready`: `state(_:)`.
+    var withdrawalReported = false
 
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
-        enabledInZapier: Bool = false
+        enabledInZapier: Bool = false, withdrawalReported: Bool = false
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -235,6 +239,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.vendorAIFields = vendorAIFields
         self.notYetEnabled = notYetEnabled
         self.enabledInZapier = enabledInZapier
+        self.withdrawalReported = withdrawalReported
     }
 
     init(from decoder: any Decoder) throws {
@@ -247,6 +252,12 @@ struct ActionFlags: Codable, Equatable, Sendable {
         vendorAIFields = try values.decodeIfPresent([ActionFieldID].self, forKey: .vendorAIFields) ?? []
         notYetEnabled = try flag(.notYetEnabled)
         enabledInZapier = try flag(.enabledInZapier)
+        withdrawalReported = try flag(.withdrawalReported)
+    }
+
+    /// The state of a card with these flags, where `state` is what its fields or its row say.
+    func state(_ state: StoredActionState) -> StoredActionState {
+        withdrawalReported && state == .ready ? .needsYou : state
     }
 }
 

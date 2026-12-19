@@ -109,6 +109,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     var needsHold = false
     /// The transition needs the receipt of a locally created event (`StoredActionReceipt.localEvent`).
     var needsLocalEvent = false
+    /// The transition needs a reported withdrawal nobody has answered (`ActionFlags.withdrawalReported`).
+    var needsReportedWithdrawal = false
     let perform: @Sendable (MeetingsStore, String) throws -> Bool
 
     var testDescription: String { name }
@@ -124,6 +126,10 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         if needsLocalEvent {
             assignments.append("receipt_json = ?")
             values.append(try ActionJSON.encode(StoredActionReceipt(completedAt: at(3000), localEvent: true)))
+        }
+        if needsReportedWithdrawal {
+            assignments.append("flags_json = ?")
+            values.append(try ActionJSON.encode(ActionFlags(withdrawalReported: true)))
         }
         guard !assignments.isEmpty else { return }
         values.append(uuid)
@@ -146,6 +152,9 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         ActionTransition(name: "chooseActionOwner", sources: editable) { try $0.chooseActionOwner($1, owner: "self") },
         ActionTransition(name: "setActionReadiness", sources: [.ready, .needsYou, .failed], target: .needsYou) {
             try $0.setActionReadiness($1, .needsYou)
+        },
+        ActionTransition(name: "answerReportedWithdrawal", sources: editable, needsReportedWithdrawal: true) {
+            try $0.answerReportedWithdrawal($1)
         },
         ActionTransition(name: "holdAction", sources: [.ready, .failed, .unknownOutcome], target: .holding) {
             try $0.holdAction($1, until: at(3010), at: at(3000)) != nil
@@ -803,7 +812,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid)["speaker_name"] == "Speaker 1".databaseValue)
         let flags =
             #"{"ambiguousDate":true,"conditional":false,"enabledInZapier":false,"fallbackLayout":false,"#
-            + #""notYetEnabled":false,"otherSpeakerAddress":false,"vendorAIFields":[]}"#
+            + #""notYetEnabled":false,"otherSpeakerAddress":false,"vendorAIFields":[],"withdrawalReported":false}"#
         #expect(try library.row(uuid)["flags_json"] == flags.databaseValue)
         #expect(try library.row(uuid)["edited_json"] == .null)
         #expect(try library.store.editActionField(uuid, field: subject, value: .toggle(true)))
@@ -908,6 +917,123 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
                     remoteID: "SALES-1", link: URL(string: "https://example.com/browse/SALES-1"), completedAt: start,
                     webhookID: "hook-1", executionID: "run-1", openedAsDraft: true))
         #expect(action.flags == ActionFlags(otherSpeakerAddress: true, vendorAIFields: [.init(rawValue: "a")]))
+    }
+
+    // MARK: A reported withdrawal
+
+    /// A promise that was taken back and made again, and one nobody took back, stored as detection found them.
+    private func addDetected(to library: Library) throws -> (asks: String, ready: String) {
+        let lines = [
+            "Wyślę ofertę Tomkowi.", "Nie wyślę oferty Tomkowi.", "Dobra, wyślę ofertę Tomkowi.", "Wyślę notatkę Oli.",
+        ]
+        func mail(_ quote: String, _ title: String, _ to: String) -> [String: Any] {
+            PipelineFixtures.action("mail", "google", quote, title: title, ["to": [to]])
+        }
+        let outcome = try PipelineFixtures.pipeline(lines.map { (PipelineFixtures.marta, $0) }).detect([
+            PipelineFixtures.answer(
+                [mail("Dobra, wyślę ofertę Tomkowi", "Oferta", "Tomek"), mail("Wyślę notatkę Oli", "Notatka", "Ola")],
+                withdrawals: [PipelineFixtures.withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi")])
+        ])
+        let uuids = try library.detect(
+            outcome.actions.map {
+                var action = $0
+                (action.evidence.segmentID, action.evidence.speakerID) = (library.segment, library.speaker)
+                return action
+            })
+        try #require(uuids.count == 2)
+        let asks = try #require(try uuids.first { try library.read($0).title == "Oferta" })
+        return (asks, try #require(uuids.first { $0 != asks }))
+    }
+
+    @Test func aStoredCardStillAsksBecauseOfTheWithdrawal() throws {
+        let library = try Library()
+        let cards = try addDetected(to: library)
+        #expect(try library.read(cards.asks).flags == ActionFlags(withdrawalReported: true))
+        #expect(try library.read(cards.asks).state == .needsYou)
+        #expect(try library.read(cards.ready).flags == ActionFlags())
+        #expect(try library.read(cards.ready).state == .ready)
+        // The flag decides, not what else the row says.
+        try library.force(cards.asks, state: .ready)
+        #expect(try library.read(cards.asks).state == .needsYou)
+        #expect(try library.store.actionInbox(limit: 9).first { $0.uuid == cards.asks }?.state == .needsYou)
+        for state in StoredActionState.allCases where state != .ready {
+            try library.force(cards.asks, state: state)
+            #expect(try library.read(cards.asks).state == state)
+        }
+    }
+
+    /// Whole fields, an edit or a Restore make no such card ready. The user's answer does.
+    @Test func onlyAnAnswerLetsACardWithAWithdrawalBeReady() throws {
+        let library = try Library()
+        let uuid = try addDetected(to: library).asks
+        func stored() throws -> DatabaseValue? { try library.row(uuid)["state"] }
+        #expect(try library.store.editActionField(uuid, field: subject, value: .text("Nowa oferta")))
+        #expect(try library.store.setActionReadiness(uuid, .ready))
+        #expect(try stored() == "needsYou".databaseValue)
+        #expect(try library.store.holdAction(uuid, until: at(3010), at: at(3000)) == nil)
+        #expect(try library.store.startAction(uuid, at: at(3000)) == false)
+        #expect(try library.store.dismissAction(uuid, at: at(3000)))
+        #expect(try library.store.restoreAction(uuid, as: .ready))
+        #expect(try stored() == "needsYou".databaseValue)
+
+        #expect(try library.store.answerReportedWithdrawal(uuid))
+        #expect(try library.read(uuid).flags == ActionFlags() && library.read(uuid).state == .needsYou)
+        #expect(try library.store.answerReportedWithdrawal(uuid) == false)
+        #expect(try library.store.setActionReadiness(uuid, .ready))
+        #expect(try library.read(uuid).state == .ready)
+        #expect(try library.store.dismissAction(uuid, at: at(3000)))
+        #expect(try library.store.restoreAction(uuid, as: .ready))
+        #expect(try library.read(uuid).state == .ready)
+    }
+
+    /// A card somebody stores as ready with the flag is not.
+    @Test func aCardIsNotStoredAsReadyBesideAWithdrawal() throws {
+        let library = try Library()
+        var action = library.detected()
+        action.content.flags = ActionFlags(conditional: true, withdrawalReported: true)
+        let uuid = try library.add(action)
+        #expect(action.content.readiness == .ready)
+        #expect(try library.row(uuid)["state"] == "needsYou".databaseValue)
+        // The answer leaves the other flags.
+        #expect(try library.store.answerReportedWithdrawal(uuid))
+        #expect(try library.read(uuid).flags == ActionFlags(conditional: true))
+    }
+
+    /// What an older build stored has no such key, and what a newer one adds is ignored.
+    @Test(arguments: [
+        (#"{}"#, false),
+        (
+            #"{"ambiguousDate":false,"conditional":false,"enabledInZapier":false,"fallbackLayout":false,"#
+                + #""notYetEnabled":false,"otherSpeakerAddress":false,"vendorAIFields":[]}"#, false
+        ),
+        (#"{"withdrawalReported":true}"#, true), (#"{"withdrawalReported":false}"#, false),
+        (#"{"somethingNewer":{"a":[1]},"withdrawalReported":true}"#, true), (#"{"somethingNewer":"a"}"#, false),
+    ])
+    func flagsOfAnotherBuildAreRead(_ json: String, _ isReported: Bool) throws {
+        let library = try Library()
+        let uuid = try library.add()
+        try library.queue.write { try $0.execute(sql: "UPDATE meeting_action SET flags_json = ?", arguments: [json]) }
+        #expect(try library.read(uuid).flags == ActionFlags(withdrawalReported: isReported))
+        #expect(try library.read(uuid).state == (isReported ? .needsYou : .ready))
+        #expect(try library.store.setActionReadiness(uuid, .ready))
+        #expect(try library.read(uuid).state == (isReported ? .needsYou : .ready))
+    }
+
+    /// Nothing of what was said goes into the flags: yes and no, and the list of a connector's fields, empty here.
+    @Test func theFlagsHoldNoWordsOfTheMeeting() throws {
+        let library = try Library()
+        let cards = try addDetected(to: library)
+        for uuid in [cards.asks, cards.ready] {
+            let stored = try #require(try library.row(uuid)["flags_json"])
+            let json = try #require(String.fromDatabaseValue(stored))
+            var flags = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            #expect((flags.removeValue(forKey: "vendorAIFields") as? [Any])?.isEmpty == true)
+            #expect(flags["withdrawalReported"] as? Bool == (uuid == cards.asks))
+            #expect(!flags.isEmpty)
+            for (key, value) in flags {
+                #expect(CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID(), "\(key)")
+            }
+        }
     }
 
     @Test func anEditReplacesTheEarlierOneAndAFieldTheCardLacksIsRefused() throws {

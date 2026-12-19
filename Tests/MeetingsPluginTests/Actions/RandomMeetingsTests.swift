@@ -16,8 +16,8 @@ import Testing
     typealias Card = GuardRegressionTests.Card
 
     private static let count = 1500
-    /// How many cards are ready. With fewer the rules ask more than they did, and with none these tests say nothing.
-    private static let ready = 381
+    /// Every one of these meetings has a withdrawal of its one title, so no card is ready.
+    private static let ready = 0
 
     @Test func noCardIsReadyAgainstTheWordsOrNewly() throws {
         let listed = try Self.listed()
@@ -35,7 +35,7 @@ import Testing
                 if let place { old.remove(at: place) }
             }
         }
-        #expect(ready >= Self.ready)
+        #expect(ready == Self.ready)
     }
 
     @Test func theWordsSayWhoIsStillPromised() {

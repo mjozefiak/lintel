@@ -263,6 +263,7 @@ import Testing
             ("chooseActionAccount", { _ = try store.chooseActionAccount(uuid, accountID: "a") }),
             ("chooseActionOwner", { _ = try store.chooseActionOwner(uuid, owner: "self") }),
             ("setActionReadiness", { _ = try store.setActionReadiness(uuid, .needsYou) }),
+            ("answerReportedWithdrawal", { _ = try store.answerReportedWithdrawal(uuid) }),
             ("holdAction", { _ = try store.holdAction(uuid, until: .now, at: .now) }),
             ("cancelHeldAction", { _ = try store.cancelHeldAction(uuid) }),
             ("recordActionCheckpoint", { _ = try store.recordActionCheckpoint(uuid, .enabledInZapier) }),

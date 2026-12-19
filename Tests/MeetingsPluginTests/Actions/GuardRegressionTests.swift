@@ -60,17 +60,14 @@ import Testing
     /// when it is plainly promised again; 13 known mistakes and 11 lost cards went with it. Nearly every case here is a
     /// withdrawal that was once read wrongly, so this says nothing about how often a card asks after an ordinary meeting.
     /// `f001` to `f038` came with that rule, `g001` to `g017` with what a promise left open gives to a later one.
-    private static let frozen = (cases: 562, asks: 398, lost: 17)
+    /// `g018` to `g020` are read right since every card beside a withdrawal asks, which took the questions from 398 to 426
+    /// of the first 562 cases and the known mistakes from 23 to 1.
+    private static let frozen = (cases: 565, asks: 429, lost: 17)
 
     /// The only cases that may be `known`.
     private static let allowed: Set<String> = [
-        // The guard refuses the withdrawal, or its words deny another verb than the promise has.
-        "a085", "a088", "b001", "b002", "b007", "b008", "b009", "b010", "b057", "b058", "b079", "b080", "c038", "c039",
-        "c068", "c069", "e003", "e004", "e011",
-        // The day and hour of the promise that was taken back.
-        "t009",
-        // Gaps no rule closes: the model gives the withdrawal another title or a quote nobody said, or does not report it.
-        "f036", "f037", "f038",
+        // The card asks, and the answer gives the day and hour of the promise that was taken back.
+        "t009"
     ]
 
     static let corpus: Corpus = (try? load()) ?? Corpus()
@@ -198,7 +195,14 @@ import Testing
         let document = PipelineFixtures.document(
             item.lines.map { (PipelineFixtures.marta, $0) }, speakers: speakers)
         let guests = item.guests.map { ActionGuard.Guest(name: $0, address: "guest@example.com") }
-        return try PipelineFixtures.pipeline(document, guests: guests).detect([item.answer]).actions.map(card)
+        let outcome = try PipelineFixtures.pipeline(document, guests: guests).detect([item.answer])
+        // The card carries why it asks, and is not ready as long as it does.
+        for (index, action) in outcome.actions.enumerated() {
+            let isReported = action.content.flags.withdrawalReported
+            #expect(isReported == (outcome.questions[index] == .withdrawalReported))
+            #expect(!isReported || action.content.readiness == .needsYou)
+        }
+        return outcome.actions.map(card)
     }
 
     static func card(_ action: DetectedAction) -> Card {

@@ -56,32 +56,6 @@ struct ActionNames: Sendable, Equatable {
         Self.people(at: recipientPlaces(of: people))
     }
 
-    /// Those of `people` the words `quote` are plainly for: named in them, or beside them with nothing but the words of a
-    /// list between: directly after ("wyślę ofertę | Tomkowi i Oli"), or directly before and first in the clause ("Tomkowi
-    /// | wyślę ofertę", but not "zamiast Tomkowi | wyślę ofertę").
-    func recipients(among people: [[String]], beside quote: Range<Int>) -> Set<Int> {
-        let places = recipientPlaces(of: people)
-        let all = Set(places.joined())
-        var said = all.filter(quote.contains)
-        var index = quote.upperBound
-        while index < words.count, all.contains(index) || Self.betweenNames.contains(words[index].text),
-            !words[index].startsClause || index > quote.upperBound && all.contains(index)
-        {
-            if all.contains(index) { said.insert(index) }
-            index += 1
-        }
-        var before: Set<Int> = []
-        index = quote.lowerBound
-        while index > 0, !words[index].startsClause || all.contains(index),
-            all.contains(index - 1) || Self.betweenNames.contains(words[index - 1].text)
-        {
-            index -= 1
-            if all.contains(index) { before.insert(index) }
-        }
-        if index < quote.lowerBound, words[index].startsClause { said.formUnion(before) }
-        return Self.people(at: places.map { $0.intersection(said) })
-    }
-
     /// Those of `people` a promise made in the words `quote` is for: named in these words or after them in their clause,
     /// before them with no conjunction between ("Oli jutro | wyślę ofertę", but not "obiecałam Oli i | wyślę ofertę"),
     /// or alone in the clause after them ("…, ale Oli"). Somebody named elsewhere in the sentence is only spoken about.

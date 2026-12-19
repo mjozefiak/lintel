@@ -132,7 +132,8 @@ import Testing
         let withdrawal = try #require(checker.withdrawal(kind: .task, title: "Raport", quote: "nie wyślę go"))
         let merged = ActionMerger.merge(kept, withdrawing: [withdrawal])
         #expect(merged.count == 1)
-        #expect(merged.first?.proposal.date == ActionTestFixtures.day(2026, 12, 11))
+        // It asks, without the day of the older promise.
+        #expect(merged.first?.proposal.date == nil && merged.first?.proposal.question == .withdrawalReported)
     }
 
     /// Finding 9, a question for the owner: two recipients under one title are two cards until it is answered, so no
