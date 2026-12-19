@@ -9,6 +9,7 @@ Clickable HTML prototype for the owner's vision of 2026-11-26: after a meeting y
 - All names, addresses, companies and data are fictional (`*.example`).
 
 > **Iteration 5 (spec #381, step 0.1, accepted by the owner on 2026-12-10) is in `index-v5.html`.** Iteration 4 (`index.html`, `actions.js`) is unchanged and stays openable. See "Iteration 5" at the end of this file.
+> **Iteration 6 (LIN-49 / #425, the new Stage 1 screens, owner acceptance pending, except variant v2 of "Needs you" and the file promise, approved 2026-12-19) is in `index-v6.html`.** Iterations 4 and 5 are unchanged. See "Iteration 6" at the end of this file.
 
 ## What you can click
 
@@ -154,3 +155,198 @@ The prototype starts with "My calendar" On so the iteration-4 cards keep their a
 ### Evidence limits (iteration 5)
 
 Checked in headless Chrome and a browser session in light and dark, EN and PL: every error code, every connect sheet and its phases, the detection and Settings states, the cards, the two-account mail card and the "Send emails from" setting. Evidence screenshots are in `evidence-v5/` on the author's machine and not committed. Not checked: text size L and XL on the new screens, VoiceOver, Increase Contrast, Reduce Motion. The prototype does not model real Google, Microsoft or MCP behaviour.
+
+## Iteration 6 (LIN-49, GitHub #425, E1-02): the new Stage 1 screens. Proposal, owner acceptance pending
+
+Open: `cd .ai/prototypes/lintel-actions && python3 -m http.server 8771 --bind 127.0.0.1`, then `http://127.0.0.1:8771/index-v6.html`. Iterations 4 (`index.html`) and 5 (`index-v5.html`) are unchanged and stay openable: iteration 6 is only new files (`index-v6.html`, `v6.css`, `v6-copy.js`, `v6-states.js`, `v6-cards.js`, `v6-models.js`, `v6-shell.js`) that load the iteration-5 core and extend it through its hooks. No build step, no network access, no external resource (every request goes to the same local server; `grep` for `http` in the new files finds only fictional `*.example` hosts and the `http://` example of a refused address). All names and hosts are fictional.
+
+**This is a proposal for the owner to accept in this PR.** What the owner decided before (D18, D22, the ADR 0011 amendment of 2026-12-18, "Stage 1: Jira Cloud only, Zapier managed only") is applied as decided. What the spec and ADR leave to this mock-up (wording, look, the cut-answer warning, the 30-minute marker) is marked **Proposal** in the caption under each screen, and every guess of mine is marked **Assumption** below.
+
+### What was added
+
+1. **Apple Reminders card and permission** (D18). A new item "Hiring check-in: design team" (`item=rem`) with two reminder cards: a ready one, and one that needs you. Title, due day and list are editable. The line under the form says Lintel adds a reminder only when you approve it. macOS asks for full access on the first click on Add to Reminders (drawn as an approximation, labelled as one); "Don't Allow" leaves the card with an "access is off" notice and Open System Settings; the done state has Undo for 6 seconds. Settings → Connected apps has a new "Reminders on this Mac" row (not asked / allowed / off).
+2. **Event with no length said** (spec row): the event card shows 30 minutes with a "Lintel's suggestion" chip, the sentence "Nobody said how long. Lintel suggests 30 minutes. Change it if you like.", and a length menu.
+3. **"Some tasks may be missing"** above the task list with **Search Again** and **Show Notes**: idle, searching, and searching did not help.
+4. **Settings → AI assistant** (new screen) with every route in one place: built-in model, Ollama, LM Studio, Claude through your own `claude` program, Claude with an API key, your own HTTPS server, and a "What leaves this Mac" panel that follows the choice. Ollama and LM Studio each have: running, not running, no model, checking. A narrow-window variant is included.
+5. **Claude API key sheet**: provider, key field, where the key is kept (keychain only), what is sent (and "Never audio or dictionary terms"), pay-per-use, Test Connection (sends the key only), and four errors: key not accepted, no access to the model, out of credit or too many requests, no internet.
+6. **Own HTTPS server sheet and consent**: the address, the key, the **host name in large type before anything is sent** ("Lintel will send to ai.brightline.example"), the consent list, and the errors: http refused, redirect refused, not reachable, key not accepted. A long host name is shown in full in the host box and cut in the middle on the button.
+
+Toolbar (not part of the design): "Jump to a state" list, captions on/off, and the per-screen switches. `chrome=0` hides the toolbar (the screenshots use it). Every state has a direct link through URL parameters.
+
+### Decisions applied (and where they come from)
+
+| Decision | Source | Where it shows |
+|---|---|---|
+| Apple Reminders is allowed; full access is asked on the first approve; Undo removes exactly that reminder; the title and due date are what is sent | spec `2026-12-09-post-meeting-actions` D18 (PR #496) | Reminders card, macOS question, Settings row |
+| Own AI server over https with a key: https only, redirects refused, the exact host named in the notice, key only in the Keychain, connection test only on click and carrying the key but no content, no silent fallback, choosing the recipient is the consent | D22 and the ADR 0011 amendment of 2026-12-18 | own-server sheet, key sheet, AI assistant footer |
+| Never sent to a remote recipient: audio and dictionary terms | D22 | both sheets ("Never audio or dictionary terms") |
+| "With a key you pay per use" and "the host may not be the last recipient" are named as weakenings | ADR 0011 | both sheets |
+| Event with no length said: 30 minutes, marked as Lintel's suggestion | spec row | event card |
+| Model's answer cut: warning line plus a re-search button; the look and EN text come from the mock-up | spec row | "Some tasks may be missing" |
+| Claude by two routes: the user's own `claude` program and an API key | owner answer | AI assistant pane |
+| Jira Cloud only; Zapier managed only | owner answer, Stage 1 | the Cloud/Data Center switch and the Zapier suggestions row are gone from Connected apps in this iteration |
+| Calendar consent: "Lintel adds an event to your calendar only when you approve it." / "Lintel dodaje wydarzenie do Twojego kalendarza dopiero wtedy, gdy je zatwierdzisz." | DECISIONS round 4 | the consent line of the event card |
+| Q2 = B1 route badges plus the new `coming` status | owner answer | **Not applied to app screens.** B1 and `coming` are the website catalog model, not an app-screen concept (see assumptions) |
+
+### Assumptions (marked "Assumption" so the owner can reject them)
+
+- A reminder is created **at once** with Undo for 6 seconds, like an event without guests. The spec does not say whether Reminders hold like mail.
+- "Needs you" for a reminder means an **unclear day** ("by next Friday" can be two Fridays): Lintel does not guess, leaves the day empty and blocks the button until you choose a day or "No day, add it anyway".
+- The macOS question is drawn from the purpose string; macOS has no write-only access for reminders (unlike calendar), so the system asks for full access. The real wording belongs to macOS.
+- The key sheet's closed error set is four codes (not accepted, no access, out of credit or too many requests, offline). A real server may say more.
+- Cards you edited or approved survive a re-search (the strip says so).
+- The AI assistant pane lives in Settings (the iteration-5 footnotes already say "Change it in AI assistant"); the placement is not decided.
+- Ollama (port 11434) and LM Studio (port 1234) behaviour and wording come from their documentation, not from a running app: Ollama loads a model on demand, so its real "empty" state is "no model downloaded" (the fix is `ollama pull <model>`); LM Studio lists only loaded models when just-in-time loading is off, which is what "no model loaded" means.
+- The B1/`coming` badges are not drawn on app screens (see above).
+
+### Proposals for the owner (wording and look that the spec leaves open)
+
+- The 30-minute marker: a "Lintel's suggestion" chip next to the time plus one explanatory sentence. The 30 minutes are decided; the mark and its wording are not.
+- The EN warning text "Some tasks may be missing" (alternative: "Lintel may have missed some tasks"). The PL text is the owner's.
+- What happens after a failed second search: the strip says searching again found nothing more and points to Notes. A third search is allowed.
+- Whether typing a different host later asks anything (ADR 0011, "Not decided here"). Until decided it asks nothing; the mock-up does the same.
+- A Reminders analogue of the calendar consent sentence: "Lintel adds a reminder to Reminders only when you approve it."
+- The inline "who writes the notes" choice in the Meetings pane (iteration 5) does not yet list the new routes; it should read from the AI assistant pane.
+
+### Keyboard and checks
+
+Tab reaches every new button in reading order; while a sheet or the macOS question is open, the window behind it is not reachable (`inert`) and Esc closes a sheet. Typing in the address or key field enables Test Connection, names the typed host and clears an old result. Checked in headless Chrome: all new flows (approve → macOS question → allow or deny → try again, the day choice, Search Again, Check Again, both sheets from Add Key / Set Up through test and save, Esc) pass, there are no console errors, and the only origin requested is the local server.
+
+### Evidence
+
+`screenshots-v6/` holds every state below in 4 variants (EN and PL, light and dark), named `<id>-<lang>-<theme>.png`; states marked **XL** also have `<id>-xl-<lang>-<theme>.png` at text size XL. `screenshots-v6/INDEX.md` says what each shows. The PNGs here are palette-compressed (256 colours) to keep the PR small; the full-colour originals are on the author's machine. The list of states is `v6-states.js` (it also feeds the "Jump to a state" list).
+
+| State (id) | Query |
+|---|---|
+| `reminders-ready` (XL) | `screen=note&tab=actions&item=rem&sel=r1` |
+| `reminders-needs-you` | `screen=note&tab=actions&item=rem&sel=r2` |
+| `reminders-access-request` (XL) | `screen=note&tab=actions&item=rem&sel=r1&dlg=1` |
+| `reminders-access-denied` (XL) | `screen=note&tab=actions&item=rem&sel=r1&rperm=denied` |
+| `reminders-done` | `screen=note&tab=actions&item=rem&sel=r2&state=done&rperm=allowed&rtoast=1` |
+| `settings-reminders-not-asked` | `screen=apps&rperm=before` |
+| `settings-reminders-allowed` | `screen=apps&rperm=allowed` |
+| `settings-reminders-denied` | `screen=apps&rperm=denied` |
+| `event-length-suggestion` (XL) | `screen=note&tab=actions&sel=a2&h30=on&tall=1` |
+| `actions-missing-idle` (XL) | `screen=note&tab=actions&sel=none&trunc=idle` |
+| `actions-missing-searching` | `screen=note&tab=actions&sel=none&trunc=searching` |
+| `actions-missing-no-help` | `screen=note&tab=actions&sel=none&trunc=failed` |
+| `ai-overview` (XL) | `screen=ai` |
+| `ai-ollama-not-running` (XL) | `screen=ai&ollama=down&chosen=ollama` |
+| `ai-ollama-no-model` | `screen=ai&ollama=nomodel&chosen=ollama` |
+| `ai-ollama-checking` | `screen=ai&ollama=checking&chosen=ollama` |
+| `ai-lmstudio-not-running` (XL) | `screen=ai&lms=down&chosen=lms` |
+| `ai-lmstudio-no-model` | `screen=ai&lms=nomodel&chosen=lms` |
+| `ai-narrow` | `screen=ai&ollama=down&chosen=ollama&narrow=1` |
+| `ai-claude-key-saved` | `screen=ai&key=saved&chosen=key` |
+| `claude-key-empty` (XL) | `screen=ai&sh=claudekey&sp=start` |
+| `claude-key-filled` | `screen=ai&sh=claudekey&sp=filled` |
+| `claude-key-testing` | `screen=ai&sh=claudekey&sp=testing` |
+| `claude-key-works` | `screen=ai&sh=claudekey&sp=ok` |
+| `claude-key-rejected` (XL) | `screen=ai&sh=claudekey&sp=invalid` |
+| `claude-key-no-access` | `screen=ai&sh=claudekey&sp=noaccess` |
+| `claude-key-no-credit` | `screen=ai&sh=claudekey&sp=limit` |
+| `claude-key-offline` | `screen=ai&sh=claudekey&sp=offline` |
+| `ai-own-server-saved` (XL) | `screen=ai&srv=saved&chosen=server` |
+| `server-sheet-empty` | `screen=ai&sh=server&sp=start` |
+| `server-sheet-host-named` (XL) | `screen=ai&sh=server&sp=filled` |
+| `server-sheet-testing` | `screen=ai&sh=server&sp=testing` |
+| `server-sheet-works` (XL) | `screen=ai&sh=server&sp=ok` |
+| `server-sheet-http-refused` | `screen=ai&sh=server&sp=http` |
+| `server-sheet-redirect-refused` | `screen=ai&sh=server&sp=redirect` |
+| `server-sheet-unreachable` | `screen=ai&sh=server&sp=unreachable` |
+| `server-sheet-key-rejected` | `screen=ai&sh=server&sp=badkey` |
+| `server-sheet-long-host` | `screen=ai&sh=server&sp=ok&long=1` |
+| `needs-reason-person` (XL) | `screen=note&tab=actions&item=ny&sel=n1&tall=1` |
+| `needs-reason-speaker` | `screen=note&tab=actions&item=ny&sel=n2&tall=1` |
+| `needs-reason-words` | `screen=note&tab=actions&item=ny&sel=n3&tall=1` |
+| `needs-confirmed` | `screen=note&tab=actions&item=ny&sel=n1&conf=n1&tall=1` |
+| `needs-list` | `screen=note&tab=actions&item=ny&sel=none` |
+| `needs-list-one-confirmed` | `screen=note&tab=actions&item=ny&sel=none&conf=n1` |
+| `file-promise-mail` (XL) | `screen=note&tab=actions&item=fp&sel=f1&tall=1` |
+| `file-promise-no-name` | `screen=note&tab=actions&item=fp&sel=f2&tall=1` |
+| `file-promise-text-says-attached` | `screen=note&tab=actions&item=fp&sel=f3&tall=1` |
+| `file-promise-slack` | `screen=note&tab=actions&item=fp&sel=f4&tall=1` |
+| `file-promise-list` | `screen=note&tab=actions&item=fp&sel=none` |
+
+
+New query parameters: `item=rem`, `rperm=before|allowed|denied`, `dlg=1` (the macOS question), `rtoast=1`, `h30=on|off`, `trunc=off|idle|searching|failed`, and for the AI assistant `screen=ai` with `chosen=mac|ollama|lms|cli|key|server`, `ollama=` and `lms=running|down|nomodel|checking`, `key=none|saved`, `srv=none|saved`, `sh=claudekey|server` with `sp=start|filled|testing|ok|invalid|noaccess|limit|offline` (key sheet) or `sp=start|filled|testing|ok|http|redirect|unreachable|badkey` (server sheet), `narrow=1`, `long=1`, `cap=0|1` (captions). The iteration-4 and iteration-5 parameters still work; iteration 6 sets `hooks=none` unless you pass `hooks=`, because it is not about webhooks.
+
+### "Needs you" with a reason and a confirmation (PROPOSAL, superseded by variant v2 below)
+
+A new item "Planning call: Fjord Logistics" (`item=ny`) with three cards that wait for you, one for each reason. Every card says **why** in plain words, shows **what Lintel used**, and has **"Everything is right"** next to the approve button, so you can confirm without editing. Everything marked "Proposal" is wording and look for the owner to accept or change; nothing here is a decision.
+
+| Reason (plain words) | Card | What the card says | What "Everything is right" does |
+|---|---|---|---|
+| A person Lintel is not sure about ("unread person") | Email to Sigrid | "Lintel isn't sure who Sigrid is. The invite has two guests called Sigrid. Lintel chose the one who spoke in this meeting." Lintel used: Sigrid Dahl · sigrid.dahl@fjord.example (from the invite) | Keeps that address. |
+| A speaker Lintel could not tell ("unsure speaker") | Jira ticket | "Lintel couldn't tell who said this. Two people shared one microphone… Lintel assumed you." Lintel used: Anna Nowak (you) as the assignee | Keeps you as the assignee. |
+| A detail nobody said ("sentence without words") | Reminder | "Nobody said when. The sentence has no day or time, so Lintel left the day empty." Lintel used: no due day | Adds the reminder without a due day. |
+
+States: each reason (`needs-reason-*`), after the confirmation (`needs-confirmed`: the card is Ready, a quiet line says "You confirmed what Lintel used. Nothing was changed.", no "Edited" mark), and the list of several cards (`needs-list`: every row says its reason under "Needs you"; `needs-list-one-confirmed`: one card is Ready, two still wait). Changing a field yourself also makes the card Ready and shows "Edited" (what the L0 note for #419 describes); that one is already in the prototype, not new.
+
+URL: `item=ny`, `sel=n1|n2|n3|none`, `conf=` a list of confirmed cards (for example `conf=n1,n3`). XL text is shown for `needs-reason-person`.
+
+**Open questions (shown under every state in the caption, and for the owner here):**
+
+1. **Is the confirmation saved?** If you read the card again later, does it stay Ready? (Known: a saved card stays "Needs you" when it is read; a change you make may make it Ready, for now with the gate closed.) The mock-up shows the confirmation as kept only because the URL remembers it.
+2. **What does "Edited" show after a confirmation with no edit?** The mock-up shows nothing.
+3. **May Approve stay on before you confirm?** The mock-up keeps it on (a person can approve right away); the other option is to turn it on only after "Everything is right".
+4. **Is my reading of the three reasons right?** I read "unread person" as a person Lintel could not match with certainty, "unsure speaker" as a speaker Lintel guessed, and "sentence without words" as a detail nobody said (here: the day). The spec says an unsure speaker gets the "Who will do it?" card; here Lintel assumes you and you confirm. Which one do we want?
+5. **Is a pre-picked person acceptable?** The spec takes an address only from a unique match with the invite; here the invite is ambiguous and Lintel picks one of two, which would need an owner decision.
+
+### "The promise needs a file, the text says nothing" (PROPOSAL, superseded by variant v2 below; from the attachment report lin52)
+
+Lintel adds no attachments, but a promise like "I'll email Sigrid the price list" needs a file, and the mail text may say nothing about one (17 of 35 mails in the holdouts, per the report). New item "Follow-up call: Fjord Logistics" (`item=fp`, fictional) with four cards. Everything marked "Proposal" is wording and look for the owner to accept or change.
+
+| State | What the card shows |
+|---|---|
+| `file-promise-mail` | The mail text says nothing about a file. Note: **"Add a file: new price list"** (the name comes from a field of the model's answer) and "Lintel doesn't add attachments. Open the draft and add the file yourself." **Open as Draft** is the main button instead of Send; the line under the form says "Opens as a draft in your mail app. Nothing is sent." |
+| `file-promise-no-name` | The model gave no name: the note says only **"Add a file"**. |
+| `file-promise-text-says-attached` | The second safeguard: the mail text itself says "attached" / "w załączniku". Note: "Lintel doesn't add attachments. This email says a file is attached. Open the draft and add the file yourself, or change the text." The note follows the text: after the sentence is changed, it becomes the file note above. A word like "dołączy cały zespół" does not trigger it. |
+| `file-promise-slack` | A message with no draft: the same note (the Slack version), and **Copy Text** instead of Send in Slack. |
+| `file-promise-list` | The four cards in the list; all are Ready. |
+
+Send is gone on these cards, and the keyboard shortcut for approve does nothing, so nothing is sent without a file being added by hand. The texts "Add a file: …" and "Lintel doesn't add attachments. Open the draft and add the file yourself." are the proposal from the report; the Slack and second-safeguard sentences are mine, in the same words.
+
+**Open questions (in the caption under every state):**
+
+1. After you add the file by hand, should Lintel know (for example an "I added it" button)? The mock-up shows nothing after the draft is opened, because nothing is known.
+2. Is the card **Ready** (as here, with the note) or **Needs you** while the file is missing? A Needs you card would also hold the "Everything is right" button of the other proposal.
+3. Where does the file name come from when the model gives none? Here: "Add a file". The model field (`"file": "new price list"`) is a prompt change in LIN-53, not a decision here.
+
+### Variant v2 of "Needs you" and the file promise: APPROVED by the owner on 2026-12-19 (`nv=2`, `v6-needs2.js`)
+
+The owner approved variant v2 with **two corrections**. It replaces the two proposals above (`needs-reason-*`, `file-promise-*`), which stay in the prototype as they were and are superseded; `nv=2` switches v2 on.
+
+- **(a) Two possible people:** nothing is chosen; two buttons with name and address; the choice closes the question. **Choosing is not an edit:** after a choice the card has **no "Edited" mark** (it shows only when you change something yourself). **(b) Send and Open as Draft** stay off until the reason has an answer (a person is chosen, the speaker is confirmed). **(c) "Everything is right"** only where there is something to confirm (the unsure speaker), and it is saved for good ("Confirmed and saved. Lintel keeps this answer.").
+- **A reminder with no day is Ready.** Apple Reminders without a due day is a normal card, not "Needs you". There is no question about a day and no "No day" button: a quiet line says "No due day. The reminder is added without one." and Add to Reminders is on. (The earlier v2 asked for a day with three buttons; those two states, `v2-needs-day` and `v2-needs-day-chosen`, are gone.)
+- **File promise:** in the list the card is **Needs you** with the reason **"Add a file"**; **Open as Draft is on** (the exception to (b): it settles the matter); there is **no "I added the file" button**, because Lintel cannot check it. Slack stays as in the pull request (Stage 2): no new Slack state, and its card still carries the Proposal mark.
+- States (`v2-*`, 8): `v2-needs-person` (XL), `v2-needs-person-chosen`, `v2-needs-speaker`, `v2-needs-speaker-confirmed`, `v2-reminder-no-day`, `v2-needs-list`, `v2-file-list`, `v2-file-mail` (XL). URL: `item=ny|fp`, `nv=2`, `sel=…`, `pick=1|2`, `conf=n2`. (`day=` no longer exists.)
+- **Still open:** does the list need a count of what is left? Taken over as it was, not decided by the owner: changing the assignee instead of confirming also counts as an answer (here: yes). The card marks "Edited" for a day typed into the form: that is an edit you made.
+- **Closed by the owner's answer:** the choice shows "Edited" (no, it does not); "No day" as a button (no, the card is Ready); whether Lintel should know the file was added (no); whether a card with a missing file is Ready or Needs you (Needs you).
+- **Checked (headless Chrome, own file server):** clicking through each path: choosing a person (no "Edited", Ready, both buttons on, the address lands in "To"), a real edit afterwards (the mark shows), "Everything is right" (Ready, no mark), the reminder with no day (Ready, no day question, button on), the file promise (Open as Draft on, no "I added" button, no Proposal mark on the three mail cards); EN and PL, 40 checks, 0 page errors, only requests to the own origin.
+
+### Mail texts promise no attachment (checked)
+
+Lintel adds no attachments, so no example mail may say a file is attached or will be attached. Searched `załącz`, `attach`, `enclos`, `dołączę go` in every script and README of the prototype, and in the visible text and mail fields of all 44 states in EN and PL:
+
+- **Fixed (iteration 6):** the "Sigrid" mail said "W załączeniu nowy cennik. Zastępuje ten z marca." / "Here is the new price list. It replaces the one from March." Both promised a file, and "replaces the one from March" is not in the transcript. Now: "zgodnie z ustaleniami wracam z nowym cennikiem." / "Following up on the new price list we discussed."
+- **Fixed in iteration 6 only:** the contract mail to Nordlys' lawyer (`a4`, from iteration 4/5) said "I'll attach it before sending." / "Dołączę go przed wysłaniem." That line would be sent to the recipient. Iteration 6 now says "I will send it as soon as it is ready." / "Prześlę go, gdy tylko będzie gotowy." Iterations 4 and 5 stay unchanged, as accepted by the owner (`actions.js`, `actions-v5.js` still contain the old line; no iteration 6 state shows it as typed text).
+- **Left as is:** README line "takes no recipients, links or attachments from someone else's words" (a rule, not an example) and `v5-apps.js` / `v6-models.js` "dołączone/dołączają" (about meetings and dictionary terms, not files).
+- **Result of the search over all 44 states × EN/PL (88 pages): 0 hits.** The states of the file-promise proposal below talk about attachments on purpose (the note says Lintel adds none; one example mail says "attached" to show the second safeguard).
+
+### Dates and numbers (checked, not assumed)
+
+- **Weekdays.** Every date with a weekday in the prototype was computed with `datetime`: Fri 27 Nov 2026, Fri 4 Dec 2026, Wed 2 Dec 2026, Mon 14 Dec 2026 and Fri 8 Jan 2027 are right; **12 January 2027 is a Tuesday** (1 January 2027 is a Friday), not the Monday that iterations 4 and 5 show. Iteration 6 shows "Tue 12 Jan 2027" / "wt. 12 sty 2027" on the kick-off card and in the CRM sheets, in every state; the iteration-4 and iteration-5 files still say Monday, because those iterations stay as they were. Years are 2026 for November and December and 2027 for January (the prototype's "today" is late November 2026).
+- **Counts.** Polish nouns follow the real rule: 1 = *akcja*, 2–4 = *akcje* (but 12–14 = *akcji*), everything else = *akcji* (0, 5–21, 25–31), and 22–24 are *akcje* again; guests: 1 *gość*, otherwise *gości*; people: 1 *osobę* / 2–4 *osoby* / 5+ *osób*. A status counter next to a verb is written as "label: number" so no verb has to agree with a number: **"Akcje: 5 · Czeka na Ciebie: 2"** (not "2 czeka na Ciebie"). English: "1 action", "1 needs you", "1 guest", "1 person". The check runs the prototype's own functions for 0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 21, 22, 23, 24 and 25 (`window.LA6NUM`, in `v6-copy.js`); the core strings of iteration 5 that were wrong ("1 actions", "2 akcji" in "Lintel prepared …", "Dodaj i zaproś 5 osoby") are overridden in iteration 6 only.
+
+### States not shown, and why
+
+- A **successful re-search** (new tasks appear): needs real model output; the mock-up stops at "did not help".
+- The **narrow window** is shown for the AI assistant pane only; the real minimum width of the main window is not known to the mock-up.
+- A separate **"adding…" state** of the Reminders card: the mock-up adds the reminder at once and shows the done state with Undo.
+- **Empty and long-content states** of every list are not repeated; the long host name is the one long-content case that is new.
+- The **real macOS question** and the real LM Studio and Ollama windows: drawn or described from documentation, not captured.
+
+### Evidence limits (iteration 6)
+
+Checked in headless Chrome in light and dark, EN and PL, and at text size XL for the states marked XL. Not checked: VoiceOver, Increase Contrast, Reduce Motion, text size L, real app behaviour, the exact macOS system wording, LM Studio's UI wording in the app (taken from its documentation). Inherited from iteration 5: the Settings search field placeholder is cut at text size XL.
