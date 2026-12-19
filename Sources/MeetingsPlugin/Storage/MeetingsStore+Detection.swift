@@ -125,14 +125,16 @@ extension MeetingsStore {
         }
     }
 
-    /// Where the detection of every meeting stands that has one.
+    /// Where the detection of every meeting stands that has one, counting only detected actions: a manual card
+    /// never counts (spec decision I5).
     func detectionSummaries() throws -> [(uuid: String, status: ActionsStatus, count: Int)] {
         try read { db in
             try Row.fetchAll(
                 db,
                 sql: """
                     SELECT m.id, m.uuid, m.actions_status,
-                        (SELECT count(*) FROM meeting_action a WHERE a.meeting_id = m.id) AS actions
+                        (SELECT count(*) FROM meeting_action a
+                            WHERE a.meeting_id = m.id AND a.origin = 'detected') AS actions
                     FROM meeting m WHERE m.actions_status <> 'none' AND m.deleted_at IS NULL
                     """
             ).compactMap { row in
