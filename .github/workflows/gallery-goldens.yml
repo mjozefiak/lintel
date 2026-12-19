@@ -66,10 +66,11 @@ jobs:
           path: .git/lfs/objects
           key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.key }}
 
+      # Pinned: the gallery goldens are recorded on this Xcode. To move: change it in ci.yml, gallery-goldens.yml and release.yml together and re-record the goldens (gallery-goldens.yml) in the same PR.
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         timeout-minutes: 5
         with:
-          xcode-version: latest-stable
+          xcode-version: '27.3.0'
 
       # The renderer fingerprint: macOS build (read by the app) and this line (the Xcode build; a new SDK can change
       # SwiftUI's layout through "linked on or after" behaviour). It goes into goldens.json.
