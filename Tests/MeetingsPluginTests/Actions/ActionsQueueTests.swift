@@ -127,6 +127,30 @@ import Testing
         #expect(rig.service.parkedMeetings.isEmpty)
     }
 
+    /// Off with the library still open (a recording is still processed) and a job that did not stop: a change of the
+    /// library fills no board, so after the late job's end and a start the board says what the database says.
+    @Test func aLibraryChangeWhileOffLeavesTheBoardAlone() async throws {
+        let (rig, detector, late, clock) = try await leftBehind()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        let stopping = Task { await rig.service.shutDown() }
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(5))
+        await stopping.value
+        let uuid = try rig.uuid(id)
+        rig.service.libraryChanged()
+        _ = await waitFor("the look to end") { !rig.service.isLookingAtTheLibrary }
+        #expect(rig.service.board.status(of: uuid) == .none)
+        late.set()
+        _ = await waitFor("the late job to end") { !rig.service.isRunningAnyJob }
+        await rig.service.start()
+        rig.service.libraryChanged()
+        _ = await waitFor("the look to end") { !rig.service.isLookingAtTheLibrary }
+        #expect(try rig.status(id) == ActionsStatus.none)
+        #expect(rig.service.board.status(of: uuid) == .none)
+    }
+
     /// A job that fails its claim for another reason than a late job is dropped: it waits for nothing.
     @Test func aJobThatFailsItsClaimWaitsForNothing() async throws {
         let rig = try ActionsRig()
@@ -199,6 +223,33 @@ import Testing
     @Test func newNotesStoredAfterTheRetryReadItAreLookedAt() async throws {
         let release = LintelTestSupport.Latch()
         let rig = try ActionsRig(.held(by: release))
+        await rig.service.start()
+        let id = try await rig.meeting()
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        #expect(await rig.service.retry(id))
+        await rig.detector.started.wait(atLeast: 1)
+        try rewriteNotes(rig, id: id)
+        rig.notesStored(id)
+        release.open()
+        await rig.settle()
+        #expect(rig.detector.started.count == 2)
+        #expect(try rig.status(id) == .ok)
+    }
+
+    /// The retry has read the meeting, its notes are stored again, then the detector fails: the new notes are owed a
+    /// look (the retry did not read them), so the meeting is looked at again and does not stay `failed`.
+    @Test func newNotesDuringARetryThatFailsAreLookedAt() async throws {
+        let release = LintelTestSupport.Latch()
+        let calls = CountLatch()
+        let rig = try ActionsRig(
+            FakeDetector { material, _ throws(ActionsDetectionFailure) in
+                if calls.increment() == 1 {
+                    _ = await release.wait()
+                    throw .writerFailed
+                }
+                return ActionsFixtureSet.detection(for: material)
+            })
         await rig.service.start()
         let id = try await rig.meeting()
         _ = try rig.store.beginDetection(id)

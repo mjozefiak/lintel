@@ -197,7 +197,9 @@ final class ActionsService {
     /// its entry leaves the board, so nothing says `ready` or `failed` for it any more. The look that began last
     /// replaces an earlier one, so it always sees the latest change; a job queued after it is checked when it starts.
     func libraryChanged() {
-        guard let store = deps.library.store else { return }
+        // Not while off: a late job's end is ignored then (`show`), so a board filled now would keep a `finding` that the
+        // database no longer says, and `start()` only adds the entries that are missing.
+        guard accepting, let store = deps.library.store else { return }
         let ids = Set(
             queue.map(\.meetingID) + [current?.meetingID, again?.meetingID].compactMap { $0 } + parkedMeetings)
         let shown = board.meetings
@@ -308,8 +310,10 @@ final class ActionsService {
         guard mayRun(job), deps.detector != nil, let store = deps.library.store else { return }
         let epoch = epoch
         let id = job.meetingID
-        // A job of this meeting that an earlier start left behind still holds its row: this one waits for its end
-        // (`requeueBehind`), before it asks the database, because the late job may end at any step of that.
+        // A job of this meeting that an earlier start left behind is still in `process` (`running` outlives a start):
+        // this one waits for its end (`requeueBehind`), before it asks the database, because the late job may end at any
+        // step of that. After the library was closed and opened again the late job holds no row in the new store, but the
+        // wait stays: the new job of this meeting starts when the late one ends (a delay, not a loss).
         guard running.insert(id).inserted else {
             behindLateJob[id] = job
             return
