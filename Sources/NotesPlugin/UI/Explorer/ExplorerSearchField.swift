@@ -37,13 +37,16 @@ struct ExplorerSearchField: View {
                 Text("Search notes", comment: "Accessibility label of the explorer's search field")
             }
             .textFieldStyle(.plain)
-            // The field's layout height is 15 × scale and the row is 18 × scale. Centred, its top sits at
-            // row top + 1.5 × scale: exactly a half point at Medium, and 0.05 pt from a rounding boundary at XL.
-            // Rounding to whole points can go either way, and on CI the placeholder was drawn a point higher
-            // than the golden (a hypothesis, not a reproduced cause). A frame half a point taller, bottom
-            // aligned, places the field 1.75 × scale below the row top: away from every boundary, with the
-            // drawn frame the goldens have at every text size.
-            .frame(height: 15.5 * textSize.scale, alignment: .bottom)
+            // The field's layout height is 15 × scale and the row is 18 × scale, so a centred field starts at
+            // row top + 1.5 × scale: at 1x, whole-point rounding puts Medium exactly on a half point and XL 0.05 pt
+            // from one, so a tiny layout shift can move the field by a point (on CI the placeholder was drawn a
+            // point higher than the golden: a hypothesis, not a reproduced cause).
+            // A 15.1 × scale frame, bottom aligned, draws the same field frame as the old centred field at 1x and
+            // on a 2x display (measured in NoteListView: 0 px difference at every text size), and keeps it still
+            // when the layout shifts by ±0.05 pt at both scales. The margin is small: at 1x Medium moves at a
+            // shift of -0.051 pt, at 2x Small at +0.055 pt. A 15.5 × scale frame was rejected: at 2x it moved the
+            // field a point down at every text size. The goldens stay unchanged.
+            .frame(height: 15.1 * textSize.scale, alignment: .bottom)
             .focused($focused)
             .foregroundStyle(LintelBrand.ink)
             .onExitCommand { Task { await model.clearSearch() } }
