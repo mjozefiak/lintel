@@ -44,6 +44,8 @@ import Testing
         case controls, blankSigns
         /// `ActionText.folding`: a letter with two canonical spellings, whole and with its accent apart.
         case letterInTwoSpellings, letterInTwoSpellingsApart
+        /// `ActionText.title`: a symbol that decomposes into a word is no word ("™" is "TM" only as `fold` reads it).
+        case symbolWithAWord
     }
 
     /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
@@ -110,6 +112,7 @@ import Testing
             Example(title: "Ǿkonomi", shown: "Ǿkonomi", back: "Ø\u{301}konomi", other: "Okonomi")
         case .letterInTwoSpellingsApart:
             Example(title: "Ø\u{301}konomi", shown: "Ø\u{301}konomi", back: "ǿkonomi", other: "Okonomi")
+        case .symbolWithAWord: Example(title: "Raport™", shown: "Raport™", back: "Raport", other: "Raport")
         case .joiners:
             Example(title: "Ra\u{200C}port", shown: "Ra\u{200C}port", back: "Raport", other: "Raport")
         }
@@ -166,6 +169,37 @@ import Testing
         #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
     }
 
+    /// A withdrawal that is only a symbol with a word in its decomposition has no word: every card of its kind asks,
+    /// also the one that is titled "TM", and the one that is not.
+    @Test(arguments: ["™", "℃", "№", "㈱"]) func aWithdrawalOfOnlyASymbolHasNoWord(_ sign: String) throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę raport Tomkowi", "Raport", ["Tomek"]),
+            Self.mail("Wyślę ofertę Oli", ActionText.fold(sign), ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", sign, Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// A withdrawal titled "Raport 1.5" or "Raport 10:30" asks about the card of that title and about no other:
+    /// `ActionMerger` reads the titles of the cards the way the withdrawal's is read.
+    @Test(arguments: ["Raport 1.5", "Raport 10:30", "Raport 1.5 / 10:30"]) func aTitleWithANumberAsksOnlyItsOwnCard(
+        _ title: String
+    ) throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę \(title) Tomkowi.", "Wyślę ofertę Oli.", "Wyślę plan Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę \(title) Tomkowi", title, ["Tomek"]), Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"]),
+            Self.mail("Wyślę plan Oli", "Plan", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", title, Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == [title, "Oferta", "Plan"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .ready, .ready], "\(left.map(\.content.readiness))")
+    }
+
     /// `ActionText.folding`: every letter folds the same whole and decomposed, and "Ǿ" is "o" like "Ø".
     @Test func aLetterFoldsTheSameInEveryCanonicalSpelling() {
         var different: [String] = []
@@ -185,7 +219,8 @@ import Testing
     /// Only letters and digits make a word of a title. Every other sign of Unicode parts two words, and one that draws
     /// nothing parts none: in the middle of a word, at either edge, beside the four signs `fold` keeps, and in every
     /// width of them. All of punctuation (P), symbols (S), format (Cf), marks (M), separators (Z) and controls (Cc),
-    /// not a list of signs; a sign that is a letter, a digit or a number of any script is a word and is left out.
+    /// not a list of signs, and the sign as it is written, not as it decomposes; a letter, a digit or a number of any
+    /// script is a word and is left out.
     @Test func noSignIsAWordOfATitle() {
         let classes: Set<Unicode.GeneralCategory> = [
             .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation,
@@ -209,8 +244,9 @@ import Testing
             let properties = sign.properties
             let category = properties.generalCategory
             if [.unassigned, .privateUse, .modifierLetter].contains(category) { continue }
-            let parts = String(sign).decomposedStringWithCompatibilityMapping.unicodeScalars
-            if parts.contains(where: { $0.properties.isAlphabetic || $0.properties.numericType != nil }) { continue }
+            // As it is written: a symbol whose compatibility decomposition is a word ("™", "℃", "№", "㈱") is no word.
+            let isNumber = [.decimalNumber, .letterNumber, .otherNumber].contains(category)
+            if isNumber || (ActionText.isWord(sign) && category != .connectorPunctuation) { continue }
             covered.insert(category)
             let isHidden = properties.isDefaultIgnorableCodePoint || category == .format
             let isMark = [.nonspacingMark, .spacingMark, .enclosingMark].contains(category)

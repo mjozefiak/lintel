@@ -34,12 +34,16 @@ enum ActionText {
 
     /// A title as titles are compared: its letters and digits, folded. Every other sign parts two words, also the four
     /// that `fold` keeps ("_Oferta_" and "Oferta @" are "Oferta", in every width, and "1.5" is "1,5"), and a character
-    /// that draws nothing parts none. Empty when it has no word.
+    /// that draws nothing parts none. A sign is judged as it is written: "™" is a symbol, and no word although its
+    /// compatibility decomposition is "TM" ("Raport™" is "Raport", and "™" alone has no word). Empty when it has no word.
     static func title(_ text: String?) -> String {
-        let shown = (text ?? "").unicodeScalars.filter {
-            !$0.properties.isDefaultIgnorableCodePoint && $0.properties.generalCategory != .format
+        var shown = String.UnicodeScalarView()
+        for scalar in (text ?? "").unicodeScalars
+        where !scalar.properties.isDefaultIgnorableCodePoint && scalar.properties.generalCategory != .format {
+            // `fold` keeps the four signs "_@.:" and a mark stays with its letter; any other sign is not a word.
+            shown.append(scalar.isASCII || isWord(scalar) || isMark(scalar) ? scalar : " ")
         }
-        return fold(String(String.UnicodeScalarView(shown))).split { " _@.:".contains($0) }.joined(separator: " ")
+        return fold(String(shown)).split { " _@.:".contains($0) }.joined(separator: " ")
     }
 
     static func tokens(_ text: String?) -> [String] {
