@@ -141,8 +141,11 @@ struct ActionsPipeline: Sendable {
         Self.markUnreadablePeople(in: &checked.kept, from: proposed, findings: checked.findings)
         let trackers = Set(ActionsPrompt.trackers(material.targets))
         let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
-        let merged = ActionMerger.outcome(
-            of: kept, withdrawing: withdrawals, reported: reported.map { ActionMerger.Reported($0.kind, $0.title) })
+        // Both titles: the guard goes by the cut one, and that can be the whole title of another card.
+        let titles = reported.flatMap {
+            [ActionMerger.Reported($0.kind, $0.title), ActionMerger.Reported($0.kind, given: $0.givenTitle)]
+        }
+        let merged = ActionMerger.outcome(of: kept, withdrawing: withdrawals, reported: titles)
 
         for action in merged.actions {
             guard let record = record(action) else { continue }

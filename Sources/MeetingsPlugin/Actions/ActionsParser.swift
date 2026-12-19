@@ -15,8 +15,9 @@ import LintelKit
 ///   speaker (a detected card always has both, `ActionItem`);
 /// - every string is one line, except `text`, which keeps its line breaks with at most one empty line in a row;
 /// - every string is cut to its field's cap, every list and the actions themselves to their count, so a model answer
-///   can never grow a card without bound; unknown keys are ignored and a wrong-typed value leaves its field empty (of
-///   a day or a time the proposal says that something was given, `unreadable`);
+///   can never grow a card without bound (`givenTitle` is whole, and on no card); unknown keys are ignored and a
+///   wrong-typed value leaves its field empty (of a day or a time the proposal says that something was given,
+///   `unreadable`);
 /// - a day written with its weekday ("2026-11-27 Friday") is read as the day;
 /// - an arbitrarily large or deeply nested answer is refused before it is parsed, so it cannot spend memory or
 ///   overflow the stack.
@@ -55,6 +56,8 @@ enum ActionsParser {
         /// Who committed to it, when the model said so. A claim like `speaker`; the guard holds it against the line.
         var promisedBy: String?
         var title: String
+        /// The title before any cut or cleaning, folded: what a withdrawal is compared with.
+        var givenTitle = ""
         /// The body of a mail, the description of an event or task, or the text of a message.
         var text: String?
         /// Mail recipients, or the channel or person of a message.
@@ -80,6 +83,8 @@ enum ActionsParser {
     struct Withdrawal: Equatable, Sendable {
         var kind: ActionKind
         var title: String
+        /// As in `Proposal`.
+        var givenTitle = ""
         var quote: String
         /// Whose promise it was, when the words name somebody: the recipients, the guests or the person of a task.
         var to: [String] = []
@@ -157,7 +162,8 @@ enum ActionsParser {
         let people = people(object["to"], known: known, limits: limits)
         // It is for somebody and nobody can read for whom, so it must not take back what another person gets.
         guard !people.isUnreadable else { return nil }
-        return Withdrawal(kind: kind, title: title, quote: quote, to: people.names)
+        return Withdrawal(
+            kind: kind, title: title, givenTitle: givenTitle(object["title"]), quote: quote, to: people.names)
     }
 
     // MARK: One action
@@ -184,6 +190,7 @@ enum ActionsParser {
             kind: kind, target: target, quote: quote, speaker: speaker,
             promisedBy: nonEmpty(object["promised_by"], limit: limits.maxNameLength),
             title: nonEmpty(object["title"], limit: limits.maxTitleLength) ?? "",
+            givenTitle: givenTitle(object["title"]),
             text: body(object["text"], limit: limits.maxTextLength), to: [], participants: [],
             assignee: nil, date: nil, due: nil, time: nil, durationMinutes: nil, datePhrase: nil,
             timePhrase: nil, peoplePhrase: nil, condition: nil, task: nil)
@@ -254,6 +261,12 @@ enum ActionsParser {
         let folded = MarkdownText.strippingBidiAndControls(text).split(whereSeparator: \.isWhitespace)
         let cleaned = NotesText.truncated(folded.joined(separator: " "), limit: limit)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// The words of a title before it is cut: of two equal titles the cut can shorten one. An answer has a limit of its
+    /// own, `maxAnswerLength`.
+    private static func givenTitle(_ value: ActionsValue?) -> String {
+        ActionText.title(string(value).map(MarkdownText.strippingBidiAndControls))
     }
 
     /// The body of a mail, event, task or message: each line as `nonEmpty` folds a value, the lines kept, and at

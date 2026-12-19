@@ -55,8 +55,7 @@ enum ActionCardContent {
         return NewActionContent(
             kind: proposal.kind, connector: target,
             // A row of the list needs words; the field keeps what was found.
-            title: proposal.title.isEmpty
-                ? ActionGuard.capped(proposal.quote, ActionGuard.Caps.title) : proposal.title,
+            title: action.shownTitle,
             fields: fields, flags: flags(of: action),
             readiness: isComplete && proposal.unreadable.isEmpty && action.speaker.role != .unsure
                 ? .ready : .needsYou)

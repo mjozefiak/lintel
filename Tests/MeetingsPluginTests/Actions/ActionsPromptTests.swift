@@ -28,7 +28,9 @@ import Testing
             #expect(parsed.proposals.map(\.promisedBy) == ["Lea", "Lea", "Lea"])
             #expect(parsed.rejected == 0)
             #expect(
-                parsed.withdrawals == [.init(kind: .mail, title: "Survey", quote: "Then forget the survey")])
+                parsed.withdrawals == [
+                    .init(kind: .mail, title: "Survey", givenTitle: "survey", quote: "Then forget the survey")
+                ])
         }
     }
 

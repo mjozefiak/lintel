@@ -908,8 +908,10 @@ import Testing
         let parsed = try parse(ActionsFixtures.validAnswer)
         #expect(
             parsed.withdrawals == [
-                .init(kind: .mail, title: "Ankieta", quote: "A jednak nie wyślę ankiety", to: ["Ola"]),
-                .init(kind: .task, title: "Logo", quote: "Skreślam ten ticket"),
+                .init(
+                    kind: .mail, title: "Ankieta", givenTitle: "ankieta", quote: "A jednak nie wyślę ankiety",
+                    to: ["Ola"]),
+                .init(kind: .task, title: "Logo", givenTitle: "logo", quote: "Skreślam ten ticket"),
             ])
         #expect(parsed.rejectedWithdrawals == 0)
         #expect(parsed.proposals.map(\.promisedBy) == ["Ja", "Ja", "Ewa", "Ja"])

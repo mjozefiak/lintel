@@ -32,6 +32,9 @@ enum ActionText {
         tokens(text).joined(separator: " ")
     }
 
+    /// A title as titles are compared: folded, and "_Oferta_" is "Oferta". Empty when it has no word.
+    static func title(_ text: String?) -> String { fold(text?.replacing("_", with: " ")) }
+
     static func tokens(_ text: String?) -> [String] {
         folded(text ?? "").tokens
     }

@@ -29,6 +29,7 @@ struct ActionsAdapter: Sendable {
             description: parsed.text ?? "", condition: parsed.condition,
             task: parsed.task.flatMap { sentTasks.contains($0) ? $0 : nil }, target: parsed.target,
             promisedBy: parsed.promisedBy)
+        proposal.givenTitle = parsed.givenTitle
 
         // A message has neither a day nor an hour, and only an event has an hour.
         if parsed.kind != .message {

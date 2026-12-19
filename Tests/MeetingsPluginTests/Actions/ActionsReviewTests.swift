@@ -2400,6 +2400,58 @@ extension ActionsReviewTests {
             try left(["Umowa", "Umowa Firma.pl", "Umowa firma.pl"], "Umowa Firma.pl") == ["Tomek asks", "Ola asks"])
     }
 
+    /// A long title is cut for the card, and quotation marks move the cut to the word before. That word less may be the
+    /// title of another card, so the titles are compared as they were before it.
+    @Test(arguments: [("raport", " dom"), ("report", " new")])
+    func aTitleIsComparedBeforeItIsCut(_ word: String, _ last: String) throws {
+        let long = Array(repeating: word, count: 28).joined(separator: " ")
+        let actions = [
+            mail("Wyślę raport Tomkowi", long + last, ["to": ["Tomek"]]),
+            mail("Wyślę raport Oli", long, ["to": ["Ola"]]),
+        ]
+        for back in ["„\(long + last)”", "- " + long + last, long + last] {
+            let left = try cards(
+                ["Wyślę raport Tomkowi.", "Wyślę raport Oli."], actions,
+                [withdrawal("mail", back, "tego nikt nie powiedział")], "to")
+            #expect(left.first == "Tomek asks", "\(back.count)")
+        }
+    }
+
+    /// The guard goes by the title after the cut, which is the title of Tomek's card here, and takes Ola off that one.
+    /// It asks too, as the card does whose title was meant.
+    @Test(arguments: [" ", "_"]) func aCardThatACutTitleTookSomebodyOffAsks(_ space: String) throws {
+        let long = Array(repeating: "raport", count: 28).joined(separator: space)
+        let left = try cards(
+            ["Wyślę raport Oli.", "Wyślę też raport Tomkowi i Oli.", "Nie wyślę raportu Oli."],
+            [
+                mail("Wyślę raport Oli", long.replacing("_", with: " ") + " dom", ["to": ["Ola"]]),
+                mail("Wyślę też raport Tomkowi i Oli", long, ["to": ["Tomek", "Ola"]]),
+            ], [withdrawal("mail", "„\(long) dom”", "Nie wyślę raportu Oli")], "to")
+        #expect(left == ["Ola asks", "Tomek asks"])
+    }
+
+    /// A card without a title shows its quote, and "_Raport_" is "Raport" in Markdown: both are the title of the withdrawal.
+    @Test(arguments: [("", "Wyślę raport Oli"), ("Raport", "_Raport_"), ("_Raport_", "Raport")])
+    func theTitleTheCardShowsIsItsTitle(_ first: String, _ back: String) throws {
+        let left = try cards(
+            ["Wyślę raport Oli.", "Wyślę raport Tomkowi."],
+            [
+                mail("Wyślę raport Oli", first, ["to": ["Ola"]]), mail("Wyślę raport Tomkowi", back, ["to": ["Tomek"]]),
+            ], [withdrawal("mail", back, "tego nikt nie powiedział")], "to")
+        #expect(left == ["Ola asks", "Tomek asks"])
+    }
+
+    /// "___" has no word, so it is the title of no card and every card asks, the one with the same line too.
+    @Test func aTitleOfUnderscoresIsNoTitle() throws {
+        let left = try cards(
+            ["Wyślę umowę Tomkowi.", "Wyślę ofertę Oli."],
+            [
+                mail("Wyślę umowę Tomkowi", "___", ["to": ["Tomek"]]),
+                mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]]),
+            ], [withdrawal("mail", "___", "tego nikt nie powiedział")], "to")
+        #expect(left == ["Tomek asks", "Ola asks"])
+    }
+
     /// One answer per window of a long meeting: the withdrawals of every one count, not only those of the last.
     @Test func theWithdrawalsOfEveryAnswerCount() throws {
         let pipeline = Fixture.pipeline([(marta, "Wyślę ofertę Oli."), (marta, "Wyślę raport Tomkowi.")])
