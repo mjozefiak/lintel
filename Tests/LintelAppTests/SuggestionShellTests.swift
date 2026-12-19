@@ -268,8 +268,6 @@ actor NumberedUsage: UsageRecorder {
         advancer.cancel()
         await advancer.value
         #expect(!empty.sections.contains { $0.kind == .suggested })
-        // The deadline is the budget, on the injected clock: one kept on real time wakes nobody here.
-        #expect(clock.wokenDeadlines.first?.offset == .milliseconds(50))
         // The source that overran was told to stop (the guard of the wait records an Issue if it never was).
         await probe.cancelled.wait("the stuck source to be told to stop")
         // A typed query has no suggestions. The gate is opened first: a regression that asked the stuck source again
@@ -279,6 +277,30 @@ actor NumberedUsage: UsageRecorder {
         let typed = try #require(await coordinator.search("res"))
         #expect(typed.sections.map(\.id) == ["plain:plain.instant"])
         #expect(probe.asked.count == 1)
+        await host.stop()
+    }
+
+    /// One source only: with a second one, its deadline could move the clock before this one is asked for.
+    @Test func aStuckSourceIsGivenUpAtItsBudgetOnTheInjectedClock() async throws {
+        let test = try TestEnvironment()
+        defer { test.tearDown() }
+        let clock = TestClock()
+        let host = test.makeHost([BrokenSuggestionsPlugin.self], budget: .milliseconds(50), clock: clock)
+        await host.start()
+        let stuckGate = test.environment.services.value(
+            StuckGateKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
+        defer { stuckGate.open() }
+        let stuck = host.activeSuggestionSources.filter { $0.source.id == "stuck.suggestions" }
+        try #require(stuck.count == 1)
+        let query = Task { await host.querySuggestions(stuck, limit: 5) }
+        if await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) {
+            clock.advance(by: .milliseconds(50))
+        } else {
+            // No deadline keeps the budget (an Issue is recorded): let the source answer, so the query ends.
+            stuckGate.open()
+        }
+        _ = await query.value
+        #expect(clock.wokenDeadlines.map(\.offset) == [.milliseconds(50)])
         await host.stop()
     }
 

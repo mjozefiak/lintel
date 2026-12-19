@@ -256,8 +256,10 @@ struct NotesSpeakerSuggestionTests {
         document.answer(suggestion, confirm: true)
         document.answer(suggestion, confirm: false)
         // The answer was sent (bounded), and only then: the gate holds it. Without the second wait the release could
-        // come before the hold and be lost.
+        // come before the hold and be lost. Only a confirmation reaches the gate: a rejection must fail here, because
+        // the wait for the hold has no limit.
         try #require(await rig.answers.wait(atLeast: 1))
+        try #require(rig.confirmCalls.count == 1)
         await rig.answerGate.held.wait(atLeast: 1)
         rig.answerGate.release()
         let finished = await waitForObserved("the answer to finish") {
