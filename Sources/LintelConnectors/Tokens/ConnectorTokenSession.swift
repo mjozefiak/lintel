@@ -189,8 +189,10 @@ public actor ConnectorTokenSession {
             return
         } catch {
             // Not the item this refresh started from, or the user refused, or the Keychain failed: what is held is no
-            // longer ours to use.
-            giveUp(error, stored: baseline, newest: cached)
+            // longer ours to use. But while a refresh runs on a refresh token the server kept so far, its answer may spend
+            // that token: the refresh writes what waits here itself, and gives up itself when it cannot.
+            if running != nil, error.isRefusal, cached.refresh == baseline.refresh { return }
+            giveUp(error, atRead: error.isRefusalAtRead, stored: baseline, newest: cached)
             drop()
         }
     }
@@ -199,9 +201,13 @@ public actor ConnectorTokenSession {
     /// server may take its second use for theft and revoke everything: it is never sent again. The connection needs a
     /// new sign-in; the spent item is deleted if the Keychain lets us, tried once.
     /// Nothing is spent when the server kept the refresh token: the item stays, and the next call starts from it.
-    private func giveUp(_ error: ConnectorTokenStoreError, stored baseline: StoredTokens, newest: StoredTokens) {
-        guard error == .denied || error == .failed, newest.refresh != baseline.refresh else { return }
+    /// After a refused read the Keychain is not asked again (no second prompt, no delete): the mark stays in memory.
+    private func giveUp(
+        _ error: ConnectorTokenStoreError, atRead: Bool, stored baseline: StoredTokens, newest: StoredTokens
+    ) {
+        guard error.isRefusal, newest.refresh != baseline.refresh else { return }
         signInRequired = .notConnected
+        guard !atRead else { return }
         do {
             try store.verify(id, is: baseline)
             try store.delete(id)
@@ -273,7 +279,7 @@ public actor ConnectorTokenSession {
             return try current()
         } catch {
             // An earlier rotation still waits in memory: the one in the Keychain is spent.
-            if let unsaved { giveUp(error, stored: unsaved, newest: held) }
+            if let unsaved { giveUp(error, atRead: true, stored: unsaved, newest: held) }
             drop()
             throw .notConnected
         }
@@ -303,7 +309,7 @@ public actor ConnectorTokenSession {
             return try current()
         } catch {
             // The item is gone, the user refused, or the Keychain failed: nothing held belongs to a connection now.
-            giveUp(error, stored: baseline, newest: merged)
+            giveUp(error, atRead: error.isRefusalAtRead, stored: baseline, newest: merged)
             drop()
             throw error.connectorError
         }

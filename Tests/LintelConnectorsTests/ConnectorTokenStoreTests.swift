@@ -162,6 +162,25 @@ final class FakeKeychain: KeychainClient {
         #expect(!keychain.calls.contains("delete"))
     }
 
+    /// `replace` says whether a refusal came with its read or its write: the session asks the Keychain no second time
+    /// after a refused read.
+    @Test func replaceKeepsARefusedReadApartFromARefusedWrite() throws {
+        for (failure, atRead, atWrite) in [
+            (KeychainError.accessDenied, ConnectorTokenStoreError.deniedAtRead, ConnectorTokenStoreError.denied),
+            (.unexpected(status: -1), .failedAtRead, .failed),
+        ] {
+            let (keychain, store) = fixture()
+            try store.save(Self.tokens, for: Self.id)
+            keychain.state.withLock { $0.readFailure = failure }
+            #expect(throws: atRead) { try store.replace(Self.id, expecting: Self.tokens, with: Self.tokens) }
+            keychain.state.withLock {
+                $0.readFailure = nil
+                $0.writeFailure = failure
+            }
+            #expect(throws: atWrite) { try store.replace(Self.id, expecting: Self.tokens, with: Self.tokens) }
+        }
+    }
+
     @Test func aMissingItemIsNotFoundNotUnavailable() {
         let (_, store) = fixture()
         #expect(throws: ConnectorTokenStoreError.notFound) { try store.load(Self.id) }
@@ -171,7 +190,8 @@ final class FakeKeychain: KeychainClient {
         #expect(ConnectorTokenStoreError.notFound.connectorError == .notConnected)
         // A locked or denied Keychain is `notConnected` too, as the spec's table of cases says.
         for error in [
-            ConnectorTokenStoreError.unavailable, .denied, .failed, .unsupportedVersion, .unreadable, .changed,
+            ConnectorTokenStoreError.unavailable, .denied, .failed, .deniedAtRead, .failedAtRead, .unsupportedVersion,
+            .unreadable, .changed,
         ] {
             #expect(error.connectorError == .notConnected)
         }

@@ -50,6 +50,11 @@ public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     case denied
     /// Any other Keychain status. Nothing was changed.
     case failed
+    /// `replace` only: the read that checks the item first was refused (`denied`). Kept apart from a refused write so
+    /// the session asks the Keychain no second time after a refusal.
+    case deniedAtRead
+    /// `replace` only: the read that checks the item first failed with another status (`failed`).
+    case failedAtRead
     /// The item is JSON of a version this build does not know (a newer Lintel wrote it). Kept as it is.
     case unsupportedVersion
     /// The item is no JSON this build can read. Kept as it is.
@@ -62,13 +67,19 @@ public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     /// the table of Keychain cases) and nothing is deleted; connecting again replaces the item. What the session does
     /// with the tokens it holds depends on the reason (`unavailable` keeps them, the others drop them).
     public var connectorError: ConnectorError { .notConnected }
+
+    /// The user refused, or the Keychain failed with a status that is not a lock, on a read or a write.
+    var isRefusal: Bool { self == .denied || self == .failed || isRefusalAtRead }
+
+    /// The refusal came with the read of `replace`.
+    var isRefusalAtRead: Bool { self == .deniedAtRead || self == .failedAtRead }
 }
 
 /// Keychain generic passwords through the `KeychainClient` port: service `com.lintelapp.connectors`, one account per
 /// connector. The value is a versioned JSON.
 ///
 /// The one rule of this type: **nothing is deleted except by `delete`**, which Disconnect calls, and which the session
-/// calls once for a refresh token the server spent when the new one could not be written (owner decision, L0
+/// calls once for a refresh token the server spent when the new one could not be written (technical, L0
 /// 2026-12-19). A locked Keychain, a denied prompt, a newer version and a damaged value all leave the item as it is.
 public struct ConnectorTokenStore: Sendable {
     public static let service = "com.lintelapp.connectors"
@@ -126,7 +137,13 @@ public struct ConnectorTokenStore: Sendable {
         _ id: ConnectorID, expecting old: StoredTokens, with tokens: StoredTokens
     ) throws(ConnectorTokenStoreError) {
         // The whole state, not the account: signing in again as the same account is a newer connection too.
-        try verify(id, is: old)
+        do {
+            try verify(id, is: old)
+        } catch .denied {
+            throw .deniedAtRead
+        } catch .failed {
+            throw .failedAtRead
+        }
         let data = try Self.encode(tokens)
         do {
             try keychain.updateGenericPassword(data, service: Self.service, account: id.rawValue)
