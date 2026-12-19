@@ -326,8 +326,8 @@ extension MeetingsStore {
     }
 
     /// The user looked at a card with a reported withdrawal and confirmed or changed it, so it no longer asks about it.
-    /// The only place that clears `flags.withdrawalReported`; the state stays until `setActionReadiness`. Nothing calls
-    /// it yet.
+    /// The only place that clears `flags.withdrawalReported`; the state stays until `setActionReadiness`. Its caller is
+    /// `MeetingActionSource.change` (an edit or an owner answer of the user) and `confirmReportedWithdrawal`.
     @discardableResult
     func answerReportedWithdrawal(_ uuid: String) throws -> Bool {
         try writeActions { try Self.answerReportedWithdrawal(uuid, in: $0) }
@@ -785,6 +785,12 @@ struct ActionCardChange {
 
     func setReadiness(_ readiness: ActionReadiness) throws -> Bool {
         try MeetingsStore.setActionReadiness(uuid, readiness, in: db)
+    }
+
+    /// The user answered the question of a reported withdrawal on purpose: the flag goes, the state stays until
+    /// `setReadiness`. False when the card has no flag, or is no longer in a state the user can change it in.
+    func answerReportedWithdrawal() throws -> Bool {
+        try MeetingsStore.answerReportedWithdrawal(uuid, in: db)
     }
 }
 

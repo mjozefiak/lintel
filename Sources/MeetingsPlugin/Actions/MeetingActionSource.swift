@@ -84,6 +84,24 @@ final class MeetingActionSource: ActionSource {
 
     func changes() -> AsyncStream<Void> { hub.makeStream() }
 
+    /// Why the card asks, where its fields do not say (`ActionAskReason`): from the stored flag, so it is the same after
+    /// every read, until the user answers. `nil` for a card with nothing to say, and for one that is past asking. Not
+    /// part of `ActionSource`, and the Notes section sees a plugin only through that protocol (`PluginContext.actionSources`):
+    /// no screen can ask for the reason before `LintelKit` gets an additive field for it (a follow-up, not this PR).
+    func askReason(of key: ActionKey) async throws -> ActionAskReason? { try await card(key).askReason }
+
+    /// The user confirms the promise a reported withdrawal took back, as the card shows it. It asks no more about that;
+    /// the card is `ready` when nothing else is missing, and stays `needsYou` when something is. `unavailable` for a
+    /// card that has no such question. Nothing calls it before the screen that offers it is built (LIN-58).
+    @discardableResult
+    func confirmReportedWithdrawal(_ key: ActionKey) async throws -> ActionItem {
+        try await change(key, answersReportedWithdrawal: true) { _, reason in
+            guard reason == .withdrawalReported else { throw MeetingActionSourceError.unavailable }
+        } write: { _ in
+            true
+        }
+    }
+
     func detectionStatus(for note: NoteKey) -> ActionDetectionStatus {
         guard let uuid = try? uuid(of: note) else { return .none }
         return board.status(of: uuid)
@@ -93,7 +111,7 @@ final class MeetingActionSource: ActionSource {
 
     @discardableResult
     func edit(_ key: ActionKey, field: ActionFieldID, value: ActionValue) async throws -> ActionItem {
-        try await change(key) { item in
+        try await change(key, answersReportedWithdrawal: true) { item, _ in
             guard let target = item.fields.first(where: { $0.id == field }), target.isEditable, target.accepts(value)
             else { throw MeetingActionSourceError.invalidArgument }
         } write: { card in
@@ -103,7 +121,7 @@ final class MeetingActionSource: ActionSource {
 
     @discardableResult
     func chooseOwner(_ key: ActionKey, _ candidateID: String) async throws -> ActionItem {
-        try await change(key) { item in
+        try await change(key, answersReportedWithdrawal: true) { item, _ in
             // Only a speaker who is not certain has candidates.
             guard item.speaker?.candidates.contains(where: { $0.id == candidateID }) == true else {
                 throw MeetingActionSourceError.invalidArgument
@@ -115,7 +133,8 @@ final class MeetingActionSource: ActionSource {
 
     @discardableResult
     func chooseAccount(_ key: ActionKey, _ accountID: String) async throws -> ActionItem {
-        try await change(key) { item in
+        // The account says nothing of the promise: picking it does not answer the question of a reported withdrawal.
+        try await change(key, answersReportedWithdrawal: false) { item, _ in
             guard item.accountChoices.contains(where: { $0.id == accountID }) else {
                 throw MeetingActionSourceError.invalidArgument
             }
@@ -194,6 +213,7 @@ final class MeetingActionSource: ActionSource {
     private struct Card: Sendable {
         var item: ActionItem
         var specs: [ActionFieldSpec]
+        var askReason: ActionAskReason?
     }
 
     private var openStore: MeetingsStore {
@@ -266,7 +286,8 @@ final class MeetingActionSource: ActionSource {
             let context = forms[form] ?? ActionCardContext()
             let item = MeetingActionMapping.item(
                 action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID)
-            result.append(Card(item: item, specs: context.specs))
+            result.append(
+                Card(item: item, specs: context.specs, askReason: MeetingActionMapping.askReason(of: action)))
         }
         return result
     }
@@ -291,9 +312,12 @@ final class MeetingActionSource: ActionSource {
     /// `check` sees the card as it is then, `write` is guarded again by the store, and the answer is the card afterwards.
     /// A card that now has everything it needs becomes `ready` in the database too, and one that lost something
     /// `needsYou`. So whatever throws here has changed nothing, and two changes never store a state made from each
-    /// other's past.
+    /// other's past. A card that asks about a reported withdrawal keeps the question through everything except a change
+    /// that `answersReportedWithdrawal` (an edit of a field, the owner answer, the confirmation): that one clears it in
+    /// the same transaction, before the readiness is worked out again, so the card may become `ready` and never earlier.
     private func change(
-        _ key: ActionKey, check: @escaping @Sendable (ActionItem) throws -> Void,
+        _ key: ActionKey, answersReportedWithdrawal: Bool,
+        check: @escaping @Sendable (ActionItem, ActionAskReason?) throws -> Void,
         write: @escaping @Sendable (ActionCardChange) throws -> Bool
     ) async throws -> ActionItem {
         let store = try openStore
@@ -317,8 +341,11 @@ final class MeetingActionSource: ActionSource {
                 }
                 let before = try read(changedByUser: false)
                 guard before.action.isEditable else { throw MeetingActionSourceError.notEditable }
-                try check(before.item)
+                try check(before.item, MeetingActionMapping.askReason(of: before.action))
                 guard try write(card) else { throw MeetingActionSourceError.notEditable }
+                if answersReportedWithdrawal, MeetingActionMapping.askReason(of: before.action) != nil {
+                    guard try card.answerReportedWithdrawal() else { throw MeetingActionSourceError.notEditable }
+                }
                 let after = try read(changedByUser: true)
                 if let readiness = MeetingActionMapping.newReadiness(of: after.action, shown: after.item.state),
                     try !card.setReadiness(readiness)
