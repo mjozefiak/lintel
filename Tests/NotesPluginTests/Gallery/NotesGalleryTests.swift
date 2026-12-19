@@ -61,8 +61,10 @@ struct NotesGalleryTests {
 
     @Test("the explorer's models start in the collection and query the state draws, before the first layout")
     func explorerModelsStartInTheirState() {
-        // The search field must not change its placeholder or text in the `.task` after the first layout: the
-        // gallery's goldens caught it between two AppKit layout passes and the placeholder sat a point higher.
+        // The states for Meetings, Dictations and a search used to set the collection or the query in the `.task`
+        // after the first layout, so the search field changed its placeholder or text after appearing. This pins
+        // that the model starts in the drawn state; it does not pin the golden flake. The 1 pt shift also appeared
+        // in narrow-stacked, which never changed its placeholder, and does not reproduce locally.
         let meetings = galleryModel(NotesExplorerGalleryCase(collection: .meetings))
         #expect(meetings.collection == .meetings)
         let dictations = galleryModel(NotesExplorerGalleryCase(collection: .dictations))
