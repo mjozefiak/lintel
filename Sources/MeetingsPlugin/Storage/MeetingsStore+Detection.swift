@@ -1,18 +1,21 @@
 import Foundation
 import GRDB
 
-/// What `ActionsService` checks before it detects the actions of a meeting.
-struct DetectionCandidate: Equatable, Sendable {
+/// The state of one meeting that every detection decision reads in its own transaction (the claim, the stored result,
+/// a failure and the put-back): what it decides depends on the row as it is in that transaction.
+struct DetectionState: Equatable, Sendable {
     var uuid: String
     var status: ActionsStatus
     /// `ready` and not in Recently deleted.
     var isLive: Bool
-    var notesStatus: NotesStatus
+    var notes: NotesIdentity
     /// `notes_provider`: the provider that wrote the notes, `nil` for the built-in model.
     var notesProvider: String?
 
     /// The notes are the ones of the transcript as it is now: not `stale`, and not being written again.
-    var hasCurrentNotes: Bool { notesStatus == .ok || notesStatus == .partial }
+    var hasCurrentNotes: Bool {
+        notes.status == NotesStatus.ok.rawValue || notes.status == NotesStatus.partial.rawValue
+    }
 }
 
 /// The right to end one detection, and what it was made from (`MeetingsStore.claimDetection`). Only the claim that has
@@ -44,28 +47,35 @@ enum DetectionHold: Equatable, Sendable {
 
 /// The reads of `ActionsService` about a meeting's detection, and who holds it; its transitions are in `+Actions`.
 extension MeetingsStore {
-    func detectionCandidate(_ meetingID: Int64) throws -> DetectionCandidate? {
-        try read { try detectionCandidate(meetingID, in: $0) }
+    func detectionState(_ meetingID: Int64) throws -> DetectionState? {
+        try read { try detectionState(meetingID, in: $0) }
     }
 
-    func detectionCandidate(_ meetingID: Int64, in db: Database) throws -> DetectionCandidate? {
+    /// The one read of a meeting's detection state: a claim, a stored result, a failure and a put-back all judge the
+    /// row by it inside their own transaction (in Recently deleted, the version of the notes, notes being written
+    /// again).
+    func detectionState(_ meetingID: Int64, in db: Database) throws -> DetectionState? {
         guard
             let row = try Row.fetchOne(
                 db,
                 sql: """
                     SELECT uuid, actions_status, (status = 'ready' AND deleted_at IS NULL) AS live, notes_status,
-                        notes_provider
+                        notes_provider, notes_generated_at, notes_markdown
                     FROM meeting WHERE id = ?
                     """,
                 arguments: [meetingID])
         else { return nil }
         let columns = ActionColumns(row: row)
+        let notesStatus: String = try columns.value("notes_status")
         guard let status = ActionsStatus(rawValue: try columns.value("actions_status")),
-            let notes = NotesStatus(rawValue: try columns.value("notes_status"))
+            NotesStatus(rawValue: notesStatus) != nil
         else { return nil }
-        return DetectionCandidate(
+        return DetectionState(
             uuid: try columns.value("uuid"), status: shown(status, of: meetingID), isLive: try columns.value("live"),
-            notesStatus: notes, notesProvider: try columns.optional("notes_provider"))
+            notes: NotesIdentity(
+                status: notesStatus, generatedAt: try columns.optional("notes_generated_at"),
+                markdown: try columns.optional("notes_markdown")),
+            notesProvider: try columns.optional("notes_provider"))
     }
 
     static func notesIdentity(_ meetingID: Int64, in db: Database) throws -> NotesIdentity? {

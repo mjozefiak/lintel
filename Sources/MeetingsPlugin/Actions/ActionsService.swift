@@ -326,9 +326,12 @@ final class ActionsService {
     private func run(_ job: Job, store: MeetingsStore, epoch: Int) async {
         guard let detector = deps.detector else { return }
         let id = job.meetingID
-        guard let claim = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store) else {
+        let claiming = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store)
+        guard let claim = claiming.claim else {
             await deps.pause(.claimFailed)
-            if job.expected == .failed, await ActionsIO.awaitsNotes(id, in: store), epoch == self.epoch, accepting {
+            if job.expected == .failed, let state = claiming.state, state.isLive, !state.hasCurrentNotes,
+                epoch == self.epoch, accepting
+            {
                 waitingForNotes[id] = job
             }
             return
@@ -356,6 +359,15 @@ final class ActionsService {
             isWanted: { isOn() && settings.notesProviderSelection == job.writer.selection })
         log(end)
         show(end.status, of: claim, in: store)
+        // An accepted retry whose result was put back because the meeting's notes are not the ones it read (written
+        // again, or being written again) waits for them, as one whose turn came then (`waitingForNotes`): an accepted
+        // retry lives until it runs or is cancelled, and the next notes of that meeting run as it. The state was read
+        // in the transaction that put the result back.
+        if case .putBack = end.outcome, job.expected == .failed, epoch == self.epoch, accepting,
+            let state = end.state, state.isLive, state.notes != claim.notes
+        {
+            waitingForNotes[id] = job
+        }
         // A job an earlier start left behind: nobody else announces its end.
         if epoch == self.epoch { lastEnd = (id, claim.notes, hasResult: end.hasResult) }
         if epoch != self.epoch, accepting { deps.changed() }
@@ -401,6 +413,9 @@ private enum ActionsIO {
 
         var outcome: Outcome
         var status: ActionDetectionStatus
+        /// The meeting state read in the transaction that ended the run (put back, failed or without a result), `nil`
+        /// when no transaction read it or the write failed. The next step depends on this read, never on a later one.
+        var state: DetectionState?
 
         /// The run stored its actions or settled `failed`: the notes it read have their answer.
         var hasResult: Bool {
@@ -456,14 +471,14 @@ private enum ActionsIO {
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
     ) async -> Bool {
         await database {
-            guard let candidate = try? store.detectionCandidate(id) else { return false }
-            return fits(candidate, expected: expected, writer: writer)
+            guard let state = try? store.detectionState(id) else { return false }
+            return fits(state, expected: expected, writer: writer)
         }
     }
 
-    private static func fits(_ candidate: DetectionCandidate, expected: ActionsStatus, writer: ActionsWriter) -> Bool {
-        candidate.isLive && candidate.hasCurrentNotes && candidate.status == expected
-            && candidate.notesProvider == writer.selection.provider.rawValue
+    private static func fits(_ state: DetectionState, expected: ActionsStatus, writer: ActionsWriter) -> Bool {
+        state.isLive && state.hasCurrentNotes && state.status == expected
+            && state.notesProvider == writer.selection.provider.rawValue
     }
 
     /// The notes of the meeting as they are now; `nil` when the library cannot say.
@@ -471,23 +486,26 @@ private enum ActionsIO {
         await database { try? store.read { try MeetingsStore.notesIdentity(id, in: $0) } }
     }
 
-    /// The meeting is live and its notes are being written again (or are stale): a retry waits for the next ones.
-    @concurrent static func awaitsNotes(_ id: Int64, in store: MeetingsStore) async -> Bool {
-        await database { (try? store.detectionCandidate(id)).map { $0.isLive && !$0.hasCurrentNotes } ?? false }
+    struct Claiming: Sendable {
+        var claim: DetectionClaim?
+        /// The meeting state read in the claim's transaction, for the next step when the claim is refused.
+        var state: DetectionState?
     }
 
     /// Checks the meeting and marks it `running`; `nil` when the job must not start, and then nothing was written. A
     /// retry also starts from `none`: a run that ended with nothing to ask put the meeting back while it waited.
     @concurrent static func claim(
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
-    ) async -> DetectionClaim? {
-        guard !Task.isCancelled else { return nil }
+    ) async -> Claiming {
+        guard !Task.isCancelled else { return Claiming(claim: nil, state: nil) }
         return await database {
-            try? store.claimDetection(id) { candidate, document in
-                (fits(candidate, expected: expected, writer: writer)
-                    || expected == .failed && fits(candidate, expected: .none, writer: writer))
+            var seen: DetectionState?
+            let claim = try? store.claimDetection(id, if: { state, document in
+                (fits(state, expected: expected, writer: writer)
+                    || expected == .failed && fits(state, expected: .none, writer: writer))
                     && !document.segments.isEmpty
-            }
+            }, saw: { seen = $0 })
+            return Claiming(claim: claim, state: seen)
         }
     }
 
@@ -537,7 +555,7 @@ private enum ActionsIO {
                 guard let stored else { return putBack(claim, as: settlement(claim.previous), in: store) }
                 return End(
                     outcome: .stored(stored.count, isPartial: detection.isPartial),
-                    status: status(stored.isEmpty ? .empty : .ok, count: stored.count))
+                    status: status(stored.isEmpty ? .empty : .ok, count: stored.count), state: nil)
             } catch ActionStoreError.evidenceNotOfMeeting {
                 // The speakers were assigned again while the job ran: the result points at speakers that are gone.
                 return fail("evidenceChanged", claim, in: store, isWanted: isWanted)
@@ -558,21 +576,31 @@ private enum ActionsIO {
         _ claim: DetectionClaim, as settlement: DetectionSettlement, in store: MeetingsStore
     ) -> End {
         let settled: ActionsStatus?
-        do { settled = try store.settleDetection(claim, as: settlement) } catch { settled = settlement.status }
-        return End(outcome: .putBack, status: status(settled ?? .none, count: 0))
+        var seen: DetectionState?
+        do {
+            settled = try store.settleDetection(claim, as: settlement, saw: { seen = $0 })
+        } catch {
+            settled = settlement.status
+            seen = nil
+        }
+        return End(outcome: .putBack, status: status(settled ?? .none, count: 0), state: seen)
     }
 
     private static func fail(
         _ code: String, _ claim: DetectionClaim, in store: MeetingsStore, isWanted: () -> Bool
     ) -> End {
         let settled: ActionsStatus?
+        var seen: DetectionState?
         do {
-            settled = try store.settleDetection(claim, as: .failed, isWanted: isWanted)
+            settled = try store.settleDetection(claim, as: .failed, isWanted: isWanted, saw: { seen = $0 })
         } catch {
             // What the transaction decided, also for notes that changed; the store answers with it until the next open.
             settled = store.unsettledStatus(of: claim.meetingID) ?? (isWanted() ? .failed : claim.previous)
+            seen = nil
         }
-        return End(outcome: settled == .failed ? .failed(code) : .putBack, status: status(settled ?? .none, count: 0))
+        return End(
+            outcome: settled == .failed ? .failed(code) : .putBack, status: status(settled ?? .none, count: 0),
+            state: seen)
     }
 
     private static func settlement(_ previous: ActionsStatus) -> DetectionSettlement {

@@ -22,25 +22,28 @@ extension MeetingsStore {
         }
     }
 
-    /// `none` / `needsWriter` / `failed` → `running`, with what the job reads, in one transaction: the document, the
-    /// identity of the notes and the claim belong together. `nil` when the meeting is gone, is not `ready`, is in
-    /// Recently deleted (nothing of it is sent to detection), was detected already, or `fits` says no.
+    /// `none` / `needsWriter` / `failed` → `running`, with what the job reads, in one transaction: the state of the
+    /// meeting, the document and the claim belong together. `nil` when the meeting is gone, is not `ready`, is in
+    /// Recently deleted (nothing of it is sent to detection), was detected already, or `fits` says no. `saw` gets the
+    /// state read in the transaction, also when the claim is refused.
     func claimDetection(
-        _ meetingID: Int64, if fits: (DetectionCandidate, MeetingDocument) -> Bool = { _, _ in true }
+        _ meetingID: Int64, if fits: (DetectionState, MeetingDocument) -> Bool = { _, _ in true },
+        saw: (DetectionState?) -> Void = { _ in }
     ) throws -> DetectionClaim? {
         let earlier = detectionHolds.withLock { $0[meetingID] }
         do {
             return try writeActions { db in
-                guard let candidate = try detectionCandidate(meetingID, in: db), candidate.isLive,
-                    [.none, .needsWriter, .failed].contains(candidate.status),
+                let state = try self.detectionState(meetingID, in: db)
+                saw(state)
+                guard let state, state.isLive, [.none, .needsWriter, .failed].contains(state.status),
                     let document = try Self.loadDocument(id: meetingID, includingTrashed: false, in: db),
-                    fits(candidate, document), let notes = try Self.notesIdentity(meetingID, in: db)
+                    fits(state, document)
                 else { return nil }
                 try db.execute(
                     sql: "UPDATE meeting SET actions_status = 'running' WHERE id = ?", arguments: [meetingID])
                 let claim = DetectionClaim(
-                    meetingID: meetingID, uuid: candidate.uuid, previous: candidate.status, document: document,
-                    notes: notes)
+                    meetingID: meetingID, uuid: state.uuid, previous: state.status, document: document,
+                    notes: state.notes)
                 detectionHolds.withLock { $0[meetingID] = .claimed(claim.id) }
                 return claim
             }
@@ -62,7 +65,9 @@ extension MeetingsStore {
         struct Unwanted: Error {}
         do {
             let stored: [String]? = try writeActions { db in
-                guard owns(claim), try Self.notesIdentity(claim.meetingID, in: db) == claim.notes else { return nil }
+                guard owns(claim), let state = try self.detectionState(claim.meetingID, in: db), state.isLive,
+                    state.notes == claim.notes
+                else { return nil }
                 let status: ActionsStatus = actions.isEmpty ? .empty : .ok
                 try db.execute(
                     sql: """
@@ -87,23 +92,28 @@ extension MeetingsStore {
     }
 
     /// `running` → `needsWriter`, `failed` or back to `none`, storing no action. Returns the status written, `nil` when
-    /// the meeting is gone or another claim has its run. A failure says something only about the notes it was made from:
-    /// when they changed meanwhile, or `isWanted` says no, the status from before the claim comes back instead.
+    /// the meeting is gone or another claim has its run. A failure says something only about the notes it was made from
+    /// and a live meeting: when they changed meanwhile, or `isWanted` says no, or the meeting is in Recently deleted,
+    /// the status from before the claim comes back instead. `saw` gets the state read in the transaction, which is
+    /// what the caller's next step depends on.
     ///
     /// When the write itself fails the row stays `running`, and the claim is given up all the same: until the next
     /// open settles it, this store answers for the row with the status it should have had, and it can be claimed again.
     @discardableResult
     func settleDetection(
-        _ claim: DetectionClaim, as settlement: DetectionSettlement, isWanted: () -> Bool = { true }
+        _ claim: DetectionClaim, as settlement: DetectionSettlement, isWanted: () -> Bool = { true },
+        saw: (DetectionState?) -> Void = { _ in }
     ) throws -> ActionsStatus? {
         // What the transaction decided, for a write that fails after it.
         var decided: ActionsStatus?
         do {
             let settled: ActionsStatus? = try writeActions { db in
+                let state = try self.detectionState(claim.meetingID, in: db)
+                saw(state)
                 guard owns(claim) else { return nil }
                 var status = settlement.status
                 if status == .failed,
-                    try !isWanted() || Self.notesIdentity(claim.meetingID, in: db) != claim.notes
+                    try !isWanted() || state?.isLive != true || state?.notes != claim.notes
                 {
                     status = claim.previous
                 }
