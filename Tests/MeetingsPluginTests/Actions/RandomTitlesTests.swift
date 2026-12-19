@@ -11,7 +11,10 @@ import Testing
 /// What a title is about is known from how the meeting was put together (`Meeting.Action.thing`), so nothing here folds
 /// a title or asks the guard. The seeds are fixed, and every run reads the same meetings.
 @Suite(.ownThread) struct RandomTitlesTests {
-    private static let count = 2000
+    /// Meetings of each seed, also in `TitleChangesTests`. **A review of a change here or in `Actions/` runs both suites
+    /// with `LINTEL_RANDOM_TITLES=2000`.** An ordinary run reads the first ones of them, because the suites of this
+    /// thread wait for each other.
+    static let count = ProcessInfo.processInfo.environment["LINTEL_RANDOM_TITLES"].flatMap(Int.init) ?? 150
 
     @Test(arguments: [418, 12] as [UInt64])
     func noCardIsReadyBesideAWithdrawalOfItsTitle(_ seed: UInt64) throws {

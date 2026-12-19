@@ -1,0 +1,287 @@
+import Foundation
+import Testing
+
+@testable import MeetingsPlugin
+
+/// A title goes through many hands between the model's answer and the card: it is cut, cleaned, replaced and folded.
+/// **None of that may part a card from its withdrawal:** a card is never ready when a withdrawal of its kind has the
+/// title the model gave it, or the one it shows, however either is written.
+///
+/// `Change` lists every place that changes a title. A new one belongs in it: without an example it does not compile,
+/// and a title that has nothing to change must be shown as it was given (`noCardIsPartedFromItsWithdrawal`).
+@Suite(.ownThread) struct TitleChangesTests {
+    /// Where a title is changed, or is compared as something else than its characters.
+    enum Change: CaseIterable {
+        /// `ActionsParser.nonEmpty`: to 200 characters, at a space.
+        case cutByTheParser
+        /// `ActionsParser.nonEmpty`, `ActionGuard.stripped`: direction marks and control characters.
+        case hiddenCharacters
+        /// `ActionsParser.nonEmpty`, `ActionGuard.oneLine`: every run of spaces and line breaks is one space.
+        case spaces
+        /// `ActionGuard.clean`: an address, whoever wrote it.
+        case address
+        /// `ActionGuard.clean`: a link that is not written as the user said it.
+        case link, domain
+        /// `ActionGuard.clean`: to 200 Unicode scalars, so a letter with its accent apart counts twice.
+        case cutByTheGuard
+        /// `ActionGuard.check`: a title that is only a link gives way to the quote.
+        case onlyALink
+        /// `ActionGuard.check`: a number nobody said drops the card.
+        case numberNotSaid
+        /// `ActionGuard.Guarded.shownTitle`: a card without a title shows its quote.
+        case noTitle
+        /// `ActionGuard.Guarded.shownTitle`: and that is cut too.
+        case longQuote
+        /// `ActionMerger.removeTexts`: a title that names somebody taken off the card.
+        case namesSomebodyTakenOff
+        /// `ActionText.fold`.
+        case letterCase, accents, width, punctuation
+        /// `ActionText.title`: "_Raport_" is "Raport" in Markdown, and "___" has no word.
+        case underscores, onlyUnderscores
+    }
+
+    /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
+    private struct Example {
+        var title: String
+        /// On the card; `nil` when there is none.
+        var shown: String?
+        /// The same title in the words of the withdrawal, when it is not simply `title` again.
+        var back: String?
+        var other: String
+        var quote = "Wyślę Tomkowi to na jutro"
+        /// What was said to take Ola off the card, which is then for both.
+        var takesOff: String?
+    }
+
+    private static let long = Array(repeating: "raport", count: 28).joined(separator: " ")
+    private static let quote = "Wyślę Tomkowi to na jutro"
+
+    private static func example(of change: Change) -> Example {
+        let apart = Array(repeating: "e\u{301}", count: 99).joined()
+        let longQuote = "Wyślę Tomkowi " + long
+        return switch change {
+        case .cutByTheParser: Example(title: long + " dom", shown: long + " dom", back: "„\(long) dom”", other: long)
+        case .hiddenCharacters:
+            Example(
+                title: "„ra\u{200B}port\u{202E}" + long.dropFirst(6) + " dom”", shown: "„" + long, back: long + " dom",
+                other: long + " dom")
+        case .spaces: Example(title: "Raport \n  nowy", shown: "Raport nowy", back: "Raport\u{A0}nowy", other: "Raport")
+        case .address: Example(title: "Raport ola@obca.example", shown: "Raport", other: "Raport ola@obca example")
+        case .link:
+            Example(
+                title: "Raport https://Firma.example/a", shown: "Raport", other: "Raport https://firma.example/a")
+        case .domain: Example(title: "Raport Firma.pl", shown: "Raport", other: "Raport firma.pl")
+        case .cutByTheGuard:
+            Example(title: apart + " koniec", shown: apart, other: String(repeating: "e", count: 99) + " koniec")
+        case .onlyALink: Example(title: "https://Firma.example/a", shown: quote, other: "https firma example a")
+        case .numberNotSaid: Example(title: "Raport 77", shown: nil, other: "Raport")
+        case .noTitle: Example(title: "", shown: quote, back: quote, other: quote)
+        case .longQuote:
+            Example(
+                title: "", shown: String(longQuote.dropLast(14)), back: String(longQuote.dropLast(14)),
+                other: String(longQuote.dropLast(14)), quote: longQuote)
+        case .namesSomebodyTakenOff:
+            Example(
+                title: "Raport dla Oli", shown: "Wyślę raport dla Oli Tomkowi i Oli", other: "Raport",
+                quote: "Wyślę raport dla Oli Tomkowi i Oli", takesOff: "Nie wyślę raportu Oli")
+        case .letterCase: Example(title: "RAPORT nowy", shown: "RAPORT nowy", back: "Raport Nowy", other: "Raport")
+        case .accents:
+            Example(title: "Żółty raport", shown: "Żółty raport", back: "Zo\u{301}lty raport", other: "Raport")
+        case .width: Example(title: "Ｒaport ﬁrmy", shown: "Ｒaport ﬁrmy", back: "Raport firmy", other: "Raport")
+        case .punctuation:
+            Example(title: "„Raport” – nowy!", shown: "„Raport” – nowy!", back: "Raport nowy", other: "Raport")
+        case .underscores:
+            Example(title: "Raport_nowy", shown: "Raport_nowy", back: "Raport nowy", other: "Raport nowy")
+        case .onlyUnderscores: Example(title: "—", shown: "—", back: "___", other: "___")
+        }
+    }
+
+    /// The change is made, and the card asks about the title it was given and the one it shows.
+    @Test(arguments: Change.allCases) func everyChangeKeepsACardWithItsWithdrawal(_ change: Change) throws {
+        let example = Self.example(of: change)
+        let isForBoth = example.takesOff != nil
+        var lines = [
+            "To jest pod https://firma.example/a i na firma.pl.", example.quote + ".", "Wyślę Oli coś innego.",
+        ]
+        var taken: [[String: Any]] = []
+        if let words = example.takesOff {
+            lines.append(words + ".")
+            taken.append(Self.withdrawal("mail", example.title, words))
+        }
+        let pipeline = PipelineFixtures.pipeline(lines.map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail(example.quote, example.title, isForBoth ? ["Tomek", "Ola"] : ["Tomek"]),
+            Self.mail("Wyślę Oli coś innego", example.other, ["Ola"]),
+        ]
+        func card(_ back: [[String: Any]]) throws -> DetectedAction? {
+            try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+                .first { $0.evidence.quote.hasPrefix(String(example.quote.prefix(60))) }
+        }
+        let alone = try card(taken)
+        #expect(alone?.content.title == example.shown)
+        guard let shown = example.shown else { return }
+        #expect(alone?.content.readiness == (isForBoth ? .needsYou : .ready))
+        for title in [example.back ?? example.title, shown, example.title] where !title.isEmpty {
+            let back = taken + [Self.withdrawal("mail", title, Self.nobodySaid)]
+            #expect(try card(back)?.content.readiness == .needsYou, "\(title.prefix(60))")
+        }
+    }
+
+    // MARK: At random
+
+    /// The changes together, with the titles that could take a withdrawal away from its card: those that a cut or a
+    /// cleaning makes of it.
+    @Test(arguments: [418, 12] as [UInt64]) func noCardIsPartedFromItsWithdrawal(_ seed: UInt64) throws {
+        var random = RandomMeeting.Numbers(seed: seed)
+        var (parted, ready) = (0, 0)
+        var first: String?
+        for index in 0..<RandomTitlesTests.count {
+            let title = RandomTitle(&random)
+            // A ticket without a title is never ready.
+            let kind = random.one(of: title.isInQuote ? ["mail", "message"] : ["mail", "mail", "task", "message"])
+            let quote =
+                "Wyślę Tomkowi rzecz numer jeden"
+                + (title.isInQuote ? " " + title.words.joined(separator: " ") : "")
+            let others = ["Wyślę Oli rzecz numer dwa", "Wyślę Oli rzecz numer trzy"]
+            let pipeline = PipelineFixtures.pipeline(
+                (["To jest pod https://firma.example/a i na firma.pl.", quote + "."] + others.map { $0 + "." })
+                    .map { (PipelineFixtures.marta, $0) })
+            func card(_ given: [String], _ back: [[String: Any]]) throws -> DetectedAction? {
+                let actions = zip([quote] + others, [title.given] + given).map { words, title in
+                    Self.action(kind, words, title, [words == quote ? "Tomek" : "Ola"])
+                }
+                return try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+                    .first { $0.evidence.quote.hasPrefix(others[0].prefix(6) + "Tomkowi") }
+            }
+            let alone = try #require(try card([], []))
+            if alone.content.readiness == .ready { ready += 1 }
+            let shown = alone.content.title
+            if title.isPlain { #expect(shown == title.given) }
+
+            let isShown = title.given.isEmpty || random.isTrue(40)
+            let back = title.written(isShown ? shown : title.given, &random)
+            let given = (0..<2).map { _ in title.other(shown: shown, back: back, &random) }
+            let words = Self.withdrawal(kind, back, Self.nobodySaid)
+            guard let left = try card(given, [words]), left.content.readiness == .ready else { continue }
+            parted += 1
+            first = first ?? "\(index), \(kind): \([title.given, shown, back] + given)"
+        }
+        #expect(parted == 0, "\(first ?? "")")
+        // Each of them can be ready: it is the withdrawal that asks.
+        #expect(ready == RandomTitlesTests.count)
+    }
+
+    /// A title as a model could write it, and other ways to write the same one.
+    private struct RandomTitle {
+        private typealias Numbers = RandomMeeting.Numbers
+
+        private(set) var words: [String] = []
+        private(set) var given = ""
+        /// The card has no title, and these words are in its quote.
+        private(set) var isInQuote = false
+        /// Nothing in it is to be changed.
+        private(set) var isPlain = false
+        private var link = ""
+
+        private static let links = [
+            "firma.pl", "Firma.pl", "FIRMA.PL", "https://firma.example/a", "https://Firma.example/a", "ola@firma.pl",
+            "obca.example", "https://obca.example/b?",
+        ]
+
+        init(_ random: inout RandomMeeting.Numbers) {
+            let length = random.isTrue(50) ? random.one(of: Array(190...210)) : random.one(of: Array(5...30))
+            while words.isEmpty || words.joined(separator: " ").count < length {
+                words.append(
+                    random.one(of: ["raport", "żółty", "plan", "końcowy", "budżet", "załącznik", "draft", "późny"]))
+            }
+            // The last word makes the length exact, where a cut goes one way or the other.
+            let over = words.joined(separator: " ").count - length
+            if over > 0, let last = words.last, last.count > over {
+                words[words.count - 1] = String(last.dropLast(over))
+            }
+            switch random.one(of: [0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 4]) {
+            case 0: given = written(words.joined(separator: " "), &random)
+            case 1:
+                link = " " + random.one(of: Self.links)
+                given = written(words.joined(separator: " ") + link, &random)
+            case 2: given = random.one(of: ["___", "—", "***", "_ _", "?!", "📈"])
+            case 3: given = random.one(of: Self.links)
+            default:
+                isInQuote = true
+            }
+            if random.isTrue(10), !isInQuote {
+                words = Array(words.prefix(4))
+                link = ""
+                given = words.joined(separator: " ")
+                isPlain = true
+            }
+        }
+
+        /// The same words after one or two changes that do not matter.
+        func written(_ title: String, _ random: inout RandomMeeting.Numbers) -> String {
+            var title = title
+            for _ in 0..<random.one(of: [1, 1, 2]) { title = Self.change(title, random.one(of: Array(0..<18))) }
+            return title
+        }
+
+        private static func change(_ title: String, _ way: Int) -> String {
+            switch way {
+            case 0: title.uppercased()
+            case 1: title.lowercased()
+            case 2: "„\(title)”"
+            case 3: "**\(title)**"
+            case 4: "_\(title)_"
+            case 5: "__\(title)__"
+            case 6: title.replacing(" ", with: "_")
+            case 7: "- " + title
+            case 8: title + "!!!"
+            case 9: title.replacing(" ", with: " – ")
+            case 10: title.replacing(" ", with: "   ")
+            case 11: title.replacing(" ", with: "\n")
+            case 12: title.replacing(" ", with: "\u{A0}")
+            case 13: title.decomposedStringWithCanonicalMapping
+            case 14: title.applyingTransform(.stripDiacritics, reverse: false) ?? title
+            case 15: "\u{202E}" + title.prefix(2) + "\u{200B}" + title.dropFirst(2)
+            case 16: title.replacing("r", with: "ｒ")
+            default: title
+            }
+        }
+
+        /// The title of another card: what a cut, a cleaning or the quote can make of this one, or a title of its own.
+        func other(shown: String, back: String, _ random: inout RandomMeeting.Numbers) -> String {
+            let bare = words.joined(separator: " ")
+            return switch random.one(of: Array(0..<9)) {
+            case 0: back
+            case 1: shown
+            case 2: given
+            case 3: bare
+            case 4: words.dropLast().joined(separator: " ")
+            case 5: words.dropLast(2).joined(separator: " ")
+            case 6: bare + link.lowercased()
+            case 7: NotesText.truncated(back, limit: 200)
+            default: "Notatka"
+            }
+        }
+    }
+
+    // MARK: Answers
+
+    /// So that the guard takes nothing back.
+    private static let nobodySaid = "tego nikt nie powiedział"
+
+    private static func action(
+        _ kind: String, _ quote: String, _ title: String, _ people: [String]
+    ) -> [String: Any] {
+        let target = ["task": "jira", "message": "slack"][kind] ?? "google"
+        let more: [String: Any] = kind == "task" ? ["assignee": people[0]] : ["to": people, "text": "Cześć"]
+        return PipelineFixtures.action(kind, target, quote, title: title, more)
+    }
+
+    private static func mail(_ quote: String, _ title: String, _ people: [String]) -> [String: Any] {
+        action("mail", quote, title, people)
+    }
+
+    private static func withdrawal(_ kind: String, _ title: String, _ quote: String) -> [String: Any] {
+        PipelineFixtures.withdrawal(kind, title, quote)
+    }
+}
