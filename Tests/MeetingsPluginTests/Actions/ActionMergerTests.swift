@@ -279,6 +279,25 @@ import Testing
         #expect(ActionMerger.merge(kept).count == 6)
     }
 
+    /// Titles are compared by `ActionText.title()` (spec rule 7): signs `fold` keeps (`_`, `@`, `.`, `:`) part no
+    /// word, so the same promise written with and without an underscore is one card, and a withdrawal written the
+    /// other way takes it back.
+    @Test func titlesAreComparedByActionTextTitle() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę raport nowy."), ("marta", "Raportu nowego jednak nie wyślę."),
+        ])
+        let kept = checker.check([
+            mail("Wyślę raport nowy", title: "Raport_nowy"), mail("Wyślę raport nowy", title: "Raport nowy"),
+        ]).kept
+        #expect(kept.count == 2)
+        #expect(ActionMerger.merge(kept).count == 1)
+        let withdrawal = try #require(
+            checker.withdrawal(kind: .mail, title: "Raport nowy", quote: "Raportu nowego jednak nie wyślę"))
+        let underscored = checker.check([mail("Wyślę raport nowy", title: "Raport_nowy")]).kept
+        #expect(ActionMerger.merge(underscored, withdrawing: [withdrawal]).isEmpty)
+        #expect(ActionMerger.merge(kept, withdrawing: [withdrawal]).isEmpty)
+    }
+
     /// Two windows of the transcript propose the same quote: one card, also when the speaker is unsure or there is no
     /// title; two promises without a title are not the same one.
     @Test func theSameQuoteTwiceIsOneAction() {
