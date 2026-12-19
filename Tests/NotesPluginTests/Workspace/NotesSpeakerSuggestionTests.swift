@@ -255,7 +255,10 @@ struct NotesSpeakerSuggestionTests {
         #expect(document.answeringSpeaker == "2")
         document.answer(suggestion, confirm: true)
         document.answer(suggestion, confirm: false)
-        #expect(await rig.answers.wait(atLeast: 1))
+        // The answer was sent (bounded), and only then: the gate holds it. Without the second wait the release could
+        // come before the hold and be lost.
+        try #require(await rig.answers.wait(atLeast: 1))
+        await rig.answerGate.held.wait(atLeast: 1)
         rig.answerGate.release()
         let finished = await waitForObserved("the answer to finish") {
             document.answeringSpeaker == nil

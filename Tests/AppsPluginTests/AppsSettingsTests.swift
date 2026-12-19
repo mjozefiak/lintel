@@ -44,7 +44,7 @@ import Testing
         }
     }
 
-    /// Blocks in the first read until the test releases it.
+    /// Blocks every read until the test releases it, once for all reads.
     final class BlockingReader: UsageDatesReader {
         let started = Latch()
         private let release = DispatchSemaphore(value: 0)
@@ -55,6 +55,7 @@ import Testing
         func usedDates(of url: URL) -> [Date] {
             started.open()
             release.wait()
+            release.signal()
             return [Date(timeIntervalSince1970: 1_800_000_000)]
         }
     }

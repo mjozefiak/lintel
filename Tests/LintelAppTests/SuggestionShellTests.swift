@@ -245,6 +245,9 @@ actor NumberedUsage: UsageRecorder {
         let host = test.makeHost(
             [BrokenSuggestionsPlugin.self, PlainPlugin.self], budget: .milliseconds(50), clock: clock)
         await host.start()
+        // Off until the typed query: the deadline of its own source would move the clock too, and only the deadlines
+        // of the suggestions are measured here.
+        await host.setEnabled(false, for: "plain")
         let stuckGate = test.environment.services.value(
             StuckGateKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
         defer { stuckGate.open() }
@@ -252,8 +255,8 @@ actor NumberedUsage: UsageRecorder {
             StuckSuggestionsProbeKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
         let coordinator = SearchCoordinator(host: host, usage: SpyUsageRecorder())
         let search = Task { await coordinator.search("") }
-        // Every source is given a deadline; the instant and failing ones answer at once, so only the stuck one is
-        // still waiting on its deadline. Move the clock until it fires.
+        // Both sources are given a deadline; the failing one answers at once, so only the stuck one is still waiting
+        // on its deadline. Move the clock until it fires.
         let advancer = Task {
             // Only deadlines within the budget count: a longer one would otherwise be reached by advancing again.
             while await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) { clock.advance(by: .milliseconds(50)) }
@@ -265,11 +268,14 @@ actor NumberedUsage: UsageRecorder {
         advancer.cancel()
         await advancer.value
         #expect(!empty.sections.contains { $0.kind == .suggested })
+        // The deadline is the budget, on the injected clock: one kept on real time wakes nobody here.
+        #expect(clock.wokenDeadlines.first?.offset == .milliseconds(50))
         // The source that overran was told to stop (the guard of the wait records an Issue if it never was).
         await probe.cancelled.wait("the stuck source to be told to stop")
         // A typed query has no suggestions. The gate is opened first: a regression that asked the stuck source again
         // must end in the count below, not in a search that waits for a deadline nobody advances.
         stuckGate.open()
+        await host.setEnabled(true, for: "plain")
         let typed = try #require(await coordinator.search("res"))
         #expect(typed.sections.map(\.id) == ["plain:plain.instant"])
         #expect(probe.asked.count == 1)

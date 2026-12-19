@@ -194,8 +194,10 @@ import os
     }
 
     /// `AppsSettingsTests` installs its own callback on a bare model, so only this test covers the wiring that
-    /// `makeSettingsModel()` does: clearing the activity must stop the seed of the plugin (pending or running).
-    @Test func clearingActivityInTheSettingsPaneStopsThePluginSeed() async throws {
+    /// `makeSettingsModel()` does: clearing the activity must stop the seed of the plugin, whether it still waits for
+    /// the first scan or has started.
+    @Test(arguments: [false, true])
+    func clearingActivityInTheSettingsPaneStopsThePluginSeed(started: Bool) async throws {
         let harness = try makeHarness { settings in
             settings.setValue(.bool(true), forKey: "plugins.apps.spotlight")
         }
@@ -203,9 +205,13 @@ import os
         let metadata = QuietMetadataSource()
         harness.plugin.makeMetadataSource = { metadata }
         try await harness.plugin.activate()
+        if started { await harness.plugin.waitForRefresh() }
+        let seed = harness.plugin.seedTask
+        #expect((seed != nil) == started)
         let model = harness.plugin.makeSettingsModel()
         await model.clearActivity()
-        // Whether the first scan has finished or not, nothing is left to seed: no pending seed, no task kept.
+        // Nothing is left to seed: a seed that had started was told to stop, none is pending and no task is kept.
+        #expect(seed?.isCancelled != false)
         #expect(!harness.plugin.seedPending)
         #expect(harness.plugin.seedTask == nil)
         await harness.plugin.deactivate()
