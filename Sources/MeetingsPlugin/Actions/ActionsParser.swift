@@ -264,9 +264,12 @@ enum ActionsParser {
     }
 
     /// The words of a title before it is cut: of two equal titles the cut can shorten one. An answer has a limit of its
-    /// own, `maxAnswerLength`.
+    /// own, `maxAnswerLength`. Nothing is taken out before: `title` leaves out what draws nothing, and parts two words at a
+    /// control character, which the card's title is without.
+    /// A title that is a number in the answer is on no card, and it is still the one the model gave.
     private static func givenTitle(_ value: ActionsValue?) -> String {
-        ActionText.title(string(value).map(MarkdownText.strippingBidiAndControls))
+        if case .number(let number)? = value { return ActionText.title(number.description) }
+        return ActionText.title(string(value))
     }
 
     /// The body of a mail, event, task or message: each line as `nonEmpty` folds a value, the lines kept, and at

@@ -40,6 +40,8 @@ import Testing
         case underscores, onlyUnderscores
         /// `ActionText.title`: the same sign in another width, the one other sign `fold` keeps, and joiners.
         case otherUnderscores, onlyASign, joiners
+        /// `ActionsParser.nonEmpty`: a control character or a blank sign goes, and the words it parted are one.
+        case controls, blankSigns
     }
 
     /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
@@ -98,6 +100,10 @@ import Testing
         case .otherUnderscores:
             Example(title: "Raport＿nowy", shown: "Raport＿nowy", back: "Raport nowy", other: "Raport nowy")
         case .onlyASign: Example(title: "—", shown: "—", back: "@", other: "@")
+        case .controls:
+            Example(title: "Raport\u{2}nowy", shown: "Raportnowy", back: "Raport nowy", other: "Raport nowy")
+        case .blankSigns:
+            Example(title: "Raport\u{2800}nowy", shown: "Raportnowy", back: "Raport nowy", other: "Raport nowy")
         case .joiners:
             Example(title: "Ra\u{200C}port", shown: "Ra\u{200C}port", back: "Raport", other: "Raport")
         }
@@ -138,6 +144,20 @@ import Testing
             let back = taken + [Self.withdrawal("mail", title, Self.nobodySaid)]
             #expect(try card(back)?.content.readiness == .needsYou, "\(title.prefix(60))")
         }
+    }
+
+    /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
+    @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Mówiliśmy o 77.", "Wyślę raport Tomkowi.", "Wyślę raport Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę raport Tomkowi", "", ["Tomek"]).merging(["title": 77]) { $1 },
+            Self.mail("Wyślę raport Oli", "77", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", "77", Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == ["Wyślę raport Tomkowi", "77"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
     }
 
     /// Only letters and digits make a word of a title. Every other sign of Unicode parts two words, and one that draws
