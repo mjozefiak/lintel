@@ -41,32 +41,50 @@ struct MeetingsPrivacyActions {
     let spool: SpoolStorage
     let activity: MeetingActivity?
     let changed: @Sendable () -> Void
+    /// The `uuid` of every meeting row that is left, read after the deletion to tell an orphan spool folder from one
+    /// that has a row. The store's own read, except in a test that makes it fail.
+    let knownMeetingUUIDs: (MeetingsStore) throws -> Set<String>
 
     init(
         library: MeetingsLibrary, spool: SpoolStorage, activity: MeetingActivity? = nil,
+        knownMeetingUUIDs: @escaping (MeetingsStore) throws -> Set<String> = { try $0.allMeetingUUIDs() },
         changed: @escaping @Sendable () -> Void
     ) {
         self.library = library
         self.spool = spool
         self.activity = activity
+        self.knownMeetingUUIDs = knownMeetingUUIDs
         self.changed = changed
     }
 
     /// Every meeting except one being recorded, processed or finished goes, with its audio spool; spool folders
     /// that no meeting owns go too, unless a session is starting or running (its folder may exist before its
     /// row). The key and the database stay.
+    ///
+    /// Once the rows are deleted (a committed transaction) the library is cleared, whatever happens after: the count
+    /// and `changed()` always run. When the rows left cannot be read afterwards, the orphan folders are not swept and
+    /// that error is thrown after the refresh: the pane says the action failed, and a second "Clear library" sweeps
+    /// them.
     @MainActor
     func clearLibrary() throws -> PrivacyReport {
         guard let store = library.store else { return PrivacyReport(removed: 0) }
         let deleted = try store.deleteFinishedMeetings(excluding: library.protectedMeetingIDs)
+        defer {
+            library.refreshCount()
+            changed()
+        }
         spool.removeSpools(forMeetings: deleted)
         var failed = deleted.filter { remains(spoolOf: $0) }.count
+        var unreadable: Error?
         if activity?.isActive != true {
-            failed += removeOrphanSpools(keeping: try store.allMeetingUUIDs())
+            do {
+                failed += removeOrphanSpools(keeping: try knownMeetingUUIDs(store))
+            } catch {
+                unreadable = error
+            }
         }
         try? store.vacuum()
-        library.refreshCount()
-        changed()
+        if let unreadable { throw unreadable }
         return PrivacyReport(removed: deleted.count, failed: failed)
     }
 
