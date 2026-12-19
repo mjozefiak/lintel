@@ -30,7 +30,7 @@ enum ActionsFixtures {
     }
 
     /// Every kind of target `connectors.targets()` can return: two kinds of one app, a task and a record of a CRM,
-    /// a catalogue tool and the suggestions list. The prompt of actions1 may offer only the four native kinds, and
+    /// a catalogue tool and the suggestions list. The prompt may offer only the four native kinds, and
     /// never the record (R2) or the tool (Phase 5).
     static let targets: [ActionPromptTarget] = [
         native("google", "Google", .mail),
@@ -51,24 +51,27 @@ enum ActionsFixtures {
             tasks: ["Wysłać ofertę do klienta do piątku."], targets: targets, utterances: utterances)
     }
 
-    /// A model answer with one valid action of every kind the prompt offers.
+    /// A model answer with one valid action of every kind the prompt offers, and two withdrawals.
     static let validAnswer = """
         ```json
         {"actions": [
-          {"type": "mail", "target": "google", "quote": "Tak, wyślę ofertę do piątku", "speaker": "Ja",
+          {"type": "mail", "target": "google", "quote": "Tak, wyślę ofertę do piątku", "speaker": "Ja", "promised_by": "Ja",
            "title": "Oferta dla klienta", "text": "Wysyłam ofertę do piątku.", "to": ["Marek"],
            "due": "2026-11-27", "date_phrase": "do piątku", "time_phrase": null,
            "people_phrase": "Marek", "condition": null, "task": 1},
-          {"type": "event", "target": "google", "quote": "Tak, wyślę ofertę do piątku", "speaker": "Ja",
+          {"type": "event", "target": "google", "quote": "Tak, wyślę ofertę do piątku", "speaker": "Ja", "promised_by": "Ja",
            "title": "Oferta", "text": "", "participants": ["Marek", "Ewa"], "date": "2026-11-27",
            "time": "10:00", "duration_min": 60, "date_phrase": "w piątek", "time_phrase": "o dziesiątej",
            "people_phrase": "Marek i Ewa", "condition": "jeśli budżet przejdzie", "task": null},
-          {"type": "task", "target": "jira", "quote": "A ja założę ticket na eksport", "speaker": "Ewa",
+          {"type": "task", "target": "jira", "quote": "A ja założę ticket na eksport", "speaker": "Ewa", "promised_by": "Ewa",
            "title": "Eksport", "text": "Ticket na eksport.", "assignee": "Ewa", "due": null,
            "date_phrase": null, "time_phrase": null, "people_phrase": "Ewa", "condition": null, "task": 1},
-          {"type": "message", "target": "slack", "quote": "Tak, wyślę ofertę do piątku", "speaker": "Ja",
+          {"type": "message", "target": "slack", "quote": "Tak, wyślę ofertę do piątku", "speaker": "Ja", "promised_by": "Ja",
            "title": "", "text": "Oferta idzie do piątku.", "to": ["#sales"],
            "date_phrase": null, "time_phrase": null, "people_phrase": null, "condition": null, "task": null}
+        ], "withdrawals": [
+          {"quote": "A jednak nie wyślę ankiety", "type": "mail", "title": "Ankieta", "to": ["Ola"]},
+          {"quote": "Skreślam ten ticket", "type": "task", "title": "Logo"}
         ]}
         ```
         """

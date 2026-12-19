@@ -32,6 +32,16 @@ enum ActionText {
         tokens(text).joined(separator: " ")
     }
 
+    /// A title as titles are compared: its letters and digits, folded. Every other sign parts two words, also the four
+    /// that `fold` keeps ("_Oferta_" and "Oferta @" are "Oferta", in every width, and "1.5" is "1,5"), and a character
+    /// that draws nothing parts none. Empty when it has no word.
+    static func title(_ text: String?) -> String {
+        let shown = (text ?? "").unicodeScalars.filter {
+            !$0.properties.isDefaultIgnorableCodePoint && $0.properties.generalCategory != .format
+        }
+        return fold(String(String.UnicodeScalarView(shown))).split { " _@.:".contains($0) }.joined(separator: " ")
+    }
+
     static func tokens(_ text: String?) -> [String] {
         folded(text ?? "").tokens
     }

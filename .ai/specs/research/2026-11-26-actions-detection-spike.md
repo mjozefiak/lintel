@@ -22,6 +22,8 @@ with the owner and the prototype.
 | Median seconds per meeting (M4 Max) | 4.5–5.0 (incl. CLI start) | 3.2–3.8 (model already loaded) | 3.2–3.3 |
 
 Medians of 3 runs over 16 synthetic meetings (12 Polish, 4 English) with 39 gold actions and 37 traps.
+(Since 2026-12-14 the corpus has 40 and 36: one trap of `pl10-listener` became an action, see
+`scripts/actions-eval/README.md`. Every number in this report was measured with the old label.)
 
 * **Claude Sonnet** proposed every gold action and no trap in all 3 runs of both prompts, quoted the transcript
   verbatim every time (none of its 117 v1 or 117 v2 proposals failed the quote check) and kept that at meeting

@@ -6,7 +6,11 @@ import Testing
 /// The safety rules of the guard, attacked: D1 (an address only from the invite), V5 (a link only from the user's own
 /// line) and rule 8 (hidden characters and caps), in every field the guard returns. Every name and address is
 /// invented.
-@Suite struct ActionGuardSafetyTests {
+@Suite(.ownThread) struct ActionGuardSafetyTests {
+    @Test func theseRunOnTheirOwnThread() {
+        #expect(OwnThreadTrait.isCurrent)
+    }
+
     private static let ownLink = "https://firma.example/Raport?id=Ab1"
 
     /// The user is Marta; Ola is the other speaker and says an address and a link; Marta says one of each too.
@@ -729,7 +733,7 @@ import Testing
     @Test(arguments: ["pl dot ", "małpa dot ", "a małpa b dot pl dot ", "pl. ", "a ", "x.pl,", "a t ", "d o t "])
     func aLongChainIsReadOnce(_ piece: String) {
         let text = String(repeating: piece, count: 120_000 / piece.count)
-        let elapsed = ContinuousClock().measure {
+        let elapsed = ownTime {
             _ = ActionContacts.scrubbed(text)
             _ = ActionContacts.webLinks(in: text)
         }
@@ -738,8 +742,7 @@ import Testing
 
     /// Long runs of what the searches look for are read in time that grows with the text.
     @Test func pathologicalTextIsReadInBoundedTime() {
-        let clock = ContinuousClock()
-        let elapsed = clock.measure {
+        let elapsed = ownTime {
             for piece in [
                 "@", "a@", "a @ ", "a ", "a.", ".", "małpa ", "at a ", "kropka ", "www.", "x://", "( at ) ", "9",
             ] {

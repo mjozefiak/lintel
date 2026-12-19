@@ -132,17 +132,44 @@ import Testing
         let withdrawal = try #require(checker.withdrawal(kind: .task, title: "Raport", quote: "nie wyślę go"))
         let merged = ActionMerger.merge(kept, withdrawing: [withdrawal])
         #expect(merged.count == 1)
-        #expect(merged.first?.proposal.date == ActionTestFixtures.day(2026, 12, 11))
+        // It asks, without the day of the older promise.
+        #expect(merged.first?.proposal.date == nil && merged.first?.proposal.question == .withdrawalReported)
     }
 
-    /// Finding 9, a question for the owner: two recipients under one title are one card, as the spec's key says.
-    @Test func twoPromisesWithOneTitleAreOneCardToday() {
+    /// Beside a reported withdrawal only the people come from an older mention, and the question is about them.
+    @Test func noLinkOrConditionComesFromAPromiseThatWasTakenBack() throws {
+        let first = "Wyślę raport https://example.com/r, jeśli prawnik się zgodzi."
+        var old = proposal(first, title: "Raport")
+        (old.links, old.condition) = (["https://example.com/r"], "jeśli prawnik się zgodzi")
+        let kept = meeting([first, "Wyślę raport."]).check([old, proposal("Wyślę raport.", title: "Raport")]).kept
+        func merged(_ reported: [ActionMerger.Reported]) throws -> ActionGuard.Guarded {
+            let actions = ActionMerger.outcome(of: kept, withdrawing: [], reported: reported).actions
+            #expect(actions.count == 1)
+            return try #require(actions.first)
+        }
+        let plain = try merged([])
+        #expect(plain.proposal.links == ["https://example.com/r"] && plain.proposal.condition != nil)
+        #expect(plain.proposal.unreadable.isEmpty && plain.proposal.question == nil)
+        let asks = try merged([.init(.task, "raport")])
+        #expect(asks.proposal.links.isEmpty && asks.proposal.condition == nil && asks.isConditional)
+        #expect(asks.proposal.unreadable == [.assignee] && asks.proposal.question == .withdrawalReported)
+    }
+
+    @Test func theQuestionIsAboutThePeopleOfItsKind() {
+        #expect(ActionGuard.peopleField(of: .event) == .participants)
+        #expect(ActionGuard.peopleField(of: .task) == .assignee)
+        #expect(ActionGuard.peopleField(of: .mail) == .to && ActionGuard.peopleField(of: .message) == .to)
+    }
+
+    /// Finding 9, a question for the owner: two recipients under one title are two cards until it is answered, so no
+    /// promise is lost without a sign.
+    @Test func twoPromisesWithOneTitleAreTwoCards() {
         let lines = ["Wyślę raport Annie w piątek.", "Wyślę raport Tomkowi w poniedziałek."]
         let kept = meeting(lines).check([
             proposal(lines[0], title: "Wysłać raport", to: ["Anna"], datePhrase: "w piątek"),
             proposal(lines[1], title: "Wysłać raport", to: ["Tomek"], datePhrase: "w poniedziałek"),
         ]).kept
-        #expect(ActionMerger.merge(kept).map { $0.proposal.to.map(\.name) } == [["Tomek"]])
+        #expect(ActionMerger.merge(kept).map { $0.proposal.to.map(\.name) } == [["Anna"], ["Tomek"]])
     }
 
     // MARK: Names and addresses

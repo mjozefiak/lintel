@@ -241,11 +241,22 @@ extension MeetingsStore {
     }
 
     /// `ready` / `needsYou` / `failed` → `ready` or `needsYou`, as the source finds the card's fields. An unknown
-    /// outcome is never turned into either on its own.
+    /// outcome is never turned into either on its own, and a reported withdrawal keeps the card `needsYou`.
     @discardableResult
     func setActionReadiness(_ uuid: String, _ readiness: ActionReadiness) throws -> Bool {
         try transition(
-            uuid, from: [.ready, .needsYou, .failed], set: "state = ?, failure = NULL", [readiness.state.rawValue])
+            uuid, from: [.ready, .needsYou, .failed], set: "state = \(Self.readiness), failure = NULL",
+            [readiness.state.rawValue])
+    }
+
+    /// The user looked at a card with a reported withdrawal and confirmed or changed it, so it no longer asks about it.
+    /// The only place that clears `flags.withdrawalReported`; the state stays until `setActionReadiness`. Nothing calls
+    /// it yet.
+    @discardableResult
+    func answerReportedWithdrawal(_ uuid: String) throws -> Bool {
+        try transition(
+            uuid, from: Self.editable, set: "flags_json = json_set(flags_json, '$.withdrawalReported', json('false'))",
+            [], and: Self.isWithdrawalReported)
     }
 
     // MARK: Approving
@@ -419,7 +430,8 @@ extension MeetingsStore {
     @discardableResult
     func restoreAction(_ uuid: String, as readiness: ActionReadiness) throws -> Bool {
         try transition(
-            uuid, from: [.dismissed], set: "\(Self.back(to: "?")), decided_at = NULL", [readiness.state.rawValue])
+            uuid, from: [.dismissed], set: "\(Self.back(to: Self.readiness)), decided_at = NULL",
+            [readiness.state.rawValue])
     }
 
     // MARK: Recovery
@@ -456,6 +468,11 @@ extension MeetingsStore {
 
     /// `flags.enabledInZapier = true`, the other flags kept.
     private static let enabledInZapier = "flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))"
+
+    private static let isWithdrawalReported = "json_extract(flags_json, '$.withdrawalReported')"
+
+    /// The bound state, or `needsYou` while the withdrawal reported for the card is not answered (`ActionFlags.state`).
+    private static let readiness = "CASE WHEN \(isWithdrawalReported) THEN 'needsYou' ELSE ? END"
 
     /// What stays of the earlier tries' failure once a call starts: only that one of them is unconfirmed (D14).
     private static let unconfirmed = "CASE WHEN failure = 'unknownOutcome' THEN failure END"
@@ -566,7 +583,8 @@ extension MeetingsStore {
                 """,
             arguments: [
                 uuid, meetingID, ordinal, content.kind.rawValue, content.connector.rawValue, content.toolName,
-                content.schemaFingerprint, origin.rawValue, content.readiness.state.rawValue, content.title,
+                content.schemaFingerprint, origin.rawValue,
+                content.flags.state(content.readiness.state).rawValue, content.title,
                 evidence?.quote, evidence?.segmentID, evidence?.speakerID, evidence?.speakerRole.rawValue,
                 evidence?.speakerName, taskRef?.ordinal, taskRef?.textHash,
                 try ActionJSON.encode(ProposedActionFields(fields: content.fields)),
@@ -630,7 +648,7 @@ extension MeetingsStore {
             ordinal: try columns.value("ordinal"), kind: ActionKind(rawValue: try columns.value("kind")),
             connector: ConnectorID(rawValue: try columns.value("connector")),
             toolName: try columns.optional("tool_name"),
-            schemaFingerprint: try columns.optional("schema_fingerprint"), origin: origin, state: state,
+            schemaFingerprint: try columns.optional("schema_fingerprint"), origin: origin, state: flags.state(state),
             // A running or finished card shows none: there the column only remembers an unconfirmed try, for Undo.
             failure: state == .running || state == .done ? nil : failure.flatMap(ActionFailure.init(storedCode:)),
             title: try columns.value("title"),

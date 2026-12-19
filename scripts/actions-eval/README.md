@@ -29,6 +29,14 @@ traps. Utterance ids count from 1 in file order. No real meeting or owner data i
 * trap kinds: `other_speaker` (someone else promises it for themselves), `rejected`, `condition_failed`, `vague`,
   `withdrawn`, `hedge`.
 
+**Relabelled on 2026-12-14:** line 3 of `pl10-listener` (Sara: "Ja zrobię ticket na hotfix migracji i wezmę go na
+siebie.") was the trap `t1` and is now the action `a2`, a ticket assigned to her, because the app proposes a colleague's
+own ticket when a task tracker is connected (owner's decision of 2026-12-13). The corpus now has 40 actions and 36
+traps. **Every number measured before that date, in the spike and in both rounds of
+`2026-12-13-actions-local-models.md`, used the old label** (39 and 37). The prompts here still say that other people's
+tickets are never actions, so a new run or a `--rescore` counts `a2` as missed: compare such a number with an old one
+only after adding that. `en02-client` (Ivy) and `pl05-triage` (Natalia) have the same pattern and keep their old label.
+
 `filler-pl.lines` and `filler-en.lines` are neutral lines (no promise, day, hour, number or name) for the length
 test (`--pad N` puts N of them after every utterance and renumbers the gold).
 

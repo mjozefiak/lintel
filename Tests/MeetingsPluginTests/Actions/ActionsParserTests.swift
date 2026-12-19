@@ -4,7 +4,11 @@ import Testing
 
 @testable import MeetingsPlugin
 
-@Suite struct ActionsParserTests {
+@Suite(.ownThread) struct ActionsParserTests {
+    @Test func theseRunOnTheirOwnThread() {
+        #expect(OwnThreadTrait.isCurrent)
+    }
+
     private func parse(_ raw: String, limits: ActionsParser.Limits = .init()) throws -> ActionsParser.Parsed {
         try ActionsParser.parse(raw, targets: ActionsFixtures.targets, limits: limits)
     }
@@ -87,7 +91,7 @@ import Testing
         let answer = """
             {"actions": [
               {"type": "mail", "target": "google", "quote": "q", "speaker": "Ja",
-               "title": {"x": 1}, "text": 7, "to": "Marek", "due": ["2026-11-27"], "task": true}
+               "title": {"x": 1}, "text": 7, "to": {"name": "Marek"}, "due": ["2026-11-27"], "task": true}
             ]}
             """
         let parsed = try parse(answer)
@@ -98,6 +102,47 @@ import Testing
         #expect(proposal.to.isEmpty)
         #expect(proposal.due == nil)
         #expect(proposal.task == nil)
+        #expect(proposal.unreadable == [.to, .date])
+    }
+
+    /// One name is a list of one; any other shape was given and says that an older value no longer holds.
+    @Test func peopleAndALengthInAnotherShapeAreMarked() throws {
+        func read(_ type: String, _ target: String, _ field: String) throws -> ActionsParser.Proposal {
+            let parsed = try parse(
+                """
+                {"actions": [{"type": "\(type)", "target": "\(target)", "quote": "q", "speaker": "Ja", \(field)}]}
+                """)
+            return try #require(parsed.proposals.first)
+        }
+        for (type, target, key, marked) in [
+            ("mail", "google", "to", ActionGuard.Field.to), ("message", "slack", "to", .to),
+            ("event", "google", "participants", .participants),
+        ] {
+            func names(_ value: String) throws -> ([String], Set<ActionGuard.Field>) {
+                let proposal = try read(type, target, "\"\(key)\": \(value)")
+                return (type == "event" ? proposal.participants : proposal.to, proposal.unreadable)
+            }
+            for value in ["\" Ola \"", "[\"Ola\"]", "[\"Ola\", null, \"\"]"] {
+                #expect(try names(value) == (["Ola"], []), "\(type) \(value)")
+            }
+            for value in ["null", "[]", "\"\"", "false", "[null]"] {
+                #expect(try names(value) == ([], []), "\(type) \(value)")
+            }
+            for value in ["{\"name\": \"Ola\"}", "5", "[{\"name\": \"Ola\"}]", "[[\"Ola\"]]"] {
+                #expect(try names(value) == ([], [marked]), "\(type) \(value)")
+            }
+            #expect(try names("[\"Ola\", 5]") == (["Ola"], [marked]), "\(type)")
+        }
+        for (value, isMarked) in [("[\"Ola\"]", true), ("{}", true), ("5", true), ("null", false), ("\"\"", false)] {
+            let proposal = try read("task", "jira", "\"assignee\": \(value)")
+            #expect(proposal.assignee == nil && proposal.unreadable == (isMarked ? [.assignee] : []), "\(value)")
+        }
+        for value in ["\"30\"", "0.5", "-30", "99999", "[30]", "{}"] {
+            #expect(try read("event", "google", "\"duration_min\": \(value)").unreadable == [.duration], "\(value)")
+        }
+        for value in ["null", "30", "\"\"", "false"] {
+            #expect(try read("event", "google", "\"duration_min\": \(value)").unreadable == [], "\(value)")
+        }
     }
 
     @Test func everyStringIsCutToItsCapAndEveryListToItsCount() throws {
@@ -582,28 +627,6 @@ import Testing
         }
     }
 
-    /// Compares this thread's CPU time for a shape of `size` and of twice the size, so neither the speed nor the
-    /// load of the machine sets the limit: linear work costs about 2 times as much, quadratic work about 4 times.
-    /// The least of several runs counts, taken in turns, and no more are taken once the two are close enough.
-    private func expectLinearTime(
-        _ shape: String, _ size: Int, sourceLocation: SourceLocation = #_sourceLocation,
-        work: (Int) -> () throws -> Void
-    ) throws {
-        let runs = [work(size), work(2 * size)]
-        var least = [UInt64.max, UInt64.max]
-        for round in 1...10 {
-            for (index, run) in runs.enumerated() {
-                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-                try run()
-                least[index] = min(least[index], clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
-            }
-            if round >= 3, least[1] * 10 < 32 * least[0] { break }
-        }
-        let ratio = Double(least[1]) / Double(least[0])
-        #expect(
-            ratio < 3.2, "\(shape): twice the size took \(ratio) times the CPU time", sourceLocation: sourceLocation)
-    }
-
     @Test func aQuotationMarkInTheProseDoesNotHideNestingInTheAnswer() {
         let deep = String(repeating: "[", count: 64) + String(repeating: "]", count: 64)
         expectMalformed("The offer is 5\" wide.\n{\"actions\": [], \"ignored\": \(deep)}")
@@ -820,6 +843,7 @@ import Testing
         let limits = ActionsParser.Limits()
         let allowed = ActionsPrompt.allowedTargets(ActionsFixtures.targets)
         var read = 0
+        var withdrawals = 0
         for answer in answers {
             do {
                 let parsed = try ActionsParser.parse(
@@ -835,6 +859,15 @@ import Testing
                     #expect(proposal.participants.count <= limits.maxNames)
                     #expect(proposal.datePhrase?.count ?? 0 <= limits.maxPhraseLength)
                     #expect(proposal.task.map { (1...limits.maxTaskNumber).contains($0) } ?? true)
+                    #expect(proposal.promisedBy?.count ?? 0 <= limits.maxNameLength)
+                    #expect(proposal.unreadable.isSubset(of: [.date, .time]))
+                }
+                withdrawals += parsed.withdrawals.count
+                #expect(parsed.withdrawals.count <= limits.maxWithdrawals)
+                for withdrawal in parsed.withdrawals {
+                    #expect(ActionsPrompt.offeredKinds.contains(withdrawal.kind))
+                    #expect(!withdrawal.title.isEmpty && withdrawal.title.count <= limits.maxTitleLength)
+                    #expect(!withdrawal.quote.isEmpty && withdrawal.quote.count <= limits.maxQuoteLength)
                 }
             } catch {
                 #expect(error == .malformed)
@@ -842,11 +875,14 @@ import Testing
         }
         // Some mutations stay readable, so the checks above ran on proposals and not only on refusals.
         #expect(read > 50, "\(read)")
+        #expect(withdrawals > 25, "\(withdrawals)")
     }
 
     /// Every beginning of an answer, as a token limit would leave it: the actions read are the first ones, whole.
     @Test func everyCutOfAnAnswerGivesOnlyWholeActionsFromItsStart() throws {
         let whole = try parse(ActionsFixtures.validAnswer).proposals
+        let allWithdrawals = try parse(ActionsFixtures.validAnswer).withdrawals
+        var withdrawals: Set<Int> = []
         var sizes: Set<Int> = []
         for length in 0...ActionsFixtures.validAnswer.count {
             let answer = String(ActionsFixtures.validAnswer.prefix(length))
@@ -854,8 +890,95 @@ import Testing
             #expect(parsed.proposals == Array(whole.prefix(parsed.proposals.count)), "\(answer)")
             #expect(parsed.rejected == 0)
             sizes.insert(parsed.proposals.count)
+            #expect(parsed.withdrawals == Array(allWithdrawals.prefix(parsed.withdrawals.count)), "\(answer)")
+            #expect(parsed.withdrawals.isEmpty || parsed.proposals.count == whole.count)
+            withdrawals.insert(parsed.withdrawals.count)
         }
         #expect(sizes == [1, 2, 3, 4])
+        #expect(withdrawals == [0, 1, 2])
+    }
+
+    // MARK: actions2
+
+    private func withdrawal(_ quote: String, type: String = "mail", title: String = "Ankieta") -> String {
+        "{\"quote\": \"\(quote)\", \"type\": \"\(type)\", \"title\": \"\(title)\"}"
+    }
+
+    @Test func theWithdrawalsAreReadBesideTheActions() throws {
+        let parsed = try parse(ActionsFixtures.validAnswer)
+        #expect(
+            parsed.withdrawals == [
+                .init(
+                    kind: .mail, title: "Ankieta", givenTitle: "ankieta", quote: "A jednak nie wyślę ankiety",
+                    to: ["Ola"]),
+                .init(kind: .task, title: "Logo", givenTitle: "logo", quote: "Skreślam ten ticket"),
+            ])
+        #expect(parsed.rejectedWithdrawals == 0)
+        #expect(parsed.proposals.map(\.promisedBy) == ["Ja", "Ja", "Ewa", "Ja"])
+        #expect(parsed.proposals.allSatisfy { $0.unreadable.isEmpty })
+    }
+
+    /// An answer without them, as `actions1` wrote it, and one with something else in their place keep their actions.
+    @Test func aWrongWithdrawalCostsOnlyItself() throws {
+        let body = action(type: "mail", target: "google", quote: "q")
+        for rest in ["", ", \"withdrawals\": null", ", \"withdrawals\": \"none\"", ", \"withdrawals\": {}"] {
+            let parsed = try parse("{\"actions\": [\(body)]\(rest)}")
+            #expect(parsed.proposals.count == 1)
+            #expect(parsed.withdrawals.isEmpty && parsed.rejectedWithdrawals == 0)
+        }
+        let wrong = [
+            "3", "null", "{}", withdrawal(""), withdrawal("q", title: " "), withdrawal("q", type: "record"),
+            withdrawal("q", type: "Mail"), "{\"quote\": 5, \"type\": \"mail\", \"title\": \"T\"}",
+        ]
+        let parsed = try parse(
+            "{\"actions\": [\(body)], \"withdrawals\": [\((wrong + [withdrawal("ok")]).joined(separator: ", "))]}")
+        #expect(parsed.withdrawals.map(\.quote) == ["ok"])
+        #expect(parsed.rejectedWithdrawals == wrong.count)
+        #expect(parsed.proposals.count == 1 && parsed.rejected == 0)
+    }
+
+    @Test func aWithdrawalIsCappedAndCleanedLikeAnAction() throws {
+        let long = String(repeating: "słowo ", count: 200)
+        let many = Array(repeating: withdrawal("\(long)\u{202E}", title: "Anna\u{200B} \\n \(long)"), count: 45)
+        let parsed = try parse("{\"actions\": [], \"withdrawals\": [\(many.joined(separator: ","))]}")
+        #expect(parsed.withdrawals.count == 40)
+        #expect(parsed.rejectedWithdrawals == 5)
+        let first = try #require(parsed.withdrawals.first)
+        #expect(first.quote.count <= 500 && first.quote.count > 450)
+        #expect(first.title.count <= 200 && first.title.hasPrefix("Anna słowo"))
+        #expect(!first.quote.contains("\u{202E}") && !first.title.contains("\u{200B}"))
+    }
+
+    /// "Given and unreadable" is not "not given": only the first stops the merger from using an older day.
+    @Test func aDayOrHourThatIsNoTextIsMarked() throws {
+        func unreadable(_ type: String, _ fields: String) throws -> Set<ActionGuard.Field> {
+            let target = type == "task" ? "jira" : "google"
+            let answer = """
+                {"actions": [{"type": "\(type)", "target": "\(target)", "quote": "q", "speaker": "Ja", \(fields)}]}
+                """
+            return try #require(try parse(answer).proposals.first).unreadable
+        }
+        #expect(try unreadable("mail", "\"due\": 20261127") == [.date])
+        #expect(try unreadable("task", "\"date_phrase\": [\"w piątek\"]") == [.date])
+        #expect(try unreadable("event", "\"date\": {\"day\": 5}, \"time\": 1500") == [.date, .time])
+        #expect(try unreadable("event", "\"time_phrase\": 15") == [.time])
+        #expect(try unreadable("event", "\"date\": null, \"time\": false, \"time_phrase\": \"\"") == [])
+        #expect(try unreadable("mail", "\"date\": 5") == [])
+    }
+
+    @Test func aLongListOfWithdrawalsIsReadInLinearTime() throws {
+        for stopped in [false, true] {
+            try expectLinearTime("withdrawals, cut: \(stopped)", 800) { count in
+                let body = action(type: "mail", target: "google", quote: "q")
+                let list = Array(repeating: withdrawal("jednak nie"), count: count).joined(separator: ",")
+                let answer = "{\"actions\": [\(body)], \"withdrawals\": [\(list)\(stopped ? "" : "]}")"
+                return {
+                    let parsed = try ActionsParser.parse(
+                        answer, targets: ActionsFixtures.targets, stoppedByTokenLimit: stopped)
+                    #expect(parsed.withdrawals.count == 40 && parsed.answerWasCut == stopped)
+                }
+            }
+        }
     }
 
     // MARK: Helpers
