@@ -37,6 +37,13 @@ struct ExplorerSearchField: View {
                 Text("Search notes", comment: "Accessibility label of the explorer's search field")
             }
             .textFieldStyle(.plain)
+            // The field's layout height is 15 × scale and the row is 18 × scale. Centred, its top sits at
+            // row top + 1.5 × scale: exactly a half point at Medium, and 0.05 pt from a rounding boundary at XL.
+            // Rounding to whole points can go either way, and on CI the placeholder was drawn a point higher
+            // than the golden (a hypothesis, not a reproduced cause). A frame half a point taller, bottom
+            // aligned, places the field 1.75 × scale below the row top: away from every boundary, with the
+            // drawn frame the goldens have at every text size.
+            .frame(height: 15.5 * textSize.scale, alignment: .bottom)
             .focused($focused)
             .foregroundStyle(LintelBrand.ink)
             .onExitCommand { Task { await model.clearSearch() } }
@@ -54,7 +61,7 @@ struct ExplorerSearchField: View {
         }
         .font(textSize.font(.callout))
         .foregroundStyle(LintelBrand.secondaryText)
-        // The text field's own height varies by a point between renders; a floor keeps the row, and every golden, steady.
+        // The row keeps the same height whether or not the clear button is shown.
         .frame(minHeight: 18 * textSize.scale)
         .padding(.horizontal, 10 * textSize.scale)
         .padding(.vertical, 6 * textSize.scale)

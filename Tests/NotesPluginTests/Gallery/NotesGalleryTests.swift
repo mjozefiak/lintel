@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import LintelUI
+import SwiftUI
 import Testing
 
 @testable import NotesPlugin
@@ -56,6 +57,75 @@ struct NotesGalleryTests {
                 }
             }
         }
+    }
+
+    @Test("the explorer's models start in the collection and query the state draws, before the first layout")
+    func explorerModelsStartInTheirState() {
+        // The states for Meetings, Dictations and a search used to set the collection or the query in the `.task`
+        // after the first layout, so the search field changed its placeholder or text after appearing. This pins
+        // that the model starts in the drawn state; it does not pin the golden flake. The 1 pt shift also appeared
+        // in narrow-stacked, which never changed its placeholder, and does not reproduce locally.
+        let meetings = galleryModel(NotesExplorerGalleryCase(collection: .meetings))
+        #expect(meetings.collection == .meetings)
+        let dictations = galleryModel(NotesExplorerGalleryCase(collection: .dictations))
+        #expect(dictations.collection == .dictations)
+        let search = galleryModel(NotesExplorerGalleryCase(query: "postpone"))
+        #expect(search.searchText == "postpone")
+        let notes = galleryModel(NotesExplorerGalleryCase())
+        #expect(notes.collection == .all)
+        #expect(notes.searchText.isEmpty)
+    }
+
+    @Test("the search field's drawn frame does not sit on a rounding boundary at any text size")
+    func searchFieldOffTheRoundingBoundary() {
+        // Centreing a 15 × scale field in an 18 × scale row puts its top at row top + 1.5 × scale: exactly a half
+        // point at Medium, where rounding the field to whole points can go either way (on CI the placeholder was
+        // drawn a point higher than the golden). A layout shift of a twentieth of a point must not move the drawn
+        // field.
+        for size in TextSize.allCases {
+            let before = Self.drawnFieldTop(size, shift: -0.05)
+            let middle = Self.drawnFieldTop(size, shift: 0)
+            let after = Self.drawnFieldTop(size, shift: 0.05)
+            let values = "\(String(describing: before)) / \(String(describing: middle)) / \(String(describing: after))"
+            #expect(before != nil, "\(size.rawValue): no text field found (\(values))")
+            #expect(
+                before == middle && middle == after,
+                "\(size.rawValue): the field jumps at a rounding boundary: \(values)")
+        }
+    }
+
+    /// The top of the search field's `NSTextField` in its window, as AppKit rounded it, with the field shifted down
+    /// by `shift` points in an offscreen window without a screen (whole-point rounding, as in `GalleryRenderer`).
+    private static func drawnFieldTop(_ size: TextSize, shift: CGFloat) -> CGFloat? {
+        let root = ExplorerSearchField(model: galleryModel(NotesExplorerGalleryCase()))
+            .padding(.top, shift)
+            .frame(width: 320, height: 120, alignment: .top)
+            .lintelTextSize(size)
+        let window = NSWindow(
+            contentRect: NSRect(x: -20_000, y: -20_000, width: 320, height: 120), styleMask: [.borderless],
+            backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: root)
+        window.contentView = host
+        window.setContentSize(NSSize(width: 320, height: 120))
+        host.frame = NSRect(origin: .zero, size: NSSize(width: 320, height: 120))
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.01))
+        host.layoutSubtreeIfNeeded()
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        guard let field = firstTextField(in: host) else { return nil }
+        return field.convert(field.bounds, to: nil).minY
+    }
+
+    private static func firstTextField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField { return field }
+        for subview in view.subviews {
+            if let field = firstTextField(in: subview) { return field }
+        }
+        return nil
     }
 
     @Test("a state is made fresh each time, and the states differ from one another")
