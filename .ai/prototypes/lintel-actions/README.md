@@ -9,7 +9,7 @@ Clickable HTML prototype for the owner's vision of 2026-11-26: after a meeting y
 - All names, addresses, companies and data are fictional (`*.example`).
 
 > **Iteration 5 (spec #381, step 0.1, accepted by the owner on 2026-12-10) is in `index-v5.html`.** Iteration 4 (`index.html`, `actions.js`) is unchanged and stays openable. See "Iteration 5" at the end of this file.
-> **Iteration 6 (LIN-49 / #425, the new Stage 1 screens, owner acceptance pending) is in `index-v6.html`.** Iterations 4 and 5 are unchanged. See "Iteration 6" at the end of this file.
+> **Iteration 6 (LIN-49 / #425, the new Stage 1 screens, owner acceptance pending, except variant v2 of "Needs you" and the file promise, approved 2026-12-19) is in `index-v6.html`.** Iterations 4 and 5 are unchanged. See "Iteration 6" at the end of this file.
 
 ## What you can click
 
@@ -271,7 +271,7 @@ Tab reaches every new button in reading order; while a sheet or the macOS questi
 
 New query parameters: `item=rem`, `rperm=before|allowed|denied`, `dlg=1` (the macOS question), `rtoast=1`, `h30=on|off`, `trunc=off|idle|searching|failed`, and for the AI assistant `screen=ai` with `chosen=mac|ollama|lms|cli|key|server`, `ollama=` and `lms=running|down|nomodel|checking`, `key=none|saved`, `srv=none|saved`, `sh=claudekey|server` with `sp=start|filled|testing|ok|invalid|noaccess|limit|offline` (key sheet) or `sp=start|filled|testing|ok|http|redirect|unreachable|badkey` (server sheet), `narrow=1`, `long=1`, `cap=0|1` (captions). The iteration-4 and iteration-5 parameters still work; iteration 6 sets `hooks=none` unless you pass `hooks=`, because it is not about webhooks.
 
-### "Needs you" with a reason and a confirmation (PROPOSAL, separate commit, asked for #419 / LIN-58)
+### "Needs you" with a reason and a confirmation (PROPOSAL, superseded by variant v2 below)
 
 A new item "Planning call: Fjord Logistics" (`item=ny`) with three cards that wait for you, one for each reason. Every card says **why** in plain words, shows **what Lintel used**, and has **"Everything is right"** next to the approve button, so you can confirm without editing. Everything marked "Proposal" is wording and look for the owner to accept or change; nothing here is a decision.
 
@@ -293,7 +293,7 @@ URL: `item=ny`, `sel=n1|n2|n3|none`, `conf=` a list of confirmed cards (for exam
 4. **Is my reading of the three reasons right?** I read "unread person" as a person Lintel could not match with certainty, "unsure speaker" as a speaker Lintel guessed, and "sentence without words" as a detail nobody said (here: the day). The spec says an unsure speaker gets the "Who will do it?" card; here Lintel assumes you and you confirm. Which one do we want?
 5. **Is a pre-picked person acceptable?** The spec takes an address only from a unique match with the invite; here the invite is ambiguous and Lintel picks one of two, which would need an owner decision.
 
-### "The promise needs a file, the text says nothing" (PROPOSAL, separate commit; from the attachment report lin52)
+### "The promise needs a file, the text says nothing" (PROPOSAL, superseded by variant v2 below; from the attachment report lin52)
 
 Lintel adds no attachments, but a promise like "I'll email Sigrid the price list" needs a file, and the mail text may say nothing about one (17 of 35 mails in the holdouts, per the report). New item "Follow-up call: Fjord Logistics" (`item=fp`, fictional) with four cards. Everything marked "Proposal" is wording and look for the owner to accept or change.
 
@@ -313,14 +313,17 @@ Send is gone on these cards, and the keyboard shortcut for approve does nothing,
 2. Is the card **Ready** (as here, with the note) or **Needs you** while the file is missing? A Needs you card would also hold the "Everything is right" button of the other proposal.
 3. Where does the file name come from when the model gives none? Here: "Add a file". The model field (`"file": "new price list"`) is a prompt change in LIN-53, not a decision here.
 
-### LOCAL VARIANT, not in the pull request: the L0 recommendation (`nv=2`, branch `proposal/needs-you-v2`)
+### Variant v2 of "Needs you" and the file promise: APPROVED by the owner on 2026-12-19 (`nv=2`, `v6-needs2.js`)
 
-Waits for the owner's answer; nothing here is pushed. It adds to the two proposals above without changing them (`nv=2` switches it on; `v6-needs2.js`).
+The owner approved variant v2 with **two corrections**. It replaces the two proposals above (`needs-reason-*`, `file-promise-*`), which stay in the prototype as they were and are superseded; `nv=2` switches v2 on.
 
-- **(a) Two possible people:** nothing is chosen; two buttons with name and address; the choice closes the question. **(b) Send and Open as Draft** stay off until the reason has an answer (a person is chosen, the speaker is confirmed, a day is chosen or "No day"). **(c) "Everything is right"** only where there is something to confirm (the unsure speaker), and it is saved for good ("Confirmed and saved. Lintel keeps this answer.").
-- **File promise:** in the list the card is **Needs you** with the reason **"Add a file"**; **Open as Draft is on** (the exception to (b): it settles the matter); there is **no "I added the file" button**, because Lintel cannot check it. Slack stays as in the pull request (Stage 2): no new Slack state.
-- States (`v2-*`): `v2-needs-person` (XL), `v2-needs-person-chosen`, `v2-needs-speaker`, `v2-needs-speaker-confirmed`, `v2-needs-day`, `v2-needs-day-chosen`, `v2-needs-list`, `v2-file-list`, `v2-file-mail` (XL). URL: `item=ny|fp`, `nv=2`, `sel=…`, `pick=1|2`, `conf=n2`, `day=today|mon|none`.
-- **Open questions:** after a choice the card says "Edited" (right for a choice?); is "No day" a button or should a card with no day simply be added without one; does the list need a count of what is left. Not asked any more: whether Lintel should know the file was added (no), and whether a card with a missing file is Ready or Needs you (Needs you).
+- **(a) Two possible people:** nothing is chosen; two buttons with name and address; the choice closes the question. **Choosing is not an edit:** after a choice the card has **no "Edited" mark** (it shows only when you change something yourself). **(b) Send and Open as Draft** stay off until the reason has an answer (a person is chosen, the speaker is confirmed). **(c) "Everything is right"** only where there is something to confirm (the unsure speaker), and it is saved for good ("Confirmed and saved. Lintel keeps this answer.").
+- **A reminder with no day is Ready.** Apple Reminders without a due day is a normal card, not "Needs you". There is no question about a day and no "No day" button: a quiet line says "No due day. The reminder is added without one." and Add to Reminders is on. (The earlier v2 asked for a day with three buttons; those two states, `v2-needs-day` and `v2-needs-day-chosen`, are gone.)
+- **File promise:** in the list the card is **Needs you** with the reason **"Add a file"**; **Open as Draft is on** (the exception to (b): it settles the matter); there is **no "I added the file" button**, because Lintel cannot check it. Slack stays as in the pull request (Stage 2): no new Slack state, and its card still carries the Proposal mark.
+- States (`v2-*`, 8): `v2-needs-person` (XL), `v2-needs-person-chosen`, `v2-needs-speaker`, `v2-needs-speaker-confirmed`, `v2-reminder-no-day`, `v2-needs-list`, `v2-file-list`, `v2-file-mail` (XL). URL: `item=ny|fp`, `nv=2`, `sel=…`, `pick=1|2`, `conf=n2`. (`day=` no longer exists.)
+- **Still open:** does the list need a count of what is left? Taken over as it was, not decided by the owner: changing the assignee instead of confirming also counts as an answer (here: yes). The card marks "Edited" for a day typed into the form: that is an edit you made.
+- **Closed by the owner's answer:** the choice shows "Edited" (no, it does not); "No day" as a button (no, the card is Ready); whether Lintel should know the file was added (no); whether a card with a missing file is Ready or Needs you (Needs you).
+- **Checked (headless Chrome, own file server):** clicking through each path: choosing a person (no "Edited", Ready, both buttons on, the address lands in "To"), a real edit afterwards (the mark shows), "Everything is right" (Ready, no mark), the reminder with no day (Ready, no day question, button on), the file promise (Open as Draft on, no "I added" button, no Proposal mark on the three mail cards); EN and PL, 40 checks, 0 page errors, only requests to the own origin.
 
 ### Mail texts promise no attachment (checked)
 

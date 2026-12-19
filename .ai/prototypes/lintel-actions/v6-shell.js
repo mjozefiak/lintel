@@ -11,29 +11,28 @@
     const q = LA.qs;
     if (S.screen === 'note' && S.item === 'ny' && S.nv === '2') {
       const Q = () => `<span class="prop q">${tr('Open question', 'Otwarte pytanie')}</span>`;
+      const OK = () => `<span class="prop q">${tr('Approved', 'Zatwierdzone')}</span>`;
       const note = {
-        n1: tr('Two possible people: nothing is chosen. Choosing one closes the question; Send and Open as Draft stay off until then. There is no “Everything is right” here, because there is nothing to confirm.', 'Dwie możliwe osoby: nic nie jest wybrane. Wybór zamyka pytanie; Wyślij i Otwórz jako szkic są wyłączone do tego czasu. Nie ma tu „Wszystko się zgadza”, bo nie ma czego potwierdzać.'),
+        n1: tr('Two possible people: nothing is chosen. Choosing one closes the question and is not an edit, so the card has no “Edited” mark. Send and Open as Draft stay off until then. There is no “Everything is right” here, because there is nothing to confirm.', 'Dwie możliwe osoby: nic nie jest wybrane. Wybór zamyka pytanie i nie jest edycją, więc karta nie ma znacznika „Zmieniono”. Wyślij i Otwórz jako szkic są wyłączone do tego czasu. Nie ma tu „Wszystko się zgadza”, bo nie ma czego potwierdzać.'),
         n2: tr('An unsure speaker: this is the one card with something to confirm. “Everything is right” is saved for good; approve stays off until then.', 'Niepewny mówca: to jedyna karta, w której jest co potwierdzić. „Wszystko się zgadza” zapisuje się na stałe; zatwierdzenie jest wyłączone do tego czasu.'),
-        n3: tr('A detail nobody said: choose a day, or add the reminder without one. Add to Reminders stays off until then.', 'Szczegół, którego nikt nie powiedział: wybierz dzień albo dodaj przypomnienie bez dnia. Dodaj do Przypomnień jest wyłączone do tego czasu.'),
-        none: tr('Three cards wait for you, each with its reason in the row. This is the variant L0 recommends.', 'Trzy karty czekają na Ciebie, każda z powodem w wierszu. To wariant rekomendowany przez L0.')
+        n3: tr('A reminder nobody gave a day for is Ready, like any Apple Reminders task with no due day. A quiet line says it is added without a day; there is no question about a day.', 'Przypomnienie, któremu nikt nie podał dnia, jest gotowe, jak każde zadanie w Przypomnieniach Apple bez terminu. Cicha informacja mówi, że zostanie dodane bez dnia; nie ma pytania o dzień.'),
+        none: tr('Two cards wait for you, each with its reason in the row; the reminder with no day is Ready.', 'Dwie karty czekają na Ciebie, każda z powodem w wierszu; przypomnienie bez dnia jest gotowe.')
       }[S.open] || '';
       const qs = {
-        n1: tr('After you choose, the card says “Edited”. Is that right for a choice, or should it say nothing?', 'Po wyborze karta pokazuje „Zmieniono”. Czy to dobre przy wyborze, czy ma nic nie pokazywać?'),
         n2: tr('Changing the assignee instead of confirming also counts as an answer (here: yes).', 'Zmiana osoby zamiast potwierdzenia też jest odpowiedzią (tu: tak).'),
-        n3: tr('Is “No day” a button here, or should a card with no day simply be added without one?', 'Czy „Bez dnia” ma być przyciskiem, czy karta bez dnia ma po prostu dodawać się bez dnia?'),
         none: tr('Is “Needs you” with the reason in the row enough, or should the list say how many are left?', 'Czy „Czeka na Ciebie” z powodem w wierszu wystarcza, czy lista ma podawać, ile zostało?')
       }[S.open] || '';
-      return `${P()}${note}<br>${Q()}${qs}`;
+      return `${OK()}${note}${qs ? `<br>${Q()}${qs}` : ''}`;
     }
     if (S.screen === 'note' && S.item === 'fp' && S.nv === '2') {
       const note = {
         f1: tr('The promise needs a file: “Needs you” with the reason “Add a file”. Open as Draft is on, because it settles the matter. There is no “I added the file” button: Lintel cannot check it.', 'Obietnica wymaga pliku: „Czeka na Ciebie” z powodem „Dodaj plik”. Otwórz jako szkic jest aktywne, bo to ono załatwia sprawę. Nie ma przycisku „Dodałem plik”: Lintel nie może tego sprawdzić.'),
         f2: tr('No file name from the model: the reason is just “Add a file”.', 'Model nie podał nazwy pliku: powód to samo „Dodaj plik”.'),
-        f3: tr('The mail text itself says “attached”: the second safeguard, same status.', 'Treść maila sama mówi o załączniku: drugie zabezpieczenie, ten sam status.'),
+        f3: tr('The mail text itself says “attached”: the second safeguard.', 'Treść maila sama mówi o załączniku: drugie zabezpieczenie.'),
         f4: tr('Slack is Stage 2, so this state is left as in the pull request.', 'Slack jest w etapie 2, więc ten stan zostaje jak w pull requeście.'),
         none: tr('In the list, the cards say “Needs you” and the reason “Add a file”, so it shows without opening a card.', 'Na liście karty mają „Czeka na Ciebie” i powód „Dodaj plik”, więc widać to bez otwierania karty.')
       }[S.open] || '';
-      return `${P()}${note}`;
+      return `${S.open === 'f4' ? P() : `<span class="prop q">${tr('Approved', 'Zatwierdzone')}</span>`}${note}`;
     }
     if (S.screen === 'note' && S.item === 'fp') {
       const Q = () => `<span class="prop q">${tr('Open question', 'Otwarte pytanie')}</span>`;

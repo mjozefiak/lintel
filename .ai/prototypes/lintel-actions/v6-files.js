@@ -32,7 +32,8 @@
   LA.hooks.preNotices = (c, id, a) => {
     const h = prevNotices ? prevNotices(c, id, a) : '';
     if (!mine(id) || ['dismissed', 'done'].includes(S.st[id])) return h;
-    const tag = `<span class="prop">${tr('Proposal', 'Propozycja')}</span>`;
+    // variant v2 is approved by the owner (2026-12-19); the Slack card stays a proposal (Stage 2, left as in the pull request)
+    const tag = S.nv === '2' && a.type !== 'slack' ? '' : `<span class="prop">${tr('Proposal', 'Propozycja')}</span>`;
     if (mentions(id, a)) {
       return h + `<div class="guard why file" role="status">${ic('plus')}<div style="flex:1"><b>${tr('Lintel doesn’t add attachments', 'Lintel nie dodaje załączników')}</b>${tr('This email says a file is attached. Open the draft and add the file yourself, or change the text.', 'Ten mail mówi, że plik jest w załączniku. Otwórz szkic i dodaj plik ręcznie albo zmień tekst.')}</div>${tag}</div>`;
     }

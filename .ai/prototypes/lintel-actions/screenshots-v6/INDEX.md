@@ -73,7 +73,7 @@ Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All name
 | `server-sheet-key-rejected` | Error: the server answered but did not accept the key. | `screen=ai&sh=server&sp=badkey` |
 | `server-sheet-long-host` | A 60-character host name wraps and stays whole, so the consent never hides it. | `screen=ai&sh=server&sp=ok&long=1` |
 
-## "Needs you" with a reason (proposal)
+## "Needs you" with a reason (proposal, superseded by v2 below)
 
 | Name | What it shows | URL query |
 |---|---|---|
@@ -84,7 +84,7 @@ Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All name
 | `needs-list` | PROPOSAL. Three cards wait for you; each row says its reason under “Needs you”. | `screen=note&tab=actions&item=ny&sel=none` |
 | `needs-list-one-confirmed` | The confirmed card is Ready; the other two still wait with their reasons. | `screen=note&tab=actions&item=ny&sel=none&conf=n1` |
 
-## A promise that needs a file (proposal)
+## A promise that needs a file (proposal, superseded by v2 below)
 
 | Name | What it shows | URL query |
 |---|---|---|
@@ -94,17 +94,17 @@ Open a state live: `index-v6.html?<query>` (add `&lang=pl&theme=dark`). All name
 | `file-promise-slack` | PROPOSAL. Slack has no draft here: the note and Copy Text replace Send in Slack. | `screen=note&tab=actions&item=fp&sel=f4&tall=1` |
 | `file-promise-list` | The four cards in the list; they are Ready, the note shows when a card is opened. Whether they should be Needs you is an open question. | `screen=note&tab=actions&item=fp&sel=none` |
 
-## LOCAL VARIANT, not in the pull request
+## Variant v2: approved by the owner (2026-12-19)
+
+The owner approved variant v2 with two corrections: **a reminder with no day is Ready** (no question about a day), and **choosing one of two people is not an edit** (no “Edited” mark). It replaces the two proposals above for the “Needs you” cards and for the file promise (those states are kept as they were, marked superseded). The Slack card of the file promise stays a proposal (Stage 2). The only question left open here is whether the list should say how many cards are left.
 
 | Name | What it shows | URL query |
 |---|---|---|
-| `v2-needs-person` **XL** | LOCAL VARIANT (L0 recommendation). Two buttons with name and address; nothing is chosen; Send and Open as Draft are off. No “Everything is right”: nothing to confirm. | `screen=note&tab=actions&item=ny&nv=2&sel=n1&tall=1` |
-| `v2-needs-person-chosen` | The choice closes the question: the card is Ready and both buttons are on. | `screen=note&tab=actions&item=ny&nv=2&sel=n1&pick=2&tall=1` |
+| `v2-needs-person` **XL** | Two buttons with name and address; nothing is chosen; Send and Open as Draft are off. No “Everything is right”: nothing to confirm. | `screen=note&tab=actions&item=ny&nv=2&sel=n1&tall=1` |
+| `v2-needs-person-chosen` | The choice closes the question: the card is Ready and both buttons are on. No “Edited” mark: choosing is not an edit. | `screen=note&tab=actions&item=ny&nv=2&sel=n1&pick=2&tall=1` |
 | `v2-needs-speaker` | The one card with something to confirm: “Everything is right” next to the approve button, which is off until then. | `screen=note&tab=actions&item=ny&nv=2&sel=n2&tall=1` |
 | `v2-needs-speaker-confirmed` | Confirmed and saved for good; the card is Ready. | `screen=note&tab=actions&item=ny&nv=2&sel=n2&conf=n2&tall=1` |
-| `v2-needs-day` | Three buttons (two days and “No day”); Add to Reminders is off until one is chosen. | `screen=note&tab=actions&item=ny&nv=2&sel=n3&tall=1` |
-| `v2-needs-day-chosen` | The question is closed: Ready, with the day in the form. | `screen=note&tab=actions&item=ny&nv=2&sel=n3&day=mon&tall=1` |
-| `v2-needs-list` | Three cards, each “Needs you” with its reason in the row. | `screen=note&tab=actions&item=ny&nv=2&sel=none` |
+| `v2-reminder-no-day` | Nobody said when: the card is Ready, with the quiet line “No due day. The reminder is added without one.” No question, no day buttons. | `screen=note&tab=actions&item=ny&nv=2&sel=n3&tall=1` |
+| `v2-needs-list` | Two cards say “Needs you” with their reason in the row; the reminder with no day is Ready. | `screen=note&tab=actions&item=ny&nv=2&sel=none` |
 | `v2-file-list` | Three cards say “Needs you” with the reason “Add a file”, so it shows without opening a card. Slack stays as in the pull request. | `screen=note&tab=actions&item=fp&nv=2&sel=none` |
 | `v2-file-mail` **XL** | Status “Needs you · Add a file”; Open as Draft is ON (it settles it); no “I added the file” button. | `screen=note&tab=actions&item=fp&nv=2&sel=f1&tall=1` |
-
