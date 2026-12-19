@@ -509,12 +509,14 @@ This is the first feature that writes user content to external services. Every c
 | Reason (Keychain status) | Call that needs the Keychain | Tokens held |
 |---|---|---|
 | Temporarily unavailable: the Keychain is locked (`errSecInteractionNotAllowed`) | Calls go on with the access token held **until it expires**; **no refresh** while it cannot be read (the new refresh token could not be written and the old one is spent at the server, so the connection would be lost). An expired token or a 401: `notConnected` | **Kept.** After the unlock the refresh works, without signing in again |
-| No item (`errSecItemNotFound`), Disconnect, another account or connection | `notConnected` | **Dropped**; calls that started on it end `notConnected` |
+| No item (`errSecItemNotFound`), Disconnect, another account or connection | `notConnected` | **Dropped**; calls that started on it end `notConnected` (a sign-in again on the same known account lets a call in flight go on) |
 | The user's refusal: cancelled the prompt or denied access (`errSecUserCanceled`, `errSecAuthFailed`) | `notConnected` | **Dropped** (it is the user's decision) |
 | Any other status | `notConnected` | **Dropped** |
 | Nothing held (a new session, or after a drop) | `notConnected` for every failure | none |
 
-A rotated refresh token that cannot be written (a write refused after the read worked) is used from memory and written at the next call that finds the Keychain answering.
+A rotated refresh token that cannot be written because the Keychain is locked is used from memory and written at the next call that finds the Keychain answering. A token with no refresh token (Make, Zapier, Jira) cannot be refreshed: a 401 is `signInExpired` whatever the Keychain does, also when it is locked or has no item.
+
+**A spent refresh token is never sent twice** (technical, L0 2026-12-19): when the server rotated the refresh token and the new one cannot be written because the user refused or the status is unknown, the new tokens are dropped, the connection is marked as needing a new sign-in, the spent item is deleted (tried once) and no call in the session sends the spent token again; a server that refuses a refresh token is asked once, the connection is marked the same way, and a new launch with that item asks once more.
 
 **Revoking consent.**
 - *Disconnect* (Connected apps): Google tokens are revoked at `oauth2.googleapis.com/revoke`, an MCP server's tokens through its revocation endpoint when it advertises one; Microsoft public clients have no revoke call, so Lintel deletes its tokens and the help text says where the user can remove the app's access (account settings); Jira: the token is deleted locally and the user can revoke it in their Atlassian account. Then the Keychain item is deleted. Cards that needed the connector show "<App> isn't connected" and keep the draft.

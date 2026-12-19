@@ -54,6 +54,7 @@ private final class RotatingProvider: TokenRefresher, ConnectorTransport {
         return tokens
     }
 
+    func accept(_ token: String) { state.withLock { _ = $0.valid.insert(token) } }
     func expire(_ account: String) { state.withLock { $0.valid = $0.valid.filter { !$0.hasPrefix(account) } } }
     var seen: [String] { state.withLock { $0.seen } }
     var used: [String] { state.withLock { $0.used } }
@@ -138,6 +139,88 @@ private final class Box: Sendable {
         hook?()
         return Date()
     }
+}
+
+/// Gates only the nth refresh, after the server has answered it.
+private final class NthRefreshGate: TokenRefresher {
+    let provider: RotatingProvider
+    let nth: Int
+    let at = Latch()
+    let go = Latch()
+    private let count = Mutex(0)
+    private let hookBox = Mutex<(@Sendable () -> Void)?>(nil)
+    var hook: (@Sendable () -> Void)? {
+        get { hookBox.withLock { $0 } }
+        set { hookBox.withLock { $0 = newValue } }
+    }
+
+    init(_ provider: RotatingProvider, nth: Int, hook: (@Sendable () -> Void)? = nil) {
+        self.provider = provider
+        self.nth = nth
+        self.hook = hook
+    }
+
+    func refresh(_ refreshToken: String) async throws(ConnectorError) -> OAuthTokens {
+        let i = count.withLock { count -> Int in
+            count += 1
+            return count
+        }
+        hook?()
+        let tokens = try await provider.refresh(refreshToken)
+        if i == nth {
+            at.open()
+            await go.wait()
+        }
+        return tokens
+    }
+}
+
+/// Refuses reads: after `failedReadsBeforeUnlock` failed reads of an item it unlocks, as a user does at the prompt.
+private final class UnlockingKeychain: KeychainClient {
+    let base = FakeKeychain()
+    let unlockAfterFailedReads = Mutex(0)
+
+    func readGenericPassword(service: String, account: String) throws(KeychainError) -> Data {
+        do {
+            return try base.readGenericPassword(service: service, account: account)
+        } catch {
+            let unlock = unlockAfterFailedReads.withLock { n -> Bool in
+                guard n > 0 else { return false }
+                n -= 1
+                return n == 0
+            }
+            if unlock {
+                base.state.withLock {
+                    $0.readFailure = nil
+                    $0.writeFailure = nil
+                }
+            }
+            throw error
+        }
+    }
+
+    func addGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        try base.addGenericPassword(data, service: service, account: account)
+    }
+
+    func updateGenericPassword(_ data: Data, service: String, account: String) throws(KeychainError) {
+        try base.updateGenericPassword(data, service: service, account: account)
+    }
+
+    func deleteGenericPassword(service: String, account: String) throws(KeychainError) {
+        try base.deleteGenericPassword(service: service, account: account)
+    }
+}
+
+private func lock(_ keychain: FakeKeychain, _ failure: KeychainError?, read: Bool = true, write: Bool = true) {
+    keychain.state.withLock {
+        $0.readFailure = read ? failure : nil
+        $0.writeFailure = write ? failure : nil
+    }
+}
+
+private func oldTokens(account: String? = "old@x") -> StoredTokens {
+    StoredTokens(access: "OLD-a0", refresh: "OLD-r0", account: account)
 }
 
 /// The windows between "the session reads the tokens" and "the refresh runs", and between the answer and the call that
@@ -289,4 +372,205 @@ private final class Box: Sendable {
         }
         #expect(lost == 0)
     }
+
+    // MARK: Review rev503e
+
+    /// The first rotation could not be written; the second refresh runs while another call writes the first one. The
+    /// newest refresh token must reach the Keychain, not the one the first refresh found there.
+    @Test(arguments: ["old@x", nil])
+    func aRotationAnotherCallWritesMeanwhileDoesNotLoseTheNewestRefreshToken(_ account: String?) async throws {
+        let provider = RotatingProvider(valid: [], refresh: ["OLD-r0": "OLD"])
+        let gate = NthRefreshGate(provider, nth: 2)
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(account: account), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: gate, transport: provider)
+        lock(keychain, .interactionNotAllowed, read: false)
+        #expect(await send(session) == "200")
+        provider.expire("OLD")
+        let second = Task { await send(session) }
+        await gate.at.wait()
+        lock(keychain, nil)
+        let other = Task { await send(session) }
+        // The other call writes the first rotation (its flush) while the second refresh waits.
+        try await waitUntilWritten(store)
+        gate.go.open()
+        _ = await second.value
+        _ = await other.value
+        #expect(await send(session) == "200")
+        #expect(try store.load(connector).refresh != "OLD-r0")
+        #expect(provider.used.count == Set(provider.used).count, "a refresh token was used twice")
+    }
+
+    /// The same, with a Keychain that is locked completely and unlocked between the two reads of a refresh.
+    @Test func aKeychainUnlockedBetweenTwoReadsOfARefreshDoesNotLoseTheNewestRefreshToken() async throws {
+        let provider = RotatingProvider(valid: [], refresh: ["OLD-r0": "OLD"])
+        let gate = NthRefreshGate(provider, nth: 2)
+        let keychain = UnlockingKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: gate, transport: provider)
+        // The first refresh locks the Keychain completely right after the server answered.
+        gate.hook = { lock(keychain.base, .interactionNotAllowed) }
+        #expect(await send(session) == "200")
+        gate.hook = nil
+        provider.expire("OLD")
+        keychain.unlockAfterFailedReads.withLock { $0 = 2 }
+        let second = Task { await send(session) }
+        await gate.at.wait()
+        let other = Task { await send(session) }
+        try await waitUntilWritten(store)
+        gate.go.open()
+        _ = await second.value
+        _ = await other.value
+        #expect(await send(session) == "200")
+        #expect(provider.used.count == Set(provider.used).count, "a refresh token was used twice")
+    }
+
+    /// The item was replaced behind the session's back before its refresh starts (not during it).
+    @Test(arguments: ["old@x", nil])
+    func anItemReplacedBeforeTheRefreshEndsTheCallAndIsUsedFromThenOn(_ account: String?) async throws {
+        let provider = RotatingProvider(
+            valid: ["OLD-a0", "NEW-a0"], refresh: ["OLD-r0": "OLD", "NEW-r0": "NEW"])
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(account: account), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: provider, transport: provider)
+        _ = await send(session)
+        try store.save(
+            StoredTokens(access: "NEW-a0", refresh: "NEW-r0", account: account == nil ? nil : "new@x"), for: connector)
+        provider.expire("OLD")
+        #expect(await send(session) == "notConnected")
+        #expect(await send(session) == "200")
+        #expect(provider.used.isEmpty)
+        #expect(provider.seen.last == "NEW-a0")
+    }
+
+    /// Rows 3 and 4 of the table: the refusal comes with the write, after the server rotated. The call ends
+    /// `notConnected`, and nothing is retried.
+    @Test(arguments: [KeychainError.accessDenied, .unexpected(status: -1)])
+    func aRefusedWriteAfterTheRotationEndsTheCall(_ failure: KeychainError) async throws {
+        let provider = RotatingProvider(valid: [], refresh: ["OLD-r0": "OLD"])
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: provider, transport: provider)
+        lock(keychain, failure, read: false)
+        #expect(await send(session) == "notConnected")
+        #expect(provider.seen == ["OLD-a0"])
+    }
+
+    /// One refused call asks the Keychain once, so the user sees one prompt.
+    @Test(arguments: [KeychainError.accessDenied, .unexpected(status: -1)])
+    func oneRefusedCallReadsTheKeychainOnce(_ failure: KeychainError) async throws {
+        let provider = RotatingProvider(valid: ["OLD-a0"], refresh: ["OLD-r0": "OLD"])
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: provider, transport: provider)
+        _ = await send(session)
+        provider.expire("OLD")
+        lock(keychain, failure)
+        keychain.state.withLock { $0.calls = [] }
+        #expect(await send(session) == "notConnected")
+        #expect(keychain.calls == ["read"])
+    }
+}
+
+// MARK: A spent refresh token is never sent twice (owner decision L0, 2026-12-19)
+
+extension ConnectorTokenSessionRaceTests {
+    private func spentFixture(
+        failure: KeychainError, deleteFailure: KeychainError? = nil
+    ) throws -> (RotatingProvider, FakeKeychain, ConnectorTokenStore, ConnectorTokenSession) {
+        let provider = RotatingProvider(valid: [], refresh: ["OLD-r0": "OLD"])
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: provider, transport: provider)
+        keychain.state.withLock {
+            $0.writeFailure = failure
+            $0.deleteFailure = deleteFailure
+        }
+        return (provider, keychain, store, session)
+    }
+
+    /// The server rotated the token and the new one cannot be written: the spent one is sent once, the item with it is
+    /// deleted (tried once), the connection needs a new sign-in, and no call in the session asks the server again.
+    @Test(arguments: [KeychainError.accessDenied, .unexpected(status: -1)])
+    func aRefusedWriteAfterTheRotationNeverSendsTheSpentTokenAgain(_ failure: KeychainError) async throws {
+        let (provider, keychain, store, session) = try spentFixture(failure: failure)
+        keychain.state.withLock { $0.deleteFailure = nil }
+        #expect(await send(session) == "notConnected")
+        #expect(await session.needsSignIn)
+        for _ in 0..<3 { #expect(await send(session) == "notConnected") }
+        #expect(provider.used == ["OLD-r0"])
+        #expect(keychain.calls.filter { $0 == "delete" }.count == 1)
+        #expect(throws: ConnectorTokenStoreError.notFound) { try store.load(connector) }
+    }
+
+    /// When the spent item cannot be deleted either, the state stays in memory and the delete is not tried again.
+    @Test func aSpentItemThatCannotBeDeletedIsTriedOnceAndTheStateStaysInMemory() async throws {
+        let (provider, keychain, store, session) = try spentFixture(
+            failure: .accessDenied, deleteFailure: .accessDenied)
+        #expect(await send(session) == "notConnected")
+        for _ in 0..<3 { #expect(await send(session) == "notConnected") }
+        #expect(provider.used == ["OLD-r0"])
+        #expect(keychain.calls.filter { $0 == "delete" }.count == 1)
+        #expect(await session.needsSignIn)
+        #expect(try store.load(connector).refresh == "OLD-r0")
+    }
+
+    /// The same for a deferred write (the first rotation waited in memory while the Keychain was locked).
+    @Test func aDeferredWriteThatIsRefusedNeverSendsTheSpentTokenAgain() async throws {
+        let (provider, keychain, store, session) = try spentFixture(failure: .interactionNotAllowed)
+        // Locked for writes: the rotation is used from memory.
+        #expect(await send(session) == "200")
+        #expect(await !session.needsSignIn)
+        keychain.state.withLock { $0.writeFailure = .accessDenied }
+        provider.expire("OLD")
+        #expect(await send(session) == "notConnected")
+        #expect(await session.needsSignIn)
+        for _ in 0..<3 { #expect(await send(session) == "notConnected") }
+        #expect(provider.used == ["OLD-r0"])
+        #expect(keychain.calls.filter { $0 == "delete" }.count == 1)
+        #expect(throws: ConnectorTokenStoreError.notFound) { try store.load(connector) }
+    }
+
+    /// A locked Keychain is not a refusal: nothing is spent, nothing is deleted, and the connection needs no sign-in.
+    @Test func aLockedKeychainMarksNoSignIn() async throws {
+        let (provider, keychain, _, session) = try spentFixture(failure: .interactionNotAllowed)
+        #expect(await send(session) == "200")
+        #expect(await !session.needsSignIn)
+        #expect(!keychain.calls.contains("delete"))
+        #expect(provider.used == ["OLD-r0"])
+    }
+
+    /// The next launch with an old item: the server refuses the refresh token once, the call and all that follow end
+    /// without asking again, and the connection needs a new sign-in. A new sign-in works again.
+    @Test func aRefreshTokenTheServerRefusesIsAskedOnceAndTheConnectionNeedsASignIn() async throws {
+        let provider = RotatingProvider(valid: [], refresh: [:])
+        let keychain = FakeKeychain()
+        let store = ConnectorTokenStore(keychain: keychain)
+        try store.save(oldTokens(), for: connector)
+        let session = ConnectorTokenSession(id: connector, store: store, refresher: provider, transport: provider)
+        #expect(await send(session) == "signInExpired")
+        #expect(await session.needsSignIn)
+        for _ in 0..<3 { #expect(await send(session) == "signInExpired") }
+        #expect(provider.used == ["OLD-r0"])
+        #expect(!keychain.calls.contains("delete"))
+        provider.accept("NEW-a0")
+        try await session.connect(StoredTokens(access: "NEW-a0", refresh: "NEW-r0", account: "old@x"))
+        #expect(await !session.needsSignIn)
+        #expect(await send(session) == "200")
+    }
+}
+
+/// Waits until the item no longer holds the first refresh token (another call wrote the rotation), or fails.
+private func waitUntilWritten(_ store: ConnectorTokenStore) async throws {
+    for _ in 0..<100_000 {
+        if try store.load(connector).refresh != "OLD-r0" { return }
+        await Task.yield()
+    }
+    Issue.record("the rotation was never written")
 }

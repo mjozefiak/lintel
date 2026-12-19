@@ -91,6 +91,9 @@ public actor ConnectorTokenSession {
     private var running: RunningRefresh?
     /// Counts the connections: a refresh of an older one is dropped.
     private var generation = 0
+    /// Set when the refresh token held was spent and the connection cannot go on: the user signs in again. Until
+    /// then every call ends with this error and the spent refresh token is never sent to the server again.
+    private var signInRequired: ConnectorError?
 
     public init(
         id: ConnectorID, store: ConnectorTokenStore, refresher: any TokenRefresher, transport: any ConnectorTransport,
@@ -116,7 +119,12 @@ public actor ConnectorTokenSession {
         startOver()
     }
 
+    /// Whether the connection needs the user to sign in again (a spent refresh token that could not be kept, or one the
+    /// server refused). Cleared by `connect` and `disconnect`; the connector card shows it.
+    public var needsSignIn: Bool { signInRequired != nil }
+
     private func startOver() {
+        signInRequired = nil
         generation += 1
         // A refresh in progress is not cancelled: its answer is dropped when it comes (the generation, and `replace`).
         running = nil
@@ -158,7 +166,9 @@ public actor ConnectorTokenSession {
     }
 
     private func current() throws(ConnectorError) -> StoredTokens {
+        if let signInRequired { throw signInRequired }
         flushUnsaved()
+        if let signInRequired { throw signInRequired }
         if let cached { return cached }
         do {
             let loaded = try store.load(id)
@@ -180,7 +190,21 @@ public actor ConnectorTokenSession {
         } catch {
             // Not the item this refresh started from, or the user refused, or the Keychain failed: what is held is no
             // longer ours to use.
+            if case .denied = error { giveUp(spent: baseline) } else if case .failed = error { giveUp(spent: baseline) }
             drop()
+        }
+    }
+
+    /// The server rotated the refresh token and the new one cannot be written. The one in the Keychain is spent, and a
+    /// server may take its second use for theft and revoke everything: it is never sent again. The connection needs a
+    /// new sign-in; the spent item is deleted if the Keychain lets us, tried once.
+    private func giveUp(spent baseline: StoredTokens) {
+        signInRequired = .notConnected
+        do {
+            try store.verify(id, is: baseline)
+            try store.delete(id)
+        } catch {
+            return
         }
     }
 
@@ -224,6 +248,8 @@ public actor ConnectorTokenSession {
     private func settled(
         _ outcome: Result<StoredTokens, ConnectorError>, startedOn started: Int
     ) throws(ConnectorError) -> StoredTokens {
+        // The Keychain was refused or the item is gone: it is not asked a second time for the same call.
+        if case .failure(.notConnected) = outcome { throw .notConnected }
         guard started == generation else { return try current() }
         return try outcome.get()
     }
@@ -236,9 +262,8 @@ public actor ConnectorTokenSession {
         guard let refreshToken = held.refresh else { throw .signInExpired }
         // No refresh while the Keychain cannot be read: the new refresh token could not be written, and the old one is
         // spent at the server, so the connection would be lost for good. What is held goes on until it expires.
-        let baseline = unsaved ?? held
         do {
-            try store.verify(id, is: baseline)
+            try store.verify(id, is: unsaved ?? held)
         } catch .unavailable {
             throw .notConnected
         } catch .changed {
@@ -248,10 +273,19 @@ public actor ConnectorTokenSession {
             drop()
             throw .notConnected
         }
-        let tokens = try await refresher.refresh(refreshToken)
+        let tokens: OAuthTokens
+        do {
+            tokens = try await refresher.refresh(refreshToken)
+        } catch {
+            // The server refused this refresh token: it is not sent again (one rejection, no repeats).
+            if error == .signInExpired, started == generation { signInRequired = .signInExpired }
+            throw error
+        }
         // The user connected again, or disconnected, while the server was asked: these tokens belong to the old one.
         guard started == generation else { return try current() }
         let merged = ConnectorTokenStore.merge(held, with: tokens)
+        // Read again after the wait: another call may have written an earlier rotation meanwhile.
+        let baseline = unsaved ?? held
         do {
             try store.replace(id, expecting: baseline, with: merged)
         } catch .unavailable {
@@ -265,6 +299,7 @@ public actor ConnectorTokenSession {
             return try current()
         } catch {
             // The item is gone, the user refused, or the Keychain failed: nothing held belongs to a connection now.
+            if case .denied = error { giveUp(spent: baseline) } else if case .failed = error { giveUp(spent: baseline) }
             drop()
             throw error.connectorError
         }

@@ -587,7 +587,7 @@ extension OAuthTokens {
         #expect(try rig.store.load(id).refresh == "OLD2-r")
     }
 
-    // MARK: The table of Keychain cases (spec, "Tokens"; owner decision of 2026-12-19)
+    // MARK: The table of Keychain cases (spec, "Tokens"; technical, L0 2026-12-19)
 
     private func lock(_ rig: Rig, _ failure: KeychainError) {
         rig.keychain.state.withLock {
