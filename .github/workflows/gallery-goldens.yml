@@ -70,7 +70,7 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         timeout-minutes: 5
         with:
-          xcode-version: '27.3'
+          xcode-version: '27.3.0'
 
       # The renderer fingerprint: macOS build (read by the app) and this line (the Xcode build; a new SDK can change
       # SwiftUI's layout through "linked on or after" behaviour). It goes into goldens.json.
