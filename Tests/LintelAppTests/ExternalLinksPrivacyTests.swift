@@ -19,8 +19,8 @@ import Testing
     }
 
     /// Every Swift file of `Sources` (path from the root of the repository, text), read once for the run, on the thread
-    /// of this suite (see the note on the suite) and not on the main actor.
-    private static let sources: Result<[String: String], any Error> = Result {
+    /// of whichever suite with `.ownThread` asks first (this one or `UserTextLinksPrivacyTests`), not on the main actor.
+    static let sources: Result<[String: String], any Error> = Result {
         let directory = root.appending(path: "Sources")
         guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil) else {
             throw CocoaError(.fileReadNoSuchFile)
