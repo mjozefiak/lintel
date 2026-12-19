@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 import os
@@ -57,11 +58,15 @@ import os
         harness.workspace.frontmost = { _ in "com.example.notes" }
         harness.workspace.activationsContinuation.yield(
             RunningApplication(processIdentifier: 9, bundleIdentifier: "com.example.notes"))
-        #expect(await eventually { await harness.plugin.activity.snapshot.apps["com.example.notes"] != nil })
+        #expect(
+            await pollUntil("the activation to be recorded") {
+                await harness.plugin.activity.snapshot.apps["com.example.notes"] != nil
+            })
         harness.workspace.frontmost = { _ in nil }
         #expect(try await suggestedKeys(harness.plugin) == ["apps:com.example.notes"])
         // Spotlight is off, so the seed is skipped once the first scan finished.
-        #expect(await eventually { await harness.plugin.activity.snapshot.seededAt == ActivityStore.seedSkipped })
+        await harness.plugin.waitForSeed()
+        #expect(harness.plugin.activity.snapshot.seededAt == ActivityStore.seedSkipped)
         await harness.plugin.deactivate()
         await harness.plugin.deactivate()
         #expect(harness.plugin.tracker == nil)
