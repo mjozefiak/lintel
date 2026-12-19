@@ -1604,6 +1604,34 @@ extension ActionsReviewTests {
         #expect(names("To Ola and I ll send the report") == [])
     }
 
+    /// The clause after a promise may be nothing but names, with any word of a list between them.
+    @Test(arguments: [
+        ("wyślę ofertę, Tomkowi i Oli", ActionKind.mail), ("wyślę ofertę, Tomkowi oraz Oli", .mail),
+        ("wyślę ofertę, ani Tomkowi ani Oli", .mail), ("I'll send it, to Tomek and Ola", .mail),
+        ("I'll send it, to Tomek or Ola", .mail), ("I'll send it, for Tomek and for Ola", .mail),
+        ("I'll plan it, with Tomek and with Ola", .event),
+    ])
+    func aClauseOfNamesAfterAPromiseSaysWhomItIsFor(_ text: String, _ kind: ActionKind) {
+        var (words, startsClause): ([ActionNames.Word], Bool) = ([], true)
+        for part in text.split(separator: " ") {
+            let written = part.trimmingCharacters(in: .punctuationCharacters)
+            words.append(
+                .init(
+                    text: ActionText.fold(written), written: written.lowercased(),
+                    isCapitalised: ActionNames.isCapitalised(written), startsClause: startsClause))
+            startsClause = part.hasSuffix(",")
+        }
+        let end = words.lastIndex { $0.startsClause } ?? 0
+        func people(_ words: [ActionNames.Word]) -> Set<Int> {
+            ActionNames(words: words, isEnglish: text.hasPrefix("I"), kind: kind)
+                .recipients(among: [["tomek"], ["ola"]], ofPromise: 0..<end)
+        }
+        #expect(people(words) == [0, 1])
+        // With anything else in it the clause says something of its own.
+        let more = ActionNames.Word(text: "jutro", written: "jutro", isCapitalised: false, startsClause: false)
+        #expect(people(words + [more]) == [])
+    }
+
     /// A name that looks like the verb is still a name.
     @Test func aNameThatLooksLikeSharingIsRead() {
         let names = ActionNames(
@@ -2098,8 +2126,8 @@ extension ActionsReviewTests {
 
 // MARK: - The ninth review
 
-/// After a withdrawal a card is ready only when the promise made again names everybody on it, in its words or directly
-/// beside them, and nobody else is mentioned there or in the withdrawal. Everything else asks.
+/// A card beside a reported withdrawal asks, however plainly the promise is made again. (The review itself still let a
+/// plain one through; the eleventh took that back.)
 extension ActionsReviewTests {
     private func afterWithdrawal(
         _ promise: String, for people: [String], title: String = "Oferta", back line: String, to: [String] = ["Tomek"]
@@ -2319,6 +2347,44 @@ extension ActionsReviewTests {
                 [mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])],
                 [withdrawal("mail", title, words, to: ["Tomek"])],
                 "to") == ["Ola asks"])
+    }
+
+    /// Each of several withdrawals counts, for the card with its title.
+    @Test func everyReportedWithdrawalMakesItsCardAsk() throws {
+        let lines = ["Wyślę ofertę Oli.", "Wyślę raport Tomkowi.", "Wyślę notatkę Oli."]
+        let actions = [
+            mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]]),
+            mail("Wyślę raport Tomkowi", "Raport", ["to": ["Tomek"]]),
+            mail("Wyślę notatkę Oli", "Notatka", ["to": ["Ola"]]),
+        ]
+        func back(_ titles: String...) throws -> [String] {
+            try cards(lines, actions, titles.map { withdrawal("mail", $0, "tego nikt nie powiedział") }, "to")
+        }
+        #expect(try back() == ["Ola ready", "Tomek ready", "Ola ready"])
+        #expect(try back("Oferta") == ["Ola asks", "Tomek ready", "Ola ready"])
+        #expect(try back("Oferta", "Raport") == ["Ola asks", "Tomek asks", "Ola ready"])
+    }
+
+    /// Somebody in another clause of the sentence leaves open whose promise was taken back, so the card stays and asks.
+    @Test func theWholeSentenceOfAWithdrawalIsRead() throws {
+        func left(_ back: String) throws -> [String] {
+            try cards(
+                ["Wyślę ofertę Oli.", back], [mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])],
+                [withdrawal("mail", "Oferta", "nie wyślę oferty", to: [String]())], "to")
+        }
+        #expect(try left("Pytał o to wczoraj Tomek, ale nie wyślę oferty.") == ["Ola asks"])
+        #expect(try left("Pytał o to wczoraj klient, ale nie wyślę oferty.") == [])
+    }
+
+    /// That the promise depended on something stays on the card that asks.
+    @Test func aCardBesideAWithdrawalIsStillConditional() throws {
+        let first = mail(
+            "wyślę ofertę Oli", "Oferta", ["to": ["Ola"], "condition": "Jeśli prawnik się zgodzi"])
+        let outcome = try detect(
+            ["Jeśli prawnik się zgodzi, wyślę ofertę Oli.", "Wyślę tę ofertę Oli."].map { (marta, $0) },
+            [first, mail("Wyślę tę ofertę Oli", "Oferta", ["to": ["Ola"]])],
+            [withdrawal("mail", "Oferta", "tego nikt nie powiedział")])
+        #expect(outcome.actions.map(\.content.flags) == [ActionFlags(conditional: true, withdrawalReported: true)])
     }
 
     /// Without a withdrawal the one named before is still the one who does it.
