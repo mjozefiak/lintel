@@ -162,7 +162,6 @@ struct QueueSeed: RandomNumberGenerator {
         var gone = Set<Int64>()
         var owed = Set<Int64>()
         var retries: [Int64: Int] = [:]
-        var rewrites: [Int64: Int] = [:]
         var trashes: [Int64: Int] = [:]
         var boundary = 0
         var trace: [Event] = []
@@ -218,7 +217,6 @@ struct QueueSeed: RandomNumberGenerator {
                     break
                 }
                 try rewriteNotes(rig, id)
-                rewrites[id, default: 0] += 1
                 rig.notesStored(id)
                 owed.insert(id)
             case .retry:
@@ -235,7 +233,6 @@ struct QueueSeed: RandomNumberGenerator {
                 if await rig.service.retry(id) { retries[id, default: 0] += 1 }
                 for _ in 0..<turns { await Task.yield() }
                 try rewriteNotes(rig, id)
-                rewrites[id, default: 0] += 1
                 rig.notesStored(id)
                 owed.insert(id)
             case .retryMeetsNotes:
@@ -253,7 +250,7 @@ struct QueueSeed: RandomNumberGenerator {
                 }
                 if try rig.status(id) != .failed {
                     _ = try? rig.store.beginDetection(id)
-                    try? rig.store.settleDetection(id, as: .failed)
+                    _ = try? rig.store.settleDetection(id, as: .failed)
                 }
                 guard try rig.status(id) == .failed else {
                     ran = false
@@ -385,8 +382,9 @@ struct QueueSeed: RandomNumberGenerator {
                 owed.remove(id)
                 rig.service.libraryChanged()
             case .restart:
-                // Only while the running job is held: then it is the one the shutdown cannot stop. A held job is left
-                // alone by `lateEnd` for a few events, so a restart meets it more often than it is released.
+                // Only while a held job started after the last restart runs: then it is the one the shutdown cannot
+                // stop. `lateEnd` releases the oldest held job every time it comes, so restarts are more frequent
+                // only because of the event weights.
                 guard script.waiting.withLock({ $0.contains { $0 > boundary } }) else {
                     ran = false
                     break
