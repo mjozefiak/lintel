@@ -125,12 +125,16 @@ final class BrokenSuggestionsPlugin: LintelPlugin {
     static let manifest = PluginManifest(id: "broken", displayName: "Broken", symbolName: "b.circle", order: 0)
 
     private let gate: Gate
+    private let probe: StuckSuggestionsProbe
 
     init(context: PluginContext) {
         gate = context.services.value(StuckGateKey.self, for: context)
+        probe = context.services.value(StuckSuggestionsProbeKey.self, for: context)
     }
 
-    var suggestionSources: [any SuggestionSource] { [FailingSuggestions(), StuckSuggestions(gate: gate)] }
+    var suggestionSources: [any SuggestionSource] {
+        [FailingSuggestions(), StuckSuggestions(gate: gate, probe: probe)]
+    }
 }
 
 /// Never answers and ignores cancellation until the test opens its gate, like a source stuck in blocking work.
@@ -139,11 +143,27 @@ final class BrokenSuggestionsPlugin: LintelPlugin {
 nonisolated struct StuckSuggestions: SuggestionSource {
     let id: SourceID = "stuck.suggestions"
     let gate: Gate
+    let probe: StuckSuggestionsProbe
 
     func suggestions(limit: Int) async throws -> [Candidate] {
-        await Task.detached { await gate.wait() }.value
+        probe.asked.increment()
+        await withTaskCancellationHandler {
+            await Task.detached { await gate.wait() }.value
+        } onCancel: {
+            probe.cancelled.open()
+        }
         return []
     }
+}
+
+/// What the stuck source saw: how often it was asked, and whether the search told it to stop.
+nonisolated final class StuckSuggestionsProbe: Sendable {
+    let asked = CountLatch()
+    let cancelled = Latch()
+}
+
+nonisolated enum StuckSuggestionsProbeKey: PluginServiceKey {
+    static func make(context: PluginContext) -> StuckSuggestionsProbe { StuckSuggestionsProbe() }
 }
 
 /// `lib:kN` has frecency 100 − N; records which keys were asked for.
@@ -228,6 +248,8 @@ actor NumberedUsage: UsageRecorder {
         let stuckGate = test.environment.services.value(
             StuckGateKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
         defer { stuckGate.open() }
+        let probe = test.environment.services.value(
+            StuckSuggestionsProbeKey.self, for: test.environment.makeContext(for: BrokenSuggestionsPlugin.manifest))
         let coordinator = SearchCoordinator(host: host, usage: SpyUsageRecorder())
         let search = Task { await coordinator.search("") }
         // Every source is given a deadline; the instant and failing ones answer at once, so only the stuck one is
@@ -243,8 +265,14 @@ actor NumberedUsage: UsageRecorder {
         advancer.cancel()
         await advancer.value
         #expect(!empty.sections.contains { $0.kind == .suggested })
+        // The source that overran was told to stop (the guard of the wait records an Issue if it never was).
+        await probe.cancelled.wait("the stuck source to be told to stop")
+        // A typed query has no suggestions. The gate is opened first: a regression that asked the stuck source again
+        // must end in the count below, not in a search that waits for a deadline nobody advances.
+        stuckGate.open()
         let typed = try #require(await coordinator.search("res"))
         #expect(typed.sections.map(\.id) == ["plain:plain.instant"])
+        #expect(probe.asked.count == 1)
         await host.stop()
     }
 
