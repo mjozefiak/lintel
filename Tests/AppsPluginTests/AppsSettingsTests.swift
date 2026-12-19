@@ -1,5 +1,7 @@
+import Dispatch
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -30,15 +32,33 @@ import Testing
         #expect(settings.value(forKey: "plugins.apps.spotlight") == .bool(false))
     }
 
-    /// Blocks in the first read until the reading task is cancelled.
+    /// Runs the seed on a private queue instead of the cooperative pool: the reader blocks its thread on
+    /// purpose, and under `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` a blocked cooperative thread is never replaced,
+    /// so every other task of the process (the main actor's resumptions included) would wait forever.
+    final class OffPoolExecutor: SerialExecutor, TaskExecutor, @unchecked Sendable {
+        private let queue = DispatchQueue(label: "LintelTests.AppsSettings.seed")
+
+        func enqueue(_ job: consuming ExecutorJob) {
+            let job = UnownedJob(job)
+            queue.async { job.runSynchronously(on: self.asUnownedSerialExecutor()) }
+        }
+
+        func asUnownedSerialExecutor() -> UnownedSerialExecutor {
+            UnownedSerialExecutor(ordinary: self)
+        }
+    }
+
+    /// Blocks in the first read until the test releases it.
     final class BlockingReader: UsageDatesReader {
-        let started = Mutex(false)
+        let started = Latch()
+        private let release = DispatchSemaphore(value: 0)
+
+        /// Lets the held read return once the seed has been cancelled.
+        func unblock() { release.signal() }
 
         func usedDates(of url: URL) -> [Date] {
-            started.withLock { $0 = true }
-            while !Task.isCancelled {
-                usleep(1_000)
-            }
+            started.open()
+            release.wait()
             return [Date(timeIntervalSince1970: 1_800_000_000)]
         }
     }
@@ -51,9 +71,17 @@ import Testing
         let reader = BlockingReader()
         let seeder = ActivitySeeder(store: model.store, reader: reader, now: time.now)
         let apps = [AppRecord(bundleIdentifier: "com.example.mail", path: "/Applications/Mail.app", name: "Mail")]
-        let seed = Task.detached { try await seeder.run(apps: apps, spotlightEnabled: true) }
-        #expect(await eventually { reader.started.withLock { $0 } })
-        model.willClearActivity = { seed.cancel() }
+        let executor = OffPoolExecutor()
+        let seed = Task.detached {
+            try await withTaskExecutorPreference(executor) {
+                try await seeder.run(apps: apps, spotlightEnabled: true)
+            }
+        }
+        await reader.started.wait()
+        model.willClearActivity = {
+            seed.cancel()
+            reader.unblock()
+        }
         await model.clearActivity()
         await #expect(throws: CancellationError.self) { try await seed.value }
         #expect(model.store.snapshot.apps.isEmpty)
