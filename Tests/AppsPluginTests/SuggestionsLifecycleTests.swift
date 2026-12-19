@@ -77,13 +77,16 @@ import os
         defer { harness.fixture.remove() }
         try await harness.plugin.activate()
         await harness.plugin.waitForRefresh()
+        // Opens when the tracker stops listening; an activation sent after that can reach nobody.
+        let stopped = Latch()
+        harness.workspace.activationsContinuation.onTermination = { _ in stopped.open() }
         let model = harness.plugin.makeSettingsModel()
         model.setSuggestionsEnabled(false)
         #expect(harness.plugin.tracker == nil)
+        #expect(await stopped.wait())
         harness.workspace.frontmost = { _ in "com.example.mail" }
         harness.workspace.activationsContinuation.yield(
             RunningApplication(processIdentifier: 9, bundleIdentifier: "com.example.mail"))
-        try await Task.sleep(for: .milliseconds(50))
         #expect(harness.plugin.activity.snapshot.apps.isEmpty)
         #expect(try await suggestedKeys(harness.plugin).isEmpty)
 

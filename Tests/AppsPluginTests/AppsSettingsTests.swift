@@ -49,7 +49,7 @@ import Testing
         let started = Latch()
         private let release = DispatchSemaphore(value: 0)
 
-        /// Lets the held read return once the seed has been cancelled.
+        /// Lets the held read return.
         func unblock() { release.signal() }
 
         func usedDates(of url: URL) -> [Date] {
@@ -74,11 +74,10 @@ import Testing
             }
         }
         await reader.started.wait()
-        model.willClearActivity = {
-            seed.cancel()
-            reader.unblock()
-        }
+        model.willClearActivity = { seed.cancel() }
         await model.clearActivity()
+        // Unconditional, so a model that forgets to announce the clearing fails below instead of hanging the process.
+        reader.unblock()
         await #expect(throws: CancellationError.self) { try await seed.value }
         #expect(model.store.snapshot.apps.isEmpty)
         #expect(model.store.snapshot.seededAt == ActivityStore.seedCleared)

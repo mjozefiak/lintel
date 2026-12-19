@@ -233,9 +233,10 @@ actor NumberedUsage: UsageRecorder {
         // Every source is given a deadline; the instant and failing ones answer at once, so only the stuck one is
         // still waiting on its deadline. Move the clock until it fires.
         let advancer = Task {
-            while await clock.waitForSleepers(1) { clock.advance(by: .milliseconds(50)) }
-            // The wait ended by its guard (an Issue is recorded) or by cancellation. When the guard expired the
-            // budget never slept: open the gate so the stuck source answers and the search below cannot hang.
+            // Only deadlines within the budget count: a longer one would otherwise be reached by advancing again.
+            while await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) { clock.advance(by: .milliseconds(50)) }
+            // The wait ended by its guard (an Issue is recorded) or by cancellation. When the guard expired no
+            // deadline kept the budget: open the gate so the stuck source answers and the search below cannot hang.
             if !Task.isCancelled { stuckGate.open() }
         }
         let empty = try #require(await search.value)
