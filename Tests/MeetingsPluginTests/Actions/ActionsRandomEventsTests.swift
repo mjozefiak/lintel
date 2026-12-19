@@ -130,6 +130,7 @@ struct QueueSeed: RandomNumberGenerator {
         var owed = Set<Int64>()
         var retries: [Int64: Int] = [:]
         var rewrites: [Int64: Int] = [:]
+        var trashes: [Int64: Int] = [:]
         var boundary = 0
         var trace: [Event] = []
 
@@ -236,6 +237,7 @@ struct QueueSeed: RandomNumberGenerator {
                     break
                 }
                 _ = try rig.store.trash(uuid: rig.uuid(id), at: .now)
+                trashes[id, default: 0] += 1
                 live.remove(id)
                 owed.remove(id)
                 rig.service.libraryChanged()
@@ -312,14 +314,14 @@ struct QueueSeed: RandomNumberGenerator {
         for id in ids where !gone.contains(id) {
             #expect(try rig.status(id) != .running, fail("meeting \(id) is left running"))
         }
-        // (ii) the same version of the notes is not looked at twice without a reason: only a retry the user asked for
-        // (or a job a restart left behind) owes another look at notes that were read already
+        // (ii) the same version of the notes is not looked at twice without a reason: only a retry the user asked for,
+        // a job a restart left behind or a look that Recently deleted took away owes another look at notes that were read already
         let calls = script.calls.withLock { $0 }
         for id in ids {
             let mine = calls.filter { $0.meeting == id }
             let held = mine.filter(\.held).count
             let versions = Dictionary(grouping: mine.filter { !$0.held }, by: \.notes)
-            let allowed = 1 + retries[id, default: 0] + held
+            let allowed = 1 + retries[id, default: 0] + held + trashes[id, default: 0]
             for (_, looks) in versions {
                 #expect(
                     looks.count <= allowed,
