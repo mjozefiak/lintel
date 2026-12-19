@@ -121,6 +121,14 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     }
     let model = NotesWorkspaceModel(environment: environment)
     model.animationsDisabled = true
+    // The collection and the query are the model's before its view is made, so the list starts in the state the
+    // gallery draws and nothing changes its placeholder or text in the `.task` after the first layout. That covers
+    // the states that used to change their collection or query: Meetings, Dictations and search. It is a
+    // mitigation, not a proven cause of the 1 pt golden flake: narrow-stacked flaked too with a constant
+    // placeholder, and the flake did not reproduce locally. The field's geometry is pinned separately in
+    // `ExplorerSearchField`.
+    model.prepareCollection(scenario.collection)
+    if let query = scenario.query { model.searchText = query }
     return model
 }
 
@@ -182,9 +190,7 @@ private struct NotesExplorerGalleryHost: View {
         .background(LintelBrand.windowBackground)
         .task {
             guard scenario.readsList else { return }
-            model.prepareCollection(scenario.collection)
-            if let query = scenario.query {
-                model.searchText = query
+            if scenario.query != nil {
                 await model.runSearch()
             } else {
                 await model.refresh()
