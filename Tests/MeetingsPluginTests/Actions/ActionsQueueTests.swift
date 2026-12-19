@@ -1,4 +1,5 @@
 import Foundation
+import LintelKit
 import LintelTestSupport
 import Synchronization
 import Testing
@@ -36,6 +37,32 @@ import Testing
         #expect(boards.get() == told + 1)
         #expect(rig.changes.get() == changes)
         #expect(try rig.status(id) == .ok)
+    }
+
+    /// A manual card is not part of what the detection found: the board counts only detected actions after a restart
+    /// and after the meeting comes back from Recently deleted, where the status is read from the database.
+    @Test func aManualCardIsNotCountedAfterARestartOrARestore() async throws {
+        let rig = try ActionsRig()
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.settle()
+        let uuid = try rig.uuid(id)
+        #expect(rig.service.board.status(of: uuid) == .ready(count: 1))
+        let manual = NewActionContent(
+            kind: .record, connector: ConnectorID(rawValue: "hubspot"), title: "Save", fields: [])
+        _ = try rig.store.insertManualAction(id, content: manual, at: .now)
+        #expect(rig.service.board.status(of: uuid) == .ready(count: 1))
+        await rig.service.shutDown()
+        await rig.service.start()
+        #expect(rig.service.board.status(of: uuid) == .ready(count: 1))
+        _ = try rig.store.trash(uuid: uuid, at: .now)
+        rig.service.libraryChanged()
+        #expect(await waitFor("the board to forget it") { rig.service.board.status(of: uuid) == .none })
+        _ = try rig.store.restore(uuids: [uuid])
+        rig.service.libraryChanged()
+        #expect(await waitFor("the status to come back") { rig.service.board.status(of: uuid) != .none })
+        #expect(rig.service.board.status(of: uuid) == .ready(count: 1))
     }
 
     /// The start reads what the database says, and a meeting in Recently deleted is not a meeting with actions.
@@ -235,6 +262,37 @@ import Testing
         await rig.settle()
         #expect(rig.detector.started.count == 2)
         #expect(try rig.status(id) == .ok)
+    }
+
+    /// Regeneration starts while the retry runs and the retry ends before the new notes are stored: its result is
+    /// dropped and the meeting goes back to `failed`. The notes stored later are looked at as that retry, not dropped
+    /// because the meeting says `failed`.
+    @Test func aRetryThatEndsWhileItsNotesAreWrittenAgainLooksAtTheNewNotes() async throws {
+        let release = LintelTestSupport.Latch()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            if calls.increment() == 1 { await release.wait() }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        _ = try rig.store.beginDetection(id)
+        try rig.store.settleDetection(id, as: .failed)
+        #expect(await rig.service.retry(id))
+        await rig.detector.started.wait(atLeast: 1)
+        _ = try rig.store.beginNotes(id)
+        release.open()
+        await rig.settle()
+        #expect(try rig.status(id) == .failed)
+        try rig.store.finishNotes(
+            id, markdown: "Other notes", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
+            providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(rig.detector.started.count == 2)
+        #expect(try rig.status(id) == .ok)
+        #expect(try rig.actions(id).count == 1)
     }
 
     /// The retry has read the meeting, its notes are stored again, then the detector fails: the new notes are owed a

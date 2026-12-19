@@ -194,6 +194,29 @@ import Testing
         #expect(try rig.store.settleDetection(claim, as: .none) == ActionsStatus.none)
     }
 
+    /// A meeting moved to Recently deleted while its job runs is no longer live: a failure of that job is no failure
+    /// of the meeting, which goes back to what it was before the job.
+    @Test func aFailureForAMeetingTrashedMeanwhileIsNoFailure() async throws {
+        let release = LintelTestSupport.Latch()
+        let detector = FakeDetector { _, _ throws(ActionsDetectionFailure) in
+            await release.wait()
+            throw .writerFailed
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await rig.detector.started.wait(atLeast: 1)
+        let uuid = try rig.uuid(id)
+        _ = try rig.store.trash(uuid: uuid, at: .now)
+        release.open()
+        await rig.settle()
+        _ = try rig.store.restore(uuids: [uuid])
+        #expect(try rig.status(id) == ActionsStatus.none)
+        #expect(rig.service.board.status(of: uuid) == .none)
+        #expect(try rig.actions(id).isEmpty)
+    }
+
     /// A failure of superseded notes says nothing about the ones the meeting has now.
     @Test func aFailureForNotesThatChangedIsNoFailure() async throws {
         let release = LintelTestSupport.Latch()

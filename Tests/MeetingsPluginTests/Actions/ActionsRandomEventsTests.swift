@@ -38,6 +38,13 @@ struct QueueSeed: RandomNumberGenerator {
         case retryThenNotes(Int, Int)
         /// Codex C2: the notes are written again after a retry left the queue and before it read the meeting.
         case retryMeetsNotes(Int)
+        /// A retry runs while its notes are regenerated: 0 the retry ends before the new notes are stored, 1 the
+        /// notes are stored and told while the retry still runs, 2 the notes are stored before the retry ends and
+        /// told after it.
+        case retryRegeneration(Int)
+        /// Codex cx419e major 2: the meeting is trashed while its held look runs, the look fails, and only then
+        /// does `libraryChanged` come.
+        case trashMeetsError
         case trash(Int)
         case restore(Int)
         case delete(Int)
@@ -51,6 +58,8 @@ struct QueueSeed: RandomNumberGenerator {
             case .retry(let m): "retry\(m)"
             case .retryThenNotes(let m, let n): "retryThenNotes\(m)+\(n)"
             case .retryMeetsNotes(let m): "retryMeetsNotes\(m)"
+            case .retryRegeneration(let order): "retryRegeneration\(order)"
+            case .trashMeetsError: "trashMeetsError"
             case .trash(let m): "trash\(m)"
             case .restore(let m): "restore\(m)"
             case .delete(let m): "delete\(m)"
@@ -70,6 +79,13 @@ struct QueueSeed: RandomNumberGenerator {
     }
 
     private final class Script: Sendable {
+        /// What the next call does instead of what the seed gave it: an event that needs a look held until it says
+        /// so, or one that must succeed.
+        enum Forced: Sendable {
+            case held(Flag, fails: Bool)
+            case succeeds
+        }
+
         let holds: [Bool]
         let fails: [Bool]
         /// How long a look that is not held takes, in turns of the executor: events can meet it while it runs.
@@ -78,6 +94,7 @@ struct QueueSeed: RandomNumberGenerator {
         let waiting = Mutex<Set<Int>>([])
         let flags: [Flag]
         let count = CountLatch()
+        private let forced = Mutex<[Forced]>([])
 
         init(seed: UInt64) {
             var random = QueueSeed(seed: seed ^ 0xA5A5)
@@ -87,9 +104,24 @@ struct QueueSeed: RandomNumberGenerator {
             flags = (0..<80).map { _ in Flag() }
         }
 
+        func forceNext(_ mode: Forced) { forced.withLock { $0.append(mode) } }
+
         func detect(_ material: ActionsMaterial) async throws(ActionsDetectionFailure) -> ActionsDetection {
             let number = min(count.increment(), 79)
-            let held = holds[number]
+            let mode = forced.withLock { queue -> Forced? in
+                queue.isEmpty ? nil : queue.removeFirst()
+            }
+            let held: Bool
+            let failsNow: Bool
+            let gate: Flag?
+            switch mode {
+            case .held(let flag, let fails):
+                (held, failsNow, gate) = (true, fails, flag)
+            case .succeeds:
+                (held, failsNow, gate) = (false, false, nil)
+            case nil:
+                (held, failsNow, gate) = (holds[number], fails[number] && !holds[number], nil)
+            }
             calls.withLock {
                 $0.append(
                     Call(
@@ -98,12 +130,12 @@ struct QueueSeed: RandomNumberGenerator {
             }
             if held {
                 waiting.withLock { _ = $0.insert(number) }
-                let flag = flags[number]
+                let flag = gate ?? flags[number]
                 _ = await Task.detached { await flag.wait() }.value
                 waiting.withLock { _ = $0.remove(number) }
             }
             for _ in 0..<delays[number] { await Task.yield() }
-            if fails[number] && !held { throw .writerFailed }
+            if failsNow { throw .writerFailed }
             return ActionsFixtureSet.detection(for: material)
         }
     }
@@ -141,6 +173,15 @@ struct QueueSeed: RandomNumberGenerator {
             )
         }
 
+        /// Releases every held look and waits until none is left: the queue is empty and the database quiet.
+        func waitQuiet(_ what: String) async -> Bool {
+            await waitFor(what) {
+                for number in script.waiting.withLock({ $0 }) { script.flags[number].set() }
+                return rig.detector.started.count == rig.detector.ended.count && !rig.service.isBusy
+                    && !rig.service.isRunningAnyJob
+            }
+        }
+
         for _ in 0..<24 {
             let pick = Int.random(in: 0..<100, using: &random)
             let m = Int.random(in: 0..<3, using: &random)
@@ -157,7 +198,9 @@ struct QueueSeed: RandomNumberGenerator {
             case 68..<70: event = .delete(m)
             case 70..<82: event = .restart
             case 82..<90: event = .lateEnd
-            default: event = .yield(Int.random(in: 1...3, using: &random))
+            case 90..<95: event = .yield(Int.random(in: 1...3, using: &random))
+            case 95..<99: event = .retryRegeneration(Int.random(in: 0..<3, using: &random))
+            default: event = .trashMeetsError
             }
             var ran = true
             switch event {
@@ -231,6 +274,87 @@ struct QueueSeed: RandomNumberGenerator {
                 rig.notesStored(id)
                 release.signal()
                 owed.insert(id)
+            case .retryRegeneration(let order):
+                // Alone: the retry is the only job and its look is held by the script until this event releases it.
+                guard await waitQuiet("the queue to be quiet for a retry's notes") else { break }
+                let id = try await rig.meeting()
+                ids.append(id)
+                live.insert(id)
+                _ = try rig.store.beginDetection(id)
+                try rig.store.settleDetection(id, as: .failed)
+                let gate = Flag()
+                let callsBefore = rig.detector.started.count
+                script.forceNext(.held(gate, fails: false))
+                guard await rig.service.retry(id) else {
+                    ran = false
+                    break
+                }
+                await rig.detector.started.wait(atLeast: callsBefore + 1)
+                _ = try rig.store.beginNotes(id)
+                switch order {
+                case 0:
+                    gate.set()
+                    _ = await waitFor("the retry to end before the notes are stored") {
+                        rig.detector.ended.count >= callsBefore + 1 && !rig.service.isBusy
+                            && !rig.service.isRunningAnyJob
+                    }
+                    try writeRegeneratedNotes(rig, id)
+                    script.forceNext(.succeeds)
+                    rig.notesStored(id)
+                    owed.insert(id)
+                case 1:
+                    try writeRegeneratedNotes(rig, id)
+                    script.forceNext(.succeeds)
+                    rig.notesStored(id)
+                    owed.insert(id)
+                    gate.set()
+                default:
+                    try writeRegeneratedNotes(rig, id)
+                    gate.set()
+                    _ = await waitFor("the retry to end after the notes are stored") {
+                        rig.detector.ended.count >= callsBefore + 1 && !rig.service.isBusy
+                            && !rig.service.isRunningAnyJob
+                    }
+                    script.forceNext(.succeeds)
+                    rig.notesStored(id)
+                    owed.insert(id)
+                }
+                _ = await waitQuiet("the new notes of a retry to be looked at")
+                if try rig.status(id) != .ok {
+                    Issue.record(
+                        fail(
+                            "a retry whose notes were regenerated (\(order)) ended \(String(describing: try rig.status(id)))"
+                        ))
+                }
+            case .trashMeetsError:
+                guard await waitQuiet("the queue to be quiet for a trashed look") else { break }
+                let id = try await rig.meeting()
+                ids.append(id)
+                live.insert(id)
+                let uuid = try rig.uuid(id)
+                let gate = Flag()
+                let callsBefore = rig.detector.started.count
+                script.forceNext(.held(gate, fails: true))
+                rig.notesStored(id)
+                await rig.detector.started.wait(atLeast: callsBefore + 1)
+                _ = try rig.store.trash(uuid: uuid, at: .now)
+                live.remove(id)
+                owed.remove(id)
+                trashes[id, default: 0] += 1
+                gate.set()
+                _ = await waitFor("the failed look of the trashed meeting to settle") {
+                    rig.detector.ended.count >= callsBefore + 1
+                        && rig.service.board.status(of: uuid) != .finding
+                }
+                rig.service.libraryChanged()
+                _ = await waitFor("the look to end") { !rig.service.isLookingAtTheLibrary }
+                _ = try rig.store.restore(uuids: [uuid])
+                live.insert(id)
+                rig.service.libraryChanged()
+                _ = await waitFor("the look to end") { !rig.service.isLookingAtTheLibrary }
+                if try rig.status(id) != ActionsStatus.none {
+                    Issue.record(fail("a failed look of a trashed meeting left \(String(describing: try rig.status(id)))"))
+                }
             case .trash:
                 guard live.contains(id) else {
                     ran = false
@@ -355,5 +479,12 @@ struct QueueSeed: RandomNumberGenerator {
         try rig.store.finishNotes(
             id, markdown: "Notes \(UUID())", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
             providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 3))
+    }
+
+    private func writeRegeneratedNotes(_ rig: ActionsRig, _ id: Int64) throws {
+        try rig.store.finishNotes(
+            id, markdown: "Notes regenerated \(UUID())", status: .ok, promptVersion: "1", model: nil,
+            provider: "claude-code", providerModel: "claude-sonnet-5-5", droppedCount: 0,
+            generatedAt: Date(timeIntervalSince1970: 4))
     }
 }
