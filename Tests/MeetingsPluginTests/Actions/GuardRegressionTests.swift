@@ -198,12 +198,13 @@ import Testing
         let document = PipelineFixtures.document(
             item.lines.map { (PipelineFixtures.marta, $0) }, speakers: speakers)
         let guests = item.guests.map { ActionGuard.Guest(name: $0, address: "guest@example.com") }
-        return try PipelineFixtures.pipeline(document, guests: guests).detect([item.answer]).actions.map { action in
-            Card(
-                people: Set(["to", "guests", "assignee"].flatMap(action.names)),
-                isReady: action.content.readiness == .ready,
-                when: when(action.value("when") ?? action.due))
-        }
+        return try PipelineFixtures.pipeline(document, guests: guests).detect([item.answer]).actions.map(card)
+    }
+
+    static func card(_ action: DetectedAction) -> Card {
+        Card(
+            people: Set(["to", "guests", "assignee"].flatMap(action.names)),
+            isReady: action.content.readiness == .ready, when: when(action.value("when") ?? action.due))
     }
 
     private static func when(_ value: ActionValue?) -> String {

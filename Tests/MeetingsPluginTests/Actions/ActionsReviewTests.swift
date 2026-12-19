@@ -2288,3 +2288,124 @@ extension ActionsReviewTests {
         #expect(long < short * 24, "\(long / short)")
     }
 }
+
+// MARK: - The tenth review
+
+/// What a promise that a withdrawal left open gives to a later one: its people with the question, and nothing else. The
+/// sentences of the review are `g001` to `g017` of the frozen set; here are the limits of those rules.
+extension ActionsReviewTests {
+    private typealias Card = GuardRegressionTests.Card
+
+    private static let friday = "2026-12-11 10:00-11:00"
+
+    private func workshop(
+        _ people: String, _ names: [String], on day: String = "", length: Bool = true
+    ) -> (line: String, action: [String: Any]) {
+        let when: [String: Any] =
+            switch day {
+            case "w piątek o 10":
+                ["date": "2026-12-11", "date_phrase": "w piątek", "time": "10:00", "time_phrase": "o 10"]
+            case "w poniedziałek o 12":
+                ["date": "2026-12-14", "date_phrase": "w poniedziałek", "time": "12:00", "time_phrase": "o 12"]
+            default: [:]
+            }
+        let isLong = length && !day.isEmpty
+        let words = ["Umówię warsztat", people, day, isLong ? "na godzinę" : ""].filter { !$0.isEmpty }
+            .joined(separator: " ")
+        let more = when.merging(["participants": names].merging(isLong ? ["duration_min": 60] : [:]) { $1 }) { $1 }
+        return (words + ".", event(words, "Warsztat", more))
+    }
+
+    private func read(
+        _ lines: [String], _ actions: [[String: Any]], _ withdrawals: [[String: Any]]
+    ) throws -> [Card] {
+        try detect(lines.map { (marta, $0) }, actions, withdrawals).actions.map(GuardRegressionTests.card)
+    }
+
+    /// The same words once more leave a card open only when they are about its title.
+    @Test(arguments: [("Oferta", "nie wyślę oferty"), ("Raport", "nie wyślę oferty"), ("Oferta", "nie wyślę raportu")])
+    func wordsSaidAgainAskOnlyAboutTheirTitle(_ title: String, _ words: String) throws {
+        let first = words.prefix(1).uppercased() + words.dropFirst()
+        #expect(
+            try cards(
+                [first + ".", "Wyślę ofertę Oli.", "Rozmawiałam z Tomkiem i \(words) Oli."],
+                [mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])],
+                [withdrawal("mail", title, words, to: ["Tomek"])],
+                "to") == [title == "Oferta" && words == "nie wyślę oferty" ? "Ola asks" : "Ola ready"])
+    }
+
+    /// Without a withdrawal the one named before is still the one who does it.
+    @Test func anAssigneeOfAPromiseThatHoldsIsNoQuestion() throws {
+        let cards = try read(
+            ["Przypiszę eksport Tomkowi.", "Założę ticket na eksport."],
+            [
+                Fixture.action("task", "jira", "Przypiszę eksport Tomkowi", title: "Eksport", ["assignee": "Tomek"]),
+                Fixture.action("task", "jira", "Założę ticket na eksport", title: "Eksport"),
+            ], [])
+        #expect(cards == [Card(people: ["Tomek"], isReady: true, when: "")])
+    }
+
+    /// A withdrawal after both promises does not come between them: the day they share is still the one that was said.
+    @Test func theDayStaysWhenTheWithdrawalIsAfterBoth() throws {
+        let (first, again) = (
+            workshop("z Tomkiem i Olą", ["Tomek", "Ola"], on: "w piątek o 10"),
+            workshop("z Tomkiem i Olą", ["Tomek", "Ola"])
+        )
+        let back = withdrawal("event", "Warsztat", "Nie umówię warsztatu z Tomkiem i Olą", to: ["Tomek"])
+        #expect(
+            try read(
+                [first.line, again.line, "Nie umówię warsztatu z Tomkiem i Olą."], [first.action, again.action], [back])
+                == [Card(people: ["Tomek", "Ola"], isReady: false, when: Self.friday)])
+        #expect(
+            try read(
+                [first.line, "Nie umówię warsztatu z Tomkiem i Olą.", again.line], [first.action, again.action], [back])
+                == [Card(people: ["Tomek", "Ola"], isReady: false, when: "")])
+    }
+
+    /// "For an hour" was said about the other one.
+    @Test func theLengthOfAPromiseLeftOpenIsNotTakenOver() throws {
+        let first = workshop("z Tomkiem i Olą", ["Tomek", "Ola"], on: "w piątek o 10")
+        let again = workshop("z Tomkiem i Olą", ["Tomek", "Ola"], on: "w poniedziałek o 12", length: false)
+        #expect(
+            try read(
+                [first.line, "Nie umówię warsztatu z Tomkiem i Olą.", again.line], [first.action, again.action],
+                [withdrawal("event", "Warsztat", "Nie umówię warsztatu z Tomkiem i Olą", to: ["Tomek"])])
+                == [Card(people: ["Tomek", "Ola"], isReady: false, when: "2026-12-14 12:00")])
+    }
+
+    /// Nor is the text of the mail that was taken back.
+    @Test func theTextOfAPromiseLeftOpenIsNotTakenOver() throws {
+        func body(_ back: [[String: Any]]) throws -> [ActionValue?] {
+            try detect(
+                [
+                    (marta, "Wyślę ofertę Tomkowi i Oli z rabatem."), (marta, "Nie wyślę oferty Tomkowi i Oli."),
+                    (marta, "Wyślę nową ofertę Tomkowi i Oli."),
+                ],
+                [
+                    mail(
+                        "Wyślę ofertę Tomkowi i Oli z rabatem", "Oferta",
+                        ["to": ["Tomek", "Ola"], "text": "W ofercie jest rabat."]),
+                    mail("Wyślę nową ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]]),
+                ], back
+            ).actions.map { $0.value("body") }
+        }
+        #expect(try body([]) == [.longText("W ofercie jest rabat.")])
+        #expect(try body([withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi i Oli", to: ["Tomek"])]) == [.empty])
+    }
+
+    /// A field held back is not looked for further back either: Friday was said for Tomek, before Monday for Ola.
+    @Test func anOlderPromiseDoesNotFillWhatWasHeldBack() throws {
+        let (tomek, ola) = (
+            workshop("z Tomkiem", ["Tomek"], on: "w piątek o 10"), workshop("z Olą", ["Ola"], on: "w poniedziałek o 12")
+        )
+        #expect(
+            try read(
+                [
+                    "Nie umówię warsztatu.", tomek.line, ola.line, "Nie, nie umówię warsztatu z Olą.",
+                    "Założę nowy warsztat.",
+                ],
+                [tomek.action, ola.action, event("Założę nowy warsztat", "Warsztat")],
+                [withdrawal("event", "Warsztat", "nie umówię warsztatu", to: ["Tomek"])])
+                == [Card(people: ["Ola"], isReady: false, when: "")])
+    }
+}
