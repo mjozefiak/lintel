@@ -66,7 +66,8 @@ final class ActionsService {
         var boardChanged: @Sendable () -> Void = {}
         /// Where a test holds a job; never set in the app.
         var pause: @Sendable (Pause) async -> Void = { _ in }
-        /// Where a test holds a start after it read the statuses and before it fills the board; never set in the app.
+        /// Where a test holds a start or a look after it read the statuses and before it fills the board; never set in
+        /// the app.
         var statusesReadPause: @Sendable () async -> Void = {}
         var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
     }
@@ -225,11 +226,13 @@ final class ActionsService {
         looks += 1
         lookSerial += 1
         let serial = lookSerial
+        let pause = deps.statusesReadPause
         liveCheck = Task { [weak self] in
             async let liveIDs = ActionsIO.live(ids, in: store)
             async let liveUUIDs = ActionsIO.live(uuids: shown, in: store)
             async let stored = ActionsIO.statuses(in: store)
             let (live, alive, statuses) = await (liveIDs, liveUUIDs, stored)
+            await pause()
             guard let self else { return }
             self.looks -= 1
             guard self.lookSerial == serial else { return }

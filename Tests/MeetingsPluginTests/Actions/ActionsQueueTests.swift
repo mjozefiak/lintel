@@ -219,6 +219,8 @@ import Testing
     /// A meeting trashed and quickly restored while the queue waits behind a late job: the look that read the trash
     /// must still forget the parked job even though a second `libraryChanged` supersedes that look before it applies.
     /// Otherwise the end of the late job queues the parked job and looks at the meeting again without a request.
+    /// The pause after the look's reads holds the first look there, so the restore and the second change come
+    /// between its read and its result; once both looks have ended, the restored meeting is `finding` again.
     @Test func aTrashRestoredBeforeTheLookAppliesStillForgetsTheParkedJob() async throws {
         let late = Flag()
         let calls = CountLatch()
@@ -229,8 +231,12 @@ import Testing
             }
             return ActionsFixtureSet.detection(for: material)
         }
+        let hold = LookHold()
         let clock = LintelTestSupport.TestClock()
-        let rig = try ActionsRig(detector) { $0.sleep = clock.sleeper }
+        let rig = try ActionsRig(detector) {
+            $0.sleep = clock.sleeper
+            $0.statusesReadPause = { await hold.pass() }
+        }
         await rig.service.start()
         let id = try await rig.meeting()
         let uuid = try rig.uuid(id)
@@ -245,20 +251,16 @@ import Testing
         await rig.settle()
         #expect(rig.service.parkedMeetings == [id])
 
-        let store = rig.store
-        _ = try store.trash(uuid: uuid, at: Date(timeIntervalSince1970: 1_800_000_000))
-        // Hold the database so the first look's reads wait while the trash is done, then let them run behind it.
-        let held = HeldWrite(store)
-        await held.wait()
+        _ = try rig.store.trash(uuid: uuid, at: Date(timeIntervalSince1970: 1_800_000_000))
+        hold.arm()
+        rig.service.libraryChanged()  // the first look reads the meeting in Recently deleted
+        await hold.reached.wait(atLeast: 1)
+        // The meeting comes back and the second change supersedes the look before it applies its result.
+        _ = try rig.store.restore(uuids: [uuid])
         rig.service.libraryChanged()
-        await Task.yield()
-        try await Task.sleep(for: .milliseconds(100))
-        held.release()
-        // The first look's reads ran while the meeting was in Recently deleted. Restore it and let a second look
-        // supersede the first before it applies its result.
-        _ = try store.restore(uuids: [uuid])
-        rig.service.libraryChanged()
-        _ = await waitFor("both looks to end") { !rig.service.isLookingAtTheLibrary }
+        hold.proceed.open()
+        #expect(await waitFor("both looks to end") { !rig.service.isLookingAtTheLibrary })
+        #expect(rig.service.board.status(of: uuid) == .finding, "the restored meeting was looked at again")
 
         late.set()
         await detector.ended.wait(atLeast: 1)
@@ -269,23 +271,23 @@ import Testing
         #expect(try rig.status(id) == ActionsStatus.none)
     }
 
-    private final class HeldWrite: Sendable {
-        private let holding = LintelTestSupport.Latch()
-        private let gate = DispatchSemaphore(value: 0)
+    /// Holds the first look that arrives while armed, after its reads and before it applies them.
+    private final class LookHold: Sendable {
+        let reached = CountLatch()
+        let proceed = LintelTestSupport.Latch()
+        private let armed = Mutex(false)
 
-        init(_ store: MeetingsStore) {
-            let holding = holding
-            let gate = gate
-            DispatchQueue.global().async {
-                _ = try? store.write { _ in
-                    holding.open()
-                    gate.wait()
-                }
+        func arm() { armed.withLock { $0 = true } }
+
+        func pass() async {
+            let hold = armed.withLock { armed in
+                defer { armed = false }
+                return armed
             }
+            guard hold else { return }
+            reached.increment()
+            _ = await proceed.wait()
         }
-
-        func wait() async { _ = await holding.wait() }
-        func release() { gate.signal() }
     }
 
     // MARK: A retry that meets new notes
