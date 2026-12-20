@@ -171,6 +171,49 @@ import Testing
         #expect(left.map(\.content.readiness) == [.ready, .needsYou])
     }
 
+    /// A title written as a JSON number keeps the way the answer wrote it: `2.0` is not `2`, so the card asks with
+    /// the withdrawal written "2.0" as the other card does.
+    @Test func aTitleThatIsANumberKeepsItsWriteUp() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę Tomkowi wersję 2.0.", "Wyślę Oli wersję 2.0."].map { (PipelineFixtures.marta, $0) })
+        let answer = ActionsPipeline.Answer(
+            text: """
+                {"actions": [
+                  {"type": "mail", "target": "google", "quote": "Wyślę Tomkowi wersję 2.0", "speaker": "Marta",
+                   "promised_by": "Marta", "title": 2.0, "to": ["Tomek"], "text": "Cześć"},
+                  {"type": "mail", "target": "google", "quote": "Wyślę Oli wersję 2.0", "speaker": "Marta",
+                   "promised_by": "Marta", "title": "2.0", "to": ["Ola"], "text": "Cześć"}
+                ], "withdrawals": [
+                  {"type": "mail", "title": "2.0", "quote": "\(Self.nobodySaid)"}
+                ]}
+                """)
+        let left = try pipeline.detect([answer]).actions
+        #expect(left.map(\.content.title) == ["Wyślę Tomkowi wersję 2.0", "2.0"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// The same for an exponent: `1e3` is the title the answer wrote, not `1000`.
+    @Test func aTitleThatIsAnExponentKeepsItsWriteUp() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Mówiliśmy o wersji 1 i 3.", "Wyślę Tomkowi wersję 1e3.", "Wyślę Oli wersję 1e3."].map {
+                (PipelineFixtures.marta, $0)
+            })
+        let answer = ActionsPipeline.Answer(
+            text: """
+                {"actions": [
+                  {"type": "mail", "target": "google", "quote": "Wyślę Tomkowi wersję 1e3", "speaker": "Marta",
+                   "promised_by": "Marta", "title": 1e3, "to": ["Tomek"], "text": "Cześć"},
+                  {"type": "mail", "target": "google", "quote": "Wyślę Oli wersję 1e3", "speaker": "Marta",
+                   "promised_by": "Marta", "title": "1e3", "to": ["Ola"], "text": "Cześć"}
+                ], "withdrawals": [
+                  {"type": "mail", "title": "1e3", "quote": "\(Self.nobodySaid)"}
+                ]}
+                """)
+        let left = try pipeline.detect([answer]).actions
+        #expect(left.map(\.content.title) == ["Wyślę Tomkowi wersję 1e3", "1e3"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
     /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
     @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
         let pipeline = PipelineFixtures.pipeline(

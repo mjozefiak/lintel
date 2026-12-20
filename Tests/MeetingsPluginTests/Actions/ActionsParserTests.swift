@@ -537,7 +537,7 @@ import Testing
             "0.\(zeros.dropLast(81))1e-80", "0.\(zeros.dropLast())1e80", "-0", "-0.0e-80", "0e80", "0e-80",
         ] {
             let value = try #require(try JSONDecoder().decode([Decimal].self, from: Data("[\(literal)]".utf8)).first)
-            #expect(try numbers(literal) == .array([.number(value)]), "\(literal)")
+            #expect(try numbers(literal) == .array([.number(value, literal)]), "\(literal)")
         }
     }
 

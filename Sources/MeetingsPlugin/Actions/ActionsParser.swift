@@ -268,7 +268,7 @@ enum ActionsParser {
     /// control character, which the card's title is without.
     /// A title that is a number in the answer is on no card, and it is still the one the model gave.
     private static func givenTitle(_ value: ActionsValue?) -> String {
-        if case .number(let number)? = value { return ActionText.title(number.description) }
+        if case .number(_, let literal)? = value { return ActionText.title(literal) }
         return ActionText.title(string(value))
     }
 
@@ -358,7 +358,7 @@ enum ActionsParser {
 
     /// A whole number in `range`; a boolean, a fraction or a value out of range is not one.
     private static func number(_ value: ActionsValue?, in range: ClosedRange<Int>) -> Int? {
-        guard case .number(var exact)? = value else { return nil }
+        guard case .number(var exact, _)? = value else { return nil }
         var whole = Decimal()
         NSDecimalRound(&whole, &exact, 0, .plain)
         guard whole == exact, whole >= Decimal(range.lowerBound), whole <= Decimal(range.upperBound) else {
