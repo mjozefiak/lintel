@@ -227,6 +227,21 @@ import Testing
         #expect(outcome.counts.refusedWithdrawals == 0)
     }
 
+    /// A withdrawal of the title with a control character is about that card; the card of another title stays
+    /// ready. The parser keeps the title the model gave before cleaning it (`givenTitle`).
+    @Test func aWithdrawalOfOneTitleLeavesTheOthersReady() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę raport Tomkowi", "Raport\u{2}nowy", ["Tomek"]),
+            Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", "Raport\u{2}nowy", Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == ["Raportnowy", "Oferta"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .ready])
+    }
+
     /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
     @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
         let pipeline = PipelineFixtures.pipeline(

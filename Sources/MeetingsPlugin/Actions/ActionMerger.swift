@@ -71,7 +71,16 @@ struct ActionMerger: Sendable {
         }
         var used: Set<Int> = []
         var groups: [Card] = []
-        let titles = Set(all.keys.map { Reported(kind: $0.kind, title: $0.title) })
+        let titles = Set(
+            all.flatMap { key, mentions in
+                [Reported(kind: key.kind, title: key.title)]
+                    + mentions.flatMap {
+                        [
+                            Reported(kind: key.kind, title: ActionText.titleKey($0.action.givenTitle)),
+                            Reported(kind: key.kind, title: ActionText.titleKey($0.action.shownTitle)),
+                        ]
+                    }
+            })
         for (key, mentions) in all {
             var left = remaining(of: byRecipients(mentions), withdrawals: withdrawals, used: &used)
             // As the model gave it and as the card shows it: a cut or the guard may take words out, and a quote stands
