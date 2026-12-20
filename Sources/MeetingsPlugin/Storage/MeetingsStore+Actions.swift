@@ -683,7 +683,7 @@ extension MeetingsStore {
     private static let selectActions = """
         SELECT a.*, m.uuid AS meeting_uuid, m.started_at AS meeting_started_at, m.title AS meeting_title,
             s.label AS speaker_label, q.label AS quote_speaker_label, g.start_ms AS quote_start_ms,
-            g.channel AS quote_channel
+            g.channel AS quote_channel, g.speaker_id AS quote_speaker_id
         FROM meeting_action a
         JOIN meeting m ON m.id = a.meeting_id
         LEFT JOIN meeting_speaker s ON s.id = a.speaker_id
@@ -749,6 +749,7 @@ extension MeetingsStore {
             quote: try columns.optional("quote"), quoteSegmentID: try columns.optional("quote_segment_id"),
             quoteStartMs: try columns.optional("quote_start_ms"),
             quoteChannel: quoteChannel.flatMap(AudioChannel.init(rawValue:)),
+            quoteSpeakerID: try columns.optional("quote_speaker_id"),
             speakerID: try columns.optional("speaker_id"),
             speakerName: speakerLabel ?? quoteSpeakerLabel ?? speakerName,
             speakerRole: role.flatMap(ActionSpeaker.Role.init(rawValue:)),

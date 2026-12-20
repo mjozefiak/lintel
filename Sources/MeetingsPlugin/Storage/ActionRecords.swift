@@ -125,6 +125,9 @@ struct StoredAction: Equatable, Sendable {
     var quoteStartMs: Int?
     /// The track the quoted sentence was heard on; `nil` like `quoteStartMs`.
     var quoteChannel: AudioChannel?
+    /// The speaker the quoted segment names now; `nil` when the transcript no longer has it. An unsure card stores no
+    /// `speakerID`, so the question "Who will do it?" takes the one who said it first from here.
+    var quoteSpeakerID: Int64?
     var speakerID: Int64?
     /// The speaker's name now. Without a speaker row it is who the transcript gives the quoted sentence to, or else
     /// the name at detection; `nil` for a manual card.
