@@ -289,6 +289,7 @@ struct QueueSeed: RandomNumberGenerator {
                 defer { script.forgetForced() }
                 script.forceNext(.held(gate, fails: failsFirst))
                 guard await rig.service.retry(id) else {
+                    Issue.record(fail("a prepared retry was refused"))
                     ran = false
                     break
                 }
@@ -323,46 +324,33 @@ struct QueueSeed: RandomNumberGenerator {
                 guard await waitQuiet("the new notes of a retry to be looked at") else { break }
                 let mine = script.calls.withLock { calls in calls.filter { $0.meeting == id } }
                 let current = try rig.store.read { try MeetingsStore.notesIdentity(id, in: $0) }?.markdown
-                let expected = order == 1 ? 2 : 1
+                // What was written is what the store holds, not only what the last look happened to read.
                 #expect(
-                    mine.count == expected,
+                    current == regenerated,
                     fail(
-                        "a retry whose notes were regenerated (\(order), fails: \(failsFirst)) made \(mine.count) looks, \(expected) expected"
+                        "a regenerated retry (\(order), fails: \(failsFirst)) stored \(current ?? "nothing") instead of \(regenerated)"
                     ))
+                let expectedReads: [String?] = order == 1 ? ["Notes", regenerated] : ["Notes"]
                 #expect(
-                    mine.first?.notes == "Notes",
+                    mine.map(\.notes) == expectedReads,
                     fail(
-                        "a retry whose notes were regenerated (\(order), fails: \(failsFirst)) read \(mine.first?.notes ?? "nothing") first"
+                        "a regenerated retry (\(order), fails: \(failsFirst)) read \(mine.map { $0.notes ?? "nothing" }) instead of \(expectedReads.map { $0 ?? "nothing" })"
                     ))
-                if expected == 2, mine.count > 1 {
-                    #expect(
-                        mine[1].notes == current,
-                        fail(
-                            "the second look of a regenerated retry (\(order), fails: \(failsFirst)) read \(mine[1].notes ?? "nothing")"
-                        ))
-                }
                 let status = try rig.status(id)
                 #expect(
                     status == (order == 1 ? .ok : .failed),
                     fail("a regenerated retry (\(order), fails: \(failsFirst)) left \(String(describing: status))"))
-                if status == .ok || status == .empty {
-                    #expect(
-                        mine.last?.notes == current,
-                        fail(
-                            "the result of a regenerated retry (\(order), fails: \(failsFirst)) is for \(mine.last?.notes ?? "nothing")"
-                        ))
-                }
                 #expect(
                     !rig.service.isBusy && !rig.service.isRunningAnyJob && rig.service.parkedMeetings.isEmpty
                         && rig.service.queuedMeetings.isEmpty,
                     fail(
                         "a regenerated retry (\(order), fails: \(failsFirst)) left work pending"))
-                if let uuid = try? rig.uuid(id) {
-                    #expect(
-                        rig.service.board.status(of: uuid) != .finding,
-                        fail(
-                            "a regenerated retry (\(order), fails: \(failsFirst)) left the board finding"))
-                }
+                let uuid = try rig.uuid(id)
+                #expect(
+                    rig.service.board.status(of: uuid) == (order == 1 ? .ready(count: 1) : .failed),
+                    fail(
+                        "a regenerated retry (\(order), fails: \(failsFirst)) left the board \(rig.service.board.status(of: uuid))"
+                    ))
             case .trashMeetsError:
                 guard await waitQuiet("the queue to be quiet for a trashed look") else { break }
                 let id = try await rig.meeting()
