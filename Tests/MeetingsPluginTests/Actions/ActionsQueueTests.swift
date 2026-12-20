@@ -262,7 +262,8 @@ import Testing
 
         late.set()
         await detector.ended.wait(atLeast: 1)
-        #expect(await waitFor("the late job and its queue to end") { !rig.service.isBusy && !rig.service.isRunningAnyJob })
+        #expect(
+            await waitFor("the late job and its queue to end") { !rig.service.isBusy && !rig.service.isRunningAnyJob })
         #expect(rig.service.parkedMeetings.isEmpty)
         #expect(detector.started.count == 1, "the parked job ran after the meeting came back")
         #expect(try rig.status(id) == ActionsStatus.none)

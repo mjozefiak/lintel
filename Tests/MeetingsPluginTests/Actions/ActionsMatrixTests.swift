@@ -166,7 +166,9 @@ private func row(
         row(.failed, .answerCut, .rewriting, .refused, .failed, .failed, "back to failed, also when unwritable"),
         row(.failed, .answerCut, .rewritten, .refused, .failed, .failed, "back to failed, also when unwritable"),
         row(.failed, .answerCut, .trashed, .refused, .failed, .failed, "back to failed, also when unwritable"),
-        row(.failed, .writerFailed, .same, .refused, .failed, .failed, "failure cannot be written: store answers failed"),
+        row(
+            .failed, .writerFailed, .same, .refused, .failed, .failed, "failure cannot be written: store answers failed"
+        ),
         row(.failed, .writerFailed, .rewriting, .refused, .failed, .failed, "back to failed, also when unwritable"),
         row(.failed, .writerFailed, .rewritten, .refused, .failed, .failed, "back to failed, also when unwritable"),
         row(.failed, .writerFailed, .trashed, .refused, .failed, .failed, "back to failed, also when unwritable"),
@@ -181,8 +183,9 @@ private func row(
             return switch plan.outcome {
             case .actions: ActionsFixtureSet.detection(for: material)
             case .empty: ActionsDetection(actions: [], promptVersion: ActionsPrompt.version)
-            case .answerCut: ActionsDetection(
-                actions: [], promptVersion: ActionsPrompt.version, isPartial: true)
+            case .answerCut:
+                ActionsDetection(
+                    actions: [], promptVersion: ActionsPrompt.version, isPartial: true)
             case .nothingToAsk: throw ActionsDetectionFailure.nothingToAsk
             case .cancelled: throw ActionsDetectionFailure.cancelled
             case .writerFailed: throw ActionsDetectionFailure.writerFailed
@@ -251,7 +254,9 @@ private func row(
         }
         // A settlement that cannot be written leaves the row `running`; the store answers what the transaction
         // decided and the board shows that.
-        #expect(recorded == (cell.write == .refused ? .running : cell.status), "\(cell): the row says \(String(describing: recorded))")
+        #expect(
+            recorded == (cell.write == .refused ? .running : cell.status),
+            "\(cell): the row says \(String(describing: recorded))")
         #expect(answered == cell.status, "\(cell): the store answers \(String(describing: answered))")
         #expect(board == cell.board, "\(cell): the board shows \(board)")
         #expect(actions == (cell.status == .ok ? 1 : 0), "\(cell): \(actions) actions stored")
