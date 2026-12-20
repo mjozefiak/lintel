@@ -66,11 +66,12 @@ final class ActionsService {
         var boardChanged: @Sendable () -> Void = {}
         /// Where a test holds a job; never set in the app.
         var pause: @Sendable (Pause) async -> Void = { _ in }
+        /// Where a test holds a start after it read the statuses and before it fills the board; never set in the app.
+        var statusesReadPause: @Sendable () async -> Void = {}
         var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
     }
 
-    /// Where a test holds a job or a start; never set in the app.
-    enum Pause: Sendable { case claimFailed, statusesRead }
+    enum Pause: Sendable { case claimFailed }
 
     private struct Job: Equatable {
         var meetingID: Int64
@@ -132,7 +133,7 @@ final class ActionsService {
         guard deps.isReleased, let store = deps.library.store else { return }
         let epoch = epoch
         let stored = await ActionsIO.statuses(in: store)
-        await deps.pause(.statusesRead)
+        await deps.statusesReadPause()
         // The library closed (or opened again) while the read ran: what the old store said belongs to no open one.
         guard epoch == self.epoch, deps.library.store === store else { return }
         board.fill(stored)

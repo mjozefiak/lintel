@@ -288,8 +288,8 @@ import Testing
         let proceed = LintelTestSupport.Latch()
         let armed = Shared(false)
         let rig = try ActionsRig { dependencies in
-            dependencies.pause = { pause in
-                guard case .statusesRead = pause, armed.get() else { return }
+            dependencies.statusesReadPause = {
+                guard armed.get() else { return }
                 reached.open()
                 _ = await proceed.wait()
             }
