@@ -103,13 +103,13 @@ extension MeetingsStore {
         var decided: ActionsStatus?
         do {
             let settled: ActionsStatus? = try writeActions { db in
-                let state = try self.detectionState(claim.meetingID, in: db)
                 guard owns(claim) else { return nil }
                 var status = settlement.status
-                if status == .failed,
-                    try !isWanted() || state?.isLive != true || state?.notes != claim.notes
-                {
-                    status = claim.previous
+                if status == .failed {
+                    let state = try self.detectionState(claim.meetingID, in: db)
+                    if try !isWanted() || state?.isLive != true || state?.notes != claim.notes {
+                        status = claim.previous
+                    }
                 }
                 decided = status
                 try db.execute(
