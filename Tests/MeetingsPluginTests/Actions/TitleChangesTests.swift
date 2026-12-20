@@ -214,6 +214,19 @@ import Testing
         #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
     }
 
+    /// "№" is a symbol, not part of a word (`ActionText.title` reads "№123" as "123"), but the quote that takes the
+    /// promise back still has to find it: the evidence is compared by the same rule as the title.
+    @Test func aWithdrawalOfATitleWithASymbolTakesThePromiseBack() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę Tomkowi dokument №123.", "Nie wyślę №123."].map { (PipelineFixtures.marta, $0) })
+        let actions = [Self.mail("Wyślę Tomkowi dokument №123", "№123", ["Tomek"])]
+        let back = [Self.withdrawal("mail", "№123", "Nie wyślę №123")]
+        let outcome = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)])
+        #expect(outcome.actions.isEmpty)
+        #expect(outcome.counts.takenBack == 1)
+        #expect(outcome.counts.refusedWithdrawals == 0)
+    }
+
     /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
     @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
         let pipeline = PipelineFixtures.pipeline(
