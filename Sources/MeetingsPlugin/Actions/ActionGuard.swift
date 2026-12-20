@@ -2090,7 +2090,8 @@ struct ActionAssignment {
     /// The words that take a promise back are about this one: they share a word of its title that tells it from others;
     /// or they say only "it" and deny the verb of its own quote.
     static func refers(_ evidence: [String], toTitle title: String, quote: String) -> Bool {
-        let subjects = ActionText.tokens(title).filter {
+        // The title as promises are compared (`isOfTheSameTitle`), so signs around it do not hide its words.
+        let subjects = ActionText.tokens(ActionText.title(title)).filter {
             $0.count > 2 && !ActionText.stopWords.contains($0) && !isTaskNoun($0) && !isTaskVerb($0)
                 && !generalWords.contains($0) && !englishVerbs.contains($0)
         }
