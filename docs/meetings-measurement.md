@@ -143,7 +143,7 @@ passed, `footprint "$pid"`. The meetings speech engine stays warm a fixed 600 s 
 
 **Diarization in the app after Stop.** Tracks up to 3 hours are diarized (`DiarizationBudget`; the limits are
 temporary values measured on one M4 Max with synthetic English speech). A longer track, a Mac with less free memory
-than 1.5× the measured peak for the track's length (no check below 30 min, as on `main`), or a track over 4× its
+than 1.5× the measured peak for the track's length (no check below 30 min, as before LIN-119), or a track over 4× its
 measured time (at least 213 s, time asleep not counted) falls back to channel labels ("Ja" / "Inni", or one
 "Mówca 1" when only the microphone spoke). Record in the table whether speaker recognition ran or the fallback
 banner appeared, and the reason from the `Diarization fallback: <code>` log line.

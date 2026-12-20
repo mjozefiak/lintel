@@ -242,11 +242,14 @@ struct MeetingFinalizer: Sendable {
     }
 
     /// Runs one track, all attempts of `diarizeWithRetry` included, under the budget's wall-clock limit (on the
-    /// injected sleeper; the app's default suspends while the Mac sleeps). The timeout throws `timedOut` and
-    /// cancels the work; the task group waits for it to stop, so no work keeps holding memory after the fallback
-    /// is written. FluidAudio checks cancellation between chunks while reading and around the engine call, but
-    /// its clustering stage (AHC and VBx) does not: at 3 h it took about 32.5 s, so the fallback can arrive that
-    /// long after the limit.
+    /// injected sleeper; the app's default suspends while the Mac sleeps). The limit bounds a slow run; it does
+    /// not end a real hang. The timeout throws `timedOut` and cancels the work, and the task group waits for it
+    /// to finish because the work still holds memory, so the fallback is written only then and the recording
+    /// gate stays held until then. FluidAudio checks cancellation between chunks while reading and around the
+    /// engine call, so a run that reacts to cancellation stops within the limit; its clustering stage (AHC and
+    /// VBx) does not check cancellation and took about 32.5 s at 3 h, so the fallback can arrive that long after
+    /// the limit. A diarizer that never checks cancellation blocks the next recording until it returns, as
+    /// before LIN-119.
     private static func withTimeLimit<T: Sendable>(
         _ limit: Duration, sleep: @escaping @Sendable (Duration) async throws -> Void,
         _ operation: @escaping @Sendable () async throws -> T

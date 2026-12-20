@@ -16,7 +16,9 @@ enum DiarizationError: Error, Equatable {
     case modelsUnavailable
     /// The machine had less free memory than the budget requires for the track's length before the run.
     case insufficientMemory
-    /// One track (all attempts of its retry included) took longer than `DiarizationBudget.maximumProcessingDuration`.
+    /// One track (all attempts of its retry included) ran past its time limit,
+    /// `DiarizationBudget.requiredTimeLimit(forTrackDuration:)` (4× the measured time for the track's length);
+    /// `maximumProcessingDuration` is only the test override (`nil` in the app).
     case timedOut
     case failed
 }
@@ -66,7 +68,8 @@ struct DiarizationBudget: Equatable, Sendable {
     static let memoryMultiplier = 1.5
 
     /// Wall-clock limit: 4× the measured time for the track's length (temporary: one M4 Max, synthetic
-    /// English). 4× is for catching a hang, not a slower Mac.
+    /// English). 4× bounds a slow run, not a slower Mac; the limit does not end a real hang
+    /// (`MeetingFinalizer.withTimeLimit` cancels the work and waits for it to finish).
     static let timeMultiplier = 4.0
 
     /// Wall-clock limit for tracks shorter than the shortest measured row (30 min): 4 × 53.1 s rounded up =
@@ -117,8 +120,8 @@ struct DiarizationBudget: Equatable, Sendable {
 
     /// 1.5 × the measured peak for a track of `duration`, linearly interpolated between the measured rows
     /// and held at the 3-hour row above. Below the shortest measured track (30 min) there is no measurement
-    /// and no requirement (0): `main` has no free-memory check, so a short meeting must not be refused where
-    /// `main` would have run it. At 3 hours this is exactly `defaultMinimumAvailableMemoryBytes`.
+    /// and no requirement (0): before LIN-119 there was no free-memory check, so a short meeting must not be
+    /// refused where it would have run before. At 3 hours this is exactly `defaultMinimumAvailableMemoryBytes`.
     static func measuredMemoryRequirement(forTrackDuration duration: Duration) -> UInt64 {
         guard let bracket = bracket(forTrackDuration: duration) else { return 0 }
         let low = Double(bracket.low.peakBytes)

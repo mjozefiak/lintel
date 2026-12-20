@@ -498,8 +498,8 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
     }
 
-    /// The short meeting's requirement comes from the 30-minute row of the measured table, not from the 3-hour
-    /// peak: 2.3 GiB available is less than 1.5 × the 3-hour peak (2.42 GiB) and more than a short track needs.
+    /// The short meeting's requirement is 0 (below the 30-minute row there is no requirement), not the 3-hour
+    /// peak: 2.3 GiB available is less than 1.5 × the 3-hour peak (2.42 GiB), and the 12 s track is diarized.
     @Test func aShortTrackIsNotRefusedForLackingTheThreeHourMemoryRequirement() async throws {
         let rig = try Rig()
         let available: UInt64 = 2_469_606_656  // 2.3 GiB
@@ -510,8 +510,8 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(diarizer.calls == 2)
     }
 
-    /// On `main` there is no free-memory check; a track shorter than the shortest measured one keeps that
-    /// behaviour (requirement 0), so the memory guard cannot make a short meeting worse than `main`.
+    /// Before LIN-119 there was no free-memory check; a track shorter than the shortest measured one keeps
+    /// that behaviour (requirement 0), so the memory guard cannot make a short meeting worse.
     @Test func aShortTrackRunsEvenWhenTheMachineReportsNoFreeMemory() async throws {
         let rig = try Rig()
         let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 9_000)])])

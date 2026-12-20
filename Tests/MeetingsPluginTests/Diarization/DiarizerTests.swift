@@ -119,7 +119,7 @@ final class CountingSource: AudioSampleSource {
         // Linearly interpolated between the rows: 45 min is halfway between the 30 and 60 min peaks, × 1.5.
         #expect(requirement(.seconds(45 * 60)) == 1_200_918_528)
         #expect(requirement(.seconds(150 * 60)) == 2_334_425_088)
-        // Below the shortest measured track there is no requirement, as on main (no free-memory check at all);
+        // Below the shortest measured track there is no requirement, as before LIN-119 (no free-memory check);
         // above it the 3-hour row is held.
         #expect(requirement(.seconds(12)) == 0)
         #expect(requirement(.seconds(0)) == 0)

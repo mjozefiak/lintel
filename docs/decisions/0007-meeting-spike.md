@@ -43,13 +43,19 @@ One file per track, `Plugins/meetings/Spool/<uuid>/{mic,system}.spool`: a 44-byt
 > 213 s time minimum. Before the models load, the required free memory is 1.5 × the measured peak for the
 > track's length, linearly interpolated between the measured rows and held at the 3-hour row above (2 597 732 352 B
 > at 3 h, `defaultMinimumAvailableMemoryBytes`); below 30 min (the shortest measured row) there is no
-> requirement (0), because `main` has no free-memory check and a short meeting must not be refused where
-> `main` would have run it. The probe reads `DiarizationMemory.availableBytes()` (free and inactive pages;
+> requirement (0), because before LIN-119 there was no free-memory check and a short meeting must not be
+> refused where it would have run before. The probe reads `DiarizationMemory.availableBytes()` (free and inactive pages;
 > speculative pages are already in `free_count`). Each track, all attempts of its `failed` retry included,
 > is limited to 4 × the measured time for its length (linearly interpolated; 1258 s at 3 h, 213 s minimum
 > covering model loading for tracks up to 30 min) on `Clock.suspending`, so time while the Mac sleeps does
-> not count; 4× is meant to catch a hang, not a slower Mac. A missing memory or a timeout is a fallback to
-> channel labels like the other failures, logged with a closed reason code. The paragraph below records the
+> not count; 4× bounds a slow run, not a slower Mac. The limit does not end a real hang: `withTimeLimit`
+> cancels the work (`timedOut`) and waits for it to finish, because it still holds memory. FluidAudio checks
+> cancellation between chunks while reading and around the engine call, but its clustering stage (AHC and
+> VBx) does not (about 32.5 s at 3 h), so the fallback can arrive that long after the limit, and a diarizer
+> that never checks cancellation blocks the next recording until it returns, as before LIN-119. When
+> recognition reacts to cancellation, the wait before the next recording is up to about 42 min of awake
+> time (two 3 h tracks at their limits, 2 × 1258 s), plus that clustering per track. A missing memory or a
+> timeout is a fallback to channel labels like the other failures, logged with a closed reason code. The paragraph below records the
 > original 90-minute guess, now superseded.
 
 Before the measurement, `DiarizationBudget` was a **duration** cap per track of **90 minutes** (`unmeasuredMaximumDuration`, 86.4 M samples, about 173 MB of `Int16`), a conservative guess, **not a measurement**: FluidAudio's clustering (AHC and VBx) works on the embeddings of the whole track (about one per two seconds per slot) and its distance matrices grow roughly with the square of that number, so the total memory grows faster than linear in the duration and was unknown for 3 h. A track longer than 90 minutes was refused while it was read (`overBudget`, never more than the cap in memory), diarization was skipped, and the meeting fell back to channel labels (below), so a 3 h meeting had no speaker recognition. That cap and its name are gone: the disabled-by-default `DiarizationBenchmarks` test (`LINTEL_DIARIZATION_MODEL_FOLDER`, `LINTEL_DIARIZATION_BENCH_AUDIO`) was run for 30–180 min and the limits above are derived from it (temporarily: one M4 Max, synthetic English). The buffer is appended chunk by chunk (no per-chunk `reserveCapacity`, which copied the array each time), the blocking read and decryption run off the finalizer's actor, and cancellation stops the read between chunks. A `failed` run of a track is retried once before the fallback, within the same time limit.
