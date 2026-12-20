@@ -1072,6 +1072,59 @@ import Testing
         await plugin.deactivate()
     }
 
+    /// Keychain locked at activation, then unlocked and "Try Again" in Settings: the library opens again through the
+    /// plugin's own `changed` closure, so the Notes source, the Actions source and `resultsChanged` all hear it (with
+    /// the gate on, the same closure tells `ActionsService.libraryChanged`, which fills its board from the reopened
+    /// library). The banner's local closure used to call only `context.resultsChanged`.
+    @Test func tryAgainInSettingsReopensTheLibraryAndTellsEveryObserver() async throws {
+        let harness = try MeetingsHarness(settings: ProviderFixtures.chosen)
+        let seed = harness.library()
+        seed.open()
+        let store = try #require(seed.store)
+        let id = try store.insertMeeting(
+            uuid: "m-failed", startedAt: Date(), speechModelID: "m", status: .ready)
+        let speaker = try store.insertSpeaker(
+            meetingID: id, label: "Anna Testowa", isSelf: false, channel: .system)
+        try store.insertSegment(
+            meetingID: id, channel: .system, startMs: 0, endMs: 1000, text: "I will send it", speakerID: speaker)
+        _ = try store.beginDetection(id)
+        try store.settleDetection(id, as: .failed)
+        seed.close()
+        harness.keychain.failReads(with: .interactionNotAllowed)
+
+        let plugin = MeetingsPlugin(context: harness.context, authorizer: FakeAuthorizer(.granted))
+        try await plugin.activate()
+        #expect(plugin.library.status == .unavailable(.locked))
+        let heard = CountLatch()
+        let streams = [plugin.actionSource.changes(), plugin.noteSource.makeChanges()]
+        let listeners = streams.map { stream in
+            Task {
+                for await _ in stream {
+                    heard.increment()
+                    return
+                }
+            }
+        }
+        harness.keychain.failReads(with: nil)
+        let banner = try #require(plugin.settingsStatus)
+        #expect(banner.title.key == "Meetings are paused")
+        guard case .plugin(let actionID, let perform) = banner.fix.first?.destination else {
+            Issue.record("not a plugin action")
+            return
+        }
+        #expect(actionID == MeetingsPlugin.retryLibraryActionID)
+        let before = harness.changes.get()
+        await perform()
+        #expect(plugin.library.status == .ready)
+        #expect(harness.changes.get() > before)
+        let heardBoth = await pollUntil("the change streams after Try Again", guard: .seconds(2)) {
+            heard.count == 2
+        }
+        #expect(heardBoth)
+        for listener in listeners { listener.cancel() }
+        await plugin.deactivate()
+    }
+
     /// The order and the hook of the app's own wiring. The gate is off there, so no job can show them.
     @Test func thePluginStopsTheActionsWithTheLibraryAndBeforeTheNotes() async throws {
         let (plugin, _) = try plugin(CountingProviderProcess())
