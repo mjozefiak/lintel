@@ -86,8 +86,12 @@ public final class MeetingsPlugin: LintelPlugin {
 
     /// `authorizer` replaces the system's microphone permission in the settings and the banner (tests); `nil`
     /// takes the one of `system`. `system` holds everything that reaches the screen, the speakers, the
-    /// microphone or Core Audio (tests pass fakes).
-    init(context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard) {
+    /// microphone or Core Audio (tests pass fakes). `adjustActionsDependencies` changes the actions dependencies
+    /// before the service is built (tests turn the release gate on); `nil` in the app.
+    init(
+        context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard,
+        adjustActionsDependencies: ((inout ActionsService.Dependencies) -> Void)? = nil
+    ) {
         self.context = context
         let settings = MeetingsSettings(context.settings)
         self.settings = settings
@@ -125,6 +129,7 @@ public final class MeetingsPlugin: LintelPlugin {
         var actionsDependencies = ActionsService.Dependencies(
             library: library, settings: settings, changed: changed, logger: context.logger)
         actionsDependencies.boardChanged = { actionChanges.notify() }
+        adjustActionsDependencies?(&actionsDependencies)
         let actions = ActionsService(actionsDependencies)
         self.actions = actions
         // With the gate off there is never a job, so a change of the library has nothing to tell the service.

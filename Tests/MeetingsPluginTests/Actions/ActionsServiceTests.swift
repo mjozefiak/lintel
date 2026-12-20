@@ -1098,7 +1098,9 @@ import Testing
         seed.close()
         harness.keychain.failReads(with: .interactionNotAllowed)
 
-        let plugin = MeetingsPlugin(context: harness.context, authorizer: FakeAuthorizer(.granted))
+        let plugin = MeetingsPlugin(
+            context: harness.context, authorizer: FakeAuthorizer(.granted),
+            adjustActionsDependencies: { $0.isReleased = true })
         try await plugin.activate()
         #expect(plugin.library.status == .unavailable(.locked))
         let heard = CountLatch()
@@ -1127,6 +1129,13 @@ import Testing
             heard.count == 2
         }
         #expect(heardBoth)
+        // The relay the plugin connected, not only the streams, fills the Actions board from the reopened library.
+        let filled = await pollUntil("the actions board after Try Again", guard: .seconds(2)) {
+            plugin.actions.board.status(of: "m-failed") == .failed
+        }
+        #expect(filled)
+        let key = NoteKey(pluginID: MeetingLibraryPresentation.pluginID, id: "m-failed")
+        #expect(plugin.actionSource.detectionStatus(for: key) == .failed)
         for listener in listeners { listener.cancel() }
         await plugin.deactivate()
     }
