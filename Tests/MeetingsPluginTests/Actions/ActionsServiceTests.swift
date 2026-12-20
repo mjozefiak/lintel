@@ -1125,12 +1125,12 @@ import Testing
         await perform()
         #expect(plugin.library.status == .ready)
         #expect(harness.changes.get() > before)
-        let heardBoth = await pollUntil("the change streams after Try Again", guard: .seconds(2)) {
+        let heardBoth = await pollUntil("the change streams after Try Again") {
             heard.count == 2
         }
         #expect(heardBoth)
         // The relay the plugin connected, not only the streams, fills the Actions board from the reopened library.
-        let filled = await pollUntil("the actions board after Try Again", guard: .seconds(2)) {
+        let filled = await pollUntil("the actions board after Try Again") {
             plugin.actions.board.status(of: "m-failed") == .failed
         }
         #expect(filled)
