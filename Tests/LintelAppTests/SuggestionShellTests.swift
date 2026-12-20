@@ -292,14 +292,36 @@ actor NumberedUsage: UsageRecorder {
         defer { stuckGate.open() }
         let stuck = host.activeSuggestionSources.filter { $0.source.id == "stuck.suggestions" }
         try #require(stuck.count == 1)
-        let query = Task { await host.querySuggestions(stuck, limit: 5) }
+        let answered = Latch()
+        let query = Task {
+            let results = await host.querySuggestions(stuck, limit: 5)
+            answered.open()
+            return results
+        }
+        // A regression that waited for the source it gave up on would keep `query` on the closed gate: give it a
+        // bounded time to answer, then open the gate so the test fails instead of hanging.
+        let unblock = Task {
+            if await answered.wait(guard: .seconds(2)) { return }
+            if !Task.isCancelled { stuckGate.open() }
+        }
         if await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) {
             clock.advance(by: .milliseconds(50))
         } else {
             // No deadline keeps the budget (an Issue is recorded): let the source answer, so the query ends.
             stuckGate.open()
         }
-        _ = await query.value
+        let results = await query.value
+        unblock.cancel()
+        await unblock.value
+        #expect(results.map(\.sourceID) == ["stuck.suggestions"])
+        #expect(results.map(\.pluginID) == ["broken"])
+        let outcome = try #require(results.first?.outcome)
+        switch outcome {
+        case .timedOut:
+            break
+        case .results, .failed, .cancelled:
+            Issue.record("the stuck source should be reported as timed out")
+        }
         #expect(clock.wokenDeadlines.map(\.offset) == [.milliseconds(50)])
         await host.stop()
     }
