@@ -125,7 +125,8 @@ final class ActionsService {
         guard deps.isReleased, let store = deps.library.store else { return }
         let epoch = epoch
         let stored = await ActionsIO.statuses(in: store)
-        guard epoch == self.epoch else { return }
+        // The library closed (or opened again) while the read ran: what the old store said belongs to no open one.
+        guard epoch == self.epoch, deps.library.store === store else { return }
         board.fill(stored)
     }
 
