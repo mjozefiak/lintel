@@ -299,15 +299,21 @@ actor NumberedUsage: UsageRecorder {
             return results
         }
         // A regression that waited for the source it gave up on would keep `query` on the closed gate: give it a
-        // bounded time to answer, then open the gate so the test fails instead of hanging.
+        // bounded time to answer, then end the clock and open the gate so the test fails instead of hanging (a
+        // source that then sleeps on the injected clock is woken by the end).
         let unblock = Task {
             if await answered.wait() { return }
-            if !Task.isCancelled { stuckGate.open() }
+            if !Task.isCancelled {
+                clock.finish()
+                stuckGate.open()
+            }
         }
         if await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) {
             clock.advance(by: .milliseconds(50))
         } else {
-            // No deadline keeps the budget (an Issue is recorded): let the source answer, so the query ends.
+            // No deadline keeps the budget (an Issue is recorded): end the clock and let the source answer, so the
+            // query ends.
+            clock.finish()
             stuckGate.open()
         }
         let results = await query.value

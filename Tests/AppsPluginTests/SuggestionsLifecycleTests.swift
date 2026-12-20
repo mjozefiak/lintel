@@ -24,7 +24,10 @@ import os
         settings.setValue(.string(fixture.url("Apps").path), forKey: "plugins.apps.roots")
         settings.setValue(.bool(false), forKey: "plugins.apps.spotlight")
         configure(settings)
-        let time = VirtualTime()
+        // `ActivityStore` and `AppSuggestionSource` read the wall clock (`Date()`), not the injected `plugin.now`:
+        // a fixed virtual origin (2027-01-15) would let the store's 90-day retention prune the recorded use once
+        // the wall clock passes 2027-04-15. Starting at the wall clock keeps the use "now".
+        let time = VirtualTime(origin: Date())
         let workspace = ScriptedWorkspace(time: time)
         let context = PluginContext(
             storageDirectory: fixture.url("Storage"),
