@@ -30,7 +30,8 @@ final class MeetingsUI {
         },
         makeSelfTest: @escaping @MainActor () -> SystemAudioSelfTest,
         pickFolder: @escaping @MainActor () -> URL? = { MeetingsUI.chooseModelFolder() },
-        usage: MeetingsModelUsage? = nil, notes service: NotesService, providerRunner: ProviderRunner? = nil
+        usage: MeetingsModelUsage? = nil, notes service: NotesService, providerRunner: ProviderRunner? = nil,
+        changed: (@Sendable () -> Void)? = nil
     ) {
         let usage =
             usage
@@ -84,7 +85,9 @@ final class MeetingsUI {
             settings: settings, library: library,
             privacy: MeetingsPrivacyActions(
                 library: library, spool: SpoolStorage(pluginDirectory: context.storageDirectory),
-                activity: activity, changed: context.resultsChanged),
+                activity: activity,
+                // The meetings are gone: whoever lists the notes or the actions, and a detection that runs, hears it.
+                changed: changed ?? context.resultsChanged),
             speech: speech, diarization: diarization,
             systemAudioTest: SystemAudioTestModel(makeTest: makeSelfTest, blocked: { activity.isActive }),
             notes: NotesSettingsModel(settings: settings, service: service, manager: llmManager), provider: provider,

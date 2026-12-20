@@ -148,6 +148,11 @@ final class NotesService: ProviderNotesControl {
         var openModels: @MainActor (_ packageID: String?) -> Void = { _ in }
         var changed: @Sendable () -> Void = {}
         var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
+        /// Told after the notes of a meeting were stored as `ok` or `partial`, with who wrote them: not for a `stale`
+        /// result, which is written again first, and not for one that was not stored.
+        var notesStored: @MainActor (Int64, StoredNotesOrigin) -> Void = { _, _ in }
+        /// Told when the user chose another provider, the built-in model or another model.
+        var selectionChanged: @MainActor () -> Void = {}
     }
 
     private struct Job: Equatable {
@@ -350,6 +355,7 @@ final class NotesService: ProviderNotesControl {
     /// dropped and the meeting is written again once, with the choice as it is now. Notes are never put together
     /// from two models. What was already sent stays with the provider.
     func selectionChanged() {
+        deps.selectionChanged()
         guard let started = runningSelection, let running = current,
             deps.settings.notesProviderSelection != started
         else { return }
@@ -574,7 +580,7 @@ final class NotesService: ProviderNotesControl {
         // The mark keeps the exact model the CLI reported; the alias when it reported none.
         var marked = selection
         if let exact = reasons.exactModel { marked.model = exact }
-        let origin = Origin.provider(marked, promptFormat: generator.profile.promptFormat)
+        let origin = Origin.provider(chosen: selection, marked: marked, promptFormat: generator.profile.promptFormat)
         if conclude(outcome, job: job, previous: previous, origin: origin, store: store), epoch == self.epoch {
             rerun.insert(id)
         }
@@ -654,7 +660,15 @@ final class NotesService: ProviderNotesControl {
     /// settings at the time of the write.
     private enum Origin {
         case builtIn(LLMModel)
-        case provider(NotesProviderSelection, promptFormat: String)
+        /// `marked` carries the exact model the CLI reported, `chosen` the alias the user picked.
+        case provider(chosen: NotesProviderSelection, marked: NotesProviderSelection, promptFormat: String)
+
+        var stored: StoredNotesOrigin {
+            switch self {
+            case .builtIn: .builtIn
+            case .provider(let chosen, _, _): .provider(chosen)
+            }
+        }
     }
 
     private func apply(_ event: NotesEvent, to id: Int64) {
@@ -712,7 +726,7 @@ final class NotesService: ProviderNotesControl {
                 switch origin {
                 case .builtIn(let model):
                     (promptVersion, modelID, provider, providerModel) = (result.promptVersion, model.id, nil, nil)
-                case .provider(let selection, let promptFormat):
+                case .provider(_, let selection, let promptFormat):
                     (promptVersion, modelID, provider, providerModel) =
                         (promptFormat, nil, selection.provider.rawValue, selection.model)
                 }
@@ -722,7 +736,7 @@ final class NotesService: ProviderNotesControl {
                         model: modelID, provider: provider, providerModel: providerModel,
                         droppedCount: result.droppedCount, generatedAt: deps.now())) ?? .discarded
                 switch outcome {
-                case .stored: break
+                case .stored: deps.notesStored(id, origin.stored)
                 case .storedStale:
                     // A speaker was renamed while the notes were written: write them again with the new names.
                     again = true
@@ -737,6 +751,13 @@ final class NotesService: ProviderNotesControl {
         deps.library.refreshCount()
         return again
     }
+}
+
+/// Who wrote the notes that were just stored, for `NotesService.Dependencies.notesStored`.
+enum StoredNotesOrigin: Equatable, Sendable {
+    case builtIn
+    /// The provider with the model as the user chose it (the alias, not the exact model of the note's mark).
+    case provider(NotesProviderSelection)
 }
 
 /// Where `ProviderNotesGenerator` leaves the closed reason of the last provider error of a job: the pipeline retries

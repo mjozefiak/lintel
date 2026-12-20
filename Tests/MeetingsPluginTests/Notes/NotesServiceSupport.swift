@@ -78,7 +78,7 @@ final class NotesServiceRig {
     let bell = ChangeBell()
     let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
     private(set) var service: NotesService!
-    private let dependencies: NotesService.Dependencies
+    private var dependencies: NotesService.Dependencies
 
     var store: MeetingsStore { library.store! }
 
@@ -95,7 +95,8 @@ final class NotesServiceRig {
             await AwaitingMarker.mark(store, id)
         },
         configureNames: @escaping @Sendable (inout SpeakerNamePass.Configuration) -> Void = { _ in },
-        trace: NotesTraceSink? = nil
+        trace: NotesTraceSink? = nil,
+        adjust: (inout NotesService.Dependencies, MeetingsLibrary) -> Void = { _, _ in }
     ) throws {
         harness = try MeetingsHarness(settings: initial)
         library = harness.library()
@@ -128,6 +129,7 @@ final class NotesServiceRig {
                 changes.update { $0 += 1 }
                 bell.ring()
             })
+        adjust(&dependencies, library)
         service = NotesService(dependencies)
         library.onMeetingReady = { [service] id in service?.meetingBecameReady(id) }
         library.onWillClose = { [service] in service?.cancelJobs() }

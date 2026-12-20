@@ -44,10 +44,14 @@ struct ActionMerger: Sendable {
 
         fileprivate init(kind: String, title: String) { (self.kind, self.title) = (kind, title) }
 
-        init(_ kind: ActionKind, _ title: String) { self.init(kind: kind.rawValue, title: ActionText.fold(title)) }
+        init(_ kind: ActionKind, _ title: String) {
+            self.init(kind: kind.rawValue, title: ActionText.title(title))
+        }
 
         /// The title before the parser cut it (`ActionsParser.Withdrawal.givenTitle`).
-        init(_ kind: ActionKind, given title: String) { self.init(kind: kind.rawValue, title: title) }
+        init(_ kind: ActionKind, given title: String) {
+            self.init(kind: kind.rawValue, title: ActionText.title(title))
+        }
     }
 
     static func merge(
@@ -72,8 +76,12 @@ struct ActionMerger: Sendable {
             var left = remaining(of: byRecipients(mentions), withdrawals: withdrawals, used: &used)
             // As the model gave it and as the card shows it: a cut or the guard may take words out, and a quote stands
             // for no title.
-            let own = Set(mentions.flatMap { [$0.action.givenTitle, ActionText.title($0.action.shownTitle)] })
-                .union([key.title])
+            let own = Set(
+                mentions.flatMap {
+                    [ActionText.title($0.action.givenTitle), ActionText.title($0.action.shownTitle)]
+                }
+            )
+            .union([key.title])
             // A title without a word says nothing about which card is meant.
             let isOpen = reported.contains {
                 $0.kind == key.kind && ($0.title.isEmpty || own.contains($0.title) || !titles.contains($0))
@@ -372,7 +380,7 @@ struct ActionMerger: Sendable {
     }
 
     private static func key(of action: ActionGuard.Guarded) -> Key {
-        let title = ActionText.fold(action.proposal.title)
+        let title = ActionText.title(action.proposal.title)
         guard let owner = action.ownerID, !title.isEmpty else {
             return Key(
                 kind: action.proposal.kind.rawValue, owner: .place(line: action.utterance, position: action.position),

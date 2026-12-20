@@ -1,4 +1,5 @@
 import Foundation
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -13,6 +14,8 @@ import Testing
         private var counts = (content: 0, probes: 0)
         private var versionOutput: String
         init(version: String) { versionOutput = version }
+        /// Runs while a probe is in progress.
+        var duringProbe: @Sendable () async -> Void = {}
         var content: Int { lock.withLock { counts.content } }
         var probes: Int { lock.withLock { counts.probes } }
         func runContent(_ spec: ProviderProcessSpec) async throws -> ProviderProcessOutput {
@@ -22,6 +25,7 @@ import Testing
         }
         func runProbe(_ spec: ProviderProcessSpec) async throws -> ProviderProcessOutput {
             lock.withLock { counts.probes += 1 }
+            await duringProbe()
             return ProviderProcessOutput(
                 stdout: Data(versionOutput.utf8), stderr: Data(), exitCode: 0, ending: .exited)
         }
@@ -78,8 +82,15 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
         let (runner, process, d2) = try make(path: file.path, file: file)
         defer { d2.remove() }
-        _ = try await runner.run(makeRequest(), authorization: allowed)
-        _ = try await runner.run(makeRequest(), authorization: allowed)
+        let asked = LockedCounter()
+        let counted: ProviderAuthorization = {
+            asked.increment()
+            return .allowed
+        }
+        _ = try await runner.run(makeRequest(), authorization: counted)
+        #expect(asked.value == 2)
+        _ = try await runner.run(makeRequest(), authorization: counted)
+        #expect(asked.value == 4, "two questions for a proven binary as well")
         #expect(process.probes == 1)
         #expect(process.content == 2)
         // The file is replaced (new size and change time): the proof is void.
@@ -87,6 +98,40 @@ import Testing
         _ = try await runner.run(makeRequest(), authorization: allowed)
         #expect(process.probes == 2)
         #expect(process.content == 3)
+    }
+
+    /// The probe of a hand-picked binary may take its whole time limit. Whoever withdraws meanwhile is asked again
+    /// before anything with content starts.
+    @Test func consentWithdrawnWhileTheProbeRunsStartsNothingWithContent() async throws {
+        let process = Process(version: "2.1.328 (Claude Code)")
+        let probing = Latch()
+        let release = Latch()
+        process.duringProbe = {
+            probing.open()
+            _ = await release.wait()
+        }
+        let dir = try TempDir()
+        defer { dir.remove() }
+        let file = dir.url.appending(path: "claude")
+        try Data("#!/bin/sh\n".utf8).write(to: file)
+        let runner = ProviderRunner(
+            system: ProviderSystem(locator: FixedLocator(url: file), process: process),
+            descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
+            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(), manualBinaryPath: { file.path })
+        let withdrawn = DoneFlag()
+        let run = Task {
+            try await runner.run(
+                makeRequest(), authorization: { withdrawn.value ? .denied(.withdrawn) : .allowed })
+        }
+        #expect(await probing.wait())
+        withdrawn.set()
+        release.open()
+        await #expect(throws: ProviderError.notAuthorized(.withdrawn)) { try await run.value }
+        #expect(process.probes == 1)
+        #expect(process.content == 0)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: dir.url.appending(path: "caches").path).isEmpty,
+            "the workspace of the run that did not start is gone")
     }
 
     @Test func noManualPathNeedsNoProbe() async throws {

@@ -69,16 +69,18 @@ extension MeetingsStore {
     }
 
     func speakers(meetingID: Int64) throws -> [SpeakerRow] {
-        try read { db in
-            try Row.fetchAll(
-                db,
-                sql: "SELECT id, label, is_self, source_channel FROM meeting_speaker WHERE meeting_id = ? ORDER BY id",
-                arguments: [meetingID]
-            ).compactMap { row -> SpeakerRow? in
-                let name: String = row["source_channel"]
-                guard let channel = AudioChannel(rawValue: name) else { return nil }
-                return SpeakerRow(id: row["id"], label: row["label"], isSelf: row["is_self"], channel: channel)
-            }
+        try read { try Self.speakers(meetingID: meetingID, in: $0) }
+    }
+
+    static func speakers(meetingID: Int64, in db: Database) throws -> [SpeakerRow] {
+        try Row.fetchAll(
+            db,
+            sql: "SELECT id, label, is_self, source_channel FROM meeting_speaker WHERE meeting_id = ? ORDER BY id",
+            arguments: [meetingID]
+        ).compactMap { row -> SpeakerRow? in
+            let name: String = row["source_channel"]
+            guard let channel = AudioChannel(rawValue: name) else { return nil }
+            return SpeakerRow(id: row["id"], label: row["label"], isSelf: row["is_self"], channel: channel)
         }
     }
 
