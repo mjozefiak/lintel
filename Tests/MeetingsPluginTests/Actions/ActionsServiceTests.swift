@@ -280,11 +280,20 @@ import Testing
     }
 
     /// Codex cx419e major 3: a start whose read meets the library closing fills nothing: what the store no longer open
-    /// said belongs to no open one, and the next `libraryChanged` fills the board from the one opened again. The main
-    /// actor is blocked from the moment the read is under way until `close()` returns, so the end of `start()` always
-    /// comes after the close; any other interleaving can only pass wrongly, never fail wrongly.
+    /// said belongs to no open one, and the next `libraryChanged` fills the board from the one opened again. The
+    /// pause after `ActionsIO.statuses` and before `board.fill` holds the start exactly there, so the close always
+    /// comes after the read and before the fill. Without the guard on the open store the board fills again.
     @Test func aStartThatMeetsACloseLeavesTheBoardEmpty() async throws {
-        let rig = try ActionsRig()
+        let reached = LintelTestSupport.Latch()
+        let proceed = LintelTestSupport.Latch()
+        let armed = Shared(false)
+        let rig = try ActionsRig { dependencies in
+            dependencies.pause = { pause in
+                guard case .statusesRead = pause, armed.get() else { return }
+                reached.open()
+                _ = await proceed.wait()
+            }
+        }
         await rig.service.start()
         let id = try await rig.meeting()
         rig.notesStored(id)
@@ -292,17 +301,14 @@ import Testing
         let uuid = try rig.uuid(id)
         await rig.service.shutDown()
         #expect(rig.service.board.status(of: uuid) == .none)
+        armed.update { $0 = true }
         let start = Task { await rig.service.start() }
-        await Task.yield()
-        // The read runs off the main actor (`ActionsIO.statuses`); blocking the main actor gives it time to finish.
-        block(0.1)
+        await reached.wait()
         rig.library.close()
+        proceed.open()
         await start.value
         #expect(rig.service.board.snapshot.isEmpty)
     }
-
-    /// Blocks the main actor synchronously (`Thread.sleep` is unavailable from an async context).
-    private func block(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
     /// A job that ignores its cancellation does not hold up the quit, and its late result goes nowhere.
     @Test func aJobThatDoesNotStopIsLeftBehind() async throws {
