@@ -396,9 +396,8 @@ import Testing
     }
 
     /// The user's Try Again was accepted while the worker was busy; when its turn comes, the notes are being written
-    /// again. The retry waits for them instead of being lost: the new notes are looked at, although the meeting still
-    /// says `failed`.
-    @Test func aRetryWaitsForNotesThatAreBeingWrittenAgain() async throws {
+    /// again. The retry ends there: the meeting stays `failed` and the new notes wait for Try Again.
+    @Test func aRetryWhoseTurnComesWhileNotesAreWrittenAgainEnds() async throws {
         let release = LintelTestSupport.Latch()
         let rig = try ActionsRig(.held(by: release))
         await rig.service.start()
@@ -413,10 +412,15 @@ import Testing
         release.open()
         await rig.settle()
         #expect(rig.detector.meetings == [busy])
+        #expect(try rig.status(failed) == .failed)
         try rig.store.finishNotes(
             failed, markdown: "Notes again", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
             providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
         rig.notesStored(failed)
+        await rig.settle()
+        #expect(rig.detector.meetings == [busy])
+        #expect(try rig.status(failed) == .failed)
+        #expect(await rig.service.retry(failed))
         await rig.settle()
         #expect(rig.detector.meetings == [busy, failed])
         #expect(try rig.status(failed) == .ok)

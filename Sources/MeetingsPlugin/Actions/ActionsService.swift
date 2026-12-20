@@ -91,9 +91,6 @@ final class ActionsService {
     /// Asked for while a job of the same meeting runs: its notes were stored again. It starts after the running one and
     /// ends at its first check when that one stored a result.
     private var again: Job?
-    /// A Try Again whose turn came while the meeting's notes were being written again: the next notes of that meeting
-    /// are looked at as that retry, because the meeting still says `failed` then.
-    private var waitingForNotes: [Int64: Job] = [:]
     /// A job whose claim failed because the row says `running`: a job an earlier start left behind still holds it, and
     /// these notes were not its. When that one ends (`requeueBehind`, the only place) the meeting is queued again, once.
     private var behindLateJob: [Int64: Job] = [:]
@@ -117,8 +114,8 @@ final class ActionsService {
     /// A job runs, also one an earlier start left behind.
     var isRunningAnyJob: Bool { !running.isEmpty }
     var queuedMeetings: [Int64] { queue.map(\.meetingID) }
-    /// Meetings whose job waits for something else than its turn: a late job's end, or the notes of a retry.
-    var parkedMeetings: [Int64] { Array(behindLateJob.keys) + Array(waitingForNotes.keys) }
+    /// Meetings whose job waits for a late one to end.
+    var parkedMeetings: [Int64] { Array(behindLateJob.keys) }
     var isLookingAtTheLibrary: Bool { looks > 0 }
 
     // MARK: Lifecycle
@@ -139,7 +136,6 @@ final class ActionsService {
         epoch += 1
         queue = []
         again = nil
-        waitingForNotes = [:]
         behindLateJob = [:]
         liveCheck?.cancel()
         liveCheck = nil
@@ -161,7 +157,6 @@ final class ActionsService {
     func cancelJobs() {
         queue = []
         again = nil
-        waitingForNotes = [:]
         behindLateJob = [:]
         liveCheck?.cancel()
         liveCheck = nil
@@ -227,7 +222,6 @@ final class ActionsService {
         if let current, gone.contains(current.meetingID) { jobTask?.cancel() }
         if let again, gone.contains(again.meetingID) { self.again = nil }
         for id in gone {
-            waitingForNotes[id] = nil
             behindLateJob[id] = nil
         }
     }
@@ -243,7 +237,6 @@ final class ActionsService {
     private func enqueue(_ job: Job) -> Bool {
         guard mayRun(job) else { return false }
         var job = job
-        if let waiting = waitingForNotes.removeValue(forKey: job.meetingID) { job = Self.job(job, after: waiting) }
         if let waiting = behindLateJob.removeValue(forKey: job.meetingID) { job = Self.job(job, after: waiting) }
         if let current, current.meetingID == job.meetingID {
             again = Self.job(job, after: again ?? current)
@@ -326,14 +319,8 @@ final class ActionsService {
     private func run(_ job: Job, store: MeetingsStore, epoch: Int) async {
         guard let detector = deps.detector else { return }
         let id = job.meetingID
-        let claiming = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store)
-        guard let claim = claiming.claim else {
+        guard let claim = await ActionsIO.claim(id, expected: job.expected, writer: job.writer, in: store) else {
             await deps.pause(.claimFailed)
-            if job.expected == .failed, let state = claiming.state, state.isLive, !state.hasCurrentNotes,
-                epoch == self.epoch, accepting
-            {
-                waitingForNotes[id] = job
-            }
             return
         }
         show(.finding, of: claim, in: store)
@@ -359,15 +346,6 @@ final class ActionsService {
             isWanted: { isOn() && settings.notesProviderSelection == job.writer.selection })
         log(end)
         show(end.status, of: claim, in: store)
-        // An accepted retry whose result was put back because the meeting's notes are not the ones it read (written
-        // again, or being written again) waits for them, as one whose turn came then (`waitingForNotes`): an accepted
-        // retry lives until it runs or is cancelled, and the next notes of that meeting run as it. The state was read
-        // in the transaction that put the result back.
-        if case .putBack = end.outcome, job.expected == .failed, epoch == self.epoch, accepting,
-            let state = end.state, state.isLive, state.notes != claim.notes
-        {
-            waitingForNotes[id] = job
-        }
         // A job an earlier start left behind: nobody else announces its end.
         if epoch == self.epoch { lastEnd = (id, claim.notes, hasResult: end.hasResult) }
         if epoch != self.epoch, accepting { deps.changed() }
@@ -413,9 +391,6 @@ private enum ActionsIO {
 
         var outcome: Outcome
         var status: ActionDetectionStatus
-        /// The meeting state read in the transaction that ended the run (put back, failed or without a result), `nil`
-        /// when no transaction read it or the write failed. The next step depends on this read, never on a later one.
-        var state: DetectionState?
 
         /// The run stored its actions or settled `failed`: the notes it read have their answer.
         var hasResult: Bool {
@@ -486,28 +461,18 @@ private enum ActionsIO {
         await database { try? store.read { try MeetingsStore.notesIdentity(id, in: $0) } }
     }
 
-    struct Claiming: Sendable {
-        var claim: DetectionClaim?
-        /// The meeting state read in the claim's transaction, for the next step when the claim is refused.
-        var state: DetectionState?
-    }
-
     /// Checks the meeting and marks it `running`; `nil` when the job must not start, and then nothing was written. A
     /// retry also starts from `none`: a run that ended with nothing to ask put the meeting back while it waited.
     @concurrent static func claim(
         _ id: Int64, expected: ActionsStatus, writer: ActionsWriter, in store: MeetingsStore
-    ) async -> Claiming {
-        guard !Task.isCancelled else { return Claiming(claim: nil, state: nil) }
+    ) async -> DetectionClaim? {
+        guard !Task.isCancelled else { return nil }
         return await database {
-            var seen: DetectionState?
-            let claim = try? store.claimDetection(
-                id,
-                if: { state, document in
-                    (fits(state, expected: expected, writer: writer)
-                        || expected == .failed && fits(state, expected: .none, writer: writer))
-                        && !document.segments.isEmpty
-                }, saw: { seen = $0 })
-            return Claiming(claim: claim, state: seen)
+            try? store.claimDetection(id) { state, document in
+                (fits(state, expected: expected, writer: writer)
+                    || expected == .failed && fits(state, expected: .none, writer: writer))
+                    && !document.segments.isEmpty
+            }
         }
     }
 
@@ -557,7 +522,7 @@ private enum ActionsIO {
                 guard let stored else { return putBack(claim, as: settlement(claim.previous), in: store) }
                 return End(
                     outcome: .stored(stored.count, isPartial: detection.isPartial),
-                    status: status(stored.isEmpty ? .empty : .ok, count: stored.count), state: nil)
+                    status: status(stored.isEmpty ? .empty : .ok, count: stored.count))
             } catch ActionStoreError.evidenceNotOfMeeting {
                 // The speakers were assigned again while the job ran: the result points at speakers that are gone.
                 return fail("evidenceChanged", claim, in: store, isWanted: isWanted)
@@ -578,31 +543,25 @@ private enum ActionsIO {
         _ claim: DetectionClaim, as settlement: DetectionSettlement, in store: MeetingsStore
     ) -> End {
         let settled: ActionsStatus?
-        var seen: DetectionState?
         do {
-            settled = try store.settleDetection(claim, as: settlement, saw: { seen = $0 })
+            settled = try store.settleDetection(claim, as: settlement)
         } catch {
             settled = settlement.status
-            seen = nil
         }
-        return End(outcome: .putBack, status: status(settled ?? .none, count: 0), state: seen)
+        return End(outcome: .putBack, status: status(settled ?? .none, count: 0))
     }
 
     private static func fail(
         _ code: String, _ claim: DetectionClaim, in store: MeetingsStore, isWanted: () -> Bool
     ) -> End {
         let settled: ActionsStatus?
-        var seen: DetectionState?
         do {
-            settled = try store.settleDetection(claim, as: .failed, isWanted: isWanted, saw: { seen = $0 })
+            settled = try store.settleDetection(claim, as: .failed, isWanted: isWanted)
         } catch {
             // What the transaction decided, also for notes that changed; the store answers with it until the next open.
             settled = store.unsettledStatus(of: claim.meetingID) ?? (isWanted() ? .failed : claim.previous)
-            seen = nil
         }
-        return End(
-            outcome: settled == .failed ? .failed(code) : .putBack, status: status(settled ?? .none, count: 0),
-            state: seen)
+        return End(outcome: settled == .failed ? .failed(code) : .putBack, status: status(settled ?? .none, count: 0))
     }
 
     private static func settlement(_ previous: ActionsStatus) -> DetectionSettlement {

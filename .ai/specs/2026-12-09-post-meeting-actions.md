@@ -759,6 +759,7 @@ The copy is iteration 5's `errCopy` (I11 = A: a title plus an explanation, butto
 |---|---|---|
 | Notes fail or are discarded | No detection (Q14 "after the notes") | Pill as today; no Actions tab (D15 = A) |
 | Notes regenerated later | Detection is not re-run; task links are re-checked by `task_hash` and dropped if the line changed | The hover icon disappears from a changed task |
+| Notes regenerated while a Try Again is running | The retry ends and the meeting goes back to `failed`; the new notes are not looked at until the user presses Try Again (I12) | The Actions tab offers Try Again again |
 | Speaker renamed while cards wait | Unapproved person fields follow the speaker's new label | New name on the card |
 | Meeting trashed while a mail is holding | Hold cancelled, state back to `ready`, actions hidden | Toast disappears; restore brings the card back |
 | Quit or crash during the 10 s hold | Nothing sent | Card `ready` next launch |

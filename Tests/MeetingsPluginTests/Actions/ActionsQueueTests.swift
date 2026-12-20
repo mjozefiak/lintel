@@ -264,13 +264,14 @@ import Testing
         #expect(try rig.status(id) == .ok)
     }
 
-    /// Regeneration starts while the retry runs and the retry ends before the new notes are stored: its result is
-    /// dropped and the meeting goes back to `failed`. The notes stored later are looked at as that retry, not dropped
-    /// because the meeting says `failed`.
-    @Test func aRetryThatEndsWhileItsNotesAreWrittenAgainLooksAtTheNewNotes() async throws {
+    /// Regeneration starts while the retry runs and the retry ends before the new notes are stored: the retry ends
+    /// (`failed`, one look) and the notes stored later are not looked at by themselves; Try Again looks at them.
+    @Test func aRetryThatEndsWhileItsNotesAreWrittenAgainEndsAndLeavesTryAgain() async throws {
         let release = LintelTestSupport.Latch()
         let calls = CountLatch()
+        let notes = Mutex<[String?]>([])
         let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            notes.withLock { $0.append(material.document.notesMarkdown) }
             if calls.increment() == 1 { await release.wait() }
             return ActionsFixtureSet.detection(for: material)
         }
@@ -285,12 +286,18 @@ import Testing
         release.open()
         await rig.settle()
         #expect(try rig.status(id) == .failed)
+        #expect(rig.detector.started.count == 1)
         try rig.store.finishNotes(
             id, markdown: "Other notes", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
             providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
         rig.notesStored(id)
         await rig.settle()
+        #expect(rig.detector.started.count == 1)
+        #expect(try rig.status(id) == .failed)
+        #expect(await rig.service.retry(id))
+        await rig.settle()
         #expect(rig.detector.started.count == 2)
+        #expect(notes.withLock { $0 } == ["Notes", "Other notes"])
         #expect(try rig.status(id) == .ok)
         #expect(try rig.actions(id).count == 1)
     }

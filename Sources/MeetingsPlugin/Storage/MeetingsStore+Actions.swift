@@ -24,17 +24,14 @@ extension MeetingsStore {
 
     /// `none` / `needsWriter` / `failed` → `running`, with what the job reads, in one transaction: the state of the
     /// meeting, the document and the claim belong together. `nil` when the meeting is gone, is not `ready`, is in
-    /// Recently deleted (nothing of it is sent to detection), was detected already, or `fits` says no. `saw` gets the
-    /// state read in the transaction, also when the claim is refused.
+    /// Recently deleted (nothing of it is sent to detection), was detected already, or `fits` says no.
     func claimDetection(
-        _ meetingID: Int64, if fits: (DetectionState, MeetingDocument) -> Bool = { _, _ in true },
-        saw: (DetectionState?) -> Void = { _ in }
+        _ meetingID: Int64, if fits: (DetectionState, MeetingDocument) -> Bool = { _, _ in true }
     ) throws -> DetectionClaim? {
         let earlier = detectionHolds.withLock { $0[meetingID] }
         do {
             return try writeActions { db in
                 let state = try self.detectionState(meetingID, in: db)
-                saw(state)
                 guard let state, state.isLive, [.none, .needsWriter, .failed].contains(state.status),
                     let document = try Self.loadDocument(id: meetingID, includingTrashed: false, in: db),
                     fits(state, document)
@@ -94,22 +91,19 @@ extension MeetingsStore {
     /// `running` → `needsWriter`, `failed` or back to `none`, storing no action. Returns the status written, `nil` when
     /// the meeting is gone or another claim has its run. A failure says something only about the notes it was made from
     /// and a live meeting: when they changed meanwhile, or `isWanted` says no, or the meeting is in Recently deleted,
-    /// the status from before the claim comes back instead. `saw` gets the state read in the transaction, which is
-    /// what the caller's next step depends on.
+    /// the status from before the claim comes back instead.
     ///
     /// When the write itself fails the row stays `running`, and the claim is given up all the same: until the next
     /// open settles it, this store answers for the row with the status it should have had, and it can be claimed again.
     @discardableResult
     func settleDetection(
-        _ claim: DetectionClaim, as settlement: DetectionSettlement, isWanted: () -> Bool = { true },
-        saw: (DetectionState?) -> Void = { _ in }
+        _ claim: DetectionClaim, as settlement: DetectionSettlement, isWanted: () -> Bool = { true }
     ) throws -> ActionsStatus? {
         // What the transaction decided, for a write that fails after it.
         var decided: ActionsStatus?
         do {
             let settled: ActionsStatus? = try writeActions { db in
                 let state = try self.detectionState(claim.meetingID, in: db)
-                saw(state)
                 guard owns(claim) else { return nil }
                 var status = settlement.status
                 if status == .failed,

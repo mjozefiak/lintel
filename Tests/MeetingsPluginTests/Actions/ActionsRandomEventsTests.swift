@@ -40,8 +40,8 @@ struct QueueSeed: RandomNumberGenerator {
         case retryMeetsNotes(Int)
         /// A retry runs while its notes are regenerated: 0 the retry ends before the new notes are stored, 1 the
         /// notes are stored and told while the retry still runs, 2 the notes are stored before the retry ends and
-        /// told after it.
-        case retryRegeneration(Int)
+        /// told after it. `failsFirst`: the retry's look ends with an error.
+        case retryRegeneration(Int, failsFirst: Bool)
         /// Codex cx419e major 2: the meeting is trashed while its held look runs, the look fails, and only then
         /// does `libraryChanged` come.
         case trashMeetsError
@@ -58,7 +58,7 @@ struct QueueSeed: RandomNumberGenerator {
             case .retry(let m): "retry\(m)"
             case .retryThenNotes(let m, let n): "retryThenNotes\(m)+\(n)"
             case .retryMeetsNotes(let m): "retryMeetsNotes\(m)"
-            case .retryRegeneration(let order): "retryRegeneration\(order)"
+            case .retryRegeneration(let order, let failsFirst): "retryRegeneration\(order)\(failsFirst ? "+fail" : "")"
             case .trashMeetsError: "trashMeetsError"
             case .trash(let m): "trash\(m)"
             case .restore(let m): "restore\(m)"
@@ -105,6 +105,8 @@ struct QueueSeed: RandomNumberGenerator {
         }
 
         func forceNext(_ mode: Forced) { forced.withLock { $0.append(mode) } }
+        /// Drops what an event forced and did not use, so it cannot reach the next event.
+        func forgetForced() { forced.withLock { $0.removeAll() } }
 
         func detect(_ material: ActionsMaterial) async throws(ActionsDetectionFailure) -> ActionsDetection {
             let number = min(count.increment(), 79)
@@ -199,7 +201,9 @@ struct QueueSeed: RandomNumberGenerator {
             case 70..<82: event = .restart
             case 82..<90: event = .lateEnd
             case 90..<95: event = .yield(Int.random(in: 1...3, using: &random))
-            case 95..<99: event = .retryRegeneration(Int.random(in: 0..<3, using: &random))
+            case 95..<99:
+                event = .retryRegeneration(
+                    Int.random(in: 0..<3, using: &random), failsFirst: Bool.random(using: &random))
             default: event = .trashMeetsError
             }
             var ran = true
@@ -272,7 +276,7 @@ struct QueueSeed: RandomNumberGenerator {
                 rig.notesStored(id)
                 release.signal()
                 owed.insert(id)
-            case .retryRegeneration(let order):
+            case .retryRegeneration(let order, let failsFirst):
                 // Alone: the retry is the only job and its look is held by the script until this event releases it.
                 guard await waitQuiet("the queue to be quiet for a retry's notes") else { break }
                 let id = try await rig.meeting()
@@ -282,13 +286,15 @@ struct QueueSeed: RandomNumberGenerator {
                 try rig.store.settleDetection(id, as: .failed)
                 let gate = Flag()
                 let callsBefore = rig.detector.started.count
-                script.forceNext(.held(gate, fails: false))
+                defer { script.forgetForced() }
+                script.forceNext(.held(gate, fails: failsFirst))
                 guard await rig.service.retry(id) else {
                     ran = false
                     break
                 }
                 await rig.detector.started.wait(atLeast: callsBefore + 1)
                 _ = try rig.store.beginNotes(id)
+                let regenerated: String
                 switch order {
                 case 0:
                     gate.set()
@@ -296,18 +302,16 @@ struct QueueSeed: RandomNumberGenerator {
                         rig.detector.ended.count >= callsBefore + 1 && !rig.service.isBusy
                             && !rig.service.isRunningAnyJob
                     }
-                    try writeRegeneratedNotes(rig, id)
+                    regenerated = try writeRegeneratedNotes(rig, id)
                     script.forceNext(.succeeds)
                     rig.notesStored(id)
-                    owed.insert(id)
                 case 1:
-                    try writeRegeneratedNotes(rig, id)
+                    regenerated = try writeRegeneratedNotes(rig, id)
                     script.forceNext(.succeeds)
                     rig.notesStored(id)
-                    owed.insert(id)
                     gate.set()
                 default:
-                    try writeRegeneratedNotes(rig, id)
+                    regenerated = try writeRegeneratedNotes(rig, id)
                     gate.set()
                     _ = await waitFor("the retry to end after the notes are stored") {
                         rig.detector.ended.count >= callsBefore + 1 && !rig.service.isBusy
@@ -315,14 +319,51 @@ struct QueueSeed: RandomNumberGenerator {
                     }
                     script.forceNext(.succeeds)
                     rig.notesStored(id)
-                    owed.insert(id)
                 }
-                _ = await waitQuiet("the new notes of a retry to be looked at")
-                if try rig.status(id) != .ok {
+                guard await waitQuiet("the new notes of a retry to be looked at") else { break }
+                let mine = script.calls.withLock { calls in calls.filter { $0.meeting == id } }
+                let current = try rig.store.read { try MeetingsStore.notesIdentity(id, in: $0) }?.markdown
+                let expected = order == 1 ? 2 : 1
+                #expect(
+                    mine.count == expected,
+                    fail(
+                        "a retry whose notes were regenerated (\(order), fails: \(failsFirst)) made \(mine.count) looks, \(expected) expected"
+                    ))
+                #expect(
+                    mine.first?.notes == "Notes",
+                    fail(
+                        "a retry whose notes were regenerated (\(order), fails: \(failsFirst)) read \(mine.first?.notes ?? "nothing") first"
+                    ))
+                if expected == 2, mine.count > 1 {
+                    #expect(
+                        mine[1].notes == current,
+                        fail(
+                            "the second look of a regenerated retry (\(order), fails: \(failsFirst)) read \(mine[1].notes ?? "nothing")"
+                        ))
+                }
+                let status = try rig.status(id)
+                if status == .ok || status == .empty {
+                    #expect(
+                        mine.last?.notes == current,
+                        fail(
+                            "the result of a regenerated retry (\(order), fails: \(failsFirst)) is for \(mine.last?.notes ?? "nothing")"
+                        ))
+                } else if status != .failed && status != .none {
                     Issue.record(
                         fail(
-                            "a retry whose notes were regenerated (\(order)) ended \(String(describing: try rig.status(id)))"
+                            "a regenerated retry (\(order), fails: \(failsFirst)) left \(String(describing: status))"
                         ))
+                }
+                #expect(
+                    !rig.service.isBusy && !rig.service.isRunningAnyJob && rig.service.parkedMeetings.isEmpty
+                        && rig.service.queuedMeetings.isEmpty,
+                    fail(
+                        "a regenerated retry (\(order), fails: \(failsFirst)) left work pending"))
+                if let uuid = try? rig.uuid(id) {
+                    #expect(
+                        rig.service.board.status(of: uuid) != .finding,
+                        fail(
+                            "a regenerated retry (\(order), fails: \(failsFirst)) left the board finding"))
                 }
             case .trashMeetsError:
                 guard await waitQuiet("the queue to be quiet for a trashed look") else { break }
@@ -481,10 +522,13 @@ struct QueueSeed: RandomNumberGenerator {
             providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 3))
     }
 
-    private func writeRegeneratedNotes(_ rig: ActionsRig, _ id: Int64) throws {
+    @discardableResult
+    private func writeRegeneratedNotes(_ rig: ActionsRig, _ id: Int64) throws -> String {
+        let markdown = "Notes regenerated \(UUID())"
         try rig.store.finishNotes(
-            id, markdown: "Notes regenerated \(UUID())", status: .ok, promptVersion: "1", model: nil,
+            id, markdown: markdown, status: .ok, promptVersion: "1", model: nil,
             provider: "claude-code", providerModel: "claude-sonnet-5-5", droppedCount: 0,
             generatedAt: Date(timeIntervalSince1970: 4))
+        return markdown
     }
 }
