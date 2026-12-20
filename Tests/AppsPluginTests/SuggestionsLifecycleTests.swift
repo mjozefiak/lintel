@@ -214,6 +214,8 @@ import os
         #expect(seed?.isCancelled != false)
         #expect(!harness.plugin.seedPending)
         #expect(harness.plugin.seedTask == nil)
+        // Let the first scan finish, so it cannot write the cache after the fixture is removed.
+        await harness.plugin.waitForRefresh()
         await harness.plugin.deactivate()
     }
 
