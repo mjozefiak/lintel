@@ -24,7 +24,8 @@ extension MeetingsPlugin {
     public var settingsStatus: SettingsStatus? {
         let model = ui.model
         let library = library
-        let changed = context.resultsChanged
+        // The plugin's own change signal: resultsChanged, the Notes and Actions sources, and `actionsRelay`.
+        let changed = self.changed
         let denied = ThingsToDo.deniedPermissions(
             requiredPermissions, countedByPlugin: model.microphone == .notDetermined ? [.microphone] : [],
             reader: context.permissions)

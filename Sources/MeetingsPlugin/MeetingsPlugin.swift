@@ -51,8 +51,8 @@ public final class MeetingsPlugin: LintelPlugin {
     let liveRecorderAdapter: MeetingsLiveRecorder
     private let noteChanges = NoteChangeHub()
     private let actionChanges = NoteChangeHub()
-    /// `resultsChanged` plus a signal for the Notes source's change streams.
-    private let changed: @Sendable () -> Void
+    /// `resultsChanged` plus a signal for the Notes source's change streams (and, once released, the actions).
+    let changed: @Sendable () -> Void
     private let relay = MeetingControllerRelay()
     private let hud: any HUDPresenter
     /// The HUDs, Core Audio, the tone, the microphone permission and the sessions (`MeetingsSystem`).
