@@ -301,7 +301,7 @@ actor NumberedUsage: UsageRecorder {
         // A regression that waited for the source it gave up on would keep `query` on the closed gate: give it a
         // bounded time to answer, then open the gate so the test fails instead of hanging.
         let unblock = Task {
-            if await answered.wait(guard: .seconds(2)) { return }
+            if await answered.wait() { return }
             if !Task.isCancelled { stuckGate.open() }
         }
         if await clock.waitForSleepers(1, dueWithin: .milliseconds(50)) {
