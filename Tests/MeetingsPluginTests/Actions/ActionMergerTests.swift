@@ -82,6 +82,23 @@ import Testing
         #expect(ActionMerger.merge(kept, withdrawing: withdrawal.map { [$0] } ?? []).count == 2)
     }
 
+    /// Codex cx419g 5: a title is compared as the guard compares it (`ActionText.title`), so signs around it do not
+    /// hide the promise from the withdrawal that names it; the card is taken back, not left asking.
+    @Test func aWithdrawalTakesBackAPromiseWhoseTitleHasSigns() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę raport."), ("marta", "Raportu jednak nie wyślę."),
+        ])
+        let kept = checker.check([mail("Wyślę raport", title: "_Raport_")]).kept
+        #expect(kept.count == 1)
+        let withdrawal = try #require(
+            checker.withdrawal(kind: .mail, title: "Raport", quote: "Raportu jednak nie wyślę"))
+        #expect(ActionMerger.merge(kept, withdrawing: [withdrawal]).isEmpty)
+        let outcome = ActionMerger.outcome(
+            of: kept, withdrawing: [withdrawal], reported: [ActionMerger.Reported(.mail, "_Raport_")])
+        #expect(outcome.takenBack == 1 && outcome.idleWithdrawals == 0)
+        #expect(outcome.actions.isEmpty)
+    }
+
     /// Only the owner's own withdrawal counts, and only one said after the promise, in the same line too.
     @Test func aWithdrawalIsTheOwnersAndLater() throws {
         let checker = guardOver([
