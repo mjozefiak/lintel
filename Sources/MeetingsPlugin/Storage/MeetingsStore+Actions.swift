@@ -89,9 +89,10 @@ extension MeetingsStore {
     }
 
     /// `running` → `needsWriter`, `failed` or back to `none`, storing no action. Returns the status written, `nil` when
-    /// the meeting is gone or another claim has its run. A failure says something only about the notes it was made from
-    /// and a live meeting: when they changed meanwhile, or `isWanted` says no, or the meeting is in Recently deleted,
-    /// the status from before the claim comes back instead.
+    /// the meeting is gone or another claim has its run. One rule for every settlement: it says something only about
+    /// the notes the run read and a live meeting: when they changed meanwhile or are being written again, or
+    /// `isWanted` says no, or the meeting is in Recently deleted, the status from before the claim comes back instead
+    /// (a retry ends `failed` and Try Again stays).
     ///
     /// When the write itself fails the row stays `running`, and the claim is given up all the same: until the next
     /// open settles it, this store answers for the row with the status it should have had, and it can be claimed again.
@@ -105,11 +106,9 @@ extension MeetingsStore {
             let settled: ActionsStatus? = try writeActions { db in
                 guard owns(claim) else { return nil }
                 var status = settlement.status
-                if status == .failed {
-                    let state = try self.detectionState(claim.meetingID, in: db)
-                    if try !isWanted() || state?.isLive != true || state?.notes != claim.notes {
-                        status = claim.previous
-                    }
+                let state = try self.detectionState(claim.meetingID, in: db)
+                if try !isWanted() || state?.isLive != true || state?.notes != claim.notes {
+                    status = claim.previous
                 }
                 decided = status
                 try db.execute(

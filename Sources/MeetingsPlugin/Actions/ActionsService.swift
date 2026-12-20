@@ -520,7 +520,9 @@ private enum ActionsIO {
                     claim, actions: detection.actions, writer: writer.mark, promptVersion: detection.promptVersion,
                     at: date, isWanted: isWanted)
                 // `nil`: the meeting is gone, its notes changed or the job was stopped.
-                guard let stored else { return putBack(claim, as: settlement(claim.previous), in: store) }
+                guard let stored else {
+                    return putBack(claim, as: settlement(claim.previous), in: store, isWanted: isWanted)
+                }
                 return End(
                     outcome: .stored(stored.count, isPartial: detection.isPartial),
                     status: status(stored.isEmpty ? .empty : .ok, count: stored.count))
@@ -531,9 +533,9 @@ private enum ActionsIO {
                 return fail("notStored", claim, in: store, isWanted: isWanted)
             }
         case .failure(.cancelled), .failure(.notAuthorized):
-            return putBack(claim, as: settlement(claim.previous), in: store)
+            return putBack(claim, as: settlement(claim.previous), in: store, isWanted: isWanted)
         case .failure(.nothingToAsk):
-            var end = putBack(claim, as: .none, in: store)
+            var end = putBack(claim, as: .none, in: store, isWanted: isWanted)
             end.outcome = .nothingToAsk
             return end
         case .failure(let failure): return fail(failure.rawValue, claim, in: store, isWanted: isWanted)
@@ -541,10 +543,14 @@ private enum ActionsIO {
     }
 
     private static func putBack(
-        _ claim: DetectionClaim, as settlement: DetectionSettlement, in store: MeetingsStore
+        _ claim: DetectionClaim, as settlement: DetectionSettlement, in store: MeetingsStore,
+        isWanted: () -> Bool
     ) -> End {
         let settled: ActionsStatus?
-        do { settled = try store.settleDetection(claim, as: settlement) } catch { settled = settlement.status }
+        do { settled = try store.settleDetection(claim, as: settlement, isWanted: isWanted) } catch {
+            // What the transaction decided, also for a write that failed before its commit.
+            settled = store.unsettledStatus(of: claim.meetingID) ?? settlement.status
+        }
         return End(outcome: .putBack, status: status(settled ?? .none, count: 0))
     }
 

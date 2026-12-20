@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// The state of one meeting that every detection decision reads in its own transaction (the claim, the stored result
-/// and a settlement to `failed`): what it decides depends on the row as it is in that transaction.
+/// and every settlement): what it decides depends on the row as it is in that transaction.
 struct DetectionState: Equatable, Sendable {
     var uuid: String
     var status: ActionsStatus
@@ -51,9 +51,8 @@ extension MeetingsStore {
         try read { try detectionState(meetingID, in: $0) }
     }
 
-    /// The one read of a meeting's detection state: a claim, a stored result and a settlement to `failed` judge the
-    /// row by it inside their own transaction (in Recently deleted, the version of the notes, notes being written
-    /// again); a settlement to `none` or `needsWriter` reads nothing.
+    /// The one read of a meeting's detection state: a claim, a stored result and every settlement judge the row by it
+    /// inside their own transaction (in Recently deleted, the version of the notes, notes being written again).
     func detectionState(_ meetingID: Int64, in db: Database) throws -> DetectionState? {
         guard
             let row = try Row.fetchOne(
