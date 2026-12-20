@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import LintelKit
 import LintelTestSupport
@@ -213,6 +214,77 @@ import Testing
         #expect(await waitFor("the late job to put the meeting back") { (try? rig.status(id)) == ActionsStatus.none })
         await rig.settle()
         #expect(detector.started.count == 1)
+    }
+
+    /// A meeting trashed and quickly restored while the queue waits behind a late job: the look that read the trash
+    /// must still forget the parked job even though a second `libraryChanged` supersedes that look before it applies.
+    /// Otherwise the end of the late job queues the parked job and looks at the meeting again without a request.
+    @Test func aTrashRestoredBeforeTheLookAppliesStillForgetsTheParkedJob() async throws {
+        let late = Flag()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            if calls.increment() == 1 {
+                _ = await Task.detached { await late.wait() }.value
+                throw .cancelled
+            }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let clock = LintelTestSupport.TestClock()
+        let rig = try ActionsRig(detector) { $0.sleep = clock.sleeper }
+        await rig.service.start()
+        let id = try await rig.meeting()
+        let uuid = try rig.uuid(id)
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+        let stopping = Task { await rig.service.shutDown() }
+        await clock.waitForSleepers(1)
+        clock.advance(by: .seconds(5))
+        await stopping.value
+        await rig.service.start()
+        rig.notesStored(id)
+        await rig.settle()
+        #expect(rig.service.parkedMeetings == [id])
+
+        let store = rig.store
+        _ = try store.trash(uuid: uuid, at: Date(timeIntervalSince1970: 1_800_000_000))
+        // Hold the database so the first look's reads wait while the trash is done, then let them run behind it.
+        let held = HeldWrite(store)
+        await held.wait()
+        rig.service.libraryChanged()
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(100))
+        held.release()
+        // The first look's reads ran while the meeting was in Recently deleted. Restore it and let a second look
+        // supersede the first before it applies its result.
+        _ = try store.restore(uuids: [uuid])
+        rig.service.libraryChanged()
+        _ = await waitFor("both looks to end") { !rig.service.isLookingAtTheLibrary }
+
+        late.set()
+        await detector.ended.wait(atLeast: 1)
+        #expect(await waitFor("the late job and its queue to end") { !rig.service.isBusy && !rig.service.isRunningAnyJob })
+        #expect(rig.service.parkedMeetings.isEmpty)
+        #expect(detector.started.count == 1, "the parked job ran after the meeting came back")
+        #expect(try rig.status(id) == ActionsStatus.none)
+    }
+
+    private final class HeldWrite: Sendable {
+        private let holding = LintelTestSupport.Latch()
+        private let gate = DispatchSemaphore(value: 0)
+
+        init(_ store: MeetingsStore) {
+            let holding = holding
+            let gate = gate
+            DispatchQueue.global().async {
+                _ = try? store.write { _ in
+                    holding.open()
+                    gate.wait()
+                }
+            }
+        }
+
+        func wait() async { _ = await holding.wait() }
+        func release() { gate.signal() }
     }
 
     // MARK: A retry that meets new notes
