@@ -278,6 +278,7 @@ import Testing
         let rig = try ActionsRig(detector)
         await rig.service.start()
         let id = try await rig.meeting()
+        let uuid = try rig.uuid(id)
         _ = try rig.store.beginDetection(id)
         try rig.store.settleDetection(id, as: .failed)
         #expect(await rig.service.retry(id))
@@ -286,6 +287,7 @@ import Testing
         release.open()
         await rig.settle()
         #expect(try rig.status(id) == .failed)
+        #expect(rig.service.board.status(of: uuid) == .failed)
         #expect(rig.detector.started.count == 1)
         try rig.store.finishNotes(
             id, markdown: "Other notes", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
@@ -294,6 +296,7 @@ import Testing
         await rig.settle()
         #expect(rig.detector.started.count == 1)
         #expect(try rig.status(id) == .failed)
+        #expect(rig.service.board.status(of: uuid) == .failed)
         #expect(await rig.service.retry(id))
         await rig.settle()
         #expect(rig.detector.started.count == 2)

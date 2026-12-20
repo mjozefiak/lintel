@@ -342,16 +342,14 @@ struct QueueSeed: RandomNumberGenerator {
                         ))
                 }
                 let status = try rig.status(id)
+                #expect(
+                    status == (order == 1 ? .ok : .failed),
+                    fail("a regenerated retry (\(order), fails: \(failsFirst)) left \(String(describing: status))"))
                 if status == .ok || status == .empty {
                     #expect(
                         mine.last?.notes == current,
                         fail(
                             "the result of a regenerated retry (\(order), fails: \(failsFirst)) is for \(mine.last?.notes ?? "nothing")"
-                        ))
-                } else if status != .failed && status != .none {
-                    Issue.record(
-                        fail(
-                            "a regenerated retry (\(order), fails: \(failsFirst)) left \(String(describing: status))"
                         ))
                 }
                 #expect(

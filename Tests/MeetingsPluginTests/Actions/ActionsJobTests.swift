@@ -403,8 +403,12 @@ import Testing
         await rig.service.start()
         let busy = try await rig.meeting()
         let failed = try await rig.meeting()
+        let uuid = try rig.uuid(failed)
         _ = try rig.store.beginDetection(failed)
         _ = try rig.store.settleDetection(failed, as: .failed)
+        // The failure is seeded in the store; the board of the app has it from a start or a library change.
+        rig.service.libraryChanged()
+        #expect(await waitFor("the board to see the failure") { rig.service.board.status(of: uuid) == .failed })
         rig.notesStored(busy)
         await rig.detector.started.wait(atLeast: 1)
         #expect(await rig.service.retry(failed))
@@ -413,6 +417,7 @@ import Testing
         await rig.settle()
         #expect(rig.detector.meetings == [busy])
         #expect(try rig.status(failed) == .failed)
+        #expect(rig.service.board.status(of: uuid) == .failed)
         try rig.store.finishNotes(
             failed, markdown: "Notes again", status: .ok, promptVersion: "1", model: nil, provider: "claude-code",
             providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
@@ -420,6 +425,7 @@ import Testing
         await rig.settle()
         #expect(rig.detector.meetings == [busy])
         #expect(try rig.status(failed) == .failed)
+        #expect(rig.service.board.status(of: uuid) == .failed)
         #expect(await rig.service.retry(failed))
         await rig.settle()
         #expect(rig.detector.meetings == [busy, failed])
