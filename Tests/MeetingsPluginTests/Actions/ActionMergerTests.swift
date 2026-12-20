@@ -69,6 +69,19 @@ import Testing
         #expect(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Nie wyślę jej")?.utterance == 2)
     }
 
+    /// A withdrawal whose title has no word ("___") names no promise: it is refused, so two cards without a title
+    /// that one "Nie wyślę jej" would otherwise match both keep standing (cx419f 4).
+    @Test func aWithdrawalWithoutATitleTakesNothingBack() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę."), ("marta", "Wyślę ofertę."), ("marta", "Nie wyślę jej."),
+        ])
+        let kept = checker.check([mail("Wyślę ankietę", title: ""), mail("Wyślę ofertę", title: "")]).kept
+        #expect(kept.count == 2)
+        let withdrawal = checker.withdrawal(kind: .mail, title: "___", quote: "Nie wyślę jej")
+        #expect(withdrawal == nil)
+        #expect(ActionMerger.merge(kept, withdrawing: withdrawal.map { [$0] } ?? []).count == 2)
+    }
+
     /// Only the owner's own withdrawal counts, and only one said after the promise, in the same line too.
     @Test func aWithdrawalIsTheOwnersAndLater() throws {
         let checker = guardOver([

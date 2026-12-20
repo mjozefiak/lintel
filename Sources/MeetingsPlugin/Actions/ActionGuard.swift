@@ -657,7 +657,8 @@ struct ActionGuard: Sendable {
     func withdrawal(kind: ActionKind, title: String, quote: String, people: [String] = []) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
-        guard !ActionText.fold(title).isEmpty, let match = matchQuote(quote) else { return nil }
+        // A title without a word names no promise: "___" is refused like an empty one.
+        guard !ActionText.title(title).isEmpty, let match = matchQuote(quote) else { return nil }
         guard isOneVoice(match), let speaker = material.lines[match.line].speaker else { return nil }
         let names = people.prefix(Caps.people).map { ActionText.fullName(Self.stripped($0, cap: Caps.name)) }
             .filter { !$0.isEmpty }
