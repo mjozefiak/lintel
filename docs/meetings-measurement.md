@@ -19,8 +19,8 @@ Sources: the MEET-0.4 acceptance criteria, `docs/perf.md` (sections Meeting diar
   (`docs/qa.md`, Meetings audio sources). Use the app from `scripts/make-app.sh` (no `CONFIGURATION=debug`).
 - **Ad-hoc builds lose the System Audio Recording consent after every rebuild.** Build once, grant microphone and
   System Audio Recording, and do not rebuild between scenarios (or accept the prompt again and note it in the table).
-- **Over budget is an issue, not a new budget.** Do not edit a budget, `DiarizationBudget.unmeasuredMaximumDuration`
-  or a setting default to make a number pass. Open an issue with the number (acceptance criterion 4).
+- **Over budget is an issue, not a new budget.** Do not edit a measured budget in `DiarizationBudget` or a
+  setting default to make a number pass. Open an issue with the number (acceptance criterion 4).
 - **Name the machines.** Every table row names the Mac (`system_profiler SPHardwareDataType`: model, chip, memory),
   the macOS version (`sw_vers`) and the commit (`git rev-parse --short HEAD`). Measure on the owner's Mac and on the
   weakest Mac available (an 8 or 16 GB one is the one that matters for the notes).
@@ -141,9 +141,12 @@ passed, `footprint "$pid"`. The meetings speech engine stays warm a fixed 600 s 
 (`MeetingSession`, no setting), the notes model 60 s after the notes are written; so wait at least 10 minutes after
 `ready` and 60 s after the notes, whichever ends later.
 
-**Diarization in the app after Stop.** Tracks longer than 90 minutes are not diarized (`DiarizationBudget`, the meeting
-gets "Ja" / "Inni"). A 3 h meeting therefore will not be diarized in the app until the cap is changed (a code change
-for a later story, based on section 3). Record in the table whether the "Ja / Inni" fallback banner appeared.
+**Diarization in the app after Stop.** Tracks up to 3 hours are diarized (`DiarizationBudget`; the limits are
+temporary values measured on one M4 Max with synthetic English speech). A longer track, a Mac with less free memory
+than 1.5× the measured peak for the track's length (no check below 30 min, as on `main`), or a track over 4× its
+measured time (at least 213 s, time asleep not counted) falls back to channel labels ("Ja" / "Inni", or one
+"Mówca 1" when only the microphone spoke). Record in the table whether speaker recognition ran or the fallback
+banner appeared, and the reason from the `Diarization fallback: <code>` log line.
 
 **Notes time of one hour (budget about 1 to 2 min on an M4 Max; aim 8 min or less on a weaker Mac):** this is section 4,
 on the owner's Mac and on the weakest Mac, with the chosen notes model.
@@ -159,14 +162,16 @@ Results table (copy into the PR that records the numbers; one row per Mac and ru
 
 `DiarizationBenchmarks` (`Tests/MeetingsPluginTests/Diarization/DiarizationBenchmarks.swift`, test
 `diarizesARealRecording`). It is enabled by both variables and diarizes **one** 16 kHz mono WAV with
-`maximumSamples: samples.count`, so it is not stopped by the 90 minute cap. It prints one line:
+`maximumSamples: samples.count`, so it is not stopped by `DiarizationBudget`'s length or memory limits. It prints
+one line:
 
 ```
 DIARIZATION: <minutes> min of audio in <s> s, <n> speakers, <n> spans, resident MB before/during/after: <a>/<b>/<c>
 ```
 
-**Audio.** Four WAV files of one track: 60 min, 90 min, 120 min and 180 min, 16 kHz, mono, 16-bit PCM (or 32-bit
-float). Convert a real recording with the built-in `afconvert`, and cut or extend it with Python's standard library:
+**Audio.** WAV files of one track: 30, 60, 90, 120 and 180 min (the 2026-12-19 run in `docs/perf.md` used prefixes
+of one 3 h synthetic file), 16 kHz, mono, 16-bit PCM or 32-bit float. Convert a real recording with the built-in
+`afconvert`, and cut or extend it with Python's standard library:
 
 ```sh
 afconvert -f WAVE -d LEI16@16000 -c 1 recording.m4a base.wav
@@ -191,30 +196,31 @@ confirm nothing is fetched; the doc comment of the test asks for this):
 
 ```sh
 export LINTEL_DIARIZATION_MODEL_FOLDER="$HOME/Library/Application Support/Lintel/Models/diarization/diarization-community-1"   # check with ls
-export LINTEL_DIARIZATION_BENCH_AUDIO=/path/to/60min.wav        # then 90min.wav, 120min.wav, 180min.wav
+export LINTEL_DIARIZATION_BENCH_AUDIO=/path/to/30min.wav        # then 60min.wav, 90min.wav, 120min.wav, 180min.wav
 # swift test (if it links) or the section 0 recipe, with /usr/bin/time -l in front
 ```
 
 Take **time** from the `DIARIZATION:` line. Take **peak memory** from `/usr/bin/time -l` of the whole process
 ("peak memory footprint", bytes) and from the line's `during` value. The `during` value is read once after
-the call returns, not a peak (see the gap list, item 3). Peak of the process also includes the test's own copies of the
-audio, which the app does not hold: while the WAV is decoded the test holds two byte copies and the `Float` samples
-(about 1.7 GB at 180 min for 16-bit audio), and during the diarization call the `Float` samples (691 MB) plus the
-diarizer's own `Int16` buffer (346 MB at 180 min, one track). The `/usr/bin/time -l` peak may therefore be set by the
-decoding, not by the diarization. Record the audio buffer sizes next to the peak and say so in the table.
+the call returns, not a peak (see the gap list, item 3). The benchmark streams the WAV from disk in 2 s chunks
+(`WAVStreamSource`), as the app streams the decrypting spool reader, so it holds no full copy of the WAV: during
+the call the only full copy is the diarizer's own `Int16` buffer (2 bytes a sample: 345.6 MB at 180 min, one
+track), plus the models. Record the buffer size next to the peak and say so in the table.
 
 Results table (fills the Diarization row and the Diarization row of Meetings in `docs/perf.md`):
 
-| Mac | Audio length | Looped? | Time (s) | Speakers | Peak footprint, `/usr/bin/time -l` (MB) | `during` (MB) | Audio held by the test (MB) | Result vs budget |
+| Mac | Audio length | Looped? | Time (s) | Speakers | Peak footprint, `/usr/bin/time -l` (MB) | `during` (MB) | Diarizer buffer (MB) | Result vs budget |
 |---|---|---|---|---|---|---|---|---|
+| | 30 min | | | | | | | |
 | | 60 min | | | | | | | |
 | | 90 min | | | | | | | |
 | | 120 min | | | | | | | |
 | | 180 min | | | | | | | |
 
 The Meetings row's expectation is about 30 to 60 s for 1 h and about 3 min for 3 h. The Diarization row has no budget
-("not set"): the measurement sets it. If a length does not fit in memory or the machine starts swapping, write that
-as the result; do not change `DiarizationBudget` in this story.
+("not set") until measured: the measurement sets it (`docs/perf.md`, LIN-119, 2026-12-19: 314.4 s and 1 651.6 MiB
+peak at 3 h on one Apple M4 Max, synthetic audio). If a length does not fit in memory or the machine starts swapping,
+write that as the result and open an issue; do not change `DiarizationBudget`.
 
 ## 4. Meeting notes (criterion 2, Meeting notes section)
 
@@ -274,20 +280,21 @@ counts: `dropped` and the number of points the owner marks as wrong. No text.
 
 ## 6. Where each result goes in `docs/perf.md`
 
-Done by a later PR once the tables above are filled. This PR leaves every `Measured` cell as it is.
+The diarization rows of section 3 were recorded by LIN-119 (2026-12-19): "Meeting diarization" in `docs/perf.md`
+(30–180 min, formula, what was not measured), ADR 0007 ("Memory budget", results row 3) and `docs/qa.md` owner plan
+item 6. The remaining rows are recorded by a later PR once their tables above are filled.
 
 | Result | Row in `docs/perf.md` |
 |---|---|
-| Section 3, all four lengths | "Meeting diarization": "Peak memory of offline diarization, one track" (time and peak per length, Status `Measured`), and the paragraph below it (cap, 3 h); Meetings: "Diarization after Stop" |
+| Section 3, all lengths | "Meeting diarization": "Peak memory of offline diarization, one track" and "Wall time of offline diarization, one track" (time and peak per length, Status `Measured`), and the limits below them; Meetings: "Diarization after Stop" |
 | Section 2 memory / CPU / disk / tail / rest | Meetings: "Memory during a meeting", "Transcription while recording", "Transcription tail after Stop", "Memory at rest after models are released", "Disk for a 3 h meeting" |
 | Section 1 | Not in `perf.md`; the QA table goes into the PR body (criterion 1); a short note in `docs/qa.md` if a procedure changed |
 | Section 4 | Meeting notes: "Notes for a 1 h meeting", "Peak memory with the 8192 context", "Memory at rest after the notes", "Dictation tail while notes are written", "Waiting for a busy model", "Quality of the notes"; tick the measurement checklist under the table |
 | Section 5 | The remaining Meetings rows |
 
 Also update, with the numbers: the "Nothing in this table has been measured yet" and "Not yet measured" paragraphs of
-`docs/perf.md`, the 90 minute cap note in ADR 0007 (`docs/decisions/0007-meeting-spike.md`, section "Memory budget (UNMEASURED)":
-"3 h diarization is NOT yet measured", and results row 3) and `docs/qa.md` owner plan items 5 and 6. A figure above its budget is an issue, referenced from
-the cell; the budget stays.
+`docs/perf.md`, the memory budget section of ADR 0007 (`docs/decisions/0007-meeting-spike.md`) and the diarization
+item of `docs/qa.md`'s owner plan. A figure above its budget is an issue, referenced from the cell; the budget stays.
 
 ## 7. Gaps: what the existing tools cannot measure
 

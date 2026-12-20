@@ -67,6 +67,19 @@ enum SpoolFormat {
     /// Free space needed to start a recording: 1.5 GiB (about 700 MB of spool for 3 h plus headroom).
     static let minimumFreeBytes: Int64 = 1_610_612_736
 
+    /// The samples a spool file of `fileSize` bytes holds, from the frame layout alone (no read, no
+    /// decryption): the header, then frames of at most 2 s, each with its 5-byte header and 16-byte tag.
+    /// Used before diarization to size the memory requirement from the track's length.
+    static func samples(fileSize: Int) -> Int {
+        let frameOverhead = frameHeaderLength + tagLength
+        let fullFrameBytes = maxFrameBytes + frameOverhead
+        let payload = max(0, fileSize - headerLength)
+        let fullFrames = payload / fullFrameBytes
+        let rest = payload % fullFrameBytes
+        let restSamples = max(0, rest - frameOverhead) / MemoryLayout<Int16>.size
+        return fullFrames * samplesPerFrame + restSamples
+    }
+
     static func uuidBytes(_ meeting: UUID) -> Data {
         withUnsafeBytes(of: meeting.uuid) { Data($0) }
     }

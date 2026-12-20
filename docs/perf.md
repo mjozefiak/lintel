@@ -310,8 +310,8 @@ the only supported test mode, see #171). No recording or application data was re
 
 | Budget | Target | Measured | Status |
 |---|---|---|---|
-| Peak memory of offline diarization, one track | not set | 1 651.6 MiB at 3 h, 314.4 s; table below | Met for 3 h on this Mac |
-| Wall time of offline diarization, one track | vendor says about 122x real time | 314.4 s for 3 h (34x real time), 195.2 s for 2 h | Measured; limit is 2x per track |
+| Peak memory of offline diarization, one track | not set | 1 651.6 MiB at 3 h, 314.4 s; table below | Met for 3 h on this Mac; requirement 1.5× the measured peak for the length (temporary) |
+| Wall time of offline diarization, one track | vendor says about 122x real time | 314.4 s for 3 h (34x real time), 195.2 s for 2 h | Measured; limit is 4× the measured time for the track's length (min 213 s), retry included, time asleep not counted (temporary) |
 
 ### Measurement table
 
@@ -329,7 +329,7 @@ the file.
 | 120 min | 115 200 000 | 195.2 s | 200.05 s | 1 316.8 MiB (1 380 745 216 B) | 68/1103/994 MB | 4 | 1247 |
 | 180 min | 172 800 000 | 314.4 s | 319.88 s | 1 651.6 MiB (1 731 821 568 B) | 68/1564/1417 MB | 4 | 1874 |
 
-The peak grows roughly linearly here (about 7.5 MiB a minute from 30 to 180 min, after a fixed model and
+The peak grows roughly linearly here (about 6.8 MiB a minute from 30 to 180 min, after a fixed model and
 allocator baseline of about 400 MiB); the 120 min reading is the noisiest point (the allocator's high-water
 mark moves between runs). The buffer alone is `samples × 2` bytes (345.6 MB at 3 h), the rest is FluidAudio
 and Core ML.
@@ -356,28 +356,54 @@ only copy of the whole track in memory is the `[Int16]` buffer `FluidDiarizer` b
 
 `LINTEL_DIARIZATION_MODEL_FOLDER=<models>/diarization-community-1 LINTEL_DIARIZATION_BENCH_AUDIO=<a prefix>.wav /usr/bin/time -l swift test --skip-build --filter DiarizationBenchmarks`
 
-### Limits derived from the measurement (`DiarizationBudget`)
+### Limits derived from the measurement (`DiarizationBudget`; temporary values)
+
+**All values below are temporary.** The 3-hour maximum, the measurement table, the 1.5× memory and 4× time
+multipliers and the 213 s minimum live in one place, `DiarizationBudget` (`Diarizer.swift`), and were measured
+only on one Apple M4 Max with synthetic English speech (one run per length); other Macs and real meetings are
+**NOT** measured. They are a starting budget to be re-measured, not a property of every Mac.
 
 - **Length:** 3 hours (`maximumDuration = .seconds(3 * 60 * 60)`, `defaultMaximumSamples = 3 h × 16 000 =
-  172 800 000` samples). The 180 min run finished with 4 speakers found and 1 651.6 MiB peak, so this Mac
-  justifies supporting the longest meeting Lintel handles. A longer track is refused while it is read
-  (`overBudget`), before holding more than that in memory.
-- **Free memory:** `defaultMinimumAvailableMemoryBytes = 1.5 × peak(3 h) = 1.5 × 1 731 821 568 B =
-  2 597 732 352 B` (2 477.4 MiB). Before the models are loaded, `MeetingFinalizer` compares it with
-  `DiarizationMemory.availableBytes()` (free + inactive + speculative pages from `host_statistics64`, what
-  `vm_stat` reports as available; a failed read answers 0). Less free memory skips diarization
+  172 800 000` samples; temporary). The 180 min run finished with 4 speakers found and 1 651.6 MiB peak, so
+  this Mac justifies supporting the longest meeting Lintel handles. A longer track is refused while it is
+  read (`overBudget`), before holding more than that in memory.
+- **Free memory:** the requirement depends on the track's length. `DiarizationBudget.measurements` holds the
+  five rows of the table above (peak bytes and elapsed seconds); for a track of duration `t` between 30 and
+  180 min the peak is linearly interpolated between the two nearest rows, held at the 3-hour row above, and
+  the requirement is `1.5 × peak` (`memoryMultiplier`). At 3 h it is
+  `1.5 × 1 731 821 568 B = 2 597 732 352 B` (2 477.4 MiB, `defaultMinimumAvailableMemoryBytes`); at 30 min,
+  `1.5 × 659 800 064 B = 989 700 096 B` (943.9 MiB). Below 30 min (the shortest measured row) there is no
+  requirement (0): `main` has no free-memory check, so a short meeting must not be refused where `main`
+  would have run it. Before the models are loaded, `MeetingFinalizer` estimates each track's length from its
+  spool file size (`SpoolFormat.samples(fileSize:)`; no decryption yet), takes the longest track that has
+  transcript segments, and compares the requirement with `DiarizationMemory.availableBytes()`:
+  `free_count + inactive_count` pages from `host_statistics64` (`speculative_count` is already included in
+  `free_count`, `mach/vm_statistics.h`; a failed read answers 0). Less free memory skips diarization
   (`insufficientMemory`).
-- **Time:** `defaultProcessingTimeLimit = ceil(2 × 314.4 s) = 629 s` of wall time for one track. The diarizer
-  is cancelled when it passes (`timedOut`) and the task group waits for it to stop, so no work keeps holding
-  memory after the fallback.
+- **Time:** the limit is `4 ×` the measured `elapsed` time for the track's own length (`timeMultiplier`),
+  linearly interpolated between the measured rows and held at the 3-hour row above; below 30 min and at the
+  30-minute row it is the minimum `minimumProcessingTimeLimit = ceil(4 × 53.1 s) = 213 s`, which covers
+  loading the models (the 30-minute `elapsed` includes it). At 3 h: `ceil(4 × 314.4 s) = 1258 s`; at 60 min
+  361 s; at 120 min 781 s. One limit covers the whole track, every attempt of the `failed` retry included.
+  It runs on the suspending clock (`Clock.suspending`): time while the Mac sleeps does not count, so a limit
+  does not expire after the lid is closed, and 4× is meant to catch a hang, not a slower Mac. The diarizer is
+  cancelled when it passes (`timedOut`) and the task group waits for it to stop, so no work keeps holding
+  memory after the fallback. FluidAudio's clustering stage (AHC and VBx) does not check cancellation and took
+  about 32.5 s at 3 h, so the fallback can arrive that long after the limit.
 
 Every one of these fallbacks (length, memory, time, as well as a failed run or a missing model) writes the
 channel labels (`SpeakerAssigner.channels`, `speaker_mode = channels`: "Ja" / "Inni", or one neutral
 "Mówca 1" when only the microphone spoke) instead of failing the meeting, and the meeting window shows its
 "Speaker recognition is unavailable – speakers are split into you and others" banner. The transcript is kept
-and the meeting still becomes `ready`. Unit tests inject a small budget and memory probe (`FinalizerTests`:
-`tooLittleFreeMemorySkipsDiarizationAndFallsBackToChannels`,
-`aTrackOverTheTimeLimitIsCancelledAndFallsBackToChannels`) and pin the three constants (`DiarizerTests`).
+and the meeting still becomes `ready`. Each fallback logs a closed reason code (`Diarization fallback:
+<code>`, `DiarizationOutcome.Reason.LogCode`), never meeting content. Unit tests inject a small budget,
+memory probe and test clock (`FinalizerTests`: `tooLittleFreeMemorySkipsDiarizationAndFallsBackToChannels`,
+`aShortTrackIsNotRefusedForLackingTheThreeHourMemoryRequirement`,
+`aShortTrackRunsEvenWhenTheMachineReportsNoFreeMemory`, `aThreeHourTrackIsRefusedWithThatSameMemory`,
+`aTrackOverTheTimeLimitIsCancelledAndFallsBackToChannels`, `theTimeLimitCoversEveryAttemptOfATrack`) and pin
+the constants, the measurement table, the memory-probe page sum and the time formula (`DiarizerTests`:
+`theMemoryRequirementFollowsTheMeasuredTableByTrackLength`,
+`theTimeLimitIsFourTimesTheMeasuredTimeForTheTrackLength`).
 
 ### What was NOT measured
 

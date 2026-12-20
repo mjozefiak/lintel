@@ -73,6 +73,23 @@ import Testing
         #expect(offsets[0].length == SpoolFormat.frameHeaderLength + 64_000 + 16)
     }
 
+    /// The size-only estimate the finalizer uses for the memory requirement matches real spool files, exact
+    /// frame multiples and partial final frames alike.
+    @Test func theSizeEstimateMatchesWrittenSpoolFiles() throws {
+        for count in [0, 1, 100, 32_000, 32_001, 64_000] {
+            let uuid = UUID()
+            let writer = try SpoolWriter.create(
+                in: storage, meeting: uuid, track: .mic, keys: keys, freeSpace: { _ in Int64.max })
+            try writer.append(samples(count))
+            try writer.close()
+            let path = storage.file(for: uuid, track: .mic).path
+            let size = try #require(try FileManager.default.attributesOfItem(atPath: path)[.size] as? Int)
+            #expect(SpoolFormat.samples(fileSize: size) == count, "\(count) samples")
+        }
+        #expect(SpoolFormat.samples(fileSize: 0) == 0)
+        #expect(SpoolFormat.samples(fileSize: SpoolFormat.headerLength) == 0)
+    }
+
     @Test func emptyRecordingIsAStillCleanFile() throws {
         try write([])
         let reader = try makeReader()

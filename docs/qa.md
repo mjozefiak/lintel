@@ -924,8 +924,9 @@ grant after every rebuild.
    deleted at `ready`), CPU < 15% average, the 2 h 50 min countdown and automatic stop; fill the disk to
    test the 1.5 GB / 300 MB guards.
 6. **Diarization.** Quality for Polish (one online, one live meeting); memory and time for 1 h and 3 h
-   (`docs/perf.md`; the 90 min per-track cap is unmeasured), the fallback to "Ja / Inni" and its banner;
-   real model load through `FluidDiarizer.loadModels` (never exercised by tests); binary size delta.
+   (synthetic 30–180 min measured on one M4 Max in `docs/perf.md`; a real recording and other Macs are still
+   unmeasured), the fallback to "Ja / Inni" and its banner; real model load through
+   `FluidDiarizer.loadModels` (never exercised by tests); binary size delta.
 7. **Notes.** Run `RealNotesTests` with a real GGUF (see "Notes" above) on a strong and a weak Mac; timings,
    8192-context memory, quality of the Polish map/reduce output, "N punktów bez pokrycia" counts; dictate
    while notes run (takeover/resume, reload cost, 15 s grace).
