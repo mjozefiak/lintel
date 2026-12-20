@@ -241,17 +241,42 @@ private final class SourceRig {
         }
     }
 
-    /// Codex C5: three named speakers on a track and nobody marked as the user; the third one promised it. The question
-    /// offers the one who said it, as the guard did, not the first two by id.
+    /// Codex C5: three named speakers on a track and nobody marked as the user; the third one promised it. The whole
+    /// pipeline stores the unsure card without its speaker id (`ActionsPipeline.record`), and the question still offers
+    /// the one the quoted segment gives the words to, not the first two by id.
     @Test func theQuestionOffersTheOneWhoSaidIt() async throws {
         let rig = try SourceRig()
         let iwona = try rig.store.insertSpeaker(
             meetingID: rig.meeting, label: "Iwona Testowa", isSelf: false, channel: .system)
-        var action = rig.detected(role: .unsure)
-        action.evidence.speakerID = iwona
-        let key = try #require(try rig.detect([action]).first)
+        try rig.store.write {
+            try $0.execute(
+                sql: "UPDATE meeting_segment SET speaker_id = ? WHERE id = ?", arguments: [iwona, rig.segment])
+        }
+        let document = try #require(try rig.store.loadDocument(id: rig.meeting))
+        let pipeline = PipelineFixtures.pipeline(document, targets: PipelineFixtures.google)
+        let answer = PipelineFixtures.answer([
+            PipelineFixtures.action(
+                "mail", "google", "I will send it", speaker: "Iwona Testowa", title: "Send the offer",
+                ["text": "Sending the offer."])
+        ])
+        let outcome = try pipeline.detect([answer])
+        #expect(outcome.actions.count == 1)
+        let detected = try #require(outcome.actions.first)
+        #expect(detected.evidence.speakerRole == .unsure && detected.evidence.speakerID == nil)
+        _ = try rig.store.beginDetection(rig.meeting)
+        let stored = try #require(
+            try rig.store.finishDetection(
+                rig.meeting, actions: outcome.actions, writer: "w", promptVersion: ActionsPrompt.version,
+                at: Date(timeIntervalSince1970: 2000)))
+        let key = ActionKey(pluginID: "meetings", id: try #require(stored.first))
         let card = try await rig.card(key)
-        #expect(card.speaker?.candidates.map(\.id) == ["self", String(iwona), String(rig.anna)])
+        #expect(card.speaker?.name == "Iwona Testowa")
+        #expect(
+            card.speaker?.candidates.map(\.id) == ["self", String(iwona), String(rig.anna)],
+            "candidates: \(card.speaker?.candidates.map(\.id) ?? [])")
+        #expect(card.state == .needsYou)
+        let answered = try await rig.source.chooseOwner(key, String(iwona))
+        #expect(answered.speaker?.chosenCandidateID == String(iwona))
     }
 
     /// The detection asked because of something no field shows (a person or a day it could not read):
