@@ -544,11 +544,7 @@ private enum ActionsIO {
         _ claim: DetectionClaim, as settlement: DetectionSettlement, in store: MeetingsStore
     ) -> End {
         let settled: ActionsStatus?
-        do {
-            settled = try store.settleDetection(claim, as: settlement)
-        } catch {
-            settled = settlement.status
-        }
+        do { settled = try store.settleDetection(claim, as: settlement) } catch { settled = settlement.status }
         return End(outcome: .putBack, status: status(settled ?? .none, count: 0))
     }
 
