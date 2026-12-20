@@ -45,12 +45,12 @@ struct ActionMerger: Sendable {
         fileprivate init(kind: String, title: String) { (self.kind, self.title) = (kind, title) }
 
         init(_ kind: ActionKind, _ title: String) {
-            self.init(kind: kind.rawValue, title: ActionText.title(title))
+            self.init(kind: kind.rawValue, title: ActionText.titleKey(title))
         }
 
         /// The title before the parser cut it (`ActionsParser.Withdrawal.givenTitle`).
         init(_ kind: ActionKind, given title: String) {
-            self.init(kind: kind.rawValue, title: ActionText.title(title))
+            self.init(kind: kind.rawValue, title: ActionText.titleKey(title))
         }
     }
 
@@ -78,7 +78,7 @@ struct ActionMerger: Sendable {
             // for no title.
             let own = Set(
                 mentions.flatMap {
-                    [ActionText.title($0.action.givenTitle), ActionText.title($0.action.shownTitle)]
+                    [ActionText.titleKey($0.action.givenTitle), ActionText.titleKey($0.action.shownTitle)]
                 }
             )
             .union([key.title])
@@ -380,8 +380,8 @@ struct ActionMerger: Sendable {
     }
 
     private static func key(of action: ActionGuard.Guarded) -> Key {
-        let title = ActionText.title(action.proposal.title)
-        guard let owner = action.ownerID, !title.isEmpty else {
+        let title = ActionText.titleKey(action.proposal.title)
+        guard let owner = action.ownerID, !ActionText.title(action.proposal.title).isEmpty else {
             return Key(
                 kind: action.proposal.kind.rawValue, owner: .place(line: action.utterance, position: action.position),
                 title: title)

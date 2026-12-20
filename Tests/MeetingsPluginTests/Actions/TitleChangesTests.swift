@@ -155,6 +155,22 @@ import Testing
         }
     }
 
+    /// `ActionText.title` parts words at a symbol, so "Pomiar 20℃" and "Pomiar 20℉" fold alike. They are not one
+    /// title: two cards, and the card without a recipient inherits nobody (owner rule of 2026-12-20, #416).
+    @Test func aSymbolThatDistinguishesTwoTitlesKeepsThemApart() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę Oli pomiar 20℃.", "Wyślę pomiar 20℉."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę Oli pomiar 20℃", "Pomiar 20℃", ["Ola"]),
+            Self.mail("Wyślę pomiar 20℉", "Pomiar 20℉", []),
+        ]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions)]).actions
+        #expect(left.count == 2)
+        #expect(left.map(\.content.title) == ["Pomiar 20℃", "Pomiar 20℉"])
+        #expect(left.map { $0.names("to") } == [["Ola"], []])
+        #expect(left.map(\.content.readiness) == [.ready, .needsYou])
+    }
+
     /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
     @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
         let pipeline = PipelineFixtures.pipeline(

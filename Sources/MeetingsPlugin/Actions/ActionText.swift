@@ -46,6 +46,43 @@ enum ActionText {
         return fold(String(shown)).split { " _@.:".contains($0) }.joined(separator: " ")
     }
 
+    /// The words of a title as two titles are compared and as the evidence of a withdrawal is read: the words of
+    /// `title` and every symbol (Unicode category S*) as its own sign, in its place. `title` drops a symbol, so two
+    /// titles that differ only in it would look alike ("Pomiar 20℃" and "Pomiar 20℉", "Raport" and "Raport™", "№123"
+    /// and "123"); a symbol keeps them apart. Punctuation parts two words as in `title`, and a character that draws
+    /// nothing parts none.
+    static func titleKeyWords(_ text: String?) -> [String] {
+        var result: [String] = []
+        var segment = String.UnicodeScalarView()
+        func flush() {
+            result.append(contentsOf: title(String(segment)).split(separator: " ").map(String.init))
+            segment = String.UnicodeScalarView()
+        }
+        for scalar in (text ?? "").unicodeScalars
+        where !scalar.properties.isDefaultIgnorableCodePoint && scalar.properties.generalCategory != .format {
+            if isSymbol(scalar) {
+                flush()
+                result.append(String(scalar))
+            } else {
+                segment.append(scalar)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// A title as one value to compare: `titleKeyWords`, joined by spaces.
+    static func titleKey(_ text: String?) -> String {
+        titleKeyWords(text).joined(separator: " ")
+    }
+
+    private static func isSymbol(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol: true
+        default: false
+        }
+    }
+
     static func tokens(_ text: String?) -> [String] {
         folded(text ?? "").tokens
     }

@@ -262,7 +262,7 @@ struct ActionGuard: Sendable {
 
         private func isOfTheSameTitle(as action: Guarded) -> Bool {
             kind == action.proposal.kind && ownerID == action.ownerID
-                && ActionText.title(title) == ActionText.title(action.proposal.title)
+                && ActionText.titleKey(title) == ActionText.titleKey(action.proposal.title)
         }
 
         /// The words are about this promise: they name what its title names, or they deny its own verb and say nothing
