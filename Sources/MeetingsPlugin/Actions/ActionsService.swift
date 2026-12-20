@@ -88,6 +88,12 @@ final class ActionsService {
     private var liveCheck: Task<Void, Never>?
     /// The looks at the library that have not ended (`libraryChanged`), a cancelled one too until it returns.
     private var looks = 0
+    /// A change that came while a look read the library: made into the next look when this one has applied its
+    /// result, the newest snapshot only. So an earlier look that saw a meeting in Recently deleted is never
+    /// superseded, and the trash it saw still forgets the meeting's jobs.
+    private var lookAgain: (ids: Set<Int64>, shown: Set<String>)?
+    /// Identifies the current look; cancelled or replaced looks must not touch a later one's state.
+    private var lookSerial = 0
     /// Asked for while a job of the same meeting runs: its notes were stored again. It starts after the running one and
     /// ends at its first check when that one stored a result.
     private var again: Job?
@@ -140,6 +146,8 @@ final class ActionsService {
         behindLateJob = [:]
         liveCheck?.cancel()
         liveCheck = nil
+        lookAgain = nil
+        lookSerial += 1
         jobTask?.cancel()
         let worker = worker
         if let worker {
@@ -161,6 +169,8 @@ final class ActionsService {
         behindLateJob = [:]
         liveCheck?.cancel()
         liveCheck = nil
+        lookAgain = nil
+        lookSerial += 1
         jobTask?.cancel()
         board.removeAll()
     }
@@ -199,22 +209,43 @@ final class ActionsService {
         let ids = Set(
             queue.map(\.meetingID) + [current?.meetingID, again?.meetingID].compactMap { $0 } + parkedMeetings)
         let shown = board.meetings
-        liveCheck?.cancel()
+        guard liveCheck == nil else {
+            lookAgain = (ids, shown)
+            return
+        }
+        startLook(ids: ids, shown: shown, store: store)
+    }
+
+    /// One look at the library, then the change that came while it read it, in that order: a later look cannot
+    /// supersede the result of one that already read a meeting in Recently deleted.
+    private func startLook(ids: Set<Int64>, shown: Set<String>, store: MeetingsStore) {
         looks += 1
+        lookSerial += 1
+        let serial = lookSerial
         liveCheck = Task { [weak self] in
             async let liveIDs = ActionsIO.live(ids, in: store)
             async let liveUUIDs = ActionsIO.live(uuids: shown, in: store)
             async let stored = ActionsIO.statuses(in: store)
             let (live, alive, statuses) = await (liveIDs, liveUUIDs, stored)
-            self?.looks -= 1
-            guard !Task.isCancelled, let self, self.deps.library.store === store else { return }
-            let before = board.snapshot
-            if let live { drop(ids.subtracting(live)) }
-            if let alive { board.remove(shown.subtracting(alive)) }
-            // What the database says now, for a meeting that came back from Recently deleted. A status the service
-            // has set stays. `boardChanged`, not `changed`: that one calls this method again.
-            board.fill(statuses)
-            if board.snapshot != before { deps.boardChanged() }
+            guard let self else { return }
+            self.looks -= 1
+            guard self.lookSerial == serial else { return }
+            self.liveCheck = nil
+            if !Task.isCancelled, self.deps.library.store === store {
+                let before = self.board.snapshot
+                if let live { self.drop(ids.subtracting(live)) }
+                if let alive { self.board.remove(shown.subtracting(alive)) }
+                // What the database says now, for a meeting that came back from Recently deleted. A status the
+                // service has set stays. `boardChanged`, not `changed`: that one calls this method again.
+                self.board.fill(statuses)
+                if self.board.snapshot != before { self.deps.boardChanged() }
+            }
+            if let next = self.lookAgain {
+                self.lookAgain = nil
+                if self.accepting, self.deps.library.store === store {
+                    self.startLook(ids: next.ids, shown: next.shown, store: store)
+                }
+            }
         }
     }
 
