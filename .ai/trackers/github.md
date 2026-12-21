@@ -100,12 +100,17 @@ apply_label() {
 # delegates; it keeps its own name because skills call the guards by name. $1 = label,
 # $2 = issue id.
 # In this repository an issue carries no risk label (risk is a PR label, SDLC.md).
+# When .ai/trackers/linear.md is loaded too, its Linear versions of apply_issue_label and
+# remove_issue_label win in either load order: these GitHub versions are defined only when
+# none exists yet.
+if ! command -v apply_issue_label >/dev/null 2>&1; then
 apply_issue_label() {
   case "$1" in
     risk-*) echo "Skipping label '$1' on issue $2 (risk labels are for PRs, see SDLC.md)" ;;
     *)      apply_label "$1" "$2" ;;
   esac
 }
+fi
 
 # Removal. $1 = label, $2 = PR or issue number. A label that is not currently applied
 # answers 404 — a no-op, not a failure, so removal needs no existence check.
@@ -117,7 +122,7 @@ remove_label() {
     "repos/$(tracker_repo)/issues/$2/labels/$(printf '%s' "$_label" | jq -sRr @uri)" \
     >/dev/null 2>&1 || true
 }
-remove_issue_label() { remove_label "$1" "$2"; }
+command -v remove_issue_label >/dev/null 2>&1 || remove_issue_label() { remove_label "$1" "$2"; }
 
 # Pipeline labels are mutually exclusive: setting one removes the others first.
 # Note the argument order, unchanged: $1 = PR number, $2 = label.

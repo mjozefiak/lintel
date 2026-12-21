@@ -83,7 +83,7 @@ remove_issue_label() {
 }
 ```
 
-PR label helpers (`label_exists`, `apply_label`, `remove_label`, and `set_pipeline_label`) execute exactly as defined in `.ai/trackers/github.md`. Setup's **list-labels** and **ensure-label-taxonomy** operations provision the GitHub PR taxonomy. Linear issue labels are intentionally team-owned; optionally create matching category, priority, risk, `in-progress`, and `do-not-close` labels with `linear label create` before running issue-authoring skills.
+PR label helpers (`label_exists`, `apply_label`, `remove_label`, and `set_pipeline_label`) execute exactly as defined in `.ai/trackers/github.md`. Setup's **list-labels** and **ensure-label-taxonomy** operations provision the GitHub PR taxonomy. Linear issue labels are team-owned and already exist in team LIN (`type:*`, `area:*`, `state:*`, `security`, `in-progress`, `do-not-close` and the rest); priority is Linear's native field and risk is a PR label, so neither needs a Linear label. The issue guards above (`apply_issue_label`, `remove_issue_label`) stay the Linear ones even when `github.md` is loaded after this file, because `github.md` defines its versions only when none exists.
 
 ## Operations
 
