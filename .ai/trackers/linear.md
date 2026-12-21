@@ -4,6 +4,16 @@ This is the split-provider implementation of the tracker operations contract for
 
 At runtime, `om-setup-agent-pipeline` installs both files and sets `"tracker": "linear"`. The repository's copies are authoritative: teams may add flags or project conventions without editing installed skills.
 
+## Local overrides (`linear` 4.2.2)
+
+This repository's copy differs from the shipped descriptor in a few places, because `linear` 4.2.2 changed since the 2.4.x surface the shipped text was written for. Re-apply them when refreshing the descriptor from the collection:
+
+- `linear label list --json` and `linear issue view --json` return bare arrays: the guards read `.[]` and `.labels[]`, not `.nodes[]` and `.labels.nodes[]` (on 4.2.2 the shipped guards always fail, so issue labels would never be applied).
+- `linear auth status` no longer exists: **auth-check** uses `linear auth whoami`.
+- `linear issue create --help` no longer lists `--no-interactive` (non-interactive is the default, `-i` opts in). Autonomous runs pass the documented global `--no-input` instead (fail rather than prompt), and **auth-check** probes `--description-file`.
+- Issue labels go through `resolve_label` from `.ai/trackers/github.md` (the `bug`/`feature`/`refactor`… → `type:*` mapping, `priority-*` → no-op), so the label convention is the same on issues and PRs.
+- `--limit` takes a positive number or `all` (`--limit 0` is rejected): the queries use `--limit all`. `issue query` has no `--all-states` in `--help`: without `--state` it already returns every state, so the "any state" query omits the flag. `label list` documents `--all-teams` (workspace plus every team), not `--all`.
+
 ## Prerequisites
 
 - Install the `linear` CLI from its upstream releases or package instructions, then authenticate with `linear auth login`. Prefer the native keyring; `LINEAR_API_KEY` is the CI fallback. Never commit an API key to `.linear.toml`.
@@ -17,7 +27,7 @@ At runtime, `om-setup-agent-pipeline` installs both files and sets `"tracker": "
 - `{repo}` means a Linear team key for issue creation/search and `owner/name` for delegated GitHub operations. When omitted, issue commands use `LINEAR_TEAM_ID` or the team in `.linear.toml`; GitHub commands infer the repository from the checkout.
 - Linear has no pull-request object. Drafts, reviews, mergeability, CI status, and PR labels are GitHub concepts and always delegate to `.ai/trackers/github.md`.
 - The issue claim signals are: assignee = the Linear automation user, the `in-progress` issue label, and a `🤖`-prefixed timestamped comment. `linear issue view <id> --json --no-download` returns assignee, labels, state, and comments so all three signals are readable.
-- Use file flags for multi-line Markdown: `--description-file` for descriptions and `--body-file` for comments. Add `--no-interactive` to issue creation so autonomous runs never wait for a prompt.
+- Use file flags for multi-line Markdown: `--description-file` for descriptions and `--body-file` for comments. Add `--no-input` to issue creation so autonomous runs fail instead of waiting for a prompt.
 - Mutations are read back with `linear issue view <id> --json --no-download` when a later decision depends on success.
 
 ## Label guards
@@ -26,25 +36,32 @@ Linear labels can be workspace-wide or team-scoped. The guard searches both and 
 
 ```bash
 linear_issue_label_exists() {
-  linear label list --all --json \
-    | jq -e --arg label "$1" '.nodes[] | select(.name == $label)' >/dev/null
+  linear label list --all-teams --json \
+    | jq -e --arg label "$1" '.[] | select(.name == $label)' >/dev/null
 }
 
+# resolve_label comes from .ai/trackers/github.md: upstream category names -> `type:*`,
+# `priority-*` -> empty (priority is Linear's native field, never a label).
 apply_issue_label() {
   if [ "$LABELS_ENABLED" != "true" ]; then return 0; fi
-  if linear_issue_label_exists "$1"; then
-    linear issue update "$2" --add-label "$1"
+  _label=$(resolve_label "$1")
+  if [ -z "$_label" ]; then
+    echo "Skipping label '$1' (not used in this repository, see Conventions in .ai/trackers/github.md)"
+  elif linear_issue_label_exists "$_label"; then
+    linear issue update "$2" --add-label "$_label"
     linear issue view "$2" --json --no-download \
-      | jq -e --arg label "$1" '.labels.nodes[] | select(.name == $label)' >/dev/null
+      | jq -e --arg label "$_label" '.labels[] | select(.name == $label)' >/dev/null
   else
-    echo "Skipping Linear label '$1' (not defined in this workspace/team). Create it with: linear label create --name '$1'"
+    echo "Skipping Linear label '$_label' (not defined in this workspace/team). Create it with: linear label create --name '$_label'"
   fi
 }
 
 remove_issue_label() {
   if [ "$LABELS_ENABLED" != "true" ]; then return 0; fi
-  if linear_issue_label_exists "$1"; then
-    linear issue update "$2" --remove-label "$1"
+  _label=$(resolve_label "$1")
+  [ -z "$_label" ] && return 0
+  if linear_issue_label_exists "$_label"; then
+    linear issue update "$2" --remove-label "$_label"
   fi
 }
 ```
@@ -57,7 +74,7 @@ PR label helpers (`label_exists`, `apply_label`, `remove_label`, and `set_pipeli
 
 #### auth-check
 
-Verify both halves before a batch run. Repository adaptation for `linear` 4.2.x (the shipped text targets 2.4.x): `linear auth status` no longer exists, so `linear auth whoami` is the authentication check, and `issue create` no longer lists `--no-interactive` in `--help` (it still accepts the flag, and creation is non-interactive by default), so the surface check looks for `--description-file` instead. Read-only; it never creates anything.
+Verify both halves before a batch run:
 
 ```bash
 linear_tracker_auth_check() {
@@ -124,27 +141,30 @@ ISSUE_QUERY="<query>"
 set -- --all-teams
 [ -z "$ISSUE_QUERY" ] || set -- "$@" --search "$ISSUE_QUERY"
 linear issue query "$@" \
-  --state triage --state backlog --state unstarted --state started --limit 0 --json
+  --state triage --state backlog --state unstarted --state started --limit all --json
 
 # closed
 linear issue query "$@" \
-  --state completed --state canceled --limit 0 --json
+  --state completed --state canceled --limit all --json
 
 # any state
-linear issue query --search "<query>" --all-teams --all-states --limit 0 --json
+linear issue query --search "<query>" --all-teams --limit all --json
 ```
 
 Use `--team "{repo}"` instead of `--all-teams` when a Linear team key was passed. Add `--search-comments` only when the caller explicitly asks to search comments.
 
 #### create-issue
 
-Title, description body file, assignee, labels, and optional team → created issue URL. Repeat `--label` once per guarded label. Capture the final URL line, then resolve the identifier from that URL or the command output.
+Title, description body file, assignee, labels, and optional team → created issue URL. Create the issue **without** `--label` (the CLI fails on an unknown label and skips the `resolve_label` mapping), then pass every label through `apply_issue_label`. Capture the final URL line, then resolve the identifier from that URL or the command output.
 
 ```bash
 linear issue create <optional: --team "{repo-or-LINEAR_TEAM_ID}"> --title "<title>" \
-  --description-file <body-file> --assignee "${ASSIGNEE:-self}" \
-  <repeat: --label "<label>"> --no-interactive
+  --description-file <body-file> --assignee "${ASSIGNEE:-self}" --no-input \
+  <optional: --priority "<urgent|high|medium|low>">
+# then, once per label: apply_issue_label "<label>" "{issueId}"
 ```
+
+Priority is Linear's native field, never a label (`priority-*` names are a no-op in `apply_issue_label`). When a skill passes or infers a priority, map it onto `--priority`: `extreme` → `urgent`, `high` → `high`, `medium` → `medium`, `low` → `low`; with none, omit the flag.
 
 #### close-issue
 
@@ -358,6 +378,12 @@ Delegate to GitHub **get-pr-files**.
 
 #### get-pr-author-association
 Delegate to GitHub **get-pr-author-association**.
+
+#### get-label-events
+Delegate to GitHub **get-label-events** (PR label history lives on the code host).
+
+#### get-collaborator-permission
+Delegate to GitHub **get-collaborator-permission** (repository permission lives on the code host).
 
 #### checkout-pr
 Delegate to GitHub **checkout-pr**.

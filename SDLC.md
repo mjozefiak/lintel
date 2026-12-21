@@ -94,13 +94,20 @@ The taxonomy follows the Open Mercato pipeline (owner decision of 2026-11-26, wh
 | Merge queue | `automerge`, `automerge-now`, `automerge-force`, `automerge-prepare`, `automerge-blocked`, `automerge-signal-1-cr`, `automerge-signal-2-qa`, `automerge-signal-3-ci`, `automerge-signal-3-passes-local-ci-checks` | PRs | — | `automerge` is the owner's queue label for `om-auto-merge-buddy`; the signal labels are the buddy's record of review, QA and CI on the current head; `automerge-blocked` parks a PR the buddy cannot finish until a human clears it; `automerge-now` + `automerge-force` and `automerge-prepare` are the owner's per-PR overrides (see `om-auto-merge-buddy`). |
 | Exceptions | `security`, `do-not-close`, `cez-autofix` | issues and PRs | additive | `security` feeds `CODE_REVIEW.md` and automerge eligibility; `do-not-close` (humans only) keeps housekeeping skills from closing an issue; `cez-autofix` (the upstream default `autofix.label`) marks an issue the owner confirmed for `om-auto-issue-triage`. |
 
-Priority is the milestone, not a label: `priority-*` labels are never applied (the tracker guards turn them into a no-op) and the old `priority-low` and `priority-high` labels stay in the repository untouched. The old `state:in-progress` label is no longer a claim: it stays in the repository and means nothing; the owner removes it from open items that still carry it.
+Priority is Linear's native priority field, not a label (owner decision of 2026-12-21, the same in `lintel-web`): `priority-*` labels are never applied (the tracker guards turn them into a no-op) and the old `priority-low` and `priority-high` labels stay in the repository untouched. The old `state:in-progress` label is no longer a claim: it stays in the repository and means nothing; the owner removes it from open items that still carry it.
+
+When no priority is set, infer one (Linear's field; the skills' `extreme` is Linear's Urgent):
+
+- Urgent (`extreme`) — production outage, data loss, or an active security incident.
+- High — security hardening or a release-blocking regression.
+- Medium — ordinary bug fixes and net-new features (also the default reading of unset).
+- Low — cosmetic, docs-only, dependency bumps, follow-up cleanup.
 
 **No label-rationale prose.** Agents apply and change labels without a comment explaining why (the one exception is the machine-readable `<!-- qa-triage v1 -->` block of `om-auto-review-pr`, which the human QA lane reads); the run's summary comment may name the labels in one line. When risk signals conflict, pick the higher label and say why in the PR body.
 
 ### Issues: labels and milestones
 
-- Every open issue has one `type:*` and one `area:*`. A triaged issue has a milestone: `beta.2` (needed for the next beta) or `later`. The milestone is the priority; there are no priority labels.
+- Every open issue has one `type:*` and one `area:*`. A triaged issue has a milestone: `beta.2` (needed for the next beta) or `later`. The milestone says when it is needed; priority is Linear's native field and there are no priority labels.
 - Where an issue stands is its Linear status: Backlog (not decided whether to build it), Needs decision (waits for the owner, with the options and a recommendation in the ticket), Todo (specified enough for an agent to pick up), In Progress, In Review, Done, Canceled. These replace `state:idea`, `state:needs-decision` and `state:agent-ready` on issues; on a PR `state:needs-decision` stays (see "Labels").
 - Umbrella issues collect small related work as a checklist instead of one issue each. A flaky test is a new line in the open "Flaky tests" umbrella issue (#240), not a new issue, unless it already has a known cause and a fix plan.
 
@@ -108,6 +115,7 @@ Priority is the milestone, not a label: `priority-*` labels are never applied (t
 
 - **Status.** The Linear status is the source of truth; the GitHub issue mirrors it (closing it moves the ticket to Done, a Canceled ticket closes it as not planned). `in-progress` stays the claim label (protocol below). Linear labels and states sync back to GitHub; plain Linear comments do not.
 - **Format.** A ticket is written in Polish: a short title, a "Problem" section, a "Kryteria akceptacji" section and a collapsible section `+++ Dla agenta` … `+++` for the agent (paths and symbols, no line numbers, sources, decisions). The Linear sync shows it on GitHub as `<details>`; a comment written directly on GitHub uses `<details>`.
+- **Ticket reference in a PR.** The title ends with the ticket key in parentheses, `feat(area): summary (LIN-123)` (`prTitleTemplate` with `{ticketKey}`; `ticketKeyPattern` `LIN-[0-9]+` takes the key from the head branch name, so the branch name carries `LIN-123` in upper case). The body names the ticket on its own line: `Part of LIN-123` for one step of a larger ticket, `Refs LIN-123` for related work, `Fixes LIN-123` only when the merge completes it.
 - **Public.** The repository is public and the sync copies the ticket, so a ticket holds no secrets, personal data or content of real meetings.
 
 ### Risk
@@ -212,7 +220,7 @@ None of this touches the merge gates. Reporting early is safe; merging early is 
 
 ## The automation contract
 
-The `om-auto-*` skills run this process unattended and are chainable: each accepts the artifact the previous one produced (an issue id, a spec path, or a PR number from the `PR: #<number> (link: <url>)` reference line every PR-producing skill emits), and each detects work already started — an open PR referencing the issue or plan — and continues on it rather than opening a duplicate. A completed autonomous run leaves a **ready** (non-draft) PR labeled with the `review` pipeline label, one `type:*`, its `area:*`, one risk label and the QA label of its lane when user-facing — no priority label (the issue's milestone is the priority) and no label-rationale prose — with one run-summary comment and, for user-facing changes, the single QA comment with screenshots from the working app. Draft PRs are reserved for explicitly incomplete states: spec-only design PRs, interrupted hand-offs, or autonomous defaults flagged for human confirmation. `qa-approved` follows the rules of the QA gate: no authoring skill applies it on its own.
+The `om-auto-*` skills run this process unattended and are chainable: each accepts the artifact the previous one produced (an issue id, a spec path, or a PR number from the `PR: #<number> (link: <url>)` reference line every PR-producing skill emits), and each detects work already started — an open PR referencing the issue or plan — and continues on it rather than opening a duplicate. A completed autonomous run leaves a **ready** (non-draft) PR labeled with the `review` pipeline label, one `type:*`, its `area:*`, one risk label and the QA label of its lane when user-facing — no priority label (priority is Linear's field) and no label-rationale prose — with one run-summary comment and, for user-facing changes, the single QA comment with screenshots from the working app. Draft PRs are reserved for explicitly incomplete states: spec-only design PRs, interrupted hand-offs, or autonomous defaults flagged for human confirmation. `qa-approved` follows the rules of the QA gate: no authoring skill applies it on its own.
 
 ## Validation gate
 
