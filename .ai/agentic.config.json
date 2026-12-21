@@ -1,7 +1,7 @@
 {
   "version": 1,
   "baseBranch": "auto",
-  "tracker": "github",
+  "tracker": "linear",
   "browser": {
     "provider": "agent-browser"
   },
@@ -329,5 +329,12 @@
     },
     "humanVerdictLabels": [],
     "trustedTriageAuthors": []
+  },
+  "discovery": {
+    "enabled": true,
+    "roles": {
+      "domainExpert": false,
+      "designer": false
+    }
   }
 }
