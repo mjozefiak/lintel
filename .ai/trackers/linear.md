@@ -11,7 +11,7 @@ This repository's copy differs from the shipped descriptor in a few places, beca
 - `linear label list --json` and `linear issue view --json` return bare arrays: the guards read `.[]` and `.labels[]`, not `.nodes[]` and `.labels.nodes[]` (on 4.2.2 the shipped guards always fail, so issue labels would never be applied).
 - `linear auth status` no longer exists: **auth-check** uses `linear auth whoami`.
 - `linear issue create --help` no longer lists `--no-interactive` (non-interactive is the default, `-i` opts in). Autonomous runs pass the documented global `--no-input` instead (fail rather than prompt), and **auth-check** probes `--description-file`.
-- Issue labels go through `resolve_label` from `.ai/trackers/github.md` (the `bug`/`feature`/`refactor`… → `type:*` mapping, `priority-*` → no-op), so the label convention is the same on issues and PRs.
+- Issue labels go through `resolve_label` (the `bug`/`feature`/`refactor`… → `type:*` mapping, `priority-*` → no-op), so the label convention is the same on issues and PRs. Skills that act only on issues load this file without `.ai/trackers/github.md`, so `resolve_label` is defined here too, guarded with `command -v` so it never replaces the `github.md` definition; the two mappings must stay identical. `apply_issue_label` skips `risk-*` (a PR-only label, as in `github.md`).
 - `--limit` takes a positive number or `all` (`--limit 0` is rejected): the queries use `--limit all`. `issue query` has no `--all-states` in `--help`: without `--state` it already returns every state, so the "any state" query omits the flag. `label list` documents `--all-teams` (workspace plus every team), not `--all`.
 
 ## Prerequisites
@@ -40,10 +40,27 @@ linear_issue_label_exists() {
     | jq -e --arg label "$1" '.[] | select(.name == $label)' >/dev/null
 }
 
-# resolve_label comes from .ai/trackers/github.md: upstream category names -> `type:*`,
-# `priority-*` -> empty (priority is Linear's native field, never a label).
+# Upstream category names -> `type:*`, `priority-*` -> empty (priority is Linear's native
+# field, never a label). Issue-only skills load this file without .ai/trackers/github.md,
+# so the mapping is defined here too; keep it identical to resolve_label in github.md.
+# When github.md was loaded first its definition stays; when it is loaded afterwards it
+# simply redefines the same mapping.
+command -v resolve_label >/dev/null 2>&1 || resolve_label() {
+  case "$1" in
+    bug)                                 printf '%s' 'type:bug' ;;
+    feature|enhancement)                 printf '%s' 'type:feature' ;;
+    refactor|documentation|dependencies) printf '%s' 'type:chore' ;;
+    priority-low|priority-medium|priority-high|priority-extreme) ;;
+    *)                                   printf '%s' "$1" ;;
+  esac
+}
+
+# $1 = label, $2 = issue id. A risk label belongs to PRs, never to an issue (SDLC.md).
 apply_issue_label() {
   if [ "$LABELS_ENABLED" != "true" ]; then return 0; fi
+  case "$1" in
+    risk-*) echo "Skipping label '$1' on issue $2 (risk labels are for PRs, see SDLC.md)"; return 0 ;;
+  esac
   _label=$(resolve_label "$1")
   if [ -z "$_label" ]; then
     echo "Skipping label '$1' (not used in this repository, see Conventions in .ai/trackers/github.md)"
@@ -147,8 +164,8 @@ linear issue query "$@" \
 linear issue query "$@" \
   --state completed --state canceled --limit all --json
 
-# any state
-linear issue query --search "<query>" --all-teams --limit all --json
+# any state (no --state flag)
+linear issue query "$@" --limit all --json
 ```
 
 Use `--team "{repo}"` instead of `--all-teams` when a Linear team key was passed. Add `--search-comments` only when the caller explicitly asks to search comments.

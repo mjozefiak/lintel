@@ -314,8 +314,7 @@
     "minSeverity": "high",
     "ignore": []
   },
-  "prTitleTemplate": "{prefix}({area}): {summary} ({ticketKey})",
-  "ticketKeyPattern": "LIN-[0-9]+",
+  "prTitleTemplate": "[{issue}] {prefix}({area}): {summary}",
   "qaGateLabel": "needs-human-qa",
   "qaReadyLabel": null,
   "humanQaPolicy": {
