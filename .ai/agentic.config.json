@@ -314,7 +314,7 @@
     "minSeverity": "high",
     "ignore": []
   },
-  "prTitleTemplate": "[{issue}] {prefix}({area}): {summary}",
+  "prTitleTemplate": "{prefix}({area}): {summary} ({issue})",
   "qaGateLabel": "needs-human-qa",
   "qaReadyLabel": null,
   "humanQaPolicy": {
