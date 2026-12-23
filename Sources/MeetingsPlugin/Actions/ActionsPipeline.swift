@@ -138,7 +138,7 @@ struct ActionsPipeline: Sendable {
         }
         let proposed = proposals.map(adapter.proposal)
         var checked = checker.check(proposed, withdrawing: withdrawals)
-        Self.markUnreadablePeople(in: &checked.kept, from: proposed, findings: checked.findings)
+        Self.markUnreadable(in: &checked.kept, from: proposed, findings: checked.findings)
         let trackers = Set(ActionsPrompt.trackers(material.targets))
         let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
         // Both titles: the guard goes by the cut one, and that can be the whole title of another card.
@@ -172,14 +172,14 @@ struct ActionsPipeline: Sendable {
         return action.proposal.assignee.map { $0.speakerID != nil && $0.speakerID == action.ownerID } ?? true
     }
 
-    /// The guard passes on the people it could confirm. That somebody else was given and could not be read stays with
-    /// the list, so that the card asks (`ActionCardContent`). `findings`: one list per proposal, in their order.
-    private static func markUnreadablePeople(
+    /// The guard passes on the people it could confirm. That somebody else, or a title, was given and could not be read
+    /// stays with the proposal, so that the card asks (`ActionCardContent`). `findings`: one list per proposal, in their order.
+    private static func markUnreadable(
         in kept: inout [ActionGuard.Guarded], from proposed: [ActionGuard.Proposal], findings: [[ActionGuard.Finding]]
     ) {
         let passed = zip(proposed, findings).filter { !$1.contains(where: \.dropsTheAction) }.map(\.0)
         for (index, proposal) in zip(kept.indices, passed) {
-            kept[index].proposal.unreadable.formUnion(proposal.unreadable.intersection([.to, .participants]))
+            kept[index].proposal.unreadable.formUnion(proposal.unreadable.intersection([.title, .to, .participants]))
         }
     }
 

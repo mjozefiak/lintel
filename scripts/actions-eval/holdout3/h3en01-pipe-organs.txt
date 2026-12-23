@@ -1,0 +1,39 @@
+# id: h3en01-pipe-organs
+# lang: en
+# date: 2026-12-07
+# self: Aven
+# title: Wind chest bench review
+[00:03] Brelan: That little hiss you heard from the aisle was the room mic. I heard it with the blower off.
+[00:12] Aven: Oh, that's a relief. I had my head practically inside the case earlier.
+[00:20] Sorell: It does sound very different under the lid.
+[00:26] Aven: I'll email Kevara the wind chest report for the small organ.
+[00:33] Brelan: The one with the felt seal photos?
+[00:38] Aven: Yep. And I'll email Ordel the wind chest report for the gallery organ. That one goes as a PDF attachment.
+[00:48] Sorell: The report with the long table, right? It takes a second to load.
+[00:56] Aven: Right. I won't forget that report for Ordel. He'll have it Wednesday.
+[01:03] Brelan: Kevara already has the small organ report. I watched her read it on the tram.
+[01:11] Aven: Ah, in that case drop the small organ report. I won't send it to Kevara.
+[01:18] Sorell: She might have had the printed copy. Someone left a blue folder on her seat.
+[01:27] Aven: Either way she's seen the photos, which was the whole point.
+[01:34] Brelan: The felt seam is wider on the little pipes than on those big ones.
+[01:43] Sorell: It only looks wider because there's less pipe either side.
+[01:49] Aven: I'll put checking the felt seam widths on my own task list for Thursday.
+[01:56] Brelan: The spare felt is from the same roll, if you're wondering.
+[02:02] Sorell: I was, actually. It feels a little scratchier on the edge.
+[02:09] Aven: I'll Slack Sorell a quick note that the room mic is still attached to the ceiling.
+[02:17] Sorell: Ah. I kept looking for it in the case with the stands.
+[02:26] Brelan: The stands in that case are for the portable mics.
+[02:31] Aven: I'll put the pipe voicing review in the calendar for Friday at ten fifteen, thirty-five minutes, with Brelan and Sorell.
+[02:41] Brelan: The bench is quiet on Fridays before lunch.
+[02:46] Sorell: Yes, even when the shop at the other end gets busy.
+[02:53] Aven: I'll book the little practice room for that separate playback, too.
+[03:01] Brelan: Hang on, the owner listens out here now. The practice room door catches.
+[03:09] Aven: Right, scratch the practice room booking. I won't book it.
+[03:16] Sorell: Out here you can hear where the buzz is coming from, at least.
+[03:23] Brelan: I'll email the timber yard myself about that rough offcut.
+[03:29] Aven: Funny how the buzz only shows up with the cover propped open.
+[03:36] Sorell: The prop taps on the case when it moves. Put a finger on it, there.
+[03:45] Aven: Oh. That's much quieter.
+[03:50] Brelan: The low note sounds a lot larger when there's nothing buzzing on top.
+[03:57] Sorell: Makes the whole room sound taller, doesn't it?
+[04:02] Aven: Yeah, especially when you're standing right under it.

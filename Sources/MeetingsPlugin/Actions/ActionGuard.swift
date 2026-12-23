@@ -167,6 +167,7 @@ struct ActionGuard: Sendable {
 
     /// A field the guard looked at and left empty, as opposed to one the model did not mention.
     enum Field: Sendable, Hashable {
+        case title
         case description
         case assignee
         case to
@@ -234,10 +235,12 @@ struct ActionGuard: Sendable {
         private let sentence: ActionNames
         /// Everybody of the meeting but the one who speaks, as the words of each name.
         private let others: [[String]]
+        /// The number of words of the quote, as the guard finds them in the line.
+        let length: Int
 
         fileprivate init(
             kind: ActionKind, title: String, people: [[String]], ownerID: String, utterance: Int, position: Int,
-            evidence: [String], names: ActionNames, sentence: ActionNames, others: [[String]]
+            length: Int, evidence: [String], names: ActionNames, sentence: ActionNames, others: [[String]]
         ) {
             self.kind = kind
             self.title = title
@@ -245,14 +248,12 @@ struct ActionGuard: Sendable {
             self.ownerID = ownerID
             self.utterance = utterance
             self.position = position
+            self.length = length
             self.evidence = evidence
             self.names = names
             self.sentence = sentence
             self.others = others
         }
-
-        /// The number of words of the quote.
-        var length: Int { evidence.count }
 
         /// The promise is one of those this takes back: the same kind, voice and title, said before it.
         func takesBack(_ action: Guarded) -> Bool {
@@ -262,7 +263,7 @@ struct ActionGuard: Sendable {
 
         private func isOfTheSameTitle(as action: Guarded) -> Bool {
             kind == action.proposal.kind && ownerID == action.ownerID
-                && ActionText.title(title) == ActionText.title(action.proposal.title)
+                && ActionText.titleKey(title) == ActionText.titleKey(action.proposal.title)
         }
 
         /// The words are about this promise: they name what its title names, or they deny its own verb and say nothing
@@ -670,7 +671,8 @@ struct ActionGuard: Sendable {
             let words = place.position..<place.position + match.count
             let withdrawal = Withdrawal(
                 kind: kind, title: title, people: names, ownerID: speaker.id, utterance: line.utterance.id,
-                position: place.position, evidence: Array(line.folded.tokens[words]),
+                position: place.position, length: match.count,
+                evidence: ActionText.titleKeyWords(material.text(line: place.line, words: words)),
                 names: material.names(
                     line: place.line, words: material.clause(around: words, line: place.line), kind: kind),
                 sentence: material.names(
@@ -2091,7 +2093,7 @@ struct ActionAssignment {
     /// or they say only "it" and deny the verb of its own quote.
     static func refers(_ evidence: [String], toTitle title: String, quote: String) -> Bool {
         // The title as promises are compared (`isOfTheSameTitle`), so signs around it do not hide its words.
-        let subjects = ActionText.tokens(ActionText.title(title)).filter {
+        let subjects = ActionText.titleKeyWords(title).filter {
             $0.count > 2 && !ActionText.stopWords.contains($0) && !isTaskNoun($0) && !isTaskVerb($0)
                 && !generalWords.contains($0) && !englishVerbs.contains($0)
         }
@@ -2099,7 +2101,7 @@ struct ActionAssignment {
             first == second || NotesText.wordsMatch(first, second) || NotesText.sharesStem(first, second)
         }
         if subjects.contains(where: { subject in evidence.contains { isSame($0, subject) } }) { return true }
-        let promised = ActionText.tokens(quote)
+        let promised = ActionText.titleKeyWords(quote)
         func isSharedVerb(_ word: String) -> Bool {
             if let stem = verbStem(word) { return promised.contains { verbStem($0) == stem } }
             return englishVerbs.contains(word) && promised.contains(word)

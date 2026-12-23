@@ -88,7 +88,7 @@ final class Waitable<Value: Sendable>: Sendable {
         }
         let timer = Task { [self] in
             defer { inner.withLock { $0.liveTimers -= 1 } }
-            do { try await Task.sleep(for: limit) } catch { return }
+            do { try await HangGuard.expire(after: limit) } catch { return }
             finish(id, .expired)
         }
         let outcome = await withTaskCancellationHandler {

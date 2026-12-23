@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import Testing
 
@@ -28,6 +29,34 @@ import Testing
         #expect(issues.first?.sourceLocation?.line == line)
         #expect(issues.first?.description.contains("the fake to be called") == true)
         #expect(latch.pendingWaiters + latch.liveTimers == 0)
+    }
+
+    // MARK: HangGuard
+
+    /// A starved runner: the work is queued behind other tests and needs more time than the limit, but only a few
+    /// turns. Seconds alone would call it hung.
+    @Test @MainActor func aWaitOutlastsItsLimitWhileTheWorkIsStillQueued() async {
+        let latch = Latch()
+        let work = Task { @MainActor in
+            for _ in 0..<10 {
+                let end = ContinuousClock.now + .milliseconds(5)
+                while ContinuousClock.now < end {}
+                await Task.yield()
+            }
+            latch.open()
+        }
+        let issues = await recordedIssues {
+            #expect(await latch.wait(guard: .milliseconds(1)))
+        }
+        #expect(issues.isEmpty)
+        await work.value
+    }
+
+    /// Work that never comes is still found.
+    @Test func aGuardStillEndsAWaitForNothing() async throws {
+        let start = ContinuousClock.now
+        try await HangGuard.expire(after: .milliseconds(100))
+        #expect(ContinuousClock.now - start >= .milliseconds(100))
     }
 
     // MARK: Latch
@@ -190,6 +219,35 @@ import Testing
             #expect(await poll.value == false)
         }
         #expect(issues.isEmpty)
+    }
+
+    // MARK: A blocked main actor
+
+    /// `ActionsJobTests` blocks the main thread until waits that others already satisfied return. The guard of such a
+    /// wait, which also asks the main actor for turns, must not hold it back.
+    @MainActor @Test func aSatisfiedWaitReturnsWhileTheMainActorIsBlocked() {
+        let latch = Latch()
+        let returned = DispatchSemaphore(value: 0)
+        Task.detached {
+            await latch.wait(guard: .seconds(1))
+            returned.signal()
+        }
+        // Long enough for the guard to queue its first step behind this test.
+        Thread.sleep(forTimeInterval: 0.3)
+        latch.open()
+        #expect(returned.wait(timeout: .now() + 60) == .success)
+    }
+
+    @MainActor @Test func aCancelledWaitReturnsWhileTheMainActorIsBlocked() {
+        let latch = Latch()
+        let returned = DispatchSemaphore(value: 0)
+        let waiting = Task.detached {
+            await latch.wait(guard: .seconds(1))
+            returned.signal()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        waiting.cancel()
+        #expect(returned.wait(timeout: .now() + 60) == .success)
     }
 
     // MARK: ImmediateClock and NeverClock

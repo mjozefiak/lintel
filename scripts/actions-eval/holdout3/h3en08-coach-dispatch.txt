@@ -1,0 +1,39 @@
+# id: h3en08-coach-dispatch
+# lang: en
+# date: 2026-12-23
+# self: Mavren
+# title: Reading the departure board from the concourse
+[00:04] Lissel: From by the coffee kiosk I can see a number but I can't see where it goes.
+[00:12] Mavren: Which part is cut off, the left edge or the top?
+[00:20] Orrick: Neither. The front pane catches the lights from the stairwell.
+[00:25] Lissel: Yeah, it's only the pale lettering. The dark blue still comes through.
+[00:33] Mavren: I can read it fine from the benches. It's when I walk toward it that I lose it.
+[00:41] Orrick: The door to the concourse was open too. That puts a strip of sky right across the middle.
+[00:51] Lissel: I thought the reflection came from the other way. There's glass out back as well.
+[00:59] Mavren: Out back it's darker. You can actually see your reflection from that side.
+[01:05] Orrick: That's the glass where people keep mistaking the reflection of the stairs for another exit.
+[01:13] Lissel: Ah, so that's why they stop there.
+[01:19] Mavren: Some of them are looking for the coach number, but they're following the bay numbers instead.
+[01:27] Orrick: Right, seven is a bay over here and a route over on the paper map.
+[01:35] Lissel: Could we swap the numbers on the two bays for the afternoon?
+[01:41] Mavren: No, leave the bay numbers where they are. The printed signs by both doors use those numbers.
+[01:48] Orrick: From inside a coach the bay sign is behind your head. I only noticed it when I was standing on the curb.
+[01:59] Lissel: From the curb you see both signs straight ahead, but nobody waits on the curb in that rain.
+[02:08] Mavren: It's underneath the lip of the canopy. Looks sheltered from inside.
+[02:15] Orrick: The wind pushes the rain in sideways until it hits the ticket booth.
+[02:21] Lissel: That's why you get the little dry spot right in the middle.
+[02:27] Mavren: A person and maybe the front half of a suitcase fit there.
+[02:35] Orrick: I thought it was from the heating vent. It's so warm in that one spot.
+[02:42] Lissel: You can feel air from the little grille even when the booth is shut.
+[02:50] Mavren: There's a faint buzz from it too. I kept thinking it was the board.
+[02:58] Orrick: The board does whine on the top row. It's a much higher sound though.
+[03:04] Lissel: I can't hear it from the benches, just when I walk past the staircase.
+[03:11] Mavren: But I can hear the announcement from the benches, clear as day.
+[03:18] Orrick: Down by the curb the engine noise takes out the middle of every sentence.
+[03:25] Lissel: You still hear the little musical bit at the start. That's how I know to look up.
+[03:33] Mavren: Yeah, and if you're facing the kiosk you get that reflection straight away.
+[03:40] Orrick: Unless someone happens to be standing there in a dark jacket.
+[03:46] Lissel: Oh, it goes clear for a second then, like the board's brighter.
+[03:52] Mavren: It's almost as readable as the small paper sign at eye level.
+[03:58] Orrick: Only the paper curls, and then you lose the bottom line instead.
+[04:05] Lissel: Well, at least I know why I've been seeing half the stops from the queue.

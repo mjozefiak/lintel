@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6, 12], "needs_file": true, "file_name": "raport z oblodzenia górnej stacji",
+     "fields": {"title": ["raport", "oblodz", "górn"], "due": ["2026-12-09"], "to": {"required": [["Witomir", "Witomirowi"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["task"], "evidence": [15],
+     "fields": {"title": ["rękawic"], "due": ["2026-12-09"], "condition": false}},
+    {"id": "a3", "type": ["slack"], "evidence": [18, 19], "needs_file": false,
+     "fields": {"title": ["odpraw", "woz"], "to": {"required": [["nocna zmiana", "nocnej zmiany"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["calendar"], "evidence": [21],
+     "fields": {"title": ["przegląd", "dyżur"], "date": ["2026-12-11"], "time": "09:20", "participants": {"required": [["Nadbor"], ["Dagna"]], "optional": []}, "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [4, 10]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [23, 26]}
+  ]
+}

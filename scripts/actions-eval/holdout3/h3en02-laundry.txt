@@ -1,0 +1,39 @@
+# id: h3en02-laundry
+# lang: en
+# date: 2026-12-10
+# self: Tavren
+# title: Linen sorting and dispatch huddle
+[00:02] Merris: Can you hear me over the dryer or should I move in?
+[00:09] Tavren: You're fine right there. It keeps pausing between turns anyway.
+[00:15] Hadrel: Those are two separate baskets behind you, by the way. The red handles are just touching.
+[00:22] Tavren: Ah, that's what caught me out when I looked from the door.
+[00:29] Merris: Both have the count already, but one is returned linen and the other is fresh stock.
+[00:37] Tavren: I'll email Veslyn the linen count sheet for returned stock.
+[00:44] Hadrel: The fresh stack's count is on the clipboard too.
+[00:49] Tavren: Then I'll email Avenna the linen count sheet for fresh stock.
+[00:56] Merris: Is she looking for the sheet tomorrow?
+[01:01] Tavren: No, I won't send Avenna the sheet this Friday. I'll send it on Monday instead, before her stock check.
+[01:10] Hadrel: That's better. She might think it goes with the Friday delivery otherwise.
+[01:17] Merris: Wait, Veslyn can see the returns count at her own desk now. Look here, it's in her view.
+[01:26] Tavren: Oh, I missed that. Cancel the email to Veslyn. I'm not sending her the returned stock sheet.
+[01:34] Hadrel: It even shows the skinny basket separately. It didn't yesterday.
+[01:40] Merris: Somebody took the cardboard divider out, so I got a better look at the tags.
+[01:48] Tavren: I'll add a note to Veslyn's CRM record that she wants the small baskets counted separately.
+[01:56] Hadrel: Even when they're all half empty?
+[02:00] Merris: Especially then. She checks what came back against the number of tags, not the weight.
+[02:06] Tavren: I'll DM Merris the photo named Red handle marks.jpg on Slack. There's a close-up of both tags in it.
+[02:16] Merris: Good, the image on the wall printer is so faint I keep mixing them up.
+[02:23] Hadrel: The new batch reads as one basket when you scan the two tags side by side.
+[02:31] Tavren: I'll open a Jira ticket for those merged tag scans. Hadrel, I'll assign it to you and set Tuesday as the deadline.
+[02:40] Hadrel: The scanner by the window does it too. Both scanners are the same age.
+[02:48] Tavren: I'll also order new tag rolls for that scanner.
+[02:54] Merris: We still have sealed rolls under the scale. The wire tray under it lifts up.
+[03:01] Tavren: Oh, okay. I won't place that order for tag rolls.
+[03:08] Hadrel: That's the same spot we used for the spare ribbon, isn't it?
+[03:14] Merris: The ribbon moved because it was getting damp under there.
+[03:20] Tavren: If the return cart cleared inspection, I'd email dispatch a release slip for it.
+[03:27] Hadrel: It didn't clear. The red sticker's a fail for the flat wheel.
+[03:34] Tavren: Got it. No release slip, then.
+[03:38] Merris: I thought the rumble was coming from the dryer, to be honest.
+[03:45] Hadrel: So did I, until they rolled it out onto that smooth strip by the door.
+[03:53] Tavren: Ah, that's the pause I'm hearing. It's the wheel catching, not the drum.

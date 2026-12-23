@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [8, 10], "needs_file": true, "file_name": "linen count sheet for fresh stock",
+     "fields": {"title": ["linen", "count", "fresh"], "due": ["2026-12-14"], "to": {"required": [["Avenna"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["crm"], "evidence": [16],
+     "fields": {"title": ["Veslyn", "basket"], "condition": false}},
+    {"id": "a3", "type": ["slack"], "evidence": [19], "needs_file": true, "file_name": "Red handle marks.jpg",
+     "fields": {"title": ["red", "handle"], "to": {"required": [["Merris"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["jira"], "evidence": [22],
+     "fields": {"title": ["tag", "scan"], "assignee": ["Hadrel"], "due": ["2026-12-15"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [6, 13]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [24, 26]},
+    {"id": "t3", "kind": "condition_failed", "evidence": [29, 30, 31]}
+  ]
+}
