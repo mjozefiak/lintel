@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelPersistence
 import Testing
 
 @testable import LintelApp
@@ -63,6 +64,22 @@ import Testing
         let host = await host()
         BusyScript.shared.reasons["busy-two"] = .processing
         #expect(host.busyReason == .processing)
+    }
+
+    @Test func theSearchIndexRebuildWaitsForABusyPluginAndForAQuit() async {
+        defer { env.tearDown() }
+        let host = await host()
+        let gate = RebuildGate()
+        gate.follow(host)
+        #expect(await gate.isBusy() == false)
+        for reason in [BusyReason.recording, .processing] {
+            BusyScript.shared.reasons = ["busy-two": reason]
+            #expect(await gate.isBusy())
+        }
+        BusyScript.shared.reasons = [:]
+        #expect(await gate.isBusy() == false)
+        gate.close()
+        #expect(await gate.isBusy())
     }
 
     @Test func recordingWinsOverProcessingWhateverTheOrder() async {

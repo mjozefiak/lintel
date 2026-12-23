@@ -61,15 +61,16 @@ extension NotesStore {
     func deleteRemovedNotes(_ keys: [NoteKey]) throws -> Int {
         guard !keys.isEmpty else { return 0 }
         return try writeMaintenance { db in
-            var removed = 0
+            var ids: Set<Int64> = []
             for key in keys where key.pluginID != Self.manualPluginID {
-                try db.execute(
-                    sql: "DELETE FROM note_doc WHERE key = ? AND source_plugin_id != 'notes'",
-                    arguments: [key.rawValue])
-                removed += db.changesCount
+                ids.formUnion(
+                    try Int64.fetchAll(
+                        db, sql: "SELECT id FROM note_doc WHERE key = ? AND source_plugin_id != 'notes'",
+                        arguments: [key.rawValue]))
                 try db.execute(sql: "DELETE FROM note_folder_entry WHERE key = ?", arguments: [key.rawValue])
             }
-            return removed
+            try deleteRows(ids.sorted(), in: db)
+            return ids.count
         }
     }
 

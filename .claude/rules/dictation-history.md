@@ -33,3 +33,7 @@ The Vocabulary section of the pane (between Basics and Advanced; mockup part A, 
 ## Recently deleted (spec `2026-11-24-notes-explorer-main-window`, step 1.3, no UI and no caller yet)
 
 Migration `v2-trash` adds `dictation_entry.deleted_at` (`NULL` = live) with the partial index `dictation_entry_deleted`; `DictationStore+Trash.swift` (`TrashStamp`, `trash`, `trashAll`, `restore`, `restoreBatch`, `trashedEntries`, `purgeTrashed`) and `DictationNoteSource : NoteSourceTrash` (`deletedAt`, `purgeAt` = the earlier of deleted + 30 days and created + `retentionDays`, `wordCount`). `recent`, `search`, `noteEntries`, `noteCount` and the list modes filter `deleted_at IS NULL`; only `exists`, `content` and `delete` see a trashed row, and a trashed entry does not count toward `maximumEntries`. `DictationHistory.applyRetention(purgesTrash:)` purges trashed entries 30 days after `deleted_at` only from the periodic job (first purge after `firstTrashPurgeDelay`, 10 minutes), never on a settings change; retention by age still deletes trashed rows at once. The status "N entries" and Clear History still count and delete trashed rows (Phase 5).
+
+## Search index
+
+`dictation_fts` is rebuilt after deletes ([core-persistence](core-persistence.md), "Search index rebuild"). Every transaction that permanently deletes entries calls `queueSearchCleanup(in:)` first ("Clear History" rebuilds in the same transaction). Moving to Recently deleted and restoring are not deletes. A new delete path needs a case in `DictationSearchIndexTests`.

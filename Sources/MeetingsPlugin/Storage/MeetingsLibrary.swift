@@ -39,6 +39,8 @@ final class MeetingsLibrary {
     @ObservationIgnored private let settings: MeetingsSettings
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let logger: Logger
+    /// What the rebuild of the search indexes waits for, besides the library being quiet.
+    @ObservationIgnored private let isBusy: RebuildGate.Busy
     @ObservationIgnored private let changed: @Sendable () -> Void
     @ObservationIgnored private let runsRetentionJob: Bool
     @ObservationIgnored let retention: RetentionJob
@@ -89,8 +91,10 @@ final class MeetingsLibrary {
         runsRetentionJob: Bool = true,
         makeResumer: @escaping @MainActor (MeetingsStore, MeetingKeys, SpoolStorage) -> (any MeetingResuming)? = {
             _, _, _ in nil
-        }, logger: Logger, changed: @escaping @Sendable () -> Void = {}
+        }, logger: Logger, changed: @escaping @Sendable () -> Void = {},
+        isBusy: @escaping RebuildGate.Busy = { await RebuildGate.shared.isBusy() }
     ) {
+        self.isBusy = isBusy
         spoolStorage = SpoolStorage(pluginDirectory: directory)
         setAside = SetAsideAudio(pluginDirectory: directory, spool: spoolStorage)
         self.makeResumer = makeResumer
@@ -151,7 +155,8 @@ final class MeetingsLibrary {
     /// The reset policy is the opener's: only `errSecItemNotFound` archives; any other Keychain error is
     /// `.unavailable` and deletes nothing.
     private nonisolated static func performOpen(
-        opener: EncryptedDatabaseOpener, directory: URL, now: Date, logger: Logger
+        opener: EncryptedDatabaseOpener, directory: URL, now: Date, logger: Logger,
+        isBusy: @escaping RebuildGate.Busy
     ) -> OpenResult {
         defer { opener.purgeOldArchives(now: now) }
         do {
@@ -159,16 +164,19 @@ final class MeetingsLibrary {
             let (outcome, keyWasMissing) = try opener.openReportingKey(now: now) { keys in
                 let meetingKeys = MeetingKeys(keys)
                 openedKeys = meetingKeys
-                return try MeetingsStore.open(in: directory, keys: meetingKeys)
+                return try MeetingsStore.open(
+                    in: directory, keys: meetingKeys,
+                    searchCleanup: DeferredRebuild(
+                        isBusy: isBusy,
+                        report: { code in
+                            logger.error("The search index could not be cleaned: \(code, privacy: .public)")
+                        }))
             }
             switch outcome {
             case .opened(let opened, let archive):
                 guard let openedKeys else {
                     try? opened.close()
                     return .failed
-                }
-                if let code = opened.searchIndexFailure {
-                    logger.error("The search index could not be cleaned: \(code, privacy: .public)")
                 }
                 ActionsRecovery.run(store: opened, logger: logger)
                 return .opened(opened, openedKeys, resetArchive: archive, keyWasMissing: keyWasMissing)
@@ -221,7 +229,8 @@ final class MeetingsLibrary {
     /// that need the result at once; the plugin uses `openInBackground()`.
     func open() {
         guard store == nil, openTask == nil else { return }
-        apply(Self.performOpen(opener: opener, directory: directory, now: now(), logger: logger))
+        apply(
+            Self.performOpen(opener: opener, directory: directory, now: now(), logger: logger, isBusy: isBusy))
     }
 
     /// Opens the library without blocking the main actor: the database work runs on a background task and the
@@ -242,13 +251,15 @@ final class MeetingsLibrary {
         let directory = directory
         let now = now()
         let logger = logger
+        let isBusy = isBusy
         let generation = generation
         openSerial += 1
         openLaunches += 1
         let serial = openSerial
         let task = Task { @MainActor [weak self] in
             let result = await Task.detached(priority: .userInitiated) {
-                Self.performOpen(opener: opener, directory: directory, now: now, logger: logger)
+                Self.performOpen(
+                    opener: opener, directory: directory, now: now, logger: logger, isBusy: isBusy)
             }.value
             guard let self else { return }
             if self.openTask?.serial == serial { self.openTask = nil }

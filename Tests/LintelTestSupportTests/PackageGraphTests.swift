@@ -1,11 +1,13 @@
 import Foundation
 import Testing
 
-/// `LintelTestSupport` is test infrastructure: it imports Foundation, Synchronization, Observation and Testing
-/// only, depends on no repository target, and no non-test target may depend on it (so `scripts/make-app.sh` never
+/// `LintelTestSupport` is test infrastructure: it imports Foundation, Synchronization, Observation, Testing and
+/// CommonCrypto (to read a test database) only, depends on no repository target, and no non-test target may depend on it (so `scripts/make-app.sh` never
 /// ships it). This reads `Package.swift` and the sources so a mistake fails a test.
 @Suite struct PackageGraphTests {
-    private static let allowedImports: Set<String> = ["Foundation", "Synchronization", "Observation", "Testing"]
+    private static let allowedImports: Set<String> = [
+        "Foundation", "Synchronization", "Observation", "Testing", "CommonCrypto",
+    ]
 
     private var root: URL {
         URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

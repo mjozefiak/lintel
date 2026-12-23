@@ -66,11 +66,12 @@ enum AudioChannel: String, Sendable, CaseIterable {
 final class MeetingsStore: Sendable {
     static let fileName = "meetings.sqlite"
     /// The two full-text indexes (`FullTextErasure`).
-    static let searchIndexes = ["meeting_fts", "meeting_notes_fts"]
+    static let search = FullTextErasure(indexes: ["meeting_fts", "meeting_notes_fts"], secureDelete: true)
 
-    /// SQLite's code when this open could not clean a search index; the next open tries again.
-    let searchIndexFailure: Int32?
+    /// The rebuild of the search indexes that follows deletes (`queueSearchCleanup`).
     private let searchCleanup: DeferredRebuild
+    /// A newer Lintel migrated this database: its indexes are left as they are.
+    private let isNewer: Bool
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
@@ -81,13 +82,13 @@ final class MeetingsStore: Sendable {
     let captureCounters: CaptureCountersStore?
 
     init(
-        database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil, searchIndexFailure: Int32? = nil,
+        database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil, isNewer: Bool = false,
         searchCleanup: DeferredRebuild = DeferredRebuild()
     ) {
         self.searchCleanup = searchCleanup
         self.database = database
         self.captureCounters = captureCounters
-        self.searchIndexFailure = searchIndexFailure
+        self.isNewer = isNewer
     }
 
     /// Drops the capture counters of meetings that no longer exist (numbers only, so a failure is not an error of
@@ -106,7 +107,7 @@ final class MeetingsStore: Sendable {
     }
 
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
-        try access { try FullTextErasure.write($0, indexes: Self.searchIndexes, updates) }
+        try access { try Self.search.write($0, updates) }
     }
 
     func vacuum() throws {
@@ -142,6 +143,7 @@ final class MeetingsStore: Sendable {
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
         guard !isClosed else { throw MeetingsStoreError.closed }
+        searchCleanup.touch()
         do {
             return try body(database)
         } catch {
@@ -159,19 +161,22 @@ final class MeetingsStore: Sendable {
         let queue = try DatabaseFactory.openQueue(
             at: directory.appending(path: fileName), key: keys.database, migrator: migrator, fileManager: fileManager)
         // Deleted rows are overwritten instead of lingering in free pages.
-        let searchIndexFailure: Int32?
+        let newer: Bool
         do {
             try queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
-            // A database a newer Lintel migrated is left as it is.
-            let newer = try queue.read { db in try migrator.hasBeenSuperseded(db) }
-            searchIndexFailure = newer ? nil : FullTextErasure.prepare(queue, indexes: searchIndexes)
+            newer = try queue.read { db in try migrator.hasBeenSuperseded(db) }
         } catch {
             try? queue.close()
             throw error
         }
-        return MeetingsStore(
-            database: queue, captureCounters: CaptureCountersStore(directory: directory),
-            searchIndexFailure: searchIndexFailure, searchCleanup: searchCleanup)
+        let store = MeetingsStore(
+            database: queue, captureCounters: CaptureCountersStore(directory: directory), isNewer: newer,
+            searchCleanup: searchCleanup)
+        // A rebuild an earlier start left waiting, or the first one: after the first read, not before it.
+        if (try? queue.read { try !search.isClean($0) }) ?? true {
+            searchCleanup.scheduleAfterOpen { [weak store] in store?.finishSearchCleanup() }
+        }
+        return store
     }
 
     /// The permanent delete of these meetings inside a write transaction (their speakers, segments and actions go
@@ -185,30 +190,17 @@ final class MeetingsStore: Sendable {
     }
 
     /// Called inside every transaction that permanently deletes a meeting, before it does: the search indexes are
-    /// rebuilt once, a few seconds after the last such delete, or else at the next open.
+    /// marked in that transaction and rebuilt later (`DeferredRebuild`), or else after the next open.
     func queueSearchCleanup(in db: Database) throws {
-        guard try FullTextErasure.markStale(db, indexes: Self.searchIndexes) else { return }
-        db.afterNextTransaction { [self] _ in
-            searchCleanup.schedule { [weak self] in self?.finishSearchCleanup() ?? true }
-        }
+        try searchCleanup.queue(in: db, Self.search) { [weak self] in self?.finishSearchCleanup() }
     }
 
-    /// Rebuilds the search indexes that wait for it. `false` while a meeting is being recorded or processed: a
-    /// rebuild holds the database for a moment, and a recording writes to it.
+    /// Rebuilds the search indexes that wait for it. Returns SQLite's code when that failed; they stay marked.
     @discardableResult
-    func finishSearchCleanup() -> Bool {
-        do {
-            return try write { db in
-                let busy = try Bool.fetchOne(
-                    db, sql: "SELECT EXISTS (SELECT 1 FROM meeting WHERE status IN ('recording', 'processing'))")
-                guard busy != true else { return false }
-                try FullTextErasure.rebuildStale(db, indexes: Self.searchIndexes)
-                return true
-            }
-        } catch {
-            // The indexes are still marked, so the next open does it.
-            return true
-        }
+    func finishSearchCleanup() -> Int32? {
+        guard !isNewer else { return nil }
+        // Closed meanwhile: the next open does it.
+        return (try? access { Self.search.prepare($0) }) ?? nil
     }
 
     /// The frozen folding expression of migration `v1-meetings`: nested `replace()` calls for ł, Ł, đ, Đ, ø, Ø

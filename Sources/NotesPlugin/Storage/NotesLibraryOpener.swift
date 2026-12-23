@@ -31,11 +31,15 @@ final class NotesLibraryOpener {
     private let settings: NotesSettings
     private let now: @Sendable () -> Date
     private let log: any NotesLogging
+    /// What the rebuild of the search index waits for, besides the library being quiet.
+    private let isBusy: RebuildGate.Busy
 
     init(
         directory: URL, keychain: any KeychainClient, settings: NotesSettings,
-        now: @escaping @Sendable () -> Date = { Date() }, log: any NotesLogging = OSNotesLog()
+        now: @escaping @Sendable () -> Date = { Date() }, log: any NotesLogging = OSNotesLog(),
+        isBusy: @escaping RebuildGate.Busy = { await RebuildGate.shared.isBusy() }
     ) {
+        self.isBusy = isBusy
         self.directory = directory
         self.keychain = keychain
         self.settings = settings
@@ -83,10 +87,17 @@ final class NotesLibraryOpener {
         let opener = encryptedOpener
         let directory = directory
         let settings = settings
+        let log = log
+        let isBusy = isBusy
         do {
             let outcome = try opener.open(now: now()) { keys in
                 try NotesStore.open(
-                    in: directory, keys: NotesKeys(keys), writeBlock: { settings.readOnly ? NotesError.readOnly : nil })
+                    in: directory, keys: NotesKeys(keys), writeBlock: { settings.readOnly ? NotesError.readOnly : nil },
+                    searchCleanup: DeferredRebuild(
+                        isBusy: isBusy,
+                        report: { _ in
+                            log.error(NotesLogEvent("open", code: "searchIndexNotCleaned"))
+                        }))
             }
             switch outcome {
             case .opened(let opened, let archive):
@@ -95,9 +106,6 @@ final class NotesLibraryOpener {
                 status = opened.hasNewerSchema ? .readOnlySchemaNewer : .ready
                 if opened.hasNewerSchema { log.error(NotesLogEvent("open", code: NotesError.schemaNewer.code)) }
                 if archive != nil { log.notice(NotesLogEvent("reset")) }
-                if opened.searchIndexFailure != nil {
-                    log.error(NotesLogEvent("open", code: "searchIndexNotCleaned"))
-                }
                 log.notice(NotesLogEvent("open", durationMs: Self.milliseconds(since: started)))
                 // Only a successful open may delete anything: a locked Keychain or a failed open keeps every file.
                 opener.purgeOldArchives(now: now())

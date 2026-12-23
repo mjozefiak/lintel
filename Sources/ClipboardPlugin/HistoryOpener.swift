@@ -24,6 +24,8 @@ struct HistoryOpener {
     let directory: URL
     let keyStore: KeyStore
     var fileManager: FileManager = .default
+    /// SQLite's code of a search index rebuild that failed (it names no content).
+    var report: @Sendable (Int32) -> Void = { _ in }
 
     var databaseURL: URL { directory.appending(path: ClipStore.fileName) }
 
@@ -35,7 +37,9 @@ struct HistoryOpener {
 
     func open(now: Date) throws -> Outcome {
         let outcome = try opener.open(now: now, fileManager: fileManager) { keys in
-            try ClipStore.open(in: directory, keys: ClipKeys(keys), fileManager: fileManager)
+            try ClipStore.open(
+                in: directory, keys: ClipKeys(keys), fileManager: fileManager,
+                searchCleanup: DeferredRebuild(report: report))
         }
         switch outcome {
         case .opened(let store, let archive): return .opened(store, resetArchive: archive)

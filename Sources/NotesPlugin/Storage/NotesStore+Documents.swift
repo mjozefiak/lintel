@@ -183,22 +183,20 @@ extension NotesStore {
         for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
     }
 
-    /// Called inside every transaction that takes documents out of the search index in number, before it does: the
-    /// index is rebuilt once, a few seconds after the last such change, or else at the next open.
+    /// Called inside every transaction that permanently deletes documents or revisions, or takes documents out of
+    /// the search index in number, before it does: the index is marked in that transaction and rebuilt later
+    /// (`DeferredRebuild`), or else after the next open.
     func queueSearchCleanup(in db: Database) throws {
-        guard try FullTextErasure.markStale(db, indexes: Self.searchIndexes) else { return }
-        db.afterNextTransaction { [self] _ in
-            searchCleanup.schedule { [weak self] in
-                self?.finishSearchCleanup()
-                return true
-            }
-        }
+        try searchCleanup.queue(in: db, Self.search) { [weak self] in self?.finishSearchCleanup() }
     }
 
-    /// Rebuilds the search index when it waits for it.
-    func finishSearchCleanup() {
-        // A failure leaves the index marked, so the next open does it.
-        try? writeMaintenance { db in try FullTextErasure.rebuildStale(db, indexes: Self.searchIndexes) }
+    /// Rebuilds the search index when it waits for it. Returns SQLite's code when that failed; it stays marked.
+    /// A newer or read-only database is left as it is.
+    @discardableResult
+    func finishSearchCleanup() -> Int32? {
+        guard blockedReason == nil else { return nil }
+        // Closed meanwhile: the next open does it.
+        return (try? writeMaintenanceQueue { Self.search.prepare($0) }) ?? nil
     }
 
     func deleteDocument(_ id: Int64) throws {

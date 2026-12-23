@@ -179,9 +179,16 @@ extension DictationStore {
     @discardableResult
     func purgeTrashed(olderThan cutoff: Date) throws -> Int {
         try write { db in
-            try db.execute(
-                sql: "DELETE FROM dictation_entry WHERE deleted_at IS NOT NULL AND deleted_at < ?",
-                arguments: [cutoff.timeIntervalSince1970])
+            let condition = "deleted_at IS NOT NULL AND deleted_at < ?"
+            let arguments: StatementArguments = [cutoff.timeIntervalSince1970]
+            // The job asks every hour: an empty pass changes nothing.
+            guard
+                try Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM dictation_entry WHERE \(condition))",
+                    arguments: arguments) == true
+            else { return 0 }
+            try queueSearchCleanup(in: db)
+            try db.execute(sql: "DELETE FROM dictation_entry WHERE \(condition)", arguments: arguments)
             return db.changesCount
         }
     }

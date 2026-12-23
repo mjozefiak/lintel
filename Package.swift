@@ -249,6 +249,7 @@ let package = Package(
                 "LintelKit",
                 "LintelCore",
                 "LintelPersistence",
+                "LintelTestSupport",
                 .product(name: "GRDB", package: "GRDBCipher"),
             ],
             resources: [.copy("Fixtures")]
@@ -315,6 +316,7 @@ let package = Package(
             name: "LintelPersistenceTests",
             dependencies: [
                 "LintelPersistence",
+                "LintelTestSupport",
                 "LintelKit",
                 "LintelCore",
                 .product(name: "GRDB", package: "GRDBCipher"),

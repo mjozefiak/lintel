@@ -57,9 +57,12 @@ final class DocRig {
     private var cleanups: [() -> Void] = []
     private let origin: SourceLocation
 
-    init(readOnly: Bool = false, sourceLocation: SourceLocation = #_sourceLocation) throws {
+    init(
+        readOnly: Bool = false, holdsSearchRebuild: Bool = false, sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
         origin = sourceLocation
         harness = try NotesHarness()
+        harness.holdsSearchRebuild = holdsSearchRebuild
         if readOnly { harness.settingsStore.setValue(.bool(true), forKey: "plugins.notes.readOnly") }
         store = try harness.openStore()
         if let collector = RigCollector.current {

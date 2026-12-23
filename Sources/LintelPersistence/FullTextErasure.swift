@@ -1,50 +1,62 @@
 import GRDB
 import Synchronization
 
-/// Takes the words of deleted rows out of an FTS5 index.
+/// Takes the words of deleted rows out of the FTS5 indexes of one database.
 ///
-/// Two tools, both on top of SQLite's `PRAGMA secure_delete`, which the stores set:
-/// - the persistent option `secure-delete` of the index, for single changes;
-/// - a `rebuild` after a permanent delete, because the option alone is not complete (and `optimize` is not enough).
-///
-/// The option also says whether the index waits for a rebuild: it is turned off in the transaction that deletes,
-/// and back on only in the transaction that rebuilds. A rebuild that never ran is done at the next open.
+/// A permanent delete is followed by a `rebuild` of the index from the rows that are left (`optimize` is not
+/// enough, and neither is FTS5's `secure-delete` alone). A mark of our own in `<index>_config`, which FTS5 and older
+/// builds ignore, says whether the index waits for one: it is cleared in the transaction that deletes and set in the
+/// one that rebuilds, so a rebuild that never ran is done at the next open. The stores also set SQLite's
+/// `PRAGMA secure_delete`.
 ///
 /// Index names are code constants, never user data.
-public enum FullTextErasure {
-    /// Whether `index` has `secure-delete` on, so nothing waits for a rebuild.
-    public static func isOn(_ db: Database, index: String) throws -> Bool {
-        try option(db, index: index) == 1
+public struct FullTextErasure: Sendable {
+    public let indexes: [String]
+    /// Keeps the FTS5 option `secure-delete` on between rebuilds, for text that is edited. It makes every update of
+    /// a row far slower, so indexes whose text is never edited do without.
+    private let secureDelete: Bool
+
+    public init(indexes: [String], secureDelete: Bool) {
+        self.indexes = indexes
+        self.secureDelete = secureDelete
+    }
+
+    /// Whether every index has been rebuilt since the last delete.
+    public func isClean(_ db: Database) throws -> Bool {
+        try indexes.allSatisfy { try mark(db, index: $0) == 1 }
     }
 
     /// Called inside a transaction that takes rows out of these indexes, before it does. `true` when an index now
-    /// waits for a rebuild; one that never had the option is left to the next open.
-    public static func markStale(_ db: Database, indexes: [String]) throws -> Bool {
+    /// waits for a rebuild; one that was never prepared is left to the next open.
+    public func markStale(_ db: Database) throws -> Bool {
         var waiting = false
         for index in indexes {
-            guard let value = try option(db, index: index) else { continue }
-            if value == 1 { try setSecureDelete(db, index: index, on: false) }
+            guard let value = try mark(db, index: index) else { continue }
+            if value == 1 {
+                try setMark(db, index: index, clean: false)
+                // Without the option a delete of many rows is fast; the rebuild turns it on again.
+                if secureDelete { try setSecureDelete(db, index: index, on: false) }
+            }
             waiting = true
         }
         return waiting
     }
 
-    /// Rebuilds the indexes that `markStale` left waiting, inside the caller's transaction.
-    public static func rebuildStale(_ db: Database, indexes: [String]) throws {
-        for index in indexes where try option(db, index: index) == 0 {
-            try rebuild(db, index: index)
-        }
+    /// Rebuilds every index now, inside the caller's transaction.
+    public func rebuild(_ db: Database) throws {
+        for index in indexes { try rebuild(db, index: index) }
     }
 
-    /// Run at every open: each index without the option (waiting, or never prepared) in its own transaction, so one
-    /// that fails leaves the others done, stays as it was and is tried again at the next open. Returns SQLite's code
-    /// of the first failure (it names no content), or `nil`.
-    public static func prepare(_ queue: DatabaseQueue, indexes: [String]) -> Int32? {
+    /// Rebuilds every index that waits or was never prepared, each in its own transaction, so one that fails leaves
+    /// the others done, stays as it was and is tried again. The mark is set only in the transaction that rebuilds,
+    /// so a delete that comes later leaves a new one. Returns SQLite's code of the first failure (it names no
+    /// content), or `nil`.
+    public func prepare(_ queue: DatabaseQueue) -> Int32? {
         var failure: Int32?
         for index in indexes {
             do {
                 try queue.write { db in
-                    if try !isOn(db, index: index) { try rebuild(db, index: index) }
+                    if try mark(db, index: index) != 1 { try rebuild(db, index: index) }
                 }
             } catch {
                 failure = failure ?? (error as? DatabaseError)?.extendedResultCode.rawValue ?? -1
@@ -53,23 +65,14 @@ public enum FullTextErasure {
         return failure
     }
 
-    private static func rebuild(_ db: Database, index: String) throws {
-        try setSecureDelete(db, index: index, on: true)
-        try db.execute(sql: "INSERT INTO \(index)(\(index)) VALUES ('rebuild')")
-    }
-
     /// A write transaction that a damaged search index does not stop: a delete or an edit that fails on it runs
     /// again after the indexes are rebuilt from the content. When the rebuild fails too, the first error is thrown.
-    public static func write<T>(
-        _ queue: DatabaseQueue, indexes: [String], _ updates: (Database) throws -> T
-    ) throws -> T {
+    public func write<T>(_ queue: DatabaseQueue, _ updates: (Database) throws -> T) throws -> T {
         do {
             return try queue.write(updates)
         } catch let damage as DatabaseError where damage.resultCode == .SQLITE_CORRUPT {
             do {
-                try queue.write { db in
-                    for index in indexes { try db.execute(sql: "INSERT INTO \(index)(\(index)) VALUES ('rebuild')") }
-                }
+                try queue.write { db in try rebuild(db) }
             } catch {
                 throw damage
             }
@@ -77,47 +80,186 @@ public enum FullTextErasure {
         }
     }
 
-    private static func option(_ db: Database, index: String) throws -> Int? {
-        try Int.fetchOne(db, sql: "SELECT v FROM \(index)_config WHERE k = 'secure-delete'")
+    private func rebuild(_ db: Database, index: String) throws {
+        // The rebuild first: on a damaged index nothing else of FTS5 may work before it.
+        try db.execute(sql: "INSERT INTO \(index)(\(index)) VALUES ('rebuild')")
+        if secureDelete { try setSecureDelete(db, index: index, on: true) }
+        try setMark(db, index: index, clean: true)
     }
 
-    private static func setSecureDelete(_ db: Database, index: String, on: Bool) throws {
+    private func mark(_ db: Database, index: String) throws -> Int? {
+        try Int.fetchOne(db, sql: "SELECT v FROM \(index)_config WHERE k = 'lintel-rebuilt'")
+    }
+
+    private func setMark(_ db: Database, index: String, clean: Bool) throws {
+        try db.execute(
+            sql: "REPLACE INTO \(index)_config(k, v) VALUES ('lintel-rebuilt', ?)", arguments: [clean ? 1 : 0])
+    }
+
+    private func setSecureDelete(_ db: Database, index: String, on: Bool) throws {
         try db.execute(
             sql: "INSERT INTO \(index)(\(index), rank) VALUES ('secure-delete', ?)", arguments: [on ? 1 : 0])
     }
 }
 
-/// One rebuild after the last of a run of deletes, away from the caller's thread.
-public final class DeferredRebuild: Sendable {
-    public typealias Sleep = @Sendable (Duration) async throws -> Void
+/// What a search index rebuild gives way to outside its own database: a recording, a dictation, a meeting being
+/// processed, the app quitting. The app shell sets it once.
+public final class RebuildGate: Sendable {
+    public typealias Busy = @Sendable () async -> Bool
 
-    /// How long after a delete the rebuild runs, and how often a postponed one is tried again.
-    public static let delay: Duration = .seconds(5)
+    public static let shared = RebuildGate()
 
-    private let task = Mutex<Task<Void, Never>?>(nil)
-    private let sleep: Sleep
+    private let state = Mutex<(busy: Busy, closed: Bool)>(({ false }, false))
 
-    public init(sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
-        self.sleep = sleep
+    public init() {}
+
+    public func follow(_ busy: @escaping Busy) {
+        state.withLock { $0.busy = busy }
     }
 
-    /// Starts the delay over. `run` returns `false` when this is not the moment, and is then tried again.
-    public func schedule(_ run: @escaping @Sendable () -> Bool) {
-        let sleep = sleep
-        task.withLock { current in
-            current?.cancel()
-            current = Task.detached(priority: .utility) {
-                while !Task.isCancelled {
-                    guard (try? await sleep(Self.delay)) != nil, !Task.isCancelled, !run() else { return }
-                }
-            }
+    /// The app is quitting: no rebuild starts from now on.
+    public func close() {
+        state.withLock { $0.closed = true }
+    }
+
+    public func isBusy() async -> Bool {
+        let (busy, closed) = state.withLock { $0 }
+        if closed { return true }
+        return await busy()
+    }
+}
+
+/// The rebuild that follows deletes, off the caller's thread and out of the user's way: it waits until the database
+/// has had no read or write for `quiet`, at most `longest`; after an open that found one due it starts right after
+/// the first read. It never starts while the gate is busy. What is left waiting is marked in the database, so a
+/// rebuild that never ran is done after the next open.
+public final class DeferredRebuild: Sendable {
+    public typealias Sleep = @Sendable (Duration) async throws -> Void
+    public typealias Now = @Sendable () -> ContinuousClock.Instant
+    /// Rebuilds what is due; returns SQLite's code when it failed.
+    public typealias Run = @Sendable () -> Int32?
+
+    public static let quiet: Duration = .seconds(30)
+    public static let longest: Duration = .seconds(3600)
+    /// How soon after the gate is free, or after the first read, the rebuild starts.
+    public static let recheck: Duration = .seconds(1)
+
+    private struct State {
+        var task: Task<Void, Never>?
+        var lastAccess: ContinuousClock.Instant
+        var waitingSince: ContinuousClock.Instant?
+        var afterOpen = false
+        var hasRead = false
+        var requests = 0
+    }
+
+    private let state: Mutex<State>
+    private let isBusy: RebuildGate.Busy
+    private let sleep: Sleep
+    private let now: Now
+    private let report: @Sendable (Int32) -> Void
+
+    public init(
+        isBusy: @escaping RebuildGate.Busy = { await RebuildGate.shared.isBusy() },
+        sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
+        now: @escaping Now = { ContinuousClock.now },
+        report: @escaping @Sendable (Int32) -> Void = { _ in }
+    ) {
+        self.isBusy = isBusy
+        self.sleep = sleep
+        self.now = now
+        self.report = report
+        state = Mutex(State(lastAccess: now()))
+    }
+
+    /// Whether a rebuild is still to run.
+    public var isWaiting: Bool { state.withLock { $0.task != nil } }
+
+    /// Every read and write of the database calls this.
+    public func touch() {
+        let time = now()
+        state.withLock {
+            $0.lastAccess = time
+            $0.hasRead = true
         }
     }
 
+    /// Called inside a transaction that deletes, before it does: marks the indexes in that transaction and, once it
+    /// commits, asks for the rebuild.
+    public func queue(in db: Database, _ search: FullTextErasure, run: @escaping Run) throws {
+        guard try search.markStale(db) else { return }
+        db.afterNextTransaction { [self] _ in schedule(run) }
+    }
+
+    /// Runs `run` once the database is quiet.
+    public func schedule(_ run: @escaping Run) {
+        start(run, afterOpen: false)
+    }
+
+    /// For an open that found a rebuild due: runs `run` right after the first read, without waiting for quiet.
+    public func scheduleAfterOpen(_ run: @escaping Run) {
+        start(run, afterOpen: true)
+    }
+
     public func cancel() {
-        task.withLock { current in
-            current?.cancel()
-            current = nil
+        state.withLock {
+            $0.task?.cancel()
+            $0.task = nil
+            $0.waitingSince = nil
+        }
+    }
+
+    private func start(_ run: @escaping Run, afterOpen: Bool) {
+        let time = now()
+        state.withLock { state in
+            state.requests += 1
+            state.waitingSince = state.waitingSince ?? time
+            if afterOpen {
+                state.afterOpen = true
+                state.hasRead = false
+            }
+            guard state.task == nil else { return }
+            state.task = Task.detached(priority: .utility) { [self] in await wait(then: run) }
+        }
+    }
+
+    /// How long to sleep before looking again, or `nil` to run now.
+    private func pause(busy: Bool) -> Duration? {
+        let time = now()
+        return state.withLock { state in
+            if busy { return Self.recheck }
+            if state.afterOpen && state.hasRead { return nil }
+            let quietLeft = Self.quiet - state.lastAccess.duration(to: time)
+            let longestLeft = Self.longest - (state.waitingSince ?? time).duration(to: time)
+            if quietLeft <= .zero || longestLeft <= .zero { return nil }
+            return state.afterOpen ? Self.recheck : min(quietLeft, longestLeft)
+        }
+    }
+
+    private func wait(then run: Run) async {
+        while !Task.isCancelled {
+            if let pause = pause(busy: await isBusy()) {
+                guard (try? await sleep(pause)) != nil else { return }
+                continue
+            }
+            guard !Task.isCancelled else { return }
+            let seen = state.withLock { $0.requests }
+            if let failure = run() { report(failure) }
+            let time = now()
+            let done = state.withLock { state in
+                // Cancelled: the state belongs to whoever cancelled, or to a newer task.
+                if Task.isCancelled { return true }
+                state.afterOpen = false
+                // A delete that came while it ran starts a new wait.
+                if state.requests != seen {
+                    state.waitingSince = time
+                    return false
+                }
+                state.task = nil
+                state.waitingSince = nil
+                return true
+            }
+            if done { return }
         }
     }
 }

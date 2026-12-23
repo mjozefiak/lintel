@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import LintelPersistence
 import Synchronization
 
 /// How the text was produced.
@@ -58,13 +59,21 @@ enum DictationStoreError: Error {
 /// so the store is safe to use from any task. The text never reaches a log.
 final class DictationStore: Sendable {
     static let fileName = "dictation.sqlite"
+    /// Dictated text is never edited, so the index does without `secure-delete`.
+    static let search = FullTextErasure(indexes: ["dictation_fts"], secureDelete: false)
 
     private let database: DatabaseQueue
     private let lock = NSLock()
     private let closed = Mutex(false)
+    /// The rebuild of the search index that follows deletes (`queueSearchCleanup`).
+    let searchCleanup: DeferredRebuild
+    /// A newer Lintel migrated this database: its index is left as it is.
+    let isNewer: Bool
 
-    init(database: DatabaseQueue) {
+    init(database: DatabaseQueue, isNewer: Bool = false, searchCleanup: DeferredRebuild = DeferredRebuild()) {
         self.database = database
+        self.isNewer = isNewer
+        self.searchCleanup = searchCleanup
     }
 
     var closedFlag: Bool { closed.withLock { $0 } }
@@ -74,7 +83,7 @@ final class DictationStore: Sendable {
     }
 
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
-        try access { try $0.write(updates) }
+        try access { try Self.search.write($0, updates) }
     }
 
     func closeDatabase() throws {
@@ -82,6 +91,7 @@ final class DictationStore: Sendable {
         defer { lock.unlock() }
         guard !closedFlag else { return }
         closed.withLock { $0 = true }
+        searchCleanup.cancel()
         try database.close()
     }
 
@@ -89,6 +99,7 @@ final class DictationStore: Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !closedFlag else { throw DictationStoreError.closed }
+        searchCleanup.touch()
         return try body(database)
     }
 

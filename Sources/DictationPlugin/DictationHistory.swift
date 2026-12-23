@@ -106,11 +106,16 @@ final class DictationHistory {
         }
         let opener = opener
         let directory = directory
+        let logger = logger
         do {
             var identity: String?
             let outcome = try opener.open(now: now()) { keys in
                 identity = Self.storeID(of: keys)
-                return try DictationStore.open(in: directory, keys: keys)
+                return try DictationStore.open(
+                    in: directory, keys: keys,
+                    searchCleanup: DeferredRebuild(report: { code in
+                        logger.error("The dictation search index could not be cleaned: \(code, privacy: .public)")
+                    }))
             }
             switch outcome {
             case .opened(let opened, let archive):

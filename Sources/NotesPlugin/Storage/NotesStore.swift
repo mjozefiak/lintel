@@ -28,11 +28,9 @@ enum NoteSourceState: String, Sendable {
 final class NotesStore: Sendable {
     static let fileName = "notes.sqlite"
     /// The full-text index (`FullTextErasure`).
-    static let searchIndexes = ["note_fts"]
+    static let search = FullTextErasure(indexes: ["note_fts"], secureDelete: true)
 
-    /// SQLite's code when this open could not clean the search index; the next open tries again.
-    let searchIndexFailure: Int32?
-    /// One rebuild after a run of deletes (`queueSearchCleanup`).
+    /// The rebuild of the search index that follows deletes (`queueSearchCleanup`).
     let searchCleanup: DeferredRebuild
     private let database: DatabaseQueue
     private let closed = Mutex(false)
@@ -45,11 +43,9 @@ final class NotesStore: Sendable {
 
     init(
         database: DatabaseQueue, hasNewerSchema: Bool = false,
-        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchIndexFailure: Int32? = nil,
-        searchCleanup: DeferredRebuild = DeferredRebuild()
+        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchCleanup: DeferredRebuild = DeferredRebuild()
     ) {
         self.searchCleanup = searchCleanup
-        self.searchIndexFailure = searchIndexFailure
         self.database = database
         self.hasNewerSchema = hasNewerSchema
         self.writeBlock = writeBlock
@@ -67,13 +63,18 @@ final class NotesStore: Sendable {
     /// One write transaction. Throws `schemaNewer` or `readOnly` without touching the database.
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
         if let reason = blockedReason { throw reason }
-        return try access { try FullTextErasure.write($0, indexes: Self.searchIndexes, updates) }
+        return try access { try Self.search.write($0, updates) }
     }
 
     /// A delete, a retention delete or a detach. Refused only by a newer schema, never by `readOnly`.
     func writeMaintenance<T>(_ updates: (Database) throws -> T) throws -> T {
         if hasNewerSchema { throw NotesError.schemaNewer }
-        return try access { try FullTextErasure.write($0, indexes: Self.searchIndexes, updates) }
+        return try access { try Self.search.write($0, updates) }
+    }
+
+    /// The queue itself, for the rebuild of the search index, which runs its own transactions.
+    func writeMaintenanceQueue<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
+        try access(body)
     }
 
     func vacuum() throws {
@@ -94,6 +95,7 @@ final class NotesStore: Sendable {
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
         guard !isClosed else { throw NotesError.storeClosed }
+        searchCleanup.touch()
         do {
             return try body(database)
         } catch {
@@ -117,12 +119,13 @@ final class NotesStore: Sendable {
             let applied = try queue.read { db in try migrator.appliedIdentifiers(db) }
             let known = Set(migrator.migrations)
             let newer = !applied.isSubset(of: known)
-            // A newer or read-only database is left as it is.
-            let searchIndexFailure =
-                newer || writeBlock() != nil ? nil : FullTextErasure.prepare(queue, indexes: searchIndexes)
-            return NotesStore(
-                database: queue, hasNewerSchema: newer, writeBlock: writeBlock,
-                searchIndexFailure: searchIndexFailure, searchCleanup: searchCleanup)
+            let store = NotesStore(
+                database: queue, hasNewerSchema: newer, writeBlock: writeBlock, searchCleanup: searchCleanup)
+            // A rebuild an earlier start left waiting, or the first one: after the first read, not before it.
+            if (try? queue.read { try !search.isClean($0) }) ?? true {
+                searchCleanup.scheduleAfterOpen { [weak store] in store?.finishSearchCleanup() }
+            }
+            return store
         } catch {
             try? queue.close()
             throw error

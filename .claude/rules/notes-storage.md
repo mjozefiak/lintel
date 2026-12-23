@@ -27,7 +27,7 @@ paths:
 
 ## Search index (`FullTextErasure` in `LintelPersistence`)
 
-Deleted words leave `note_fts` too. The index carries the FTS5 option `secure-delete`; off means it waits for a `rebuild`, which every open and `finishSearchCleanup` run (not a migration; not at the open of a newer or read-only database). **Every transaction that permanently deletes documents calls `queueSearchCleanup(in:)` first** (`deleteRows` does), and so does a move of several notes to Recently deleted (or the overlay marks of several): one `rebuild` follows a few seconds after the last one. Typing and a single move queue no rebuild. A write that fails on a damaged index rebuilds and runs again (`FullTextErasure.write`). A new delete path needs a case in `NotesSearchIndexErasureTests`.
+Deleted words leave `note_fts` too (how and when: [core-persistence](core-persistence.md), "Search index rebuild"). The index keeps the FTS5 option `secure-delete` on between rebuilds. **Every transaction that permanently deletes documents or revisions calls `queueSearchCleanup(in:)` first** (`deleteRows` and `prune` do), and so does a move of several notes to Recently deleted (or the overlay marks of several). Typing and a single move queue no rebuild. A newer or read-only database is left as it is. A write that fails on a damaged index rebuilds and runs again (`FullTextErasure.write`). A new delete path needs a case in `NotesSearchIndexErasureTests`.
 
 ## Revisions and editing (step 4.2, `Document/`, `Attribution/`)
 
