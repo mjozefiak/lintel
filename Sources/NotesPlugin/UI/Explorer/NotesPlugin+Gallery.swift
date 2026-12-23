@@ -253,18 +253,18 @@ private struct NotesSidebarGalleryHost: View {
         GalleryVariant(appearance: .light, textSize: .extraLarge, language: "pl"),
     ]
 
-    /// The preview's header where it is tightest: the list beside the preview in a section `width` points wide
-    /// (or the preview alone that wide). The defaults are the smallest window (880×560) at Extra Large: the sidebar
-    /// takes 286 pt, the title bar 32. `NotesPreviewHeaderTests` draws it with other titles and widths.
+    /// The preview's header where it is tightest: the preview alone `width` points wide, or (in
+    /// `NotesPreviewHeaderTests`) the list beside the preview in a section that wide. The gallery's state is the
+    /// preview as the smallest window (880×560) draws it at Extra Large: 413 pt, what the section's 594 leave beside
+    /// the list. It draws no list, whose search field renders a point off now and then (#240).
     static func headerState(
-        title: String, width: CGFloat = 594, textSize: TextSize = .extraLarge, previewOnly: Bool = false,
-        model: NotesWorkspaceModel? = nil
+        title: String, width: CGFloat, textSize: TextSize, previewOnly: Bool, model: NotesWorkspaceModel? = nil
     ) -> GalleryState {
         let scenario = headerCase(title: title)
         let part: NotesExplorerGalleryHost.Part = previewOnly ? .preview : .section
         return GalleryState(
             id: "smallest-window",
-            summary: "The smallest window (880×560) at Extra Large: list beside preview, the buttons under the title.",
+            summary: "The preview in the smallest window (880×560) at Extra Large: Open and Copy under the title.",
             presentation: .window(width: width, height: 528),
             variants: [GalleryVariant(appearance: .light, textSize: textSize, language: "pl")]
         ) {
@@ -423,7 +423,7 @@ private struct NotesSidebarGalleryHost: View {
                     "unreadable",
                     "The note's plugin did not answer: “Lintel couldn’t read this note. Nothing was deleted.” and Try Again.",
                     NotesExplorerGalleryCase(sources: .none, selected: NotesQAFixtures.meetingID), part: .preview),
-                headerState(title: "Podsumowanie kwartalne"),
+                headerState(title: "Podsumowanie kwartalne", width: 413, textSize: .extraLarge, previewOnly: true),
             ])
     }
 
