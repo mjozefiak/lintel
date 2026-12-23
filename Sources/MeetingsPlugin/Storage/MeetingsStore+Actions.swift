@@ -349,13 +349,19 @@ extension MeetingsStore {
     /// this hold, new for every approval, which `startHeldAction` asks for; `nil` when nothing changed.
     @discardableResult
     func holdAction(_ uuid: String, until: Date, at date: Date) throws -> UUID? {
+        try writeActions { try Self.holdAction(uuid, until: until, at: date, in: $0) }
+    }
+
+    fileprivate static func holdAction(_ uuid: String, until: Date, at date: Date, in db: Database) throws -> UUID? {
         let token = UUID()
         let held = try transition(
-            uuid, from: [.ready, .failed, .unknownOutcome],
-            set: "state = 'holding', hold_until = ?, hold_token = ?, decided_at = ?",
-            [until.timeIntervalSince1970, token.uuidString, date.timeIntervalSince1970])
+            uuid, from: startable, set: "state = 'holding', hold_until = ?, hold_token = ?, decided_at = ?",
+            [until.timeIntervalSince1970, token.uuidString, date.timeIntervalSince1970], in: db)
         return held ? token : nil
     }
+
+    /// The states a call can start from.
+    private static let startable: [StoredActionState] = [.ready, .failed, .unknownOutcome]
 
     /// `holding` → `ready` (Undo, quit, trash); a retry of an unknown outcome goes back to `unknownOutcome`, because
     /// the first call may still have gone through.
@@ -369,13 +375,17 @@ extension MeetingsStore {
     /// consumes a hold. Both starts remember an unconfirmed earlier try (`unconfirmed`).
     @discardableResult
     func startAction(_ uuid: String, at date: Date) throws -> Bool {
+        try writeActions { try Self.startAction(uuid, at: date, in: $0) }
+    }
+
+    fileprivate static func startAction(_ uuid: String, at date: Date, in db: Database) throws -> Bool {
         try transition(
-            uuid, from: [.ready, .failed, .unknownOutcome],
+            uuid, from: startable,
             set: """
-                state = 'running', failure = \(Self.unconfirmed), receipt_json = NULL, hold_until = NULL,
+                state = 'running', failure = \(unconfirmed), receipt_json = NULL, hold_until = NULL,
                 started_at = ?, decided_at = ?
                 """,
-            [date.timeIntervalSince1970, date.timeIntervalSince1970])
+            [date.timeIntervalSince1970, date.timeIntervalSince1970], in: db)
     }
 
     /// `holding` → `running` when the hold ends, stored before the call is made. Only the hold that is still
@@ -395,23 +405,15 @@ extension MeetingsStore {
             [token.uuidString, date.timeIntervalSince1970])
     }
 
-    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook. `localEvent` is
-    /// passed for an event created in Calendar on this Mac with no guests, so its Undo may delete it later. A card
-    /// delivered by a webhook was not created here: both together are refused with `contradictoryReceipt`.
+    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook.
     @discardableResult
-    func completeAction(
-        _ uuid: String, receipt: ActionReceipt, webhookID: String? = nil, localEvent: Bool = false
-    ) throws -> Bool {
+    func completeAction(_ uuid: String, receipt: ActionReceipt, webhookID: String? = nil) throws -> Bool {
         let stored = try ActionJSON.encode(
             StoredActionReceipt(
-                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
-                webhookID: webhookID, localEvent: localEvent ? true : nil))
+                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt, webhookID: webhookID))
         return try transition(
             uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
-            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false
-        ) {
-            guard webhookID == nil || !localEvent else { throw ActionStoreError.contradictoryReceipt }
-        }
+            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
     }
 
     /// Stores what a running call reported before it ended (`ActionExecutionContext.reached`), so a quit in between
@@ -420,7 +422,7 @@ extension MeetingsStore {
     @discardableResult
     func recordActionCheckpoint(_ uuid: String, _ checkpoint: ActionCheckpoint) throws -> Bool {
         guard checkpoint == .enabledInZapier else { return false }
-        return try transition(uuid, from: [.running], set: Self.enabledInZapier, [], liveOnly: false)
+        return try transition(uuid, from: [.running], set: Self.flagging(["enabledInZapier"]), [], liveOnly: false)
     }
 
     /// `running` → `failed`, or `unknownOutcome` for that failure. What the call left behind is kept: Make's
@@ -431,7 +433,11 @@ extension MeetingsStore {
     {
         let state: StoredActionState = failure == .unknownOutcome ? .unknownOutcome : .failed
         let receipt = try trace.remoteID.map { try ActionJSON.encode(StoredActionReceipt(executionID: $0)) }
-        let flags = trace.enabledInZapier ? ", \(Self.enabledInZapier)" : ""
+        // One assignment of the column: SQLite would keep only the last of two.
+        var set: [String] = []
+        if trace.enabledInZapier { set.append("enabledInZapier") }
+        if failure == .unknownOutcome { set.append("unconfirmedTry") }
+        let flags = set.isEmpty ? "" : ", \(Self.flagging(set))"
         return try transition(
             uuid, from: [.running], set: "state = ?, failure = ?, receipt_json = ?\(flags)",
             [state.rawValue, failure.storedCode, receipt], liveOnly: false)
@@ -465,28 +471,24 @@ extension MeetingsStore {
         }
     }
 
-    /// Undo of an event this app created locally with no invited guests, after its event was deleted from the
-    /// calendar: `done` → `ready`, or back to `unknownOutcome` when an earlier try is unconfirmed, because that call
-    /// may have left an event of its own. Only such an event (`StoredActionReceipt.localEvent`) can come back from `done`;
-    /// an event created elsewhere or sent to a webhook, one with guests, or any other kind is refused with
-    /// `ActionStoreError.notALocalEvent`.
+    /// Undo of a finished card, after the app removed what it had created (`ActionConnectors.revert`): `done` →
+    /// `ready`, or back to `unknownOutcome` when an earlier try is unconfirmed, because that call may have left a thing
+    /// of its own. Only a receipt that names what was created comes back: a draft, a webhook delivery or an answer
+    /// without an id is refused with `ActionStoreError.notRevertible`.
     @discardableResult
-    func reopenEventAction(_ uuid: String) throws -> Bool {
+    func reopenRevertedAction(_ uuid: String) throws -> Bool {
         try writeActions { db in
             guard
                 let row = try Row.fetchOne(
-                    db, sql: "SELECT state, kind, receipt_json FROM meeting_action WHERE uuid = ?",
-                    arguments: [uuid])
+                    db, sql: "SELECT state, receipt_json FROM meeting_action WHERE uuid = ?", arguments: [uuid])
             else { return false }
             let columns = ActionColumns(row: row)
             // A call from a screen that is older than the row changes nothing, and is no refusal.
             guard (try? columns.value("state")) == StoredActionState.done.rawValue else { return false }
             guard
-                let kind: String = try? columns.value("kind"), ActionKind(rawValue: kind) == .event,
                 let json: String = try? columns.value("receipt_json"),
-                let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json),
-                receipt.localEvent == true, receipt.webhookID == nil
-            else { throw ActionStoreError.notALocalEvent }
+                let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json), receipt.revertibleID != nil
+            else { throw ActionStoreError.notRevertible }
             try db.execute(
                 sql: """
                     UPDATE meeting_action
@@ -504,16 +506,30 @@ extension MeetingsStore {
 
     @discardableResult
     func dismissAction(_ uuid: String, at date: Date) throws -> Bool {
+        // What a card asked may show in no field (`MeetingActionMapping`): the row remembers that it asked. The
+        // right-hand sides read the row as it was before the `UPDATE`.
         try transition(
-            uuid, from: Self.editable, set: "state = 'dismissed', decided_at = ?", [date.timeIntervalSince1970])
+            uuid, from: Self.editable,
+            set: """
+                flags_json = CASE WHEN state = 'needsYou'
+                    THEN json_set(flags_json, '$.askedBeforeDismiss', json('true'))
+                    ELSE json_remove(flags_json, '$.askedBeforeDismiss') END,
+                state = 'dismissed', decided_at = ?
+                """,
+            [date.timeIntervalSince1970])
     }
 
     /// `dismissed` → `ready` or `needsYou`, or back to `unknownOutcome` when what became of a call is unconfirmed:
     /// dismissing a card settles nothing about it.
     @discardableResult
     func restoreAction(_ uuid: String, as readiness: ActionReadiness) throws -> Bool {
-        try transition(
-            uuid, from: [.dismissed], set: "\(Self.back(to: Self.readiness)), decided_at = NULL",
+        let asked =
+            "CASE WHEN json_extract(flags_json, '$.askedBeforeDismiss') THEN 'needsYou' "
+            + "ELSE \(Self.readiness) END"
+        return try transition(
+            uuid, from: [.dismissed],
+            set: "\(Self.back(to: asked)), decided_at = NULL, "
+                + "flags_json = json_remove(flags_json, '$.askedBeforeDismiss')",
             [readiness.state.rawValue])
     }
 
@@ -532,7 +548,8 @@ extension MeetingsStore {
             let reopened = db.changesCount
             try db.execute(
                 sql: """
-                    UPDATE meeting_action SET state = 'unknownOutcome', failure = 'unknownOutcome'
+                    UPDATE meeting_action
+                    SET state = 'unknownOutcome', failure = 'unknownOutcome', \(Self.flagging(["unconfirmedTry"]))
                     WHERE state = 'running' AND \(others)
                     """,
                 arguments: arguments)
@@ -549,8 +566,11 @@ extension MeetingsStore {
 
     // MARK: Private
 
-    /// `flags.enabledInZapier = true`, the other flags kept.
-    private static let enabledInZapier = "flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))"
+    /// The flags of these keys set to `true`, the other flags kept. The keys are written here, never made from data.
+    private static func flagging(_ keys: [String]) -> String {
+        let entries = keys.map { "'$.\($0)', json('true')" }.joined(separator: ", ")
+        return "flags_json = json_set(flags_json, \(entries))"
+    }
 
     private static let isWithdrawalReported = "json_extract(flags_json, '$.withdrawalReported')"
 
@@ -789,6 +809,15 @@ struct ActionCardChange {
 
     func setReadiness(_ readiness: ActionReadiness) throws -> Bool {
         try MeetingsStore.setActionReadiness(uuid, readiness, in: db)
+    }
+
+    /// The click's own start, in the transaction that read the card: what the user approved is what is held or sent.
+    func hold(until: Date, at date: Date) throws -> UUID? {
+        try MeetingsStore.holdAction(uuid, until: until, at: date, in: db)
+    }
+
+    func start(at date: Date) throws -> Bool {
+        try MeetingsStore.startAction(uuid, at: date, in: db)
     }
 
     /// The user answered the question of a reported withdrawal on purpose: the flag goes, the state stays until

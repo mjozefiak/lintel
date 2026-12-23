@@ -188,7 +188,11 @@ public final class MeetingsPlugin: LintelPlugin {
             changed: changed, retentionDays: { settings.retentionDays })
         actionSource = MeetingActionSource(
             library: library, settings: settings, connectors: context.connectors, board: actions.board,
-            hub: actionChanges, retry: { [weak actions] id in await actions?.retry(id) ?? false }, changed: changed)
+            hub: actionChanges, retry: { [weak actions] id in await actions?.retry(id) ?? false }, changed: changed,
+            pasteboard: context.pasteboard,
+            runs: ActionRuns(
+                library: library, connectors: context.connectors, clock: context.clock, changed: changed,
+                logger: context.logger))
         ui = MeetingsUI(
             context: context, settings: settings, library: library, activity: activity,
             authorizer: authorizer ?? system.microphoneAuthorizer(), makeSelfTest: system.makeSelfTest, notes: notes,
@@ -237,6 +241,7 @@ public final class MeetingsPlugin: LintelPlugin {
             }
         }
         #endif
+        await actionSource.start()
         await actions.start()
         await notes.start()
         let detector = makeDetector()
@@ -306,8 +311,10 @@ public final class MeetingsPlugin: LintelPlugin {
         languageChanges?.cancel()
         languageChanges = nil
         stopDetector()
-        // A running job is cancelled and puts its status back before the library can close. The actions go first:
-        // notes stored while the notes job stops must not queue another one.
+        // Held actions go back first, with nothing sent. A running job is cancelled and puts its status back before the
+        // library can close. The actions go before the notes: notes stored while the notes job stops must not queue
+        // another one.
+        await actionSource.shutDown()
         await actions.shutDown()
         await notes.shutDown()
         guard let controller else {

@@ -7,7 +7,8 @@ import Testing
 
 @testable import MeetingsPlugin
 
-/// Connected apps that answer what a card is drawn from and count everything else: the source must never ask it.
+/// Connected apps that answer what a card is drawn from and count everything else: reading and editing must never
+/// ask it.
 private final class DrawOnlyConnectors: ActionConnectors {
     let forbidden = Shared<[String]>([])
     let specs: [ActionFieldSpec]
@@ -118,7 +119,11 @@ private final class SourceRig {
             changed: {
                 changes.update { $0 += 1 }
                 hub.notify()
-            })
+            },
+            pasteboard: InertPasteboard(),
+            runs: ActionRuns(
+                library: rig.library, connectors: connectors, clock: LintelTestSupport.TestClock(),
+                changed: { hub.notify() }, logger: rig.harness.context.logger))
     }
 
     func detected(
@@ -695,17 +700,12 @@ private final class SourceRig {
         #expect(connectors.forbidden.get().isEmpty)
     }
 
-    @Test func approvingAnswersNotConnectedAndChangesNothing() async throws {
+    @Test func webhooksAndCRMCardsAreNotThereYet() async throws {
         let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
         let key = try #require(try rig.detect([rig.detected()]).first)
         let card = try await rig.card(key)
         let before = try ActionsRig.dump(rig.store)
-        #expect(try await rig.source.approve(key, revision: card.revision, shownAccountID: nil) == .notConnected)
         #expect(try await rig.source.sendToAutomation(key, webhook: "w", revision: card.revision) == .notConnected)
-        #expect(try await rig.source.openAsDraft(key, revision: card.revision, shownAccountID: nil) == .ready)
-        for call in [rig.source.undo, rig.source.dismiss, rig.source.restore, rig.source.copyText] {
-            await #expect(throws: MeetingActionSourceError.unavailable) { try await call(key) }
-        }
         await #expect(throws: MeetingActionSourceError.unavailable) {
             _ = try await rig.source.crmLogCard(for: rig.note, connector: ConnectorID(rawValue: "hubspot"))
         }
@@ -714,15 +714,19 @@ private final class SourceRig {
     }
 
     /// A click names the card the user saw. After a change in another window the old revision answers where the card
-    /// is, not `notConnected`.
+    /// is, and nothing is asked of the app.
     @Test func aStaleRevisionIsRefused() async throws {
         let rig = try SourceRig()
         let key = try #require(try rig.detect([rig.detected()]).first)
         let seen = try await rig.card(key)
         let now = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(seen.revision != now.revision)
+        let before = try ActionsRig.dump(rig.store)
         #expect(try await rig.source.approve(key, revision: seen.revision, shownAccountID: nil) == .ready)
         #expect(try await rig.source.sendToAutomation(key, webhook: "w", revision: seen.revision) == .ready)
-        #expect(try await rig.source.approve(key, revision: now.revision, shownAccountID: nil) == .notConnected)
+        #expect(try await rig.source.openAsDraft(key, revision: seen.revision, shownAccountID: nil) == .ready)
+        #expect(try ActionsRig.dump(rig.store) == before)
+        #expect(rig.connectors.forbidden.get().isEmpty)
     }
 
     @Test func theRevisionFollowsEverythingTheCardShowsAndSends() async throws {
@@ -969,6 +973,21 @@ extension MeetingActionSourceTests {
         await #expect(throws: MeetingActionSourceError.unavailable) {
             try await rig.source.confirmReportedWithdrawal(key)
         }
+    }
+
+    /// "Approve" is not an answer to the question: it starts nothing and clears nothing. The contract's own "I confirm
+    /// the promise" does, and sends nothing either.
+    @Test func approvingDoesNotConfirmAPromiseAndConfirmingDoesNotSend() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.reported)]).first)
+        let source: any ActionSource = rig.source
+        let asked = try await rig.card(key)
+        let before = try ActionsRig.dump(rig.store)
+        #expect(try await source.approve(key, revision: asked.revision, shownAccountID: nil) == .needsYou)
+        #expect(try ActionsRig.dump(rig.store) == before)
+        #expect(try await source.confirmPromise(key).state == .ready)
+        #expect(try rig.store.action(uuid: key.id)?.flags.withdrawalReported == false)
+        #expect(rig.connectors.forbidden.get().isEmpty)
     }
 
     /// Without the app's fields the confirmation cannot make the card `ready`; the question is answered all the same.

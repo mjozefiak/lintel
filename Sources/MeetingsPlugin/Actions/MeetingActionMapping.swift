@@ -9,6 +9,8 @@ struct ActionCardContext: Sendable {
     /// The mail accounts the connected apps name (`MeetingActionSource.context`): not every connected one, so a chosen
     /// account that is missing here may still be connected, unless this is empty.
     var accounts: [ActionAccount] = []
+    /// Where the card's app stands; `nil` when nobody asked, and then the card is drawn as if connected.
+    var connection: ConnectionStatusSummary.State?
 }
 
 /// Why a card asks, where its fields do not say (`ActionFlags`): a reason of the model, never a sentence of the UI. The
@@ -39,32 +41,44 @@ enum MeetingActionMapping {
         // The user's choice, whatever the preference says by now; an account the apps do not name is never replaced.
         let account = action.edits.account
         var state = state(
-            action, fields: fields, speaker: speaker, specs: context.specs, changedByUser: changedByUser)
-        if state == .ready, account != nil, context.accounts.isEmpty { state = .notConnected }
+            action, fields: fields, speaker: speaker, context: context, changedByUser: changedByUser)
+        // An app disconnected since the card was made says so on it (D16). A card that still asks keeps asking.
+        if state == .ready {
+            switch context.connection {
+            case .notConnected, .needsUpdate: state = .notConnected
+            case .expired: state = .signInExpired
+            case .connected, nil: if account != nil, context.accounts.isEmpty { state = .notConnected }
+            }
+        }
         let revision = revision(action, fields: fields, speaker: speaker, account: account)
         let key = ActionKey(pluginID: pluginID, id: action.uuid)
         let noteKey = NoteKey(pluginID: pluginID, id: action.meetingUUID)
         let viaLine = verbatim(context.appName ?? action.connector.rawValue)
-        guard action.origin == .detected, let speaker, let quote = action.quote else {
-            return .manual(
+        var card: ActionItem
+        if action.origin == .detected, let speaker, let quote = action.quote {
+            card = ActionItem(
+                key: key, noteKey: noteKey, kind: action.kind, connectorID: action.connector, title: action.title,
+                quote: ActionQuote(text: quote, startMs: action.quoteStartMs), speaker: speaker, fields: fields,
+                layout: layout, viaLine: viaLine, accountChoices: context.accounts, chosenAccountID: account,
+                revision: revision, state: state, isEdited: action.isEdited, taskRef: action.taskRef,
+                createdAt: action.createdAt)
+        } else {
+            card = .manual(
                 key: key, noteKey: noteKey, kind: action.kind, connectorID: action.connector, title: action.title,
                 fields: fields, layout: layout, viaLine: viaLine, accountChoices: context.accounts,
                 chosenAccountID: account, revision: revision, state: state, isEdited: action.isEdited,
                 createdAt: action.createdAt)
         }
-        return ActionItem(
-            key: key, noteKey: noteKey, kind: action.kind, connectorID: action.connector, title: action.title,
-            quote: ActionQuote(text: quote, startMs: action.quoteStartMs), speaker: speaker, fields: fields,
-            layout: layout, viaLine: viaLine, accountChoices: context.accounts, chosenAccountID: account,
-            revision: revision, state: state, isEdited: action.isEdited, taskRef: action.taskRef,
-            createdAt: action.createdAt)
+        card.unconfirmedEarlierTry = action.flags.unconfirmedTry || action.failure == .unknownOutcome
+        return card
     }
 
     /// `ready` or `needsYou` when the row says the other one of the two; `nil` for every other state.
     static func newReadiness(of action: StoredAction, shown state: ActionState) -> ActionReadiness? {
         switch (action.state, state) {
         case (.ready, .needsYou): .needsYou
-        case (.needsYou, .ready): .ready
+        // An app that is not connected covers `ready`: the card itself lacks nothing.
+        case (.needsYou, .ready), (.needsYou, .notConnected), (.needsYou, .signInExpired): .ready
         default: nil
         }
     }
@@ -151,9 +165,10 @@ enum MeetingActionMapping {
     // MARK: State
 
     private static func state(
-        _ action: StoredAction, fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec],
+        _ action: StoredAction, fields: [ActionField], speaker: ActionSpeaker?, context: ActionCardContext,
         changedByUser: Bool
     ) -> ActionState {
+        let specs = context.specs
         switch action.state {
         case .ready, .needsYou:
             // The flag decides, not the row: a card stored as `ready` with it asks, and so does one the user has
@@ -166,10 +181,7 @@ enum MeetingActionMapping {
             return action.state == .needsYou && (!changedByUser || specs.isEmpty) ? .needsYou : .ready
         case .holding: return .holding(until: action.holdUntil ?? action.decidedAt ?? action.createdAt)
         case .running: return .running
-        case .done:
-            return .done(
-                ActionReceiptSummary(
-                    line: verbatim(action.receipt?.remoteID ?? ""), completedAt: action.doneAt ?? action.createdAt))
+        case .done: return .done(summary(of: action, appName: context.appName))
         case .dismissed: return .dismissed
         case .unknownOutcome: return .unknownOutcome
         case .failed:
@@ -183,7 +195,8 @@ enum MeetingActionMapping {
         }
     }
 
-    private static func needsUser(fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec]) -> Bool {
+    /// Whether the card as it is drawn still asks for something its fields show.
+    static func needsUser(fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec]) -> Bool {
         if let speaker, speaker.role == .unsure, speaker.chosenCandidateID == nil { return true }
         // Also in a field that may stay empty, and without the app's fields: what was said of the time must not be left
         // out without a word.
@@ -191,6 +204,40 @@ enum MeetingActionMapping {
         return specs.contains { spec in
             spec.isRequired && fields.first { $0.id == spec.id }?.value.isMissing ?? true
         }
+    }
+
+    /// The result line of a finished card. An app's own id is shown only where it is a name the user knows.
+    private static func summary(of action: StoredAction, appName: String?) -> ActionReceiptSummary {
+        let receipt = action.receipt
+        let app = appName ?? action.connector.rawValue
+        let line: LocalizedStringResource =
+            if receipt?.openedAsDraft == true || action.connector.rawValue == "mail.draft" {
+                LocalizedStringResource(
+                    "actions.done.draft", defaultValue: "Opened as a draft",
+                    comment: "Actions: the result line of an email handed to the mail app")
+            } else if action.connector.rawValue == "calendar.mac" {
+                LocalizedStringResource(
+                    "actions.done.calendarMac", defaultValue: "Added to Calendar on this Mac",
+                    comment: "Actions: the result line of an event added to the calendar of this Mac")
+            } else if action.kind == .event {
+                LocalizedStringResource(
+                    "actions.done.event", defaultValue: "Added to \(app)",
+                    comment: "Actions: the result line of an event; %@ is the calendar app's name")
+            } else {
+                verbatim(receipt?.remoteID ?? "")
+            }
+        let link = receipt?.link.map { url in
+            ActionLink(
+                title: action.kind == .event
+                    ? LocalizedStringResource(
+                        "actions.done.openCalendar", defaultValue: "Open in Calendar",
+                        comment: "Actions: the link of a finished event")
+                    : LocalizedStringResource(
+                        "actions.done.openApp", defaultValue: "Open in \(app)",
+                        comment: "Actions: the link of a finished action; %@ is the app's name"),
+                url: url)
+        }
+        return ActionReceiptSummary(line: line, completedAt: action.doneAt ?? action.createdAt, link: link)
     }
 
     private static func layout(_ action: StoredAction) -> ActionCardLayout {
@@ -221,6 +268,10 @@ enum MeetingActionMapping {
         var quote: String?
         var meetingTitle: String?
         var meetingStart: Double
+        /// What the last call left on the card. Both are absent until one starts, so a click made before a try that
+        /// failed cannot send a second time.
+        var failure: String?
+        var startedAt: Double?
     }
 
     private static func revision(
@@ -233,7 +284,8 @@ enum MeetingActionMapping {
             speaker: speaker?.name, role: speaker?.role.rawValue, owner: speaker?.chosenCandidateID,
             ownerName: speaker?.candidates.first { $0.id == speaker?.chosenCandidateID }?.name, account: account,
             quote: action.quote, meetingTitle: action.meetingTitle,
-            meetingStart: action.meetingStartedAt.timeIntervalSince1970)
+            meetingStart: action.meetingStartedAt.timeIntervalSince1970,
+            failure: action.failure?.storedCode, startedAt: action.startedAt?.timeIntervalSince1970)
         // Only a value JSON has no number for fails here (a date that is not finite). Such a card gets a revision no
         // click can repeat, so it is never approved.
         guard let json = try? ActionJSON.encode(content) else { return UUID().uuidString }

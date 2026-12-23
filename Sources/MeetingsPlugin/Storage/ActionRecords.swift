@@ -23,13 +23,10 @@ enum ActionStoreError: Error, Equatable {
     case evidenceNotOfMeeting
     /// "Open as Draft" hands a card to the mail app; only a mail action can be finished that way.
     case notMail
-    /// Undo from `done` deletes the event through EventKit; only an event this app created locally with no invited
-    /// guests carries that proof in its receipt.
-    case notALocalEvent
+    /// Undo from `done` removes what the card created; only a receipt that names it can come back.
+    case notRevertible
     /// An account id cannot hold a NUL.
     case accountWithNUL
-    /// A finished card cannot both have gone to a webhook and be an event this app created locally.
-    case contradictoryReceipt
 }
 
 /// How a detection that did not store a result ends (`MeetingsStore.settleDetection`).
@@ -236,11 +233,14 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// The model reported that this promise was taken back (`ActionGuard.Question.withdrawalReported`), and the user has
     /// not answered yet. Such a card is never `ready`: `state(_:)`.
     var withdrawalReported = false
+    /// A call of this card ended without an answer at some time (`ActionItem.unconfirmedEarlierTry`, C12). Set once,
+    /// never taken off.
+    var unconfirmedTry = false
 
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
-        enabledInZapier: Bool = false, withdrawalReported: Bool = false
+        enabledInZapier: Bool = false, withdrawalReported: Bool = false, unconfirmedTry: Bool = false
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -250,6 +250,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.notYetEnabled = notYetEnabled
         self.enabledInZapier = enabledInZapier
         self.withdrawalReported = withdrawalReported
+        self.unconfirmedTry = unconfirmedTry
     }
 
     init(from decoder: any Decoder) throws {
@@ -263,6 +264,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         notYetEnabled = try flag(.notYetEnabled)
         enabledInZapier = try flag(.enabledInZapier)
         withdrawalReported = try flag(.withdrawalReported)
+        unconfirmedTry = try flag(.unconfirmedTry)
     }
 
     /// The state of a card with these flags, where `state` is what its fields or its row say.
@@ -283,9 +285,12 @@ struct StoredActionReceipt: VersionedActionJSON, Equatable, Sendable {
     var executionID: String?
     /// The card was handed to the mail app, not sent.
     var openedAsDraft: Bool?
-    /// The card created an event in Calendar on this Mac with no invited guests. Only such an event can be undone
-    /// from `done` (`reopenEventAction`); an event created elsewhere or with guests never carries it.
-    var localEvent: Bool?
+
+    /// The id of the one thing this card created in the card's own app; `nil` when there is nothing Undo could name.
+    var revertibleID: String? {
+        guard webhookID == nil, openedAsDraft != true, let remoteID, !remoteID.isEmpty else { return nil }
+        return remoteID
+    }
 }
 
 /// One field in `proposed_json`.

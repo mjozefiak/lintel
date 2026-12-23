@@ -14,11 +14,21 @@ enum MeetingActionSourceError: Error, Equatable {
     case notEditable
     /// It cannot be done now, or not in this version.
     case unavailable
+
+    /// What a failed store call means; it says nothing about the content.
+    init(storeFailure error: any Error) {
+        switch error {
+        case let refusal as MeetingActionSourceError: self = refusal
+        case MeetingsStoreError.schemaNewer: self = .readOnly
+        default: self = .storeUnavailable
+        }
+    }
 }
 
-/// The meetings' post-meeting actions for the Notes section (spec `2026-12-09-post-meeting-actions`, step 1.5): **read
-/// and edit only**. Nothing leaves Lintel through it: `approve` and `sendToAutomation` answer `notConnected`, and it
-/// asks `ActionConnectors` only for what a card is drawn from, never to send, hold, open or look up anything.
+/// The meetings' post-meeting actions for the Notes section (spec `2026-12-09-post-meeting-actions`, steps 1.5 and
+/// 2.4). **Nothing leaves Lintel without a click**: only `approve`, `openAsDraft`, `copyText` and `undo` reach an app or
+/// the pasteboard, and every hold and call goes through `ActionRuns`. `sendToAutomation` still answers `notConnected`:
+/// there are no webhooks yet.
 ///
 /// Reads follow the open library, like `MeetingNoteSource`, and run off the main actor. No title, quote, name or field
 /// value is logged or put in an error.
@@ -35,11 +45,14 @@ final class MeetingActionSource: ActionSource {
     private let retry: @MainActor @Sendable (Int64) async -> Bool
     private let changed: @Sendable () -> Void
     private let now: @Sendable () -> Date
+    private let pasteboard: any PasteboardClient
+    private let runs: ActionRuns
 
     init(
         library: MeetingsLibrary, settings: MeetingsSettings, connectors: any ActionConnectors, board: ActionsBoard,
         hub: NoteChangeHub, retry: @escaping @MainActor @Sendable (Int64) async -> Bool,
-        changed: @escaping @Sendable () -> Void, now: @escaping @Sendable () -> Date = { Date() }
+        changed: @escaping @Sendable () -> Void, now: @escaping @Sendable () -> Date = { Date() },
+        pasteboard: any PasteboardClient, runs: ActionRuns
     ) {
         self.library = library
         self.settings = settings
@@ -49,7 +62,15 @@ final class MeetingActionSource: ActionSource {
         self.retry = retry
         self.changed = changed
         self.now = now
+        self.pasteboard = pasteboard
+        self.runs = runs
     }
+
+    /// The plugin is on: clicks start again.
+    func start() async { await runs.open() }
+
+    /// The plugin goes off or the app quits. Nothing held is sent (`ActionRuns.shutDown`).
+    func shutDown() async { await runs.shutDown() }
 
     /// The writer of the notes finds the actions too (D8).
     var detectorName: String {
@@ -92,7 +113,8 @@ final class MeetingActionSource: ActionSource {
 
     /// The user confirms the promise a reported withdrawal took back, as the card shows it. It asks no more about that;
     /// the card is `ready` when nothing else is missing, and stays `needsYou` when something is. `unavailable` for a
-    /// card that has no such question. Nothing calls it before the screen that offers it is built (LIN-58).
+    /// card that has no such question. Nothing calls it before the screen that offers it is built (LIN-58), which
+    /// reaches it through `confirmPromise`.
     @discardableResult
     func confirmReportedWithdrawal(_ key: ActionKey) async throws -> ActionItem {
         try await change(key, answersReportedWithdrawal: true) { _, reason in
@@ -101,6 +123,9 @@ final class MeetingActionSource: ActionSource {
             true
         }
     }
+
+    @discardableResult
+    func confirmPromise(_ key: ActionKey) async throws -> ActionItem { try await confirmReportedWithdrawal(key) }
 
     func detectionStatus(for note: NoteKey) -> ActionDetectionStatus {
         guard let uuid = try? uuid(of: note) else { return .none }
@@ -171,35 +196,47 @@ final class MeetingActionSource: ActionSource {
         guard await retry(id) else { throw MeetingActionSourceError.unavailable }
     }
 
-    // MARK: Not in this step
+    // MARK: Approving and undoing
 
-    /// Nothing is connected before Phase 2, so a click on the current card starts nothing, holds nothing and writes
-    /// nothing.
     func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
-        try await answer(key, revision: revision)
+        let card = try await card(key)
+        let item = card.item
+        guard item.revision == revision else { return item.state }
+        switch item.state {
+        case .holding, .running, .done, .dismissed, .needsYou: return item.state
+        // The card offers Copy Text and the app, not another try.
+        case .failed(.notFound), .failed(.schemaChanged), .failed(.unsupportedField): return item.state
+        case .ready, .failed, .unknownOutcome, .notConnected, .signInExpired: break
+        }
+        // A retry is checked like the first click.
+        guard !MeetingActionMapping.needsUser(fields: item.fields, speaker: item.speaker, specs: card.specs) else {
+            return .needsYou
+        }
+        switch await connectors.status(of: item.connectorID).state {
+        case .connected: break
+        case .expired: return .signInExpired
+        case .notConnected, .needsUpdate: return .notConnected
+        }
+        var account: ActionAccount?
+        if let shownAccountID {
+            // Never another account than the one the user saw.
+            guard let shown = item.accountChoices.first(where: { $0.id == shownAccountID }) else {
+                return .notConnected
+            }
+            account = shown
+        }
+        let draft = Self.draft(of: item, target: card.target, account: account)
+        let hold = await connectors.hold(for: draft, automation: nil)
+        let (context, selfName, pluginID) = (card.context, settings.selfName, pluginID)
+        return try await runs.start(key.id, draft: draft, hold: hold) { change in
+            guard let (action, speakers) = try change.read() else { throw MeetingActionSourceError.notFound }
+            let now = MeetingActionMapping.item(
+                action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID)
+            return (now.revision == revision, now.state)
+        }
     }
 
     func sendToAutomation(_ key: ActionKey, webhook: String, revision: String) async throws -> ActionState {
-        try await answer(key, revision: revision)
-    }
-
-    /// Nothing goes to the mail app, so the card stays where it is.
-    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
-        try await card(key).item.state
-    }
-
-    func undo(_ key: ActionKey) async throws { throw MeetingActionSourceError.unavailable }
-    func dismiss(_ key: ActionKey) async throws { throw MeetingActionSourceError.unavailable }
-    func restore(_ key: ActionKey) async throws { throw MeetingActionSourceError.unavailable }
-    func copyText(_ key: ActionKey) async throws { throw MeetingActionSourceError.unavailable }
-
-    func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem {
-        throw MeetingActionSourceError.unavailable
-    }
-
-    /// The rules of `ActionSource.approve` that come before anything is sent: a click on a card that has moved on, on
-    /// one that is under way or finished, or on one that still asks something answers with its state.
-    private func answer(_ key: ActionKey, revision: String) async throws -> ActionState {
         let item = try await card(key).item
         guard item.revision == revision else { return item.state }
         switch item.state {
@@ -208,12 +245,141 @@ final class MeetingActionSource: ActionSource {
         }
     }
 
+    func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        let uuid = try uuid(of: key)
+        // Claimed before the card is read, so a second click or an approve meanwhile finds it taken.
+        guard await runs.claim(uuid) else { return try await card(key).item.state }
+        do {
+            let state = try await handOver(key, revision: revision, shownAccountID: shownAccountID)
+            await runs.release(uuid)
+            return state
+        } catch {
+            await runs.release(uuid)
+            throw error
+        }
+    }
+
+    private func handOver(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState {
+        let card = try await card(key)
+        let item = card.item
+        guard item.revision == revision else { return item.state }
+        switch item.state {
+        case .holding, .running, .done, .dismissed: return item.state
+        case .ready, .needsYou, .failed, .unknownOutcome, .notConnected, .signInExpired: break
+        }
+        guard item.kind == .mail else { throw MeetingActionSourceError.unavailable }
+        let account = item.accountChoices.first { $0.id == shownAccountID }
+        let draft = Self.draft(of: item, target: .native(.mail), account: account)
+        switch await connectors.openDraft(draft) {
+        case .failed(.notConnected, _): return .notConnected
+        case .failed(.signInExpired, _): return .signInExpired
+        case .failed(.unknownOutcome, _): return .unknownOutcome
+        case .failed(let failure, _): return .failed(failure)
+        case .done: break
+        }
+        let (uuid, date) = (key.id, now())
+        try await Self.perform(in: openStore) { store in
+            _ = try store.finishActionAsDraft(uuid, at: date)
+        }
+        changed()
+        return try await self.card(key).item.state
+    }
+
+    func undo(_ key: ActionKey) async throws {
+        let uuid = try uuid(of: key)
+        if try await runs.cancel(uuid) { return }
+        guard await runs.claim(uuid) else { throw MeetingActionSourceError.unavailable }
+        do {
+            try await revert(uuid)
+            await runs.release(uuid)
+        } catch {
+            await runs.release(uuid)
+            throw error
+        }
+    }
+
+    /// Undo of a finished card: the app removes what the card created, where it offers that, and the card comes back.
+    private func revert(_ uuid: String) async throws {
+        let store = try openStore
+        let action = try await Self.perform(in: store) { store in
+            guard let action = try store.action(uuid: uuid) else { throw MeetingActionSourceError.notFound }
+            // Asked first: a removal the database cannot record would leave a card that says it is done.
+            guard try store.read({ try MeetingsStore.actionsAreWritable(in: $0) }) else {
+                throw MeetingActionSourceError.readOnly
+            }
+            return action
+        }
+        guard action.state == .done, let remoteID = action.receipt?.revertibleID else {
+            throw MeetingActionSourceError.unavailable
+        }
+        do {
+            try await connectors.revert(kind: action.kind, connector: action.connector, remoteID: remoteID)
+        } catch {
+            throw MeetingActionSourceError.unavailable
+        }
+        try await Self.perform(in: store) { store in
+            guard try store.reopenRevertedAction(uuid) else { throw MeetingActionSourceError.notEditable }
+        }
+        changed()
+    }
+
+    // MARK: Dismissing and copying
+
+    func dismiss(_ key: ActionKey) async throws {
+        let (uuid, date) = (try uuid(of: key), now())
+        try await Self.perform(in: openStore) { store in
+            guard try store.action(uuid: uuid) != nil else { throw MeetingActionSourceError.notFound }
+            guard try store.dismissAction(uuid, at: date) else { throw MeetingActionSourceError.notEditable }
+        }
+        changed()
+    }
+
+    func restore(_ key: ActionKey) async throws {
+        let card = try await card(key)
+        guard card.item.state == .dismissed else { throw MeetingActionSourceError.notEditable }
+        let asks = MeetingActionMapping.needsUser(
+            fields: card.item.fields, speaker: card.item.speaker, specs: card.specs)
+        let (uuid, readiness): (String, ActionReadiness) = (key.id, asks ? .needsYou : .ready)
+        try await Self.perform(in: openStore) { store in
+            guard try store.restoreAction(uuid, as: readiness) else { throw MeetingActionSourceError.notEditable }
+        }
+        changed()
+    }
+
+    func copyText(_ key: ActionKey) async throws {
+        let text = ActionCardText.text(of: try await card(key).item)
+        await write(text)
+    }
+
+    /// Meeting content, so marked like the notes: clipboard histories leave it out.
+    @MainActor private func write(_ text: String) {
+        MeetingPasteboard.writeMarkdown(text, to: pasteboard)
+    }
+
+    func crmLogCard(for note: NoteKey, connector: ConnectorID) async throws -> ActionItem {
+        throw MeetingActionSourceError.unavailable
+    }
+
+    /// What is sent: the card's values as they are drawn, without what this build cannot read.
+    private static func draft(of item: ActionItem, target: ActionDraft.Target, account: ActionAccount?) -> ActionDraft {
+        let values = item.fields.compactMap { field -> ActionDraft.FieldValue? in
+            if case .unsupported = field.value { return nil }
+            return ActionDraft.FieldValue(id: field.id, value: field.value)
+        }
+        return ActionDraft(
+            kind: item.kind, connectorID: item.connectorID, target: target, values: values, account: account)
+    }
+
     // MARK: Private
 
     private struct Card: Sendable {
         var item: ActionItem
-        var specs: [ActionFieldSpec]
+        /// What the card was drawn with.
+        var context: ActionCardContext
+        var target: ActionDraft.Target
         var askReason: ActionAskReason?
+
+        var specs: [ActionFieldSpec] { context.specs }
     }
 
     private var openStore: MeetingsStore {
@@ -239,12 +405,8 @@ final class MeetingActionSource: ActionSource {
     ) async throws -> T {
         do {
             return try body(store)
-        } catch let error as MeetingActionSourceError {
-            throw error
-        } catch MeetingsStoreError.schemaNewer {
-            throw MeetingActionSourceError.readOnly
         } catch {
-            throw MeetingActionSourceError.storeUnavailable
+            throw MeetingActionSourceError(storeFailure: error)
         }
     }
 
@@ -286,8 +448,14 @@ final class MeetingActionSource: ActionSource {
             let context = forms[form] ?? ActionCardContext()
             let item = MeetingActionMapping.item(
                 action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID)
+            var target = ActionDraft.Target.native(action.kind)
+            if let tool = action.toolName, let fingerprint = action.schemaFingerprint {
+                target = .tool(name: tool, schemaFingerprint: fingerprint)
+            }
             result.append(
-                Card(item: item, specs: context.specs, askReason: MeetingActionMapping.askReason(of: action)))
+                Card(
+                    item: item, context: context, target: target,
+                    askReason: MeetingActionMapping.askReason(of: action)))
         }
         return result
     }
@@ -305,7 +473,7 @@ final class MeetingActionSource: ActionSource {
         }
         return ActionCardContext(
             specs: await connectors.fieldSpecs(kind: kind, connector: connector), appName: status.appName,
-            accounts: accounts)
+            accounts: accounts, connection: status.state)
     }
 
     /// One change of a card. What the connected app says of its fields is asked first; the rest is one transaction:
