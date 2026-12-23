@@ -1,4 +1,5 @@
 import Foundation
+import LintelCore
 import LintelKit
 import LintelSpeech
 import os
@@ -32,7 +33,12 @@ final class DictationController {
         /// The provider's name in a HUD line ("Claude"); read when the line is shown.
         var providerName: () -> String = { "Claude" }
         var wallClock: () -> Date = { Date() }
+        /// Measures `closeLimit`.
+        var closeClock: any Clock<Duration> = ContinuousClock()
     }
+
+    /// How long switching off (also at quit) waits for a microphone that does not answer.
+    static let closeLimit: Duration = .seconds(2)
 
     private let deps: Dependencies
     private var gesture: RecordingGesture
@@ -334,14 +340,20 @@ final class DictationController {
         escapeClaim = nil
     }
 
-    /// The plugin is being switched off: drop everything.
+    /// The plugin is being switched off: drop everything. A microphone that does not answer holds this up for
+    /// `closeLimit` only; the session goes on closing it, so one that opens later is closed again.
     func shutDown() async {
         isShutDown = true
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()
-        await session?.cancel()
-        session = nil
+        if let session {
+            self.session = nil
+            let cancelling = Task { await session.cancel() }
+            // Given back before the wait: the microphone may never answer.
+            await session.giveBackModel()
+            _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) { await cancelling.value }
+        }
         await deps.lease.evictIdle()
     }
 }
