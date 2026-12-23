@@ -1,0 +1,42 @@
+# id: h3pl09-szkola-jazdy
+# lang: pl
+# date: 2026-12-03
+# self: Kinga
+# title: Grafik instruktorów i plac
+[00:03] Bartek: Dobra, to lecimy, bo o piętnastej mam jazdę.
+[00:09] Kinga: Lecimy. Najpierw instruktorzy, potem plac.
+[00:17] Sylwia: Ja tylko powiem, że pani Jaworska odwołała dzisiejszą jazdę. Trzeci raz w tym miesiącu.
+[00:26] Kinga: Odwołała, trudno. Napiszę jej dzisiaj maila z nowymi terminami.
+[00:35] Sylwia: Tylko bez wyrzutów, co?
+[00:44] Kinga: Bez wyrzutów, same terminy.
+[00:53] Bartek: A warsztat dla instruktorów? Mówiliśmy o hamowaniu na mokrym.
+[01:00] Kinga: Umówię nam ten warsztat dla instruktorów w przyszły czwartek o dziesiątej.
+[01:08] Bartek: Czwartek pasuje, mam wolne przedpołudnie.
+[01:15] Sylwia: Ja też, o ile nikt mi nie dorzuci kursanta.
+[01:24] Kinga: Druga rzecz, pierwsza pomoc. Ratownik może piętnastego.
+[01:33] Kinga: Wpiszę to szkolenie z pierwszej pomocy na piętnastego o czternastej i zaproszę was oboje.
+[01:40] Bartek: Yyy, piętnasty to wtorek, tak?
+[01:48] Kinga: Wtorek.
+[01:57] Sylwia: Cennik od stycznia gotowy? Pani Jaworska o niego pytała.
+[02:03] Kinga: Prawie. Nie wyślę jej cennika dzisiaj, bo jeszcze poprawiam stawki za doszkalanie.
+[02:11] Kinga: Jutro rano pójdzie, wyślę go mailem pani Jaworskiej.
+[02:17] Bartek: Te stawki to w górę?
+[02:23] Kinga: Doszkalanie tak, kurs podstawowy zostaje.
+[02:30] Sylwia: Aha, i od poniedziałku dołącza do nas Adrian, ten nowy od kategorii B.
+[02:38] Kinga: Pamiętam. Napiszę mu maila, o której ma przyjść w poniedziałek i gdzie zaparkować.
+[02:46] Bartek: Dopisz, że brama od ulicy jest zamknięta.
+[02:53] Kinga: Dopiszę.
+[02:59] Bartek: A wracając do hamowania, dzwonili z toru.
+[03:06] Bartek: Płyta poślizgowa jest rozebrana do końca stycznia.
+[03:14] Kinga: Serio? To bez płyty nie ma sensu.
+[03:21] Kinga: Skreślam ten czwartkowy warsztat u siebie, nie umawiam go. Wrócimy w lutym.
+[03:30] Sylwia: Szkoda, ale okej.
+[03:37] Bartek: Plac. W sobotę przychodzą malować linie.
+[03:43] Sylwia: To w sobotę nikt tam nie wjedzie.
+[03:50] Kinga: Wrzucę na Slacka, że plac manewrowy w sobotę jest zamknięty cały dzień.
+[03:59] Bartek: I żeby pachołki schowali w piątek.
+[04:07] Sylwia: Schowane już są, sprawdzałam rano.
+[04:15] Kinga: Super. A tego czerwonego auta nie ma co ruszać do przeglądu.
+[04:21] Bartek: No nie, stoi na kanale.
+[04:30] Sylwia: Kiedyś by się przydał drugi plac, taki porządny.
+[04:36] Kinga: Kiedyś. Dobra, kończymy, idź na tę jazdę.

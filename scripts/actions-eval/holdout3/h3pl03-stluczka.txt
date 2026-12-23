@@ -1,0 +1,39 @@
+# id: h3pl03-stluczka
+# lang: pl
+# date: 2026-12-11
+# self: Żywia
+# title: Zmiana na linii stłuczki szklanej
+[00:03] Radomir: Z dołu wyglądało, jakby pas był cały niebieski. Na górze widać, że to tylko cienka warstwa.
+[00:14] Żywia: Ta próbka w kubku jest sprzed postoju?
+[00:20] Niegosława: Tak, z chwili kiedy struga zaczęła się rozjeżdżać. Widać kreskę po brzegu.
+[00:28] Żywia: Mm. A ta brązowa drobina to szkło czy ucho od filiżanki?
+[00:36] Radomir: Szkło. Filiżanka na przełamie nie prześwituje nawet taką cienką krawędzią.
+[00:43] Żywia: Wyślę Witoszy mailem zestawienie barw stłuczki.
+[00:49] Niegosława: Bez próbki z postoju, prawda? Na tabeli od razu się rzuca w oczy, a to chwila z całej zmiany.
+[01:00] Żywia: Nie wyślę go przed weekendem, ale w poniedziałek rano Witosza dostanie zestawienie.
+[01:09] Radomir: On w poniedziałek otwiera tę samą partię, więc porówna sobie obie strony.
+[01:16] Niegosława: Te małe pojemniki naprawdę mają ten sam numer?
+[01:22] Radomir: Mają, tylko na tym z brzegu flamaster przepuścił.
+[01:29] Żywia: Podeślę też mailem Niegosławie protokół z ważenia.
+[01:36] Niegosława: Wystarczy ten z rejestru. Patrz, mam go otwartego.
+[01:41] Żywia: Dobra, protokołu z ważenia jednak nie wysyłam.
+[01:47] Radomir: Na etykiecie zostali przy wadze brutto. To wyjaśnia różnicę.
+[01:55] Żywia: Dopiszę sobie do listy zadań porównanie tar pustych pojemników, do wtorku.
+[02:02] Niegosława: Używasz do tego też tych z drewnianą podkładką?
+[02:09] Żywia: Ich tara jest nabita osobno. Kłopot jest z tymi gołymi.
+[02:16] Radomir: Na bocznym leju jest kartka, że biegnie tylko na bezbarwnym.
+[02:24] Żywia: Wrzucę na Slacka na kanał sortowni krótką wiadomość, że boczny lej przyjmuje tylko bezbarwne szkło.
+[02:33] Niegosława: Widziałam na podłodze jeden brązowy odłamek. Ktoś go tam chyba upuścił, nie szedł z leja.
+[02:43] Radomir: Gdyby z niego szedł, mielibyśmy takich pełną szufladę.
+[02:49] Żywia: W CRM na karcie Witoszy zapiszę, że przyjmuje tylko stłuczkę bez ceramiki.
+[02:57] Niegosława: Fakt, ten warunek podkreślił dwa razy na rozmowie.
+[03:05] Radomir: Ja napiszę do odbiorcy o godzinę podstawienia kontenera.
+[03:11] Żywia: A jakby jednak dopuścili niebieską partię, wysłałabym im jej kartę.
+[03:19] Niegosława: Właśnie dostaliśmy odmowę na niebieską. Jest odpowiedź na starym wątku.
+[03:26] Żywia: Aha, to temat karty odpada.
+[03:31] Radomir: Wiecie co, przy tym białym tle nawet przeźroczyste szkło trochę wpada w zielone.
+[03:40] Niegosława: Odsuń kubek od lampy. O, teraz tak nie świeci.
+[03:47] Żywia: Rzeczywiście. Samo dno też ma zielony odcień.
+[03:53] Radomir: Trudno to zauważyć pod świetlówką w hali.
+[04:00] Niegosława: Tam wszystko wygląda, jakby było w akwarium.
+[04:06] Żywia: No właśnie, tutaj przynajmniej widać różnicę między brzegiem a środkiem.

@@ -1,0 +1,41 @@
+# id: h3pl11-hurtownia-kwiatow
+# lang: pl
+# date: 2026-12-10
+# self: Renata
+# title: Chłodnie i dostawy przed świętami
+[00:03] Paweł: Chłodnia numer dwa znowu piszczy.
+[00:10] Iza: Od rana. Trzyma siedem stopni zamiast czterech.
+[00:19] Renata: To ją wyłączamy i przenosimy róże do jedynki.
+[00:26] Renata: Wrzucę na Slacka, że dwójka jest wyłączona i nikt nic do niej nie wstawia.
+[00:34] Paweł: I żeby drzwi zostawili otwarte.
+[00:43] Iza: Pan Kurek potwierdza zamówienie na amarylisy, czeka na odpowiedź.
+[00:50] Renata: Odpiszę mu mailem, że bierzemy całość.
+[00:58] Paweł: Całość? Dwieście sztuk?
+[01:07] Renata: Dwieście. Przed świętami zejdzie.
+[01:14] Iza: Gorzej z tulipanami od Olszaka. Klient z kwiaciarni zrezygnował.
+[01:20] Renata: To rezygnujemy. Napiszę do pana Olszaka, że anulujemy zamówienie na tulipany.
+[01:27] Paweł: On się nie ucieszy.
+[01:36] Renata: Trudno, mamy trzy dni na anulowanie bez kosztów.
+[01:42] Iza: Rozpiskę chłodni trzeba rozesłać, bo po przenosinach nikt nic nie znajdzie.
+[01:51] Renata: Wyślę Paulinie rozpiskę chłodni mailem, dzisiaj.
+[01:57] Renata: I Marcinowi też wyślę rozpiskę chłodni, na nocną zmianę.
+[02:03] Paweł: Czwartkowy kurs z Holandii nie przyjedzie, dzwonił spedytor. Znaczy ten za tydzień.
+[02:12] Renata: To muszę go odwołać u przewoźnika po naszej stronie.
+[02:18] Renata: Wpisuję sobie zadanie: telefon do przewoźnika w sprawie odwołania kursu, na jutro.
+[02:26] Iza: A faktura dla kwiaciarni Kurka?
+[02:35] Renata: Nie wyślę faktury przed zamknięciem magazynu, bo ilości się jeszcze zmienią.
+[02:41] Renata: Po szesnastej wyślę mu fakturę mailem.
+[02:49] Paweł: Stany z jedynki mam już spisane.
+[02:55] Iza: Marcin jest od poniedziałku na urlopie, wiecie?
+[03:04] Renata: Od poniedziałku? Myślałam, że od dwudziestego.
+[03:12] Iza: Od poniedziałku, grafik zmienili wczoraj.
+[03:19] Renata: No to z rozpiską dla Marcina sprawa nieaktualna, daruję sobie.
+[03:27] Paweł: Nocną i tak bierze Kamil, on wie.
+[03:34] Iza: Wstążki się kończą, te złote.
+[03:41] Paweł: Ja napiszę do dostawcy o te wstążki.
+[03:47] Renata: Kiedyś trzeba będzie wymienić te regały, ledwo stoją.
+[03:54] Iza: Kiedyś, jak dwójka przestanie piszczeć.
+[04:03] Paweł: Gdyby serwis mógł dzisiaj, to by było po kłopocie.
+[04:11] Iza: Nie mogą, dopiero po weekendzie.
+[04:17] Renata: Dobra, róże do jedynki i do roboty.
+[04:26] Paweł: Wózek już stoi przy drzwiach.

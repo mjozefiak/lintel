@@ -1,0 +1,39 @@
+# id: h3en04-bicycle-frames
+# lang: en
+# date: 2026-12-16
+# self: Neral
+# title: Frame jig and batch review
+[00:05] Kelven: There, hold it still. The mark is under the edge of the clamp, not on the clamp.
+[00:13] Neral: Oh, I'd only seen the shiny bit. Is the line from this morning?
+[00:21] Drelis: It was there before the jig warmed up. It shows on the first frame too.
+[00:28] Neral: The silver one? That's lying sideways on the padded rack.
+[00:34] Kelven: That's the one. The blue tape means it was measured cold.
+[00:42] Neral: I'll email Jesren the frame alignment sheet as an attachment.
+[00:48] Drelis: Do you mean the sheet with the left and right readings on separate rows?
+[00:55] Neral: Yep. I won't leave that sheet out of the email to Jesren. He needs the readings side by side with his own.
+[01:07] Kelven: His gauge is set to the same units; that was the worry last time.
+[01:15] Drelis: And the order starts from the same end of the frame.
+[01:21] Neral: I'll send Kelven the photo of the blue jig, too.
+[01:27] Kelven: Wait, is that the one in the batch folder? I have it open right here.
+[01:35] Neral: Oh yeah, that's it. Never mind, I won't send you the blue jig photo.
+[01:43] Drelis: The red jig behind it has the same clamp but you can see the handle poking up.
+[01:52] Neral: I'll put a note in my task list to check the red jig stop by Friday.
+[02:02] Kelven: It tends to sit high when there's a rag tucked under it.
+[02:09] Drelis: Funny, I always thought that rag belonged to the vise.
+[02:15] Neral: The night crew will join the batch walkthrough from their own bench. I'll post that in Slack as a plain update for the floor crew.
+[02:28] Kelven: They'll hear us, but their view of the rack isn't great from over there.
+[02:36] Drelis: They know which rack it is. It's the only one with padding on the bottom.
+[02:45] Neral: In the CRM I'll log that Jesren chose the long rear dropout for this batch.
+[02:54] Kelven: He pointed to the long one twice. I thought the first time he meant the packaging.
+[03:02] Drelis: The short ones have that chamfer you can feel through the paper.
+[03:10] Neral: If the narrow sample passed the fit check, I'd send Jesren its drawing as well.
+[03:18] Kelven: It failed the fit check. It binds before the axle seats.
+[03:24] Neral: Right, so he isn't getting that drawing.
+[03:30] Neral: I might email the gauge supplier about the sticky dial, but I'm just kicking that around.
+[03:38] Kelven: The needle sticks around the zero mark and goes smooth after that.
+[03:45] Neral: Does it stick going both ways?
+[03:50] Kelven: Just coming back. You can see it if you let the spring take it.
+[03:57] Drelis: Oh, I was pushing it back with a thumb. That hides it completely.
+[04:05] Neral: It jumps back all at once, doesn't it?
+[04:11] Kelven: Yeah, almost half a mark.
+[04:15] Drelis: From where I was standing it just looked like the light on the glass.

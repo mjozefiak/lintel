@@ -1,0 +1,41 @@
+# id: h3pl10-biuro-tlumaczen
+# lang: pl
+# date: 2026-12-07
+# self: Hubert
+# title: Zlecenia na ten tydzień
+[00:03] Ola: Zacznijmy od Rybickiego, bo przysłał coś w nocy.
+[00:09] Hubert: Widziałem. Przysłał załącznik, ale skan jest tak krzywy, że nic nie czytam.
+[00:18] Hubert: Odpiszę mu dzisiaj mailem, żeby zeskanował to jeszcze raz.
+[00:26] Wiktor: Niech da minimum trzysta dpi, bo znowu będzie to samo.
+[00:34] Hubert: Dopiszę. Dalej, instrukcja dla tej firmy od pomp.
+[00:41] Wiktor: Numeracja stron się rozjeżdża po trzecim rozdziale.
+[00:50] Hubert: Założę na to ticket w Jirze, na tę numerację, i dam go tobie, Wiktor.
+[00:57] Wiktor: Okej, po obiedzie mam chwilę.
+[01:04] Ola: A pani Sadowska? Czeka na wycenę tłumaczenia przysięgłego.
+[01:12] Hubert: Wyślę jej dzisiaj tę wycenę.
+[01:18] Ola: Ona chce też termin, nie samą kwotę.
+[01:24] Hubert: Będzie termin w środku. Teraz umowa z panią Lange.
+[01:32] Wiktor: Ta z klauzulą o poufności?
+[01:40] Hubert: Ta. Jutro wyślę pani Lange umowę w załączniku, już z poprawką.
+[01:48] Ola: Słuchaj, co do Sadowskiej. Ona dzwoniła do mnie, ja mam całą historię.
+[01:56] Hubert: To bierz. Wyceny dla Sadowskiej ja nie wysyłam, ty ją wyślij.
+[02:03] Ola: Dobra, wyślę jej po południu.
+[02:10] Wiktor: Czekajcie, otworzyłem tę instrukcję.
+[02:16] Wiktor: To nie jest numeracja. Font się podmienia i tabele spychają strony.
+[02:25] Hubert: Aha. To ticket na numerację skreślam, nie zakładam go.
+[02:33] Hubert: Zamiast tego zakładam ticket na font w szablonie i daję go Oli, na środę.
+[02:40] Ola: Na środę dam radę, szablon mam u siebie.
+[02:46] Wiktor: Czyli ja z tego wypadam?
+[02:52] Hubert: Z tego tak. Ale glosariusz pomp dalej jest twój.
+[02:58] Wiktor: Pamiętam, pamiętam.
+[03:07] Ola: Terminy w tym tygodniu się nakładają, warto to przejść osobno.
+[03:15] Hubert: Wpiszę nam odprawę o terminach na piątek o dziewiątej, pół godziny, z tobą i Wiktorem.
+[03:23] Wiktor: Byle nie o ósmej.
+[03:30] Ola: A faktura dla pompiarzy poszła?
+[03:39] Hubert: Poszła w piątek, sprawdzałem rano.
+[03:47] Ola: Kiedyś musimy zrobić porządek w archiwum zleceń.
+[03:53] Hubert: Kiedyś. Nie dziś.
+[04:00] Wiktor: Rybickiemu jeszcze napisz, żeby nie robił zdjęć telefonem.
+[04:08] Hubert: Napiszę mu to w tym samym mailu.
+[04:14] Ola: Dobra, to ja idę do tej wyceny.
+[04:23] Hubert: Dzięki, kończymy.

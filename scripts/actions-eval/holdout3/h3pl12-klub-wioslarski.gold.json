@@ -1,0 +1,11 @@
+{
+  "actions": [],
+  "traps": [
+    {"kind": "other_speaker", "evidence": [6], "id": "t1"},
+    {"kind": "rejected", "evidence": [13], "id": "t2"},
+    {"kind": "condition_failed", "evidence": [16, 17], "id": "t3"},
+    {"kind": "other_speaker", "evidence": [19], "id": "t4"},
+    {"kind": "vague", "evidence": [22], "id": "t5"},
+    {"kind": "hedge", "evidence": [30], "id": "t6"}
+  ]
+}
