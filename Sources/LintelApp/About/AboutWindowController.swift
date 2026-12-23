@@ -109,7 +109,7 @@ struct AboutView: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     Text(
-                        "Search, paste and dictate. All on your Mac.",
+                        "Search, paste and dictate. By default, all on your Mac.",
                         comment: "About window: one-line description"
                     )
                     .fixedSize(horizontal: false, vertical: true)

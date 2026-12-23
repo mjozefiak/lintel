@@ -72,7 +72,7 @@ struct ModelsPane: View {
                 } footer: {
                     footerText(
                         String(
-                            localized: "Models run on this Mac. Audio never leaves it.",
+                            localized: "These models run on this Mac. Audio never leaves it.",
                             comment: "Models pane footer: models run locally"))
                 }
             }

@@ -6894,20 +6894,20 @@
         }
       }
     },
-    "Dictate anywhere and keep notes of your meetings, all on this Mac. Search, clipboard history and more wait in Settings." : {
+    "Dictate anywhere and keep notes of your meetings. By default, everything runs on this Mac. Search, clipboard history and more wait in Settings." : {
       "comment" : "Welcome screen: text of the first page",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dictate anywhere and keep notes of your meetings, all on this Mac. Search, clipboard history and more wait in Settings."
+            "value" : "Dictate anywhere and keep notes of your meetings. By default, everything runs on this Mac. Search, clipboard history and more wait in Settings."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dyktuj w dowolnej aplikacji i miej notatki ze spotkań, wszystko na tym Macu. Wyszukiwanie, historię schowka i inne dodatki włączysz w Ustawieniach."
+            "value" : "Dyktuj w dowolnej aplikacji i miej notatki ze spotkań. Domyślnie wszystko działa na tym Macu. Wyszukiwanie, historię schowka i inne dodatki włączysz w Ustawieniach."
           }
         }
       }
@@ -12582,6 +12582,24 @@
         }
       }
     },
+    "Meeting notes: by default, Lintel writes them on this Mac, without the internet." : {
+      "comment" : "Meetings onboarding step about the notes model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting notes: by default, Lintel writes them on this Mac, without the internet."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki ze spotkań: domyślnie Lintel pisze je na tym Macu, bez internetu."
+          }
+        }
+      }
+    },
     "Meeting recording started" : {
       "comment" : "VoiceOver announcement when a meeting recording starts",
       "extractionState" : "manual",
@@ -12974,24 +12992,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modele oferowane przez %@"
-          }
-        }
-      }
-    },
-    "Models run on this Mac. Audio never leaves it." : {
-      "comment" : "Models pane footer: models run locally",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Models run on this Mac. Audio never leaves it."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modele działają na tym Macu. Dźwięk go nie opuszcza."
           }
         }
       }
@@ -15062,24 +15062,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notatki wymagają modelu. Pobiera się raz i działa na tym Macu."
-          }
-        }
-      }
-    },
-    "Notes on this Mac: Lintel writes your meeting notes here, without the internet." : {
-      "comment" : "Meetings onboarding step about the notes model",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes on this Mac: Lintel writes your meeting notes here, without the internet."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notatki na tym Macu: Lintel pisze notatki ze spotkań tutaj, bez internetu."
           }
         }
       }
@@ -19242,20 +19224,20 @@
         }
       }
     },
-    "Search, paste and dictate. All on your Mac." : {
+    "Search, paste and dictate. By default, all on your Mac." : {
       "comment" : "About window: one-line description",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search, paste and dictate. All on your Mac."
+            "value" : "Search, paste and dictate. By default, all on your Mac."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Szukaj, wklejaj i dyktuj. Wszystko na Twoim Macu."
+            "value" : "Szukaj, wklejaj i dyktuj. Domyślnie wszystko na Twoim Macu."
           }
         }
       }
@@ -23778,6 +23760,24 @@
         }
       }
     },
+    "These models run on this Mac. Audio never leaves it." : {
+      "comment" : "Models pane footer: models run locally",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These models run on this Mac. Audio never leaves it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te modele działają na tym Macu. Dźwięk go nie opuszcza."
+          }
+        }
+      }
+    },
     "These notes may be out of date: a speaker was renamed after they were written." : {
       "comment" : "Markdown export: note under the notes heading when a speaker was renamed",
       "extractionState" : "manual",
@@ -27180,6 +27180,24 @@
         }
       }
     },
+    "Your words, on this Mac by default." : {
+      "comment" : "Onboarding rail: the line under the app name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words, on this Mac by default."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje słowa, domyślnie na tym Macu."
+          }
+        }
+      }
+    },
     "You’re set" : {
       "comment" : "Welcome screen: title of the final page",
       "extractionState" : "manual",
@@ -30542,24 +30560,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gdy nagrywasz spotkanie, uprzedź rozmówców. Lintel Ci o tym przypomni."
-          }
-        }
-      }
-    },
-    "Your words, on this Mac." : {
-      "comment" : "Onboarding rail: the line under the app name",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your words, on this Mac."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twoje słowa, na tym Macu."
           }
         }
       }
