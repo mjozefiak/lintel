@@ -108,7 +108,7 @@ actor DictationSession {
     /// The call that opens the microphone, from the moment it is made.
     private var opening: Task<AsyncStream<[Float]>, any Error>?
     private var started = false
-    private var finishing = false
+    private(set) var finishing = false
     private var cancelled = false
     private var warned = false
     private var limitSignalled = false
@@ -250,6 +250,8 @@ actor DictationSession {
         finishing = true
         startReleaseDeadline()
         defer { deadlineTimer?.cancel() }
+        // Ended while the microphone was still opening: the stop below has to come after that.
+        _ = await opening?.result
         await audio.stop()
         await consumeTask?.value
         if let start = speechStart {
@@ -351,16 +353,17 @@ actor DictationSession {
         assembling?.cancel()
         for entry in chunks { entry.result.cancel() }
         await audio.stop()
+        store = SampleStore()
+        segments = []
+        chunks = []
+        speechStart = nil
+        // Given back first: a microphone that is slow to open does not hold the model.
+        await releaseLease()
         // A start still under way opens the microphone after the stop above: closed again once it is over.
         if let opening {
             _ = await opening.result
             await audio.stop()
         }
-        store = SampleStore()
-        segments = []
-        chunks = []
-        speechStart = nil
-        await releaseLease()
     }
 
     // MARK: Audio
