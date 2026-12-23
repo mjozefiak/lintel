@@ -267,6 +267,55 @@ private final class Received: @unchecked Sendable {
         await capture.stop()
     }
 
+    /// Escape, or a plugin switched off, while the first `start()` is still busy with the system.
+    @Test func aStopWhileTheFirstEngineStartsLeavesNoEngineRunning() async throws {
+        let captured = Mutex<MicrophoneCapture?>(nil)
+        let engines = Engines { _ in
+            FakeCaptureEngine(onStart: { _ in
+                let stopped = DispatchSemaphore(value: 0)
+                let capture = captured.withLock { $0 }
+                Task.detached {
+                    await capture?.stop()
+                    stopped.signal()
+                }
+                _ = stopped.wait(timeout: .now() + 5)
+            })
+        }
+        let center = NotificationCenter()
+        let capture = capture(devices: { [builtIn] }, engines: engines, center: center)
+        captured.withLock { $0 = capture }
+        let received = Received()
+        received.consume(try await capture.start(onLevel: { _ in }))
+        #expect(engines.all[0].started)
+        #expect(!engines.all[0].running)
+        #expect(!engines.all[0].hasTap)
+        #expect(await wait { received.finished })
+    }
+
+    /// The stop comes while `start()` is still looking at the devices: the engine is never started.
+    @Test func aStopBeforeTheEngineStartsStartsNone() async throws {
+        let captured = Mutex<MicrophoneCapture?>(nil)
+        let engines = Engines()
+        let center = NotificationCenter()
+        let capture = capture(
+            devices: {
+                let stopped = DispatchSemaphore(value: 0)
+                let capture = captured.withLock { $0 }
+                Task.detached {
+                    await capture?.stop()
+                    stopped.signal()
+                }
+                _ = stopped.wait(timeout: .now() + 5)
+                return [builtIn]
+            }, engines: engines, center: center)
+        captured.withLock { $0 = capture }
+        let received = Received()
+        received.consume(try await capture.start(onLevel: { _ in }))
+        #expect(!engines.all[0].started)
+        #expect(!engines.all[0].hasTap)
+        #expect(await wait { received.finished })
+    }
+
     @Test func aNotificationAfterStopStartsNothing() async throws {
         let engines = Engines()
         let center = NotificationCenter()
