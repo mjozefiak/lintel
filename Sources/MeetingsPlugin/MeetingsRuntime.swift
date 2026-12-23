@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import LintelKit
 import LintelSpeech
 import os
@@ -158,7 +159,7 @@ struct MeetingsRuntime: Sendable {
                 await manager.location(
                     of: ModelCatalog.diarizationCommunity1, customFolder: settings.diarizationModelFolder
                 ).folder
-            }, languageRepair: repair, logger: logger)
+            }, availableMemory: { DiarizationMemory.availableBytes() }, languageRepair: repair, logger: logger)
     }
 
     /// The language repair's model: a model already in memory wins, because taking a cold one loads it and the

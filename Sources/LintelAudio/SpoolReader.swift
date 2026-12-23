@@ -1,12 +1,13 @@
 import CryptoKit
 import Foundation
+import LintelPersistence
 import Synchronization
 
 /// Reads a spool track sequentially, decrypting and authenticating every frame. A truncated tail yields all
 /// complete frames and then ends with `endState` `.missingEndMarker` or `.truncatedMidFrame`; a damaged,
 /// reordered or duplicated frame throws. A reader opened with `requireCleanEnd` throws `endedEarly` instead of
 /// ending quietly on a truncated stream. After any throw the reader is poisoned: it keeps throwing the same error.
-final class SpoolReader: AudioSampleSource {
+public final class SpoolReader: AudioSampleSource {
     private struct State {
         var descriptor: Int32
         var frame: UInt64 = 0
@@ -19,14 +20,15 @@ final class SpoolReader: AudioSampleSource {
     private let requiresCleanEnd: Bool
     private let state: Mutex<State>
 
-    var sampleRate: Int { SpoolFormat.sampleRate }
+    public var sampleRate: Int { SpoolFormat.sampleRate }
 
     /// `nil` while frames remain; the end state once the stream is over.
-    var endState: AudioEndState? { state.withLock { $0.endState } }
+    public var endState: AudioEndState? { state.withLock { $0.endState } }
 
     /// - Parameter requireCleanEnd: throw `endedEarly` when the stream is truncated instead of ending with
     ///   `endState` set (the default, which crash recovery wants).
-    init(file url: URL, meeting: UUID, track: SpoolTrack, keys: MeetingKeys, requireCleanEnd: Bool = false) throws {
+    public init(file url: URL, meeting: UUID, track: SpoolTrack, keys: MasterKeys, requireCleanEnd: Bool = false) throws
+    {
         // O_NONBLOCK so that opening a FIFO or device cannot hang; only regular files are accepted.
         let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { throw SpoolError.ioFailure(errno: errno) }
@@ -59,7 +61,7 @@ final class SpoolReader: AudioSampleSource {
     }
 
     /// The next frame's samples (the final frame may be empty), or `nil` at the end of the stream.
-    func nextSamples() throws -> [Int16]? {
+    public func nextSamples() throws -> [Int16]? {
         try state.withLock { state in
             if let failure = state.failure { throw failure }
             do {
@@ -120,7 +122,7 @@ final class SpoolReader: AudioSampleSource {
         }
     }
 
-    func nextChunk() throws -> [Float]? {
+    public func nextChunk() throws -> [Float]? {
         while let samples = try nextSamples() {
             if !samples.isEmpty { return samples.map { Float($0) / 32768 } }
         }

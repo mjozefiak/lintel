@@ -5,6 +5,7 @@ import LintelSpeech
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 /// A download that writes the package's bytes at once: no network, no URLSession.

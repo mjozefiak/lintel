@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import LintelSpeech
 import OSLog
 
@@ -23,6 +24,8 @@ enum DiarizationOutcome: Equatable, Sendable {
     enum Reason: Equatable, Sendable {
         case modelMissing
         case overBudget
+        case insufficientMemory
+        case timedOut
         case failed
         case spoolUnavailable
     }
@@ -31,13 +34,15 @@ enum DiarizationOutcome: Equatable, Sendable {
 /// Runs after the transcript is complete and before the meeting becomes `ready` (the `beforeReady` hook of
 /// `MeetingSession`): diarize each track from its spool, assign speakers, write them, then run the language
 /// repair (`LanguageRepair`) on every path that leaves a transcript. Whatever happens, the
-/// transcript stays: a failure, a missing model or a track over the memory budget end in a fallback plan, never
+/// transcript stays: a failure, a missing model, a track over the memory budget, a machine without enough free
+/// memory for the track's length or a track over the time limit end in a fallback plan, never
 /// in an error that would stop the meeting from becoming `ready`. The session deletes the spool afterwards, so
 /// the spool goes only after a success or a deliberate fallback. A recognised plan that cannot be stored never
 /// costs a meeting its recognised speakers; only track labels (`channels`) are written again, by the fallback. A
 /// cancelled task is neither: it returns `.cancelled`, writes nothing, and the session leaves the meeting
 /// `processing`/`incomplete` with its spool.
-/// A track that fails with `failed` is retried once (a transient Core ML error) before the fallback.
+/// A track that fails with `failed` is retried once (a transient Core ML error) before the fallback; the time
+/// limit covers the whole path, both attempts included.
 struct MeetingFinalizer: Sendable {
     let store: MeetingsStore
     let keys: MeetingKeys
@@ -48,6 +53,13 @@ struct MeetingFinalizer: Sendable {
     let modelFolder: @Sendable () async -> URL?
     let makeDiarizer: @Sendable (URL) -> any Diarizer
     let budget: DiarizationBudget
+    /// Free memory reported by the machine before any model is loaded; the app passes
+    /// `DiarizationMemory.availableBytes`, tests pass `.max` unless they check the memory fallback.
+    let availableMemory: @Sendable () -> UInt64
+    /// The sleep behind the per-track time limit. The default waits on `Clock.suspending`, whose time does not
+    /// advance while the Mac sleeps, so a limit does not expire after the lid was closed; tests inject
+    /// `TestClock.sleeper`.
+    let sleep: @Sendable (Duration) async throws -> Void
     let onOutcome: @Sendable (Int64, DiarizationOutcome) -> Void
     /// The language repair that runs after the speaker step (spec `2026-11-23-automatic-language-detection`,
     /// step 2.4); `nil` runs none.
@@ -59,6 +71,10 @@ struct MeetingFinalizer: Sendable {
         modelFolder: @escaping @Sendable () async -> URL?,
         makeDiarizer: @escaping @Sendable (URL) -> any Diarizer = { FluidDiarizer(modelFolder: $0) },
         budget: DiarizationBudget = DiarizationBudget(),
+        availableMemory: @escaping @Sendable () -> UInt64,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = {
+            try await Task.sleep(for: $0, clock: .suspending)
+        },
         onOutcome: @escaping @Sendable (Int64, DiarizationOutcome) -> Void = { _, _ in },
         languageRepair: LanguageRepair? = nil,
         logger: Logger = Logger(subsystem: "com.lintelapp", category: "meetings")
@@ -70,6 +86,8 @@ struct MeetingFinalizer: Sendable {
         self.modelFolder = modelFolder
         self.makeDiarizer = makeDiarizer
         self.budget = budget
+        self.availableMemory = availableMemory
+        self.sleep = sleep
         self.onOutcome = onOutcome
         self.languageRepair = languageRepair
         self.logger = logger
@@ -114,19 +132,36 @@ struct MeetingFinalizer: Sendable {
             logger.notice("Diarization skipped: the model is not installed")
             return fallback(.modelMissing, segments: segments, meetingID: meetingID)
         }
+        let channels = [AudioChannel.mic, .system].filter { channel in
+            segments.contains { $0.channel == channel }
+        }
+        let longestTrack = longestTrackDuration(of: channels, uuid: uuid)
+        guard availableMemory() >= budget.requiredMemoryBytes(forTrackDuration: longestTrack) else {
+            logger.notice("Diarization skipped: not enough available memory for the track length")
+            return fallback(.insufficientMemory, segments: segments, meetingID: meetingID)
+        }
 
         let diarizer = makeDiarizer(folder)
         var spans: [AudioChannel: [DiarizedSpan]] = [:]
         var failure: DiarizationOutcome.Reason?
         var cancelled = false
-        for channel in [AudioChannel.mic, .system] where segments.contains(where: { $0.channel == channel }) {
+        for channel in channels {
+            let limit = budget.requiredTimeLimit(forTrackDuration: trackDuration(of: channel, uuid: uuid))
             do {
-                spans[channel] = try await diarizeWithRetry(channel, uuid: uuid, with: diarizer)
+                spans[channel] = try await Self.withTimeLimit(limit, sleep: sleep) {
+                    try await self.diarizeWithRetry(channel, uuid: uuid, with: diarizer)
+                }
             } catch is CancellationError {
                 cancelled = true
             } catch let error as DiarizationError {
                 logger.error("Diarization of the \(channel.rawValue, privacy: .public) track failed")
-                failure = error == .modelsUnavailable ? .modelMissing : error.isOverBudget ? .overBudget : .failed
+                switch error {
+                case .modelsUnavailable: failure = .modelMissing
+                case .overBudget: failure = .overBudget
+                case .insufficientMemory: failure = .insufficientMemory
+                case .timedOut: failure = .timedOut
+                case .failed: failure = .failed
+                }
             } catch is SpoolError {
                 logger.error("Diarization: the \(channel.rawValue, privacy: .public) spool could not be read")
                 failure = .spoolUnavailable
@@ -170,6 +205,22 @@ struct MeetingFinalizer: Sendable {
         return .diarized(speakers: plan.speakers.count)
     }
 
+    /// A track's length from the size of its spool file alone (the file is encrypted and not read yet). A
+    /// missing file counts as zero; reading it fails afterwards with `spoolUnavailable`.
+    private func trackDuration(of channel: AudioChannel, uuid: UUID) -> Duration {
+        guard let track = SpoolTrack(rawValue: channel.rawValue) else { return .zero }
+        var info = stat()
+        guard lstat(spool.file(for: uuid, track: track).path, &info) == 0 else { return .zero }
+        let samples = SpoolFormat.samples(fileSize: Int(info.st_size))
+        return .seconds(Double(samples) / Double(SpoolFormat.sampleRate))
+    }
+
+    /// The longest track that has transcript segments; the free-memory requirement is sized for it, while the
+    /// time limit applies to each track's own length.
+    private func longestTrackDuration(of channels: [AudioChannel], uuid: UUID) -> Duration {
+        channels.map { trackDuration(of: $0, uuid: uuid) }.max() ?? .zero
+    }
+
     /// One retry of a `failed` run (a transient Core ML error); every other error is final.
     private func diarizeWithRetry(_ channel: AudioChannel, uuid: UUID, with diarizer: any Diarizer) async throws
         -> [DiarizedSpan]
@@ -191,9 +242,35 @@ struct MeetingFinalizer: Sendable {
         return try await diarizer.diarize(reader, maximumSamples: budget.maximumSamplesPerTrack)
     }
 
+    /// Runs one track, all attempts of `diarizeWithRetry` included, under the budget's wall-clock limit (on the
+    /// injected sleeper; the app's default suspends while the Mac sleeps). The limit bounds a slow run; it does
+    /// not end a real hang. The timeout throws `timedOut` and cancels the work, and the task group waits for it
+    /// to finish because the work still holds memory, so the fallback is written only then and the recording
+    /// gate stays held until then. FluidAudio checks cancellation between chunks while reading and around the
+    /// engine call, so a run that reacts to cancellation stops within the limit; its clustering stage (AHC and
+    /// VBx) does not check cancellation and took about 32.5 s at 3 h, so the fallback can arrive that long after
+    /// the limit. A diarizer that never checks cancellation blocks the next recording until it returns, as
+    /// before LIN-119.
+    private static func withTimeLimit<T: Sendable>(
+        _ limit: Duration, sleep: @escaping @Sendable (Duration) async throws -> Void,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await sleep(limit)
+                throw DiarizationError.timedOut
+            }
+            defer { group.cancelAll() }
+            guard let result = try await group.next() else { throw DiarizationError.timedOut }
+            return result
+        }
+    }
+
     private func fallback(_ reason: DiarizationOutcome.Reason, segments: [SegmentRef], meetingID: Int64)
         -> DiarizationOutcome
     {
+        logger.notice("Diarization fallback: \(reason.logCode.rawValue, privacy: .public)")
         if !apply(SpeakerAssigner.channels(segments: segments), meetingID: meetingID, modelID: nil) {
             logger.error("Diarization: the fallback labels could not be written")
         }
@@ -222,9 +299,26 @@ extension DiarizationOutcome {
     }
 }
 
-extension DiarizationError {
-    fileprivate var isOverBudget: Bool {
-        if case .overBudget = self { return true }
-        return false
+extension DiarizationOutcome.Reason {
+    /// Closed codes for the logs (no meeting content): one per fallback reason, so a timeout can be told apart
+    /// from a failed run.
+    enum LogCode: String, Sendable {
+        case modelMissing
+        case overBudget
+        case insufficientMemory
+        case timedOut
+        case failed
+        case spoolUnavailable
+    }
+
+    var logCode: LogCode {
+        switch self {
+        case .modelMissing: .modelMissing
+        case .overBudget: .overBudget
+        case .insufficientMemory: .insufficientMemory
+        case .timedOut: .timedOut
+        case .failed: .failed
+        case .spoolUnavailable: .spoolUnavailable
+        }
     }
 }

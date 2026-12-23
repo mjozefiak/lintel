@@ -4,6 +4,7 @@ import LintelKit
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 // MARK: Fakes

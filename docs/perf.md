@@ -304,15 +304,127 @@ times each against a cached listing; run it with
 
 ## Meeting diarization (spec: Notatki ze spotkań, step 1.6)
 
+Measured 2026-12-19 on an Apple M4 Max (12 performance and 4 efficiency cores, 128 GiB: `hw.memsize`
+137 438 953 472), macOS 27.0.1 (26A434), Xcode 27.3 / Swift 6.4.4, debug build (`swift test --skip-build`,
+the only supported test mode, see #171). No recording or application data was read: the audio is synthetic.
+
 | Budget | Target | Measured | Status |
 |---|---|---|---|
-| Peak memory of offline diarization, one track | not set | **not measured** for 1 h, 90 min or 3 h (needs the model files and a real recording; `DiarizationBenchmarks`, `LINTEL_DIARIZATION_MODEL_FOLDER` + `LINTEL_DIARIZATION_BENCH_AUDIO`) | Open |
+| Peak memory of offline diarization, one track | not set | 1 651.6 MiB at 3 h, 314.4 s; table below | Met for 3 h on this Mac; requirement 1.5× the measured peak for the length (temporary) |
+| Wall time of offline diarization, one track | vendor says about 122x real time | 314.4 s for 3 h (34x real time), 195.2 s for 2 h | Measured; limit is 4× the measured time for the track's length (min 213 s), retry included, time asleep not counted (temporary) |
 
-Until it is measured, `DiarizationBudget.unmeasuredMaximumDuration` caps a track at 90 minutes (the clustering
-memory grows roughly with the square of the duration, not linearly). **3 h diarization is NOT yet measured**:
-a track longer than the cap skips diarization and the meeting gets the channel labels ("Ja" / "Inni", or one
-neutral "Mówca 1" when only the microphone spoke; `speaker_mode = channels`). Tighten or raise the cap after
-the benchmark has run (ADR 0007).
+### Measurement table
+
+Each duration is a prefix of the same 3 h synthetic file. `elapsed` is the benchmark's wall time around
+`FluidDiarizer.diarize`; `real` is `/usr/bin/time -l` for the whole `swift test --skip-build` command; peak
+RSS is `/usr/bin/time -l`'s `maximum resident set size` for that command; resident before/during/after is the
+benchmark's own `mach_task_basic_info` reading (MB = MiB, `>> 20`). The four voices were the only speakers in
+the file.
+
+| Audio | Samples | `elapsed` | `real` | Peak RSS | Resident before/during/after | Speakers | Spans |
+|---|---|---|---|---|---|---|---|
+| 30 min | 28 800 000 | 53.1 s | 57.39 s | 629.2 MiB (659 800 064 B) | 69/426/375 MB | 4 | 315 |
+| 60 min | 57 600 000 | 90.1 s | 95.45 s | 897.8 MiB (941 424 640 B) | 69/643/574 MB | 4 | 617 |
+| 90 min | 86 400 000 | 138.3 s | 142.18 s | 1 029.7 MiB (1 079 721 984 B) | 69/877/788 MB | 4 | 935 |
+| 120 min | 115 200 000 | 195.2 s | 200.05 s | 1 316.8 MiB (1 380 745 216 B) | 68/1103/994 MB | 4 | 1247 |
+| 180 min | 172 800 000 | 314.4 s | 319.88 s | 1 651.6 MiB (1 731 821 568 B) | 68/1564/1417 MB | 4 | 1874 |
+
+The peak grows roughly linearly here (about 6.8 MiB a minute from 30 to 180 min, after a fixed model and
+allocator baseline of about 400 MiB); the 120 min reading is the noisiest point (the allocator's high-water
+mark moves between runs). The buffer alone is `samples × 2` bytes (345.6 MB at 3 h), the rest is FluidAudio
+and Core ML.
+
+### Synthetic audio and how it was made
+
+Generated outside the repository with macOS `say -v` (file output only, never the speakers), `afconvert` and a
+Python `wave` script; nothing was installed and no file was committed:
+
+1. Four system voices: `Daniel (English (UK))`, `Samantha (English (US))`, `Fred`, `Flo (English (US))`.
+   Each spoke 16 ordinary English meeting sentences to an AIFF file (`say -v "<voice>" -o clip.aiff "…"`),
+   converted with `afconvert -f WAVE -d LEI16@16000 -c 1 clip.aiff clip.wav` (16 kHz mono 16-bit PCM).
+2. A Python script (`wave`, `random.Random(119)`) laid the clips out as 1 086 turns: one speaker per turn,
+   1 to 3 sentences from that speaker, 0.15–0.45 s of silence between sentences and 0.4–1.4 s between turns,
+   trimmed to exactly 172 800 000 samples (10 800 s, 345.6 MB). All four voices occur throughout.
+3. The 30, 60, 90 and 120 minute files are byte-for-byte prefixes of the same PCM (headers written with
+   `wave`), so every row measures the same recording path, not different content.
+
+The diarization model folder was filled from the 21 files of `ModelCatalog.diarizationCommunity1`
+(`FluidInference/speaker-diarization-coreml` at commit `7eab74f3463c736418d0eb10296261ae581146c9`, CC-BY-4.0),
+each checked against its pinned size and SHA-256. The benchmark streams the WAV from disk in 2 s chunks
+(`WAVStreamSource` in `DiarizationBenchmarks.swift`), as the app streams the decrypting `SpoolReader`, so the
+only copy of the whole track in memory is the `[Int16]` buffer `FluidDiarizer` builds. Run:
+
+`LINTEL_DIARIZATION_MODEL_FOLDER=<models>/diarization-community-1 LINTEL_DIARIZATION_BENCH_AUDIO=<a prefix>.wav /usr/bin/time -l swift test --skip-build --filter DiarizationBenchmarks`
+
+### Limits derived from the measurement (`DiarizationBudget`; temporary values)
+
+**All values below are temporary.** The 3-hour maximum, the measurement table, the 1.5× memory and 4× time
+multipliers and the 213 s minimum live in one place, `DiarizationBudget` (`Diarizer.swift`), and were measured
+only on one Apple M4 Max with synthetic English speech (one run per length); other Macs and real meetings are
+**NOT** measured. They are a starting budget to be re-measured, not a property of every Mac.
+
+- **Length:** 3 hours (`maximumDuration = .seconds(3 * 60 * 60)`, `defaultMaximumSamples = 3 h × 16 000 =
+  172 800 000` samples; temporary). The 180 min run finished with 4 speakers found and 1 651.6 MiB peak, so
+  this Mac justifies supporting the longest meeting Lintel handles. A longer track is refused while it is
+  read (`overBudget`), before holding more than that in memory.
+- **Free memory:** the requirement depends on the track's length. `DiarizationBudget.measurements` holds the
+  five rows of the table above (peak bytes and elapsed seconds); for a track of duration `t` between 30 and
+  180 min the peak is linearly interpolated between the two nearest rows, held at the 3-hour row above, and
+  the requirement is `1.5 × peak` (`memoryMultiplier`). At 3 h it is
+  `1.5 × 1 731 821 568 B = 2 597 732 352 B` (2 477.4 MiB, `defaultMinimumAvailableMemoryBytes`); at 30 min,
+  `1.5 × 659 800 064 B = 989 700 096 B` (943.9 MiB). Below 30 min (the shortest measured row) there is no
+  requirement (0): before LIN-119 there was no free-memory check, so a short meeting must not be refused
+  where it would have run before. Before the models are loaded, `MeetingFinalizer` estimates each track's length from its
+  spool file size (`SpoolFormat.samples(fileSize:)`; no decryption yet), takes the longest track that has
+  transcript segments, and compares the requirement with `DiarizationMemory.availableBytes()`:
+  `free_count + inactive_count` pages from `host_statistics64` (`speculative_count` is already included in
+  `free_count`, `mach/vm_statistics.h`; a failed read answers 0). Less free memory skips diarization
+  (`insufficientMemory`).
+- **Time:** the limit is `4 ×` the measured `elapsed` time for the track's own length (`timeMultiplier`),
+  linearly interpolated between the measured rows and held at the 3-hour row above; below 30 min and at the
+  30-minute row it is the minimum `minimumProcessingTimeLimit = ceil(4 × 53.1 s) = 213 s`, which covers
+  loading the models (the 30-minute `elapsed` includes it). At 3 h: `ceil(4 × 314.4 s) = 1258 s`; at 60 min
+  361 s; at 120 min 781 s. One limit covers the whole track, every attempt of the `failed` retry included.
+  It runs on the suspending clock (`Clock.suspending`): time while the Mac sleeps does not count, so a limit
+  does not expire after the lid is closed, and 4× bounds a slow run, not a slower Mac. The limit does not end
+  a real hang: when it passes, `withTimeLimit` cancels the diarizer (`timedOut`) and waits for it to finish,
+  because its work still holds memory, and writes the fallback only then. FluidAudio checks cancellation
+  between chunks while reading and around the engine call, so a run that reacts to cancellation stops within
+  the limit; its clustering stage (AHC and VBx) does not check cancellation and took about 32.5 s at 3 h, so
+  the fallback can arrive that long after the limit. A diarizer that never checks cancellation blocks the
+  next recording until it returns, as before LIN-119. When recognition reacts to cancellation, the wait is
+  up to about 42 min of awake time (two 3 h tracks at their limits, 2 × 1258 s), plus up to about 32.5 s of
+  clustering per track.
+
+Every one of these fallbacks (length, memory, time, as well as a failed run or a missing model) writes the
+channel labels (`SpeakerAssigner.channels`, `speaker_mode = channels`: "Ja" / "Inni", or one neutral
+"Mówca 1" when only the microphone spoke) instead of failing the meeting, and the meeting window shows its
+"Speaker recognition is unavailable – speakers are split into you and others" banner. The transcript is kept
+and the meeting still becomes `ready`. Each fallback logs a closed reason code (`Diarization fallback:
+<code>`, `DiarizationOutcome.Reason.LogCode`), never meeting content. Unit tests inject a small budget,
+memory probe and test clock (`FinalizerTests`: `tooLittleFreeMemorySkipsDiarizationAndFallsBackToChannels`,
+`aShortTrackIsNotRefusedForLackingTheThreeHourMemoryRequirement`,
+`aShortTrackRunsEvenWhenTheMachineReportsNoFreeMemory`, `aThreeHourTrackIsRefusedWithThatSameMemory`,
+`aTrackOverTheTimeLimitIsCancelledAndFallsBackToChannels`, `theTimeLimitCoversEveryAttemptOfATrack`) and pin
+the constants, the measurement table, the memory-probe page sum and the time formula (`DiarizerTests`:
+`theMemoryRequirementFollowsTheMeasuredTableByTrackLength`,
+`theTimeLimitIsFourTimesTheMeasuredTimeForTheTrackLength`).
+
+### What was NOT measured
+
+- Real meetings (the audio is synthetic English TTS, not Polish meeting speech); the number of speakers
+  found is exact on the synthetic file (4 of 4) and says nothing about quality on real audio.
+- Other Macs (no M1–M3, no 8/16 GB machine, no release build: `swift test -c release` is unsupported, #171);
+  a much slower Mac may hit the time limit and fall back to channel labels rather than hold longer.
+- One run per duration, with other agents working on the same Mac; no variance or median.
+- Two tracks in the same run end to end: the benchmark measures one track, while the app diarizes the
+  microphone and system tracks one after the other with the same manager and releases it after the last.
+  The per-track bound is the measured one; the pair together holds one track buffer at a time.
+- The real `SpoolReader` decryption path (the benchmark reads a WAV; the spool streams 2 s frames into the
+  same `DiarizationAudioBuffer.read`, which is exercised by tests on short tracks) and a real out-of-memory
+  kill (the guards are tested by injection; no process was pushed to jetsam).
+- The full app during a meeting (resident speech model, notes model, UI): this table is the diarization
+  phase alone. The "Memory during a meeting" row below still needs a real 1 h recording.
 
 ## Meetings (spec: Notatki ze spotkań, budgets of Phase 1; measured in step 1.12)
 
@@ -326,7 +438,7 @@ The step-by-step procedure for the owner (what to record, the commands, the resu
 | Shortcut to the visible HUD and both tracks started | < 300 ms | not yet measured | Build with `scripts/make-app.sh`, grant microphone and system audio, run `log stream --predicate 'subsystem == "com.lintelapp"'` and note the time between the `meetings.record` command and the first buffer of each track (signposts of `MeetingController`); 10 runs, report p50 and max. |
 | Transcription while recording (both tracks, resident speech model) | keeps up with real time, < 15% of one core on average | not yet measured | Record 30 minutes of two-sided speech; in Activity Monitor sample the Lintel CPU every 5 s (or `sample Lintel 60`), and compare the transcribed length with the elapsed time at Stop. |
 | Transcription tail after Stop | < 3 s | not yet measured | Stop in the middle of a sentence; measure from the command to the HUD leaving `finishing` (`MeetingFinalizer` logs the phase changes without text). |
-| Diarization after Stop (1 h, two tracks, about 122x real time per the vendor) | about 30 to 60 s; 3 h about 3 min | not yet measured | `LINTEL_DIARIZATION_MODEL_FOLDER=… LINTEL_DIARIZATION_BENCH_AUDIO=… swift test --filter DiarizationBenchmarks -c release`, 1 h and 3 h audio, on the target and on a weaker Mac. |
+| Diarization after Stop (one track, about 122x real time per the vendor) | about 30 to 60 s for 1 h; 3 h about 3 min | above the target: 90.1 s for 1 h and 314.4 s for 3 h, one track (2026-12-19, debug build, synthetic audio; table in "Meeting diarization" above). Two tracks are diarized one after the other, about 2× (not measured as a pair). This is above the expectation of `docs/meetings-measurement.md`; recorded here only, no issue opened | `LINTEL_DIARIZATION_MODEL_FOLDER=… LINTEL_DIARIZATION_BENCH_AUDIO=… swift test --filter DiarizationBenchmarks -c release` (see "Meeting diarization" above and `docs/meetings-measurement.md` section 3), 1 h and 3 h audio, on the target and on a weaker Mac. |
 | Memory during a meeting (speech model and buffers) | < 1.5 GB | not yet measured | Record 1 h; `footprint Lintel` (or Activity Monitor, Memory column) every 5 min; report the peak. Diarization has its own limit (section above). |
 | Memory at rest after models are released | unchanged: < 150 MB | not yet measured | After the meeting is `ready` and the keep-warm time has passed, `footprint Lintel`. |
 | Disk for a 3 h meeting | at most about 700 MB of spool, deleted once processed | not yet measured | Record 3 h; `du -sh ~/Library/Application\ Support/Lintel/Plugins/meetings/Spool` during and after (use `--qa-meeting-spool-dir` in a QA run with the WAV options for a repeatable check). |

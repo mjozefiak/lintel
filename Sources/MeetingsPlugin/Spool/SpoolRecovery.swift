@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 
 /// What a meeting's spool looks like to crash recovery.
 enum SpoolCondition: Equatable, Sendable {

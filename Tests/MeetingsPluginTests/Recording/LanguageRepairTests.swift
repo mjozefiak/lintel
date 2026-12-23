@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import LintelSpeech
 import LintelTestSupport
 import Synchronization
@@ -192,7 +193,7 @@ private final class RepairRig: Sendable {
     {
         MeetingFinalizer(
             store: store, keys: keys, spool: spool, isEnabled: { enabled }, modelFolder: { folder },
-            makeDiarizer: { _ in diarizer }, languageRepair: repair)
+            makeDiarizer: { _ in diarizer }, availableMemory: { .max }, languageRepair: repair)
     }
 }
 

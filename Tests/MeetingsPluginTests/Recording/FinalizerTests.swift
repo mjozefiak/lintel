@@ -1,8 +1,10 @@
 import Foundation
 import GRDB
+import LintelTestSupport
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 /// A diarizer without a model. Reads the whole track like the real one does (so the budget and the spool
@@ -40,6 +42,79 @@ final class ScriptedDiarizer: Diarizer {
     func release() async { state.withLock { $0.releases += 1 } }
 }
 
+/// A diarizer whose track never finishes on the clock it is given; it stops only when the finalizer cancels it.
+final class StallingDiarizer: Diarizer {
+    private struct State {
+        var calls = 0
+        var releases = 0
+        var cancelled = false
+    }
+
+    let modelID = "diarization-test"
+    private let state = Mutex(State())
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let stall: Duration
+
+    init(
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        stall: Duration = .seconds(30)
+    ) {
+        self.sleep = sleep
+        self.stall = stall
+    }
+
+    var calls: Int { state.withLock { $0.calls } }
+    var releases: Int { state.withLock { $0.releases } }
+    var cancelled: Bool { state.withLock { $0.cancelled } }
+
+    func diarize(_ source: any AudioSampleSource, maximumSamples: Int) async throws -> [DiarizedSpan] {
+        state.withLock { $0.calls += 1 }
+        do {
+            try await sleep(stall)
+        } catch {
+            state.withLock { $0.cancelled = true }
+            throw error
+        }
+        return []
+    }
+
+    func release() async { state.withLock { $0.releases += 1 } }
+}
+
+/// A diarizer that spends `attempt` on the test clock per call: the first attempt fails with `failed` (so the
+/// finalizer retries once) and the second succeeds.
+final class SlowFailingDiarizer: Diarizer {
+    private struct State {
+        var calls = 0
+        var releases = 0
+    }
+
+    let modelID = "diarization-test"
+    private let state = Mutex(State())
+    private let sleep: @Sendable (Duration) async throws -> Void
+    private let attempt: Duration
+
+    init(sleep: @escaping @Sendable (Duration) async throws -> Void, attempt: Duration = .milliseconds(600)) {
+        self.sleep = sleep
+        self.attempt = attempt
+    }
+
+    var calls: Int { state.withLock { $0.calls } }
+    var releases: Int { state.withLock { $0.releases } }
+
+    func diarize(_ source: any AudioSampleSource, maximumSamples: Int) async throws -> [DiarizedSpan] {
+        let call = state.withLock { state -> Int in
+            state.calls += 1
+            return state.calls
+        }
+        try await sleep(attempt)
+        guard call > 1 else { throw DiarizationError.failed }
+        return [DiarizedSpan(cluster: "S1", startMs: 0, endMs: 4_000)]
+    }
+
+    func release() async { state.withLock { $0.releases += 1 } }
+}
+
 private struct Rig {
     let directory = try! TemporaryDirectory()
     let keys: MeetingKeys
@@ -70,13 +145,28 @@ private struct Rig {
         try pair.system.close()
     }
 
+    /// Extends a spool file to the size of a recording of `samples` samples without writing the audio (the file
+    /// becomes sparse); used for the length-dependent memory requirement.
+    func extend(_ track: SpoolTrack, toSamples samples: Int) throws {
+        let frameOverhead = SpoolFormat.frameHeaderLength + SpoolFormat.tagLength
+        let frames = samples / SpoolFormat.samplesPerFrame
+        let rest = samples % SpoolFormat.samplesPerFrame
+        let size =
+            SpoolFormat.headerLength + frames * (SpoolFormat.maxFrameBytes + frameOverhead) + frameOverhead
+            + rest * MemoryLayout<Int16>.size
+        let handle = try FileHandle(forWritingTo: spool.file(for: uuid, track: track))
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(size))
+    }
+
     func finalizer(
         enabled: Bool = true, folder: URL? = URL(filePath: "/models"), diarizer: ScriptedDiarizer,
-        budget: DiarizationBudget = DiarizationBudget(), outcomes: OutcomeLog? = nil
+        budget: DiarizationBudget = DiarizationBudget(), availableMemory: @escaping @Sendable () -> UInt64 = { .max },
+        outcomes: OutcomeLog? = nil
     ) -> MeetingFinalizer {
         MeetingFinalizer(
             store: store, keys: keys, spool: spool, isEnabled: { enabled }, modelFolder: { folder },
-            makeDiarizer: { _ in diarizer }, budget: budget,
+            makeDiarizer: { _ in diarizer }, budget: budget, availableMemory: availableMemory,
             onOutcome: { id, outcome in outcomes?.record(id, outcome) })
     }
 }
@@ -388,6 +478,173 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(diarizer.releases == 1)
     }
 
+    @Test func tooLittleFreeMemorySkipsDiarizationAndFallsBackToChannels() async throws {
+        let rig = try Rig()
+        let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 9_000)])])
+        let made = Mutex(0)
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") },
+            makeDiarizer: { _ in
+                made.withLock { $0 += 1 }
+                return diarizer
+            }, budget: DiarizationBudget(minimumAvailableMemoryBytes: 2_000), availableMemory: { 1_999 })
+        let outcome = await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid)
+        #expect(outcome == .fallback(.insufficientMemory))
+        // Nothing was loaded or diarized; the meeting has channel labels, so its window shows the speakers banner.
+        #expect(made.withLock { $0 } == 0)
+        #expect(diarizer.calls == 0)
+        #expect(diarizer.releases == 0)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
+    }
+
+    /// The short meeting's requirement is 0 (below the 30-minute row there is no requirement), not the 3-hour
+    /// peak: 2.3 GiB available is less than 1.5 × the 3-hour peak (2.42 GiB), and the 12 s track is diarized.
+    @Test func aShortTrackIsNotRefusedForLackingTheThreeHourMemoryRequirement() async throws {
+        let rig = try Rig()
+        let available: UInt64 = 2_469_606_656  // 2.3 GiB
+        let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 9_000)])])
+        let outcome = await rig.finalizer(diarizer: diarizer, availableMemory: { available }).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+        #expect(outcome == .diarized(speakers: 2))
+        #expect(diarizer.calls == 2)
+    }
+
+    /// Before LIN-119 there was no free-memory check; a track shorter than the shortest measured one keeps
+    /// that behaviour (requirement 0), so the memory guard cannot make a short meeting worse.
+    @Test func aShortTrackRunsEvenWhenTheMachineReportsNoFreeMemory() async throws {
+        let rig = try Rig()
+        let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 9_000)])])
+        let outcome = await rig.finalizer(diarizer: diarizer, availableMemory: { 0 }).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+        #expect(outcome == .diarized(speakers: 2))
+        #expect(diarizer.calls == 2)
+    }
+
+    @Test func aThreeHourTrackIsRefusedWithThatSameMemory() async throws {
+        let rig = try Rig()
+        try rig.extend(.mic, toSamples: 3 * 60 * 60 * SpoolFormat.sampleRate)
+        let available: UInt64 = 2_469_606_656  // 2.3 GiB, below 1.5 × the measured 3 h peak
+        let diarizer = ScriptedDiarizer([.success([span("S1", 0, 4_000)])])
+        let outcome = await rig.finalizer(diarizer: diarizer, availableMemory: { available }).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+        #expect(outcome == .fallback(.insufficientMemory))
+        #expect(diarizer.calls == 0)
+        #expect(diarizer.releases == 0)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
+    }
+
+    @Test func aTrackOverTheTimeLimitIsCancelledAndFallsBackToChannels() async throws {
+        let rig = try Rig()
+        let clock = LintelTestSupport.TestClock()
+        let diarizer = StallingDiarizer(sleep: clock.sleeper)
+        let budget = DiarizationBudget(maximumProcessingDuration: .milliseconds(50))
+        let log = OutcomeLog()
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer }, budget: budget,
+            availableMemory: { .max }, sleep: clock.sleeper,
+            onOutcome: { id, outcome in log.record(id, outcome) })
+        let task = Task { await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid) }
+        // The limit timer and the diarizer's own sleep are both waiting on the test clock.
+        #expect(await clock.waitForSleepers(2))
+        clock.advance(by: .milliseconds(50))
+        let timedOut = await task.value
+        #expect(timedOut == .fallback(.timedOut))
+        #expect(diarizer.calls == 1)
+        #expect(diarizer.cancelled)
+        #expect(diarizer.releases == 1)
+        #expect(log.outcomes.last == .fallback(.timedOut))
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Inni"])
+    }
+
+    /// One limit covers the whole track, the retry included: two attempts of 0.6 s under a 1 s limit time out
+    /// at 1 s instead of succeeding at 1.2 s (the per-attempt limit this replaces let it succeed).
+    @Test func theTimeLimitCoversEveryAttemptOfATrack() async throws {
+        let rig = try Rig(mic: [(0, 4_000)], system: [])
+        let clock = LintelTestSupport.TestClock()
+        let cancelledAttempt = LintelTestSupport.Latch()
+        let diarizer = SlowFailingDiarizer(sleep: { duration in
+            do {
+                try await clock.sleeper(duration)
+            } catch {
+                cancelledAttempt.open()
+                throw error
+            }
+        })
+        let budget = DiarizationBudget(maximumProcessingDuration: .seconds(1))
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer }, budget: budget,
+            availableMemory: { .max }, sleep: clock.sleeper)
+        let task = Task { await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid) }
+        // First attempt: the limit timer (due at 1 s) and the attempt's own 0.6 s sleep.
+        #expect(await clock.waitForSleepers(2))
+        clock.advance(by: .milliseconds(600))
+        // The retry sleeps again (due at 1.2 s) under the same timer, still due at 1 s.
+        #expect(await clock.waitForSleepers(2))
+        clock.advance(by: .milliseconds(400))
+        // With one limit per track the timer fires now and cancels the second attempt's own sleep. Its
+        // cancellation (not the cancelled first-attempt timer) is what the latch records.
+        if await cancelledAttempt.wait(guard: .seconds(5), "the second attempt to be cancelled") {
+            let outcome = await task.value
+            #expect(outcome == .fallback(.timedOut))
+        } else {
+            // A per-attempt limit would let the second attempt finish at 1.2 s; show that it did.
+            clock.advance(by: .milliseconds(200))
+            let outcome = await task.value
+            #expect(outcome == .fallback(.timedOut))
+        }
+        #expect(diarizer.calls == 2)
+        #expect(diarizer.releases == 1)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+    }
+
+    /// The default limit follows the track's own length: a 60-minute track gets 4 × 90.1 s = 361 s (not the
+    /// 213 s minimum), so advancing past 213 s does not time it out and 361 s does.
+    @Test func theDefaultTimeLimitFollowsTheTrackLength() async throws {
+        let rig = try Rig(mic: [(0, 4_000)], system: [])
+        try rig.extend(.mic, toSamples: 60 * 60 * SpoolFormat.sampleRate)
+        let clock = LintelTestSupport.TestClock()
+        let diarizer = StallingDiarizer(sleep: clock.sleeper, stall: .seconds(3_600))
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer },
+            availableMemory: { .max }, sleep: clock.sleeper)
+        let task = Task { await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid) }
+        #expect(await clock.waitForSleepers(2))
+        clock.advance(by: .seconds(213))
+        #expect(clock.wokenDeadlines.isEmpty)
+        clock.advance(by: .seconds(148))
+        #expect(await task.value == .fallback(.timedOut))
+        #expect(clock.wokenDeadlines == [TestInstant(offset: .seconds(361))])
+        #expect(diarizer.cancelled)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+    }
+
+    @Test func everyFallbackReasonHasAClosedLogCodeOfItsOwn() {
+        let codes = [
+            DiarizationOutcome.Reason.modelMissing, .overBudget, .insufficientMemory, .timedOut, .failed,
+            .spoolUnavailable,
+        ].map(\.logCode.rawValue)
+        #expect(
+            codes == ["modelMissing", "overBudget", "insufficientMemory", "timedOut", "failed", "spoolUnavailable"])
+        #expect(Set(codes).count == codes.count)
+    }
+
+    /// No unit test can sleep the Mac, so this pins the clock the default limit sleeper names:
+    /// `Clock.suspending` stops while the system sleeps, `Clock.continuous` keeps counting and would expire
+    /// the limit on wake.
+    @Test func theDefaultTimeLimitSleepsOnTheSuspendingClock() throws {
+        let source = try String(
+            contentsOf: TestPaths.meetingsSource(named: "MeetingFinalizer.swift"), encoding: .utf8)
+        #expect(source.contains("Task.sleep(for: $0, clock: .suspending)"))
+        #expect(!source.contains("clock: .continuous"))
+    }
+
     @Test func aMissingModelFallsBackWithoutCreatingADiarizer() async throws {
         let rig = try Rig()
         let diarizer = ScriptedDiarizer([])
@@ -411,7 +668,8 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         let rig = try Rig()
         let wrong = MeetingFinalizer(
             store: rig.store, keys: try testKeys(3), spool: rig.spool, isEnabled: { true },
-            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in ScriptedDiarizer([]) })
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in ScriptedDiarizer([]) },
+            availableMemory: { .max })
         let outcome = await wrong.run(meetingID: rig.meetingID, uuid: rig.uuid)
         #expect(outcome == .fallback(.spoolUnavailable))
     }
@@ -466,7 +724,8 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         let diarizer = ScriptedDiarizer([.success([span("S1", 1_000, 4_000)]), .success([span("S1", 6_000, 9_000)])])
         let finalizer = MeetingFinalizer(
             store: sessionRig.store, keys: sessionRig.keys, spool: sessionRig.spool, isEnabled: { true },
-            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer })
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer },
+            availableMemory: { .max })
         let statusSeen = Mutex<MeetingStatus?>(nil)
         let spoolSeen = Mutex(false)
         let store = sessionRig.store
@@ -507,7 +766,8 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         let diarizer = ScriptedDiarizer([.failure(CancellationError())])
         let finalizer = MeetingFinalizer(
             store: sessionRig.store, keys: sessionRig.keys, spool: sessionRig.spool, isEnabled: { true },
-            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer })
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer },
+            availableMemory: { .max })
         let uuid = UUID()
         let session = sessionRig.session(
             mic: mic, system: nil, uuid: uuid, withSystem: false, beforeReady: finalizer.hook)
@@ -518,5 +778,22 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(outcome.result == .incomplete)
         #expect(try sessionRig.store.status(of: id) == .incomplete)
         #expect(try sessionRig.store.audioState(of: id) == .spool)
+    }
+}
+
+/// `MeetingFinalizer` has no default for `availableMemory` (the old `{ .max }` default hid a missing wiring
+/// from every test); this checks that the runtime's finalizer reads the machine's real free memory.
+@MainActor
+@Suite struct RuntimeFinalizerWiringTests {
+    @Test func theRuntimesFinalizerReadsTheMachinesFreeMemory() throws {
+        let harness = try MeetingsHarness()
+        let keys = try testKeys()
+        let store = try MeetingsStore.open(in: harness.pluginDirectory, keys: keys)
+        let spool = SpoolStorage(pluginDirectory: harness.pluginDirectory)
+        let runtime = MeetingsRuntime(context: harness.context, settings: harness.meetingsSettings)
+        let finalizer = runtime.makeFinalizer(store: store, keys: keys, spool: spool)
+        let available = finalizer.availableMemory()
+        #expect(available > 0)
+        #expect(available < .max)
     }
 }
