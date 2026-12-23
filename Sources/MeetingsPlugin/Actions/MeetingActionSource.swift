@@ -102,6 +102,18 @@ final class MeetingActionSource: ActionSource {
         }
     }
 
+    /// The user says the card may go although Lintel adds no file to it (assumption of 2026-12-23). It asks no more
+    /// about that; what else it asks stays. No other change answers it. `unavailable` for a card with no such question.
+    /// Nothing calls it before the screen that offers it is built (LIN-58); "Open as Draft" needs no answer.
+    @discardableResult
+    func confirmNeededFile(_ key: ActionKey) async throws -> ActionItem {
+        try await change(key, answersReportedWithdrawal: false, changesCard: false) { _, reason in
+            guard reason == .fileNeeded else { throw MeetingActionSourceError.unavailable }
+        } write: { card in
+            try card.confirmNeededFile()
+        }
+    }
+
     func detectionStatus(for note: NoteKey) -> ActionDetectionStatus {
         guard let uuid = try? uuid(of: note) else { return .none }
         return board.status(of: uuid)
@@ -316,7 +328,7 @@ final class MeetingActionSource: ActionSource {
     /// that `answersReportedWithdrawal` (an edit of a field, the owner answer, the confirmation): that one clears it in
     /// the same transaction, before the readiness is worked out again, so the card may become `ready` and never earlier.
     private func change(
-        _ key: ActionKey, answersReportedWithdrawal: Bool,
+        _ key: ActionKey, answersReportedWithdrawal: Bool, changesCard: Bool = true,
         check: @escaping @Sendable (ActionItem, ActionAskReason?) throws -> Void,
         write: @escaping @Sendable (ActionCardChange) throws -> Bool
     ) async throws -> ActionItem {
@@ -330,24 +342,30 @@ final class MeetingActionSource: ActionSource {
         let (selfName, pluginID) = (settings.selfName, pluginID)
         let item = try await Self.perform(in: store) { store in
             try store.changeAction(uuid) { card in
-                func read(changedByUser: Bool) throws -> (action: StoredAction, item: ActionItem) {
+                func read(changedByUser: Bool, asksOnRead: Bool = true) throws
+                    -> (action: StoredAction, item: ActionItem)
+                {
                     guard let (action, speakers) = try card.read() else { throw MeetingActionSourceError.notFound }
                     return (
                         action,
                         MeetingActionMapping.item(
                             action, speakers: speakers, context: context, selfName: selfName, pluginID: pluginID,
-                            changedByUser: changedByUser)
+                            changedByUser: changedByUser, asksOnRead: asksOnRead)
                     )
                 }
                 let before = try read(changedByUser: false)
                 guard before.action.isEditable else { throw MeetingActionSourceError.notEditable }
                 try check(before.item, MeetingActionMapping.askReason(of: before.action))
                 guard try write(card) else { throw MeetingActionSourceError.notEditable }
-                if answersReportedWithdrawal, MeetingActionMapping.askReason(of: before.action) != nil {
+                if answersReportedWithdrawal,
+                    MeetingActionMapping.askReason(of: before.action) == .withdrawalReported
+                {
                     guard try card.answerReportedWithdrawal() else { throw MeetingActionSourceError.notEditable }
                 }
-                let after = try read(changedByUser: true)
-                if let readiness = MeetingActionMapping.newReadiness(of: after.action, shown: after.item.state),
+                // A confirmation changes nothing on the card, so what the detection asked about stays open.
+                let after = try read(changedByUser: changesCard)
+                let row = try read(changedByUser: changesCard, asksOnRead: false)
+                if let readiness = MeetingActionMapping.newReadiness(of: row.action, shown: row.item.state),
                     try !card.setReadiness(readiness)
                 {
                     throw MeetingActionSourceError.notEditable

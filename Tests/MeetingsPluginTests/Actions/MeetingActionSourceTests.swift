@@ -1031,6 +1031,77 @@ extension MeetingActionSourceTests {
     }
 }
 
+// MARK: A file Lintel cannot add (`ActionFlags.needsFile`; assumption of 2026-12-23)
+
+extension MeetingActionSourceTests {
+    private static let needsFile = ActionFlags(needsFile: true, fileName: "cennik")
+
+    @Test func aCardThatNeedsAFileAsksBeforeItCanBeApproved() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.needsFile)]).first)
+        let card = try await rig.card(key)
+        #expect(card.state == .needsYou)
+        #expect(try await rig.source.inbox(after: nil, limit: 10).map(\.state) == [.needsYou])
+        #expect(try await rig.source.approve(key, revision: card.revision, shownAccountID: nil) == .needsYou)
+        // "Open as Draft" stays: the file can be attached in the mail app.
+        #expect(try await rig.source.openAsDraft(key, revision: card.revision, shownAccountID: nil) == .needsYou)
+        // Another change does not answer it.
+        #expect(try await rig.source.edit(key, field: subject, value: .text("New")).state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == .fileNeeded)
+        // The question is not written into the row, or its answer could not give the card back.
+        #expect(try rig.store.action(uuid: key.id)?.state == .ready)
+    }
+
+    @Test func confirmingTheFileMakesACompleteCardReady() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.needsFile)]).first)
+        try await rig.source.edit(key, field: subject, value: .text("New"))
+        let confirmed = try await rig.source.confirmNeededFile(key)
+        #expect(confirmed.state == .ready)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        #expect(try await rig.card(key).state == .ready)
+        // The note about the file stays on the card.
+        let flags = try #require(try rig.store.action(uuid: key.id)).flags
+        #expect(flags == ActionFlags(needsFile: true, fileName: "cennik", fileConfirmed: true))
+        await #expect(throws: MeetingActionSourceError.unavailable) { try await rig.source.confirmNeededFile(key) }
+    }
+
+    @Test func aConfirmationOfTheFileLeavesWhatElseTheCardAsks() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let keys = try rig.detect([
+            rig.detected(readiness: .needsYou, flags: Self.needsFile), rig.detected(flags: Self.needsFile),
+        ])
+        // What the detection could not read stays asked until the user changes the card.
+        #expect(try await rig.source.confirmNeededFile(keys[0]).state == .needsYou)
+        #expect(try await rig.source.edit(keys[0], field: subject, value: .text("New")).state == .ready)
+        // A required field that is empty stays asked.
+        try await rig.source.edit(keys[1], field: subject, value: .empty)
+        #expect(try await rig.source.confirmNeededFile(keys[1]).state == .needsYou)
+    }
+
+    /// One question at a time: the promise first, and its answer does not answer for the file.
+    @Test func aReportedWithdrawalAndAFileAreAnsweredOneByOne() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let flags = ActionFlags(withdrawalReported: true, needsFile: true)
+        let key = try #require(try rig.detect([rig.detected(flags: flags)]).first)
+        #expect(try await rig.source.askReason(of: key) == .withdrawalReported)
+        await #expect(throws: MeetingActionSourceError.unavailable) { try await rig.source.confirmNeededFile(key) }
+        #expect(try await rig.source.confirmReportedWithdrawal(key).state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == .fileNeeded)
+        #expect(try await rig.source.confirmNeededFile(key).state == .ready)
+    }
+
+    /// What was approved stays as it is.
+    @Test func aCardThatIsPastAskingTakesNoConfirmationOfAFile() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let key = try #require(try rig.detect([rig.detected(flags: Self.needsFile)]).first)
+        try rig.force(key, "state = 'holding'")
+        let before = try ActionsRig.dump(rig.store)
+        await #expect(throws: MeetingActionSourceError.notEditable) { try await rig.source.confirmNeededFile(key) }
+        #expect(try ActionsRig.dump(rig.store) == before && rig.changes.get() == 0)
+    }
+}
+
 extension ActionValue {
     fileprivate var isUnsupported: Bool {
         if case .unsupported = self { return true }

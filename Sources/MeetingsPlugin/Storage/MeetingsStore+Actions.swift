@@ -342,6 +342,14 @@ extension MeetingsStore {
             [], and: isWithdrawalReported, in: db)
     }
 
+    /// The user answered that a card which needs a file may go without Lintel adding it. Its caller is
+    /// `MeetingActionSource.confirmNeededFile`.
+    fileprivate static func confirmNeededFile(_ uuid: String, in db: Database) throws -> Bool {
+        try transition(
+            uuid, from: editable, set: "flags_json = json_set(flags_json, '$.fileConfirmed', json('true'))",
+            [], and: asksForFile, in: db)
+    }
+
     // MARK: Approving
 
     /// `ready` / `failed` / `unknownOutcome` → `holding`: approved, nothing has been sent yet. The failure of an
@@ -553,6 +561,10 @@ extension MeetingsStore {
     private static let enabledInZapier = "flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))"
 
     private static let isWithdrawalReported = "json_extract(flags_json, '$.withdrawalReported')"
+    /// `ActionFlags.asksForFile`.
+    private static let asksForFile = """
+        json_extract(flags_json, '$.needsFile') AND IFNULL(json_extract(flags_json, '$.fileConfirmed'), 0) = 0
+        """
 
     /// The bound state, or `needsYou` while the withdrawal reported for the card is not answered (`ActionFlags.state`).
     private static let readiness = "CASE WHEN \(isWithdrawalReported) THEN 'needsYou' ELSE ? END"
@@ -795,6 +807,11 @@ struct ActionCardChange {
     /// `setReadiness`. False when the card has no flag, or is no longer in a state the user can change it in.
     func answerReportedWithdrawal() throws -> Bool {
         try MeetingsStore.answerReportedWithdrawal(uuid, in: db)
+    }
+
+    /// False when the card does not ask about a file, or is no longer in a state the user can change it in.
+    func confirmNeededFile() throws -> Bool {
+        try MeetingsStore.confirmNeededFile(uuid, in: db)
     }
 }
 

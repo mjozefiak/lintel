@@ -240,12 +240,18 @@ struct ActionFlags: Codable, Equatable, Sendable {
     var needsFile = false
     /// The file as the sentence of the promise names it; `nil` when it does not.
     var fileName: String?
+    /// The user answered that the card may go although Lintel adds no file (`MeetingActionSource.confirmNeededFile`).
+    var fileConfirmed = false
+
+    /// The card asks about its file (`needsYou`) on every read, until `fileConfirmed`. Unlike a reported withdrawal it
+    /// is never written into the row's state: the answer then leaves what else the card asks as it was.
+    var asksForFile: Bool { needsFile && !fileConfirmed }
 
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
         enabledInZapier: Bool = false, withdrawalReported: Bool = false, needsFile: Bool = false,
-        fileName: String? = nil
+        fileName: String? = nil, fileConfirmed: Bool = false
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -257,6 +263,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.withdrawalReported = withdrawalReported
         self.needsFile = needsFile
         self.fileName = fileName
+        self.fileConfirmed = fileConfirmed
     }
 
     init(from decoder: any Decoder) throws {
@@ -272,6 +279,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         withdrawalReported = try flag(.withdrawalReported)
         needsFile = try flag(.needsFile)
         fileName = try values.decodeIfPresent(String.self, forKey: .fileName)
+        fileConfirmed = try flag(.fileConfirmed)
     }
 
     /// The state of a card with these flags, where `state` is what its fields or its row say.
