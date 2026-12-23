@@ -91,6 +91,12 @@ enum ActionsFixtures {
         return context
     }
 
+    @MainActor static func noMailContext() -> ActionCardContext {
+        var context = context("Mail")
+        context.canConnectGoogle = true
+        return context
+    }
+
     // MARK: - Mail
 
     @MainActor static func mail(state: ActionState = .ready, isEdited: Bool = false) -> ActionItem {
@@ -118,6 +124,226 @@ enum ActionsFixtures {
                 "Sends from anna.nowak@brightline.example (Google).",
                 "Wysyłka z anna.nowak@brightline.example (Google)."),
             state: state, isEdited: isEdited, task: 1)
+    }
+
+    // MARK: - Calendar
+
+    static func range(_ day: Date, _ start: Int, _ end: Int) -> ActionValue {
+        .timeRange(
+            ActionTimeRange(
+                start: day.addingTimeInterval(TimeInterval(start - 12) * 3600),
+                end: day.addingTimeInterval(TimeInterval(end - 12) * 3600)))
+    }
+
+    @MainActor static func eventGuests(state: ActionState = .ready) -> ActionItem {
+        item(
+            "kickoff", kind: .event, connector: "google",
+            title: text("Set up the kick-off on 12 January", "Spotkanie startowe 12 stycznia"),
+            quote: text(
+                "January works. Let’s put the kick-off on the 12th at ten, with Marek.",
+                "Styczeń pasuje. Umówmy start na dwunastego o dziesiątej, z Markiem."),
+            speaker: you,
+            fields: [
+                field(
+                    "title", "Title", "Tytuł", .text,
+                    .text(text("Kick-off: Nordlys Energy", "Start projektu: Nordlys Energy")), required: true),
+                field("when", "When", "Kiedy", .timeRange, range(date(2027, 1, 12), 10, 11), required: true),
+                field("guests", "Guests", "Goście", .people, .people([ingrid, marek])),
+                field("where", "Where", "Gdzie", .text, .text("Google Meet")),
+                field(
+                    "description", "Description", "Opis", .longText,
+                    .longText(
+                        text(
+                            "Start of the Nordlys Energy project: plan, service levels, who does what in January.",
+                            "Start projektu Nordlys Energy: plan, poziomy usług, kto co robi w styczniu."))),
+                field("calendar", "Calendar", "Kalendarz", .choice, choice(text("Work", "Praca"))),
+            ],
+            via: resource(
+                "Google sends the invitations from your account.", "Zaproszenia wyśle Google z Twojego konta."),
+            state: state, task: 2)
+    }
+
+    @MainActor static func eventMine(state: ActionState = .ready) -> ActionItem {
+        item(
+            "forecast", kind: .event, connector: "calendar.mac",
+            title: text("Block 2 hours for the Q4 forecast", "Zablokować 2 godziny na prognozę Q4"),
+            quote: text(
+                "I’ll block Friday morning for the forecast.", "Zablokuję sobie piątkowy poranek na prognozę."),
+            speaker: you,
+            fields: [
+                field(
+                    "title", "Title", "Tytuł", .text,
+                    .text(text("Q4 forecast (focus)", "Prognoza Q4 (skupienie)")), required: true),
+                field("when", "When", "Kiedy", .timeRange, range(date(2026, 11, 27), 9, 11), required: true),
+                field(
+                    "calendar", "Calendar", "Kalendarz", .choice,
+                    choice(text("Calendar on this Mac", "Kalendarz na tym Macu"))),
+            ],
+            via: resource(
+                "Goes to Calendar on this Mac. No one else is invited.",
+                "Trafi do Kalendarza na tym Macu. Nikt inny nie jest zapraszany."),
+            state: state)
+    }
+
+    @MainActor static func eventContext() -> ActionCardContext {
+        var context = context("Google Calendar")
+        context.account = account
+        return context
+    }
+
+    // MARK: - Tickets
+
+    @MainActor static func jiraFields(
+        summary: String, assignee: ActionValue, due: ActionValue, description: String,
+        component: ActionValue? = nil
+    ) -> [ActionField] {
+        var fields = [
+            field("project", "Project", "Projekt", .choice, choice("SALES · Sales ops"), required: true),
+            field("type", "Type", "Typ", .choice, choice(text("Task", "Zadanie")), required: true),
+        ]
+        if let component {
+            fields.append(field("component", "Component", "Komponent", .choice, component, required: true))
+        }
+        fields += [
+            field("summary", "Summary", "Tytuł", .text, .text(summary), required: true),
+            field("assignee", "Assignee", "Osoba", .choice, assignee),
+            field("due", "Due", "Termin", .date, due),
+            field("description", "Description", "Opis", .longText, .longText(description)),
+        ]
+        return fields
+    }
+
+    @MainActor static var jiraVia: LocalizedStringResource {
+        resource(
+            "Created in brightline.atlassian.net as you.", "Zakładane w brightline.atlassian.net jako Ty.")
+    }
+
+    @MainActor static func jira(state: ActionState = .ready, component: ActionValue? = nil) -> ActionItem {
+        item(
+            "sla", kind: .task, connector: "jira",
+            title: text("Ticket: write up the service levels", "Ticket: spisać poziomy usług"),
+            quote: text("I’ll write up the service levels by Wednesday.", "Spiszę poziomy usług do środy."),
+            speaker: ActionSpeaker(name: "Marek Lis", role: .other),
+            fields: jiraFields(
+                summary: text(
+                    "Write up the service levels for Nordlys Energy", "Spisać poziomy usług dla Nordlys Energy"),
+                assignee: choice("Marek Lis"), due: .date(.day(year: 2026, month: 12, day: 2)),
+                description: text(
+                    "Nordlys Energy needs the service levels in writing before Ingrid Halvorsen signs.",
+                    "Nordlys Energy potrzebuje poziomów usług na piśmie, zanim Ingrid Halvorsen podpisze."),
+                component: component),
+            via: jiraVia, state: state, task: 3)
+    }
+
+    @MainActor static func guardMail(state: ActionState = .needsYou) -> ActionItem {
+        item(
+            "contract", kind: .mail, connector: "google",
+            title: text(
+                "Email the contract draft to Nordlys’ lawyer", "Mail z projektem umowy do prawnika Nordlys"),
+            quote: text(
+                "Please send the contract draft to our lawyer, olsen@fjordlaw.example.",
+                "Proszę wysłać projekt umowy naszemu prawnikowi, olsen@fjordlaw.example."),
+            speaker: ActionSpeaker(name: "Ingrid Halvorsen", role: .other),
+            fields: [
+                field(
+                    "to", "To", "Do", .people, .empty, required: true,
+                    hint: resource(
+                        "She said an address. Type it here if it’s right.",
+                        "Padł adres. Wpisz go tu, jeśli się zgadza.")),
+                field(
+                    "subject", "Subject", "Temat", .text,
+                    .text(text("Contract draft: Nordlys Energy", "Projekt umowy: Nordlys Energy")), required: true),
+                field(
+                    "body", "Message", "Treść", .longText,
+                    .longText(
+                        text(
+                            "Hello,\n\nIngrid Halvorsen asked me to send you the contract draft for the work starting on 12 January. I will send it as soon as it is ready.\n\nBest regards,\nAnna Nowak",
+                            "Dzień dobry,\n\nIngrid Halvorsen poprosiła mnie o przesłanie projektu umowy na prace startujące 12 stycznia. Prześlę go, gdy tylko będzie gotowy.\n\nZ pozdrowieniami\nAnna Nowak"
+                        )), required: true),
+            ],
+            via: resource(
+                "Sends from anna.nowak@brightline.example (Google).",
+                "Wysyłka z anna.nowak@brightline.example (Google)."),
+            state: state, task: 4)
+    }
+
+    static let selfCandidate = ActionSpeaker.Candidate(id: "anna", name: "Anna Nowak", isSelf: true)
+    static let marekCandidate = ActionSpeaker.Candidate(id: "marek", name: "Marek Lis")
+
+    @MainActor static func unsure(chosen: String? = nil) -> ActionItem {
+        item(
+            "room", kind: .task, connector: "jira",
+            title: text(
+                "Ticket: book a room in Bergen for the workshop",
+                "Ticket: zarezerwować salę w Bergen na warsztat"),
+            quote: text("I’ll book a room in Bergen for the workshop.", "Zarezerwuję salę w Bergen na warsztat."),
+            speaker: ActionSpeaker(
+                name: "?", role: .unsure, candidates: [selfCandidate, marekCandidate], chosenCandidateID: chosen),
+            fields: jiraFields(
+                summary: text(
+                    "Book a room in Bergen for the Nordlys workshop",
+                    "Zarezerwować salę w Bergen na warsztat z Nordlys"),
+                assignee: chosen == marekCandidate.id
+                    ? choice("Marek Lis") : chosen == nil ? .empty : choice("Anna Nowak"),
+                due: .empty,
+                description: text(
+                    "Room for the January workshop with Nordlys Energy in Bergen.",
+                    "Sala na styczniowy warsztat z Nordlys Energy w Bergen.")),
+            via: jiraVia, state: chosen == nil ? .needsYou : .ready, task: 5)
+    }
+
+    @MainActor static func jiraContext() -> ActionCardContext { context("Jira") }
+
+    @MainActor static func linear(
+        state: ActionState = .ready, layout: ActionCardLayout? = nil, cycle: Bool = false
+    ) -> ActionItem {
+        var fields = [
+            field("team", "Team", "Zespół", .choice, choice("CRM"), required: true),
+            field("priority", "Priority", "Priorytet", .choice, choice(text("High", "Wysoki"))),
+            field(
+                "summary", cycle ? "Title" : "Summary", "Tytuł", .text,
+                .text(text("CSV export drops the last row", "Eksport CSV gubi ostatni wiersz")), required: true),
+            field(
+                "description", "Description", "Opis", .longText,
+                .longText(
+                    text(
+                        "Seen by sales twice this week. Steps: export any list with more than 100 rows.",
+                        "Sprzedaż trafiła na to dwa razy w tym tygodniu. Kroki: wyeksportuj dowolną listę z ponad 100 wierszami."
+                    ))),
+        ]
+        if cycle { fields.append(field("cycle", "Cycle", "Cykl", .choice, .empty)) }
+        return item(
+            "export", kind: .task, connector: "mcp.linear",
+            title: text(
+                "Issue: CRM export drops the last row", "Zgłoszenie: eksport z CRM gubi ostatni wiersz"),
+            quote: text("I’ll log the export bug for the CRM team.", "Zgłoszę błąd eksportu zespołowi CRM."),
+            speaker: you, fields: fields, layout: layout,
+            via: resource(
+                "Through Linear’s connector. Linear gets exactly these fields.",
+                "Przez łącznik Linear. Linear dostaje dokładnie te pola."),
+            state: state)
+    }
+
+    // MARK: - The meeting's list
+
+    /// The five actions of the client call, in card order.
+    @MainActor static func nordlysItems() -> [ActionItem] {
+        [mail(), eventGuests(), jira(), guardMail(), unsure()]
+    }
+
+    @MainActor static func nordlysContexts(
+        _ items: [ActionItem], mailConnected: Bool = true
+    ) -> [ActionKey: ActionCardContext] {
+        var contexts: [ActionKey: ActionCardContext] = [:]
+        for item in items {
+            switch item.kind {
+            case .mail: contexts[item.key] = mailConnected ? mailContext() : noMailContext()
+            case .event: contexts[item.key] = eventContext()
+            default:
+                contexts[item.key] = context(item.connectorID.rawValue == "jira" ? "Jira" : "Linear")
+            }
+        }
+        return contexts
     }
 }
 #endif

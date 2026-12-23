@@ -2,6 +2,16 @@ import LintelKit
 import LintelUI
 import SwiftUI
 
+/// The Actions tab in a meeting's preview, after Notes (spec `2026-12-09-post-meeting-actions`). The section passes
+/// one only while actions are on; the running app does not yet.
+struct NotePreviewActions {
+    var isSelected: Bool
+    var select: @MainActor (Bool) -> Void = { _ in }
+    /// `false` draws the whole tab at its own height, for the gallery.
+    var scrolls = true
+    var content: @MainActor () -> AnyView
+}
+
 /// The preview of the selected note (spec "Layout", phases 3a and 3b): the notes, My notes (the user's own pad,
 /// `MyNotesEditor`) and the transcript of a meeting as tabs; the cleaned text of a dictation and the text of a note you wrote without tabs.
 /// It reads the same `NoteDocumentModel` a tab would use, so nothing is read twice. A failed or switched-off set of
@@ -11,6 +21,8 @@ struct NotePreviewView: View {
     /// The preview sits under the list in a narrow section (`NotesPaneLayout.isCompact`): smaller side margins and
     /// the title's buttons under it, so nothing is cut off.
     var compact = false
+    /// The Actions tab of a meeting; `nil` while there are no actions to offer (today: always).
+    var actions: NotePreviewActions?
     @Environment(\.lintelTextSize) private var textSize
 
     /// The side margin of everything in the preview.
@@ -79,9 +91,11 @@ struct NotePreviewView: View {
     @ViewBuilder private func loaded(id: NoteItemID, document: NoteDocumentModel) -> some View {
         let notice = model.previewNotice(document)
         VStack(alignment: .leading, spacing: 0) {
-            header(document, showsText: notice == nil && !showsMine(document))
+            header(document, showsText: notice == nil && !showsMine(document) && actions?.isSelected != true)
             if isMeeting(document) { tabs(document) }
-            if let notice {
+            if isMeeting(document), let actions, actions.isSelected {
+                actionsTab(actions)
+            } else if let notice {
                 self.notice(problem(notice, id: id))
             } else if showsMine(document) {
                 if let pad = document.myNotes {
@@ -150,25 +164,41 @@ struct NotePreviewView: View {
     private func tabs(_ document: NoteDocumentModel) -> some View {
         WrappingRow(spacing: 4 * textSize.scale, lineSpacing: 2 * textSize.scale) {
             ForEach(PreviewTab.allCases, id: \.self) { tab in
-                let selected = model.previewTab == tab
-                Button {
+                tabButton(Self.title(of: tab), isSelected: actions?.isSelected != true && model.previewTab == tab) {
+                    actions?.select(false)
                     model.selectPreviewTab(tab)
-                } label: {
-                    Text(verbatim: Self.title(of: tab))
-                        .font(textSize.font(.callout, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? LintelBrand.ink : LintelBrand.secondaryText)
-                        .padding(.horizontal, 10 * textSize.scale)
-                        .padding(.vertical, 4 * textSize.scale)
-                        .background(
-                            selected ? LintelBrand.windowSelectionTint : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6))
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                if tab == .notes, let actions {
+                    tabButton(ActionStrings.tabTitle, isSelected: actions.isSelected) { actions.select(true) }
+                }
             }
         }
         .padding(.horizontal, gutter - 4 * textSize.scale)
         .padding(.bottom, 6 * textSize.scale)
+    }
+
+    private func tabButton(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(textSize.font(.callout, weight: isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? LintelBrand.ink : LintelBrand.secondaryText)
+                .padding(.horizontal, 10 * textSize.scale)
+                .padding(.vertical, 4 * textSize.scale)
+                .background(
+                    isSelected ? LintelBrand.windowSelectionTint : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder private func actionsTab(_ actions: NotePreviewActions) -> some View {
+        let tab = actions.content().padding(.horizontal, gutter).padding(.vertical, 8 * textSize.scale)
+        if compact || !actions.scrolls {
+            tab
+        } else {
+            ScrollView { tab }
+        }
     }
 
     /// A meeting always has the three tabs: what is missing from one is said inside it.

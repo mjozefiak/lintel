@@ -6283,20 +6283,20 @@
         }
       }
     },
-    "actions.via.connectMail" : {
+    "actions.via.connectGoogle" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connect Google or Microsoft"
+            "value" : "Connect Google"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Połącz Google lub Microsoft"
+            "value" : "Połącz Google"
           }
         }
       }
@@ -6326,13 +6326,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Google or Microsoft account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event."
+            "value" : "No Google account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bez konta Google ani Microsoft: wydarzenie trafi do Kalendarza na tym Macu, a zaproszenie otworzy się jako szkic maila z plikiem .ics. Odpowiedzi gości nie zaktualizują wydarzenia."
+            "value" : "Bez konta Google: wydarzenie trafi do Kalendarza na tym Macu, a zaproszenie otworzy się jako szkic maila z plikiem .ics. Odpowiedzi gości nie zaktualizują wydarzenia."
           }
         }
       }

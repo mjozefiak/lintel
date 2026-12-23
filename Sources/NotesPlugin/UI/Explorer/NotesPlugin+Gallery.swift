@@ -163,7 +163,7 @@ private enum GalleryManualNote {
     }
 }
 
-private struct GalleryPasteboard: PasteboardClient {
+struct GalleryPasteboard: PasteboardClient {
     @MainActor var changeCount: Int { 0 }
     @MainActor func string() -> String? { nil }
     @MainActor @discardableResult func setString(_ string: String) -> Int { 0 }

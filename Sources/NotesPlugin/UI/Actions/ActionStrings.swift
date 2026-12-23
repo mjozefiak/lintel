@@ -735,10 +735,10 @@ enum ActionStrings {
             defaultValue: "No mail account is connected, so this opens as a draft in your mail app.",
             comment: "Post-meeting actions")
     }
-    static var viaConnectMail: String {
+    static var viaConnectGoogle: String {
         String(
-            localized: "actions.via.connectMail",
-            defaultValue: "Connect Google or Microsoft",
+            localized: "actions.via.connectGoogle",
+            defaultValue: "Connect Google",
             comment: "Post-meeting actions")
     }
     static func viaSendsFrom(address: String, app: String) -> String {
@@ -756,7 +756,7 @@ enum ActionStrings {
     static var viaIcsNoAccount: String {
         String(
             localized: "actions.via.icsNoAccount",
-            defaultValue: "No Google or Microsoft account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event.",
+            defaultValue: "No Google account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event.",
             comment: "Post-meeting actions")
     }
     static func errorPrefix(_ reason: String) -> String {

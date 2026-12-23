@@ -197,9 +197,9 @@ struct ActionCardBody: View {
                         .padding(.bottom, 4)
                 }
                 ActionFootnote(symbol: "arrow.turn.down.right", text: presentation.viaText)
-                if presentation.isDraftOnly && context.missingFile == nil {
+                if presentation.offersGoogle {
                     Button(action: handlers.connect) {
-                        Label(ActionStrings.viaConnectMail, systemImage: "chevron.right")
+                        Label(ActionStrings.viaConnectGoogle, systemImage: "chevron.right")
                             .labelStyle(TrailingIconLabelStyle())
                     }
                     .buttonStyle(ActionLinkStyle())

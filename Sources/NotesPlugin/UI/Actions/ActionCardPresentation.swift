@@ -405,6 +405,8 @@ struct ActionCardPresentation: Sendable {
     /// No mail account: the email can only be opened as a draft.
     var isDraftOnly: Bool { item.kind == .mail && context.account == nil }
 
+    var offersGoogle: Bool { isDraftOnly && context.missingFile == nil && context.canConnectGoogle }
+
     var buttons: [ActionButton] {
         let dismiss = ActionButton(id: .dismiss, title: ActionStrings.buttonDismiss)
         let draft = ActionButton(

@@ -59,6 +59,8 @@ struct ActionCardContext: Sendable, Equatable {
     var appName: String
     /// The account "Sends from" shows; `nil` when no mail account is connected.
     var account: ActionAccount?
+    /// Whether Google can be connected: without a mail account the card then links to it.
+    var canConnectGoogle = false
     /// Whether an account can send invitations; without one they open as a mail draft.
     var hasCalendarAccount = true
     var automations: [ActionAutomation] = []
