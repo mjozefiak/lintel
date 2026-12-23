@@ -177,8 +177,14 @@ final class NotesService: ProviderNotesControl {
     /// The provider choice the running job started with (`nil` for a built-in job).
     private var runningSelection: NotesProviderSelection?
     /// Meetings whose notes must be written again right after the running job (a regenerate request, a rename that
-    /// made the finished notes `stale`, a changed choice or "Write on This Mac"). `true`: on this Mac.
-    private var rerun: [Int64: Bool] = [:]
+    /// made the finished notes `stale`, a changed choice or "Write on This Mac").
+    private var rerun: [Int64: Rerun] = [:]
+
+    private struct Rerun {
+        var local = false
+        /// The user asked for it; else it follows from the running job and is automatic when that job is.
+        var asked = false
+    }
     /// Meetings that were waiting for the notes model when it arrived while they were the running job (#308): the
     /// job is written again right after this one as an automatic job, so a wait that ended while it was being saved
     /// is not lost. Not a request: the re-run obeys the notes switch and the provider choice.
@@ -278,6 +284,7 @@ final class NotesService: ProviderNotesControl {
     /// provider job runs), so the model watch stops at its next look.
     func refreshAvailability() async {
         let enabled = deps.settings.notesEnabled
+        if !enabled { stopAutomaticJobs() }
         // A chosen provider writes the notes, so the built-in model is not missing.
         let provider = deps.settings.notesProviderSelection != nil
         var installed = provider
@@ -299,6 +306,23 @@ final class NotesService: ProviderNotesControl {
         // The wait is over for good (notes off, or a provider writes them): forget it on disk too.
         if !waits, let store = deps.library.store { await AwaitingMarker.clear(store) }
         queueArrivals(arrived)
+    }
+
+    /// Automatic notes are off: the automatic jobs that wait are dropped and the one that sends to the provider is
+    /// stopped. A job the user asked for goes on, and so does a request made during the stopped one. Nothing comes back
+    /// by itself when the switch is turned on again.
+    private func stopAutomaticJobs() {
+        let waiting = queue.filter { !$0.requested }.map(\.meetingID)
+        queue.removeAll { !$0.requested }
+        rerunAutomatic = []
+        if let current, !current.requested {
+            if rerun[current.meetingID]?.asked != true { rerun[current.meetingID] = nil }
+            if runningSelection != nil { jobTask?.cancel() }
+        }
+        if !waiting.isEmpty {
+            board.update { for id in waiting { $0.phases[id] = nil } }
+            deps.changed()
+        }
     }
 
     /// The meetings that waited for the model get their notes, oldest first, as automatic jobs (so the switch is
@@ -350,9 +374,13 @@ final class NotesService: ProviderNotesControl {
         enqueue(Job(meetingID: id, requested: true, local: true))
     }
 
-    /// Writes the meeting of the running job again after it. A decision for this Mac is never given back.
-    private func runAgain(_ id: Int64, local: Bool = false) {
-        rerun[id] = rerun[id] == true || local
+    /// Writes the meeting of the running job again after it. A decision for this Mac and a request of the user are
+    /// never given back.
+    private func runAgain(_ id: Int64, local: Bool = false, asked: Bool = false) {
+        var again = rerun[id] ?? Rerun()
+        again.local = again.local || local
+        again.asked = again.asked || asked
+        rerun[id] = again
     }
 
     /// The provider choice changed (Use Local, another model; spec: "Powrót na Lokalnie" and "Zmiana modelu w
@@ -399,7 +427,7 @@ final class NotesService: ProviderNotesControl {
         guard accepting else { return }
         if current?.meetingID == job.meetingID {
             // The user asked while the job runs: it is not a no-op, the notes are written again right after.
-            if job.requested { runAgain(job.meetingID, local: job.local) }
+            if job.requested { runAgain(job.meetingID, local: job.local, asked: true) }
             // "Write on This Mac" while the job may be sending: it stops here, and the run after it sends nothing.
             if job.local, current?.local == false,
                 runningSelection != nil || deps.settings.notesProviderSelection != nil
@@ -447,12 +475,13 @@ final class NotesService: ProviderNotesControl {
             current = nil
             board.update { $0.phases[job.meetingID] = nil }
             deps.changed()
-            let requested = rerun.removeValue(forKey: job.meetingID)
+            let again = rerun.removeValue(forKey: job.meetingID)
             let automatic = rerunAutomatic.remove(job.meetingID) != nil
             // What was decided for this Mac holds for every run that follows from this job.
-            let local = job.local || requested == true
-            if requested != nil || (automatic && local) {
-                enqueue(Job(meetingID: job.meetingID, requested: true, local: local))
+            let local = job.local || again?.local == true
+            if again != nil || (automatic && local) {
+                let requested = job.requested || again?.asked == true
+                enqueue(Job(meetingID: job.meetingID, requested: requested, local: local))
             } else if automatic {
                 enqueue(Job(meetingID: job.meetingID, requested: false))
             }
@@ -572,8 +601,13 @@ final class NotesService: ProviderNotesControl {
         runningSelection = selection
         defer { runningSelection = nil }
 
-        // Asked before every process of this job, the names pass included.
-        let isMeetingLive: @Sendable () async -> Bool = { await NotesLiveness.isLive(id, in: store) }
+        // Asked before every process of this job, the names pass included: the meeting is still there, and for an
+        // automatic job the switch is still on.
+        let requested = job.requested
+        let mayStillSend: @Sendable () async -> Bool = {
+            let live = await NotesLiveness.isLive(id, in: store)
+            return live && (requested || settings.notesEnabled)
+        }
 
         var document = loaded
         if let runner, let descriptor {
@@ -583,7 +617,7 @@ final class NotesService: ProviderNotesControl {
             let namesGenerator = ProviderNotesGenerator(
                 runner: runner, selection: selection,
                 inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-                currentSelection: { settings.notesProviderSelection }, isMeetingLive: isMeetingLive)
+                currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend)
             guard let named = await refreshNames(of: loaded, generator: namesGenerator, store: store) else { return }
             document = named
         }
@@ -608,7 +642,7 @@ final class NotesService: ProviderNotesControl {
         let generator = ProviderNotesGenerator(
             runner: runner, selection: selection,
             inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-            currentSelection: { settings.notesProviderSelection }, isMeetingLive: isMeetingLive,
+            currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend,
             onFailure: { reasons.record($0) },
             onExactModel: { reasons.recordModel($0) })
         var configuration = WholeNotesPipeline.Configuration()
@@ -745,9 +779,9 @@ final class NotesService: ProviderNotesControl {
                 _ = try? store.settleNotes(id, status: previous)
                 logger.notice("Notes cancelled")
             } else if error is NotesGenerationRefusal {
-                // The provider is no longer chosen: no retry, no partial notes, the earlier text and mark stay.
+                // Sending is no longer allowed: no retry, no partial notes, the earlier text and mark stay.
                 _ = try? store.settleNotes(id, status: previous)
-                logger.notice("Notes stopped: the provider is not chosen")
+                logger.notice("Notes stopped: sending is no longer allowed")
             } else {
                 _ = try? store.settleNotes(id, status: .failed)
                 logger.error("Notes failed: \(String(describing: error), privacy: .public)")

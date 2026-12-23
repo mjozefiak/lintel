@@ -231,7 +231,7 @@ import Testing
             runner: ProviderFixtures.runner(process),
             selection: NotesProviderSelection(provider: .claudeCode, model: "sonnet"), inputBudgetTokens: 100_000,
             currentSelection: { NotesProviderSelection(provider: .claudeCode, model: "opus") },
-            isMeetingLive: { true })
+            mayStillSend: { true })
         await #expect(throws: NotesGenerationRefusal.self) {
             _ = try await generator.generateResult(
                 messages: [ChatMessage(role: "user", content: "x")], maxTokens: 100, onPhase: nil)
@@ -242,7 +242,7 @@ import Testing
             runner: ProviderFixtures.runner(process),
             selection: NotesProviderSelection(provider: .claudeCode, model: "sonnet"), inputBudgetTokens: 100_000,
             currentSelection: { NotesProviderSelection(provider: .claudeCode, model: "sonnet") },
-            isMeetingLive: { true })
+            mayStillSend: { true })
         _ = try await same.generateResult(
             messages: [ChatMessage(role: "user", content: "x")], maxTokens: 100, onPhase: nil)
         #expect(process.contentRuns == 1)
