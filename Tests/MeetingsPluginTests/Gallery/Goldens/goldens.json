@@ -390,6 +390,21 @@
       "sha256" : "78ebae338dc6f476ba6180b90c986b8d04f8478780a9a9e2137d0b502c7f6b75",
       "width" : 198
     },
+    "dictation.hud-pills\/sent-outside@dark-m-en.png" : {
+      "height" : 64,
+      "sha256" : "65c9bfa6a692ac3f012d06d25df31706c3425e99531be7c3b4a03423a4399b28",
+      "width" : 560
+    },
+    "dictation.hud-pills\/sent-outside@light-m-en.png" : {
+      "height" : 64,
+      "sha256" : "54742e3491c5b389958dcd4b06ab63c203c03fa13587f3acfc88efa88c33c485",
+      "width" : 560
+    },
+    "dictation.hud-pills\/sent-outside@light-xl-pl.png" : {
+      "height" : 76,
+      "sha256" : "6d1120321d49ad46df5c954a3e9f7fddf76a44826598ea4942b56b44bd471bc1",
+      "width" : 660
+    },
     "dictation.hud-pills\/speech-model-busy@dark-m-en.png" : {
       "height" : 64,
       "sha256" : "3acbc78fabe3dc86112319fec7d76ee42e40e892f4c8e0c33f66abe50787f55f",
@@ -404,6 +419,66 @@
       "height" : 76,
       "sha256" : "4d0e3dfb9cd7d74b6ed15bb03bab78d397952ea34d0efbf7f1b79de7516aac10",
       "width" : 536
+    },
+    "dictation.server-model\/elsewhere@dark-m-en.png" : {
+      "height" : 756,
+      "sha256" : "bb589cc3446115bb834d9ecae3e8f5250bf9321deae53a6bc8d20c97e1c3088b",
+      "width" : 1360
+    },
+    "dictation.server-model\/elsewhere@light-m-en.png" : {
+      "height" : 756,
+      "sha256" : "504e04871d3237728517f95cc8bae3b509091d9695ca94d05dea4b2896315675",
+      "width" : 1360
+    },
+    "dictation.server-model\/elsewhere@light-xl-pl.png" : {
+      "height" : 838,
+      "sha256" : "4c39704934b985703e98ea866132e1b11cda88ae0413a643664c4301989753f6",
+      "width" : 1360
+    },
+    "dictation.server-model\/no-model@dark-m-en.png" : {
+      "height" : 756,
+      "sha256" : "c4f5c4bc49a6ad75ca2a5544342bf7b2b75f91517e008353f5aaa30a8b3afbb4",
+      "width" : 1360
+    },
+    "dictation.server-model\/no-model@light-m-en.png" : {
+      "height" : 756,
+      "sha256" : "42c5143fec99180392f3dd94674af5295f91b6c783f3b7f090330d16234a3f90",
+      "width" : 1360
+    },
+    "dictation.server-model\/no-model@light-xl-pl.png" : {
+      "height" : 838,
+      "sha256" : "262b105a0b0d2be99e58e714461b45ba9585b196f7833b774e541a1643fe2d0e",
+      "width" : 1360
+    },
+    "dictation.server-model\/on-this-mac@dark-m-en.png" : {
+      "height" : 682,
+      "sha256" : "8d6c6bec6d56af0522e9284d7dcf6ee0f58f2562c603ce5d930266b0b6f44376",
+      "width" : 1360
+    },
+    "dictation.server-model\/on-this-mac@light-m-en.png" : {
+      "height" : 682,
+      "sha256" : "7c09c2a38b527bfc1ffa11a994f64d0310393590380ef8c2a2904355192441d1",
+      "width" : 1360
+    },
+    "dictation.server-model\/on-this-mac@light-xl-pl.png" : {
+      "height" : 758,
+      "sha256" : "d31a48578812410775f30f16ce563aba5eb04baa10a17808a934e876c2e6dae3",
+      "width" : 1360
+    },
+    "dictation.server-model\/unknown@dark-m-en.png" : {
+      "height" : 756,
+      "sha256" : "9212a6d2bf1f305f5c833d244e6803199983c3ec9df8b80ecc12f0c8900ca37f",
+      "width" : 1360
+    },
+    "dictation.server-model\/unknown@light-m-en.png" : {
+      "height" : 756,
+      "sha256" : "3fd6122db4a1277d98881692eb05ceaaf22c6ab17126e5af978c978e6508e2a5",
+      "width" : 1360
+    },
+    "dictation.server-model\/unknown@light-xl-pl.png" : {
+      "height" : 838,
+      "sha256" : "b9bf2d90e087612331f86a37ccc3002709f00554c41093f5ee171fee334df13e",
+      "width" : 1360
     },
     "dictation.tidy-source\/claude-checking@dark-m-en.png" : {
       "height" : 702,
@@ -2522,7 +2597,7 @@
     "scale" : 2,
     "xcode" : "Xcode 27.3 Build version 27C47 "
   },
-  "recordRun" : "51432961305",
+  "recordRun" : "51458393837",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001
