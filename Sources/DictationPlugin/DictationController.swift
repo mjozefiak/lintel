@@ -33,6 +33,8 @@ final class DictationController {
         /// The provider's name in a HUD line ("Claude"); read when the line is shown.
         var providerName: () -> String = { "Claude" }
         var wallClock: () -> Date = { Date() }
+        /// Who is recording, app-wide: a dictation does not start while a voice note records.
+        var claim: RecordingClaim = .shared
         /// Measures `closeLimit`.
         var closeClock: any Clock<Duration> = ContinuousClock()
     }
@@ -41,7 +43,14 @@ final class DictationController {
     static let closeLimit: Duration = .seconds(2)
 
     private let deps: Dependencies
-    private var gesture: RecordingGesture
+    private var gesture: RecordingGesture {
+        // With a session the microphone may still be open: `dropSession` gives the claim back once it is closed.
+        didSet { if gesture.state == .idle, session == nil { releaseClaim() } }
+    }
+    /// This dictation's place in the recording claim, from the key press until it is over.
+    private var claimToken: RecordingClaim.Token?
+    /// The microphones of dropped dictations that are still closing.
+    private var closing: Task<Void, Never>?
     /// Set by `shutDown()`: a start still running its checks must not open the microphone any more.
     private var isShutDown = false
     private var session: DictationSession?
@@ -105,6 +114,13 @@ final class DictationController {
 
     private func begin() {
         guard !isShutDown else { return gesture.finished() }
+        do throws(RecordingClaim.Refusal) {
+            claimToken = try deps.claim.take(.dictation)
+        } catch {
+            // Only a voice note refuses a dictation. The pill that says so comes with the voice note's recorder.
+            logger.notice("Dictation did not start: \(error.holder.rawValue, privacy: .public) is recording")
+            return gesture.finished()
+        }
         attempt += 1
         let attempt = attempt
         finishTask = Task { [weak self] in await self?.prepareAndStart(attempt) }
@@ -175,10 +191,7 @@ final class DictationController {
             recordingState.fallback = fallback
         case .loadFailed(let busy):
             // No point in recording for a model that will not come: tell the user now.
-            let session = session
-            releaseEscape()
-            end(with: busy ? .speechModelBusy : .modelFailedToLoad)
-            Task { await session?.cancel() }
+            fail(busy ? .speechModelBusy : .modelFailedToLoad)
             return
         case .limitReached, .audioLost:
             // What was said so far is still finished and pasted. The capture restarts itself after an audio
@@ -310,23 +323,36 @@ final class DictationController {
     // MARK: Cancel and errors
 
     private func abort() {
-        let session = session
-        self.session = nil
         finishTask?.cancel()
         finishTask = nil
         releaseEscape()
         deps.hud.hide()
-        Task { await session?.cancel() }
+        dropSession()
     }
 
     private func fail(_ problem: HUDState.Problem) {
         releaseEscape()
         deps.hud.show(.problem(problem))
-        if let session {
-            self.session = nil
-            Task { await session.cancel() }
-        }
+        dropSession()
         gesture.finished()
+    }
+
+    /// Cancels the session, if there is one. Its place in the claim is given back only when its microphone is closed.
+    /// Returns the session's `cancel()` under way.
+    @discardableResult
+    private func dropSession() -> Task<Void, Never>? {
+        guard let session else { return nil }
+        self.session = nil
+        let token = claimToken
+        claimToken = nil
+        let previous = closing
+        closing = Task {
+            await previous?.value
+            await session.closeMicrophone()
+            token?.release()
+        }
+        // Next to it, not after it: the model is given back while the microphone may still be opening.
+        return Task { await session.cancel() }
     }
 
     private func end(with problem: HUDState.Problem) {
@@ -340,19 +366,29 @@ final class DictationController {
         escapeClaim = nil
     }
 
+    private func releaseClaim() {
+        claimToken?.release()
+        claimToken = nil
+    }
+
     /// The plugin is being switched off: drop everything. A microphone that does not answer holds this up for
-    /// `closeLimit` only; the session goes on closing it, so one that opens later is closed again.
+    /// `closeLimit` only; it goes on closing, so one that opens later is closed again, and its place in the claim
+    /// comes back when it is.
     func shutDown() async {
         isShutDown = true
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()
-        if let session {
-            self.session = nil
-            let cancelling = Task { await session.cancel() }
-            // Given back before the wait: the microphone may never answer.
-            await session.giveBackModel()
-            _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) { await cancelling.value }
+        let running = session
+        let cancelling = dropSession()
+        releaseClaim()
+        // Given back before the wait: the microphone may never answer.
+        await running?.giveBackModel()
+        // One limit for both: the running dictation and the dropped ones whose microphone is still closing.
+        let closing = closing
+        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) {
+            await cancelling?.value
+            await closing?.value
         }
         await deps.lease.evictIdle()
     }

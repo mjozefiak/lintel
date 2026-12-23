@@ -334,6 +334,35 @@ final class SlowOpeningInput: InputFallbackReporting {
         #expect(!input.isOpen)
     }
 
+    /// Switching off unloads the model right after it gave it back, also when a cancel is already giving it back.
+    @Test func everyReleaseOfTheModelReturnsOnlyOnceItIsBack() async throws {
+        let input = SlowOpeningInput()
+        input.gate.open()
+        let engine = FakeEngine()
+        let loadGate = Gate()
+        engine.loadGate = loadGate
+        let lease = SpeechEngineLease()
+        let session = session(input, engine: engine, lease: lease)
+        try await session.start()
+        let returned = Mutex(0)
+        let cancelling = Task {
+            await session.cancel()
+            returned.withLock { $0 += 1 }
+        }
+        let givingBack = Task {
+            await session.giveBackModel()
+            returned.withLock { $0 += 1 }
+        }
+        // Neither may return while the model is still loading, whichever asked first.
+        for _ in 0..<50 where returned.withLock({ $0 }) == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(returned.withLock { $0 } == 0)
+        loadGate.open()
+        await cancelling.value
+        await givingBack.value
+        await lease.evictIdle()
+        #expect(!engine.isLoaded)
+    }
+
     @Test func finishingWhileTheMicrophoneOpensLeavesItClosed() async throws {
         let input = SlowOpeningInput()
         let session = session(input)

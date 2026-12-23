@@ -97,6 +97,9 @@ final class MeetingController {
         var meetingRegistered: @MainActor (Int64) -> Void = { _ in }
         /// The meeting detector (Phase 3), told when a recording runs, how loud it is and when it ends.
         var recordingObserver: (any MeetingRecordingObserver)?
+        /// Who is recording, app-wide. A meeting takes it with or without a microphone and is refused only while
+        /// a voice note records.
+        var claim: RecordingClaim = .shared
     }
 
     enum Phase: Equatable {
@@ -138,6 +141,8 @@ final class MeetingController {
     private var sourceBundleID: String?
     /// Whether this controller holds one `MeetingActivity.begin()` (taken at the start, given back at the end).
     private var holdsActivity = false
+    /// This meeting's place in the recording claim: from the start until the capture is over (processing).
+    private var claimToken: RecordingClaim.Token?
     private var recording = MeetingHUDState.Recording()
     private var runTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
@@ -325,7 +330,14 @@ final class MeetingController {
         deps.activity.begin()
     }
 
+    private func releaseClaim() {
+        claimToken?.release()
+        claimToken = nil
+    }
+
+    /// Gives back the activity and, if the capture did not give it back already, the recording claim.
     private func releaseActivity() {
+        releaseClaim()
         guard holdsActivity else { return }
         holdsActivity = false
         deps.activity.end()
@@ -337,6 +349,11 @@ final class MeetingController {
         // The activity is held from here until the meeting is over: before the model check, the spool folder,
         // the row and any lease exist (the contract of `MeetingActivity`).
         guard !deps.activity.isRemovingModel else { return fail(.modelBeingRemoved) }
+        do throws(RecordingClaim.Refusal) {
+            claimToken = try deps.claim.take(.meeting)
+        } catch {
+            return refused(by: error.holder)
+        }
         acquireActivity()
         sourceBundleID = source
         phase = .preparing
@@ -344,6 +361,14 @@ final class MeetingController {
         runToken += 1
         let token = runToken
         runTask = Task { [weak self] in await self?.run(systemOnly: systemOnly, token: token) }
+    }
+
+    /// A voice note records: nothing starts. Hiding the HUD also answers a waiting `LiveRecorder.start()`. The
+    /// pill that says who records comes with the voice note's recorder.
+    private func refused(by holder: RecordingClaim.Holder) {
+        deps.logger.notice("Meeting recording did not start: \(holder.rawValue, privacy: .public) is recording")
+        phase = .idle
+        hideHUD()
     }
 
     /// Whether the attempt `token` is still the one being prepared.
@@ -481,6 +506,8 @@ final class MeetingController {
             enterFinishing()
             showHUD(.finishing)
         case .stateChanged(.processing):
+            // Both tracks are stopped and the spool is closed: what is left is text, not a recording.
+            releaseClaim()
             enterFinishing()
             showHUD(.processing(deps.settings.diarization ? .recognisingSpeakers : .closing))
         case .stateChanged:

@@ -357,6 +357,20 @@ actor DictationSession {
 
     /// Drops the recording: nothing is transcribed or kept.
     func cancel() async {
+        await drop()
+        // Given back first: a microphone that is slow to open does not hold the model.
+        await releaseLease()
+        await closeLateOpening()
+    }
+
+    /// Like `cancel()`, but only for the microphone: returns once nothing is captured, also when a `start()` is
+    /// still opening it, and never waits for the model. The model is `cancel()`'s to give back.
+    func closeMicrophone() async {
+        await drop()
+        await closeLateOpening()
+    }
+
+    private func drop() async {
         cancelled = true
         deadlineTimer?.cancel()
         consumeTask?.cancel()
@@ -369,13 +383,13 @@ actor DictationSession {
         segments = []
         chunks = []
         speechStart = nil
-        // Given back first: a microphone that is slow to open does not hold the model.
-        await releaseLease()
-        // A start still under way opens the microphone after the stop above: closed again once it is over.
-        if let opening {
-            _ = await opening.result
-            await audio.stop()
-        }
+    }
+
+    /// A start still under way opens the microphone after the stop in `drop()`: closed again once it is over.
+    private func closeLateOpening() async {
+        guard let opening else { return }
+        _ = await opening.result
+        await audio.stop()
     }
 
     // MARK: Audio
