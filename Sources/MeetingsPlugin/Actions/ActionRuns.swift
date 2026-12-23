@@ -117,10 +117,13 @@ actor ActionRuns {
     /// Undo during the hold: nothing is sent. `false` when the card is not held.
     func cancel(_ uuid: String) throws -> Bool {
         // The timer first: whatever the write below does, nothing is sent after Undo.
-        holds.removeValue(forKey: uuid)?.timer.cancel()
+        let held = holds.removeValue(forKey: uuid)
+        held?.timer.cancel()
         guard let store = store() else { throw MeetingActionSourceError.storeUnavailable }
         let cancelled: Bool
         do {
+            // Nothing held, nothing to write. A row may still be `holding` without a timer (a write that failed).
+            guard try held != nil || store.action(uuid: uuid)?.state == .holding else { return false }
             cancelled = try store.cancelHeldAction(uuid)
         } catch {
             throw MeetingActionSourceError(storeFailure: error)
