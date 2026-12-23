@@ -67,6 +67,9 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         /// The next recordings' microphone does not start, or goes away right after the audio.
         var microphoneFails = false
         var microphoneEndsEarly = false
+        let claim = RecordingClaim()
+        /// Told when a recording reads its model package, right after the permission check.
+        var onPackage: (@MainActor () -> Void)?
         var formatter: (any TextFormatter)?
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
@@ -104,7 +107,11 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
             let rig = self
             return DictationController(
                 .init(
-                    authorizer: authorizer, models: models, package: { [package] in package },
+                    authorizer: authorizer, models: models,
+                    package: { [package] in
+                        rig.onPackage?()
+                        return package
+                    },
                     customFolder: { nil },
                     makeSession: { folder, onEvent in
                         rig.audioStarted += 1
@@ -127,7 +134,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     clock: paste.clock, now: { rig.now },
                     recordHistory: { rig.recorded.append($0) },
                     frontmostBundleID: { "com.example.target" },
-                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName }))
+                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName },
+                    claim: claim))
         }
 
         func tearDown() { paste.pasteboard.release() }

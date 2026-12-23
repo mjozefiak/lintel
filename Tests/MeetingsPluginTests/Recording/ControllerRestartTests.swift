@@ -14,7 +14,7 @@ import Testing
             decisionDismissed, stoppedDuringThePrompt, systemAudioOnly, pluginOff, pluginOffBeforeTheSession
     }
 
-    private func end(_ ending: Ending, _ rig: ControllerRig) async throws {
+    func end(_ ending: Ending, _ rig: ControllerRig) async throws {
         let controller = try #require(rig.controller)
         switch ending {
         case .saved, .discarded, .notStarted, .noFinishedEvent:

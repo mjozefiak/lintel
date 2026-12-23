@@ -30,7 +30,7 @@ import Testing
         }
     }
 
-    private func end(_ ending: Ending, _ rig: Rig, _ controller: DictationController) async throws {
+    func end(_ ending: Ending, _ rig: Rig, _ controller: DictationController) async throws {
         switch ending {
         case .pasted:
             controller.menu()

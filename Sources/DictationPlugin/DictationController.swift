@@ -32,10 +32,18 @@ final class DictationController {
         /// The provider's name in a HUD line ("Claude"); read when the line is shown.
         var providerName: () -> String = { "Claude" }
         var wallClock: () -> Date = { Date() }
+        /// Who is recording, app-wide: a dictation does not start while a voice note records.
+        var claim: RecordingClaim = .shared
     }
 
     private let deps: Dependencies
-    private var gesture: RecordingGesture
+    private var gesture: RecordingGesture {
+        didSet { if gesture.state == .idle { releaseClaim() } }
+    }
+    /// This dictation's place in the recording claim, from the key press until it is over.
+    private var claimToken: RecordingClaim.Token?
+    /// Set by `shutDown()`: a start still running its checks must not open the microphone any more.
+    private var isShutDown = false
     private var session: DictationSession?
     /// The tidy-up model of THIS dictation, read when its session (and so its formatter) was built: the history says where
     /// the text went, even when the source is switched while the dictation runs.
@@ -94,6 +102,14 @@ final class DictationController {
     // MARK: Start
 
     private func begin() {
+        guard !isShutDown else { return gesture.finished() }
+        do throws(RecordingClaim.Refusal) {
+            claimToken = try deps.claim.take(.dictation)
+        } catch {
+            // Only a voice note refuses a dictation. The pill that says so comes with the voice note's recorder.
+            logger.notice("Dictation did not start: \(error.holder.rawValue, privacy: .public) is recording")
+            return gesture.finished()
+        }
         finishTask = Task { [weak self] in await self?.prepareAndStart() }
     }
 
@@ -107,7 +123,7 @@ final class DictationController {
             deps.hud.show(.allowMicrophone)
             guard await deps.authorizer.requestAccess() else { return fail(.microphoneDenied) }
         }
-        guard gesture.isRecording else { return deps.hud.hide() }
+        guard gesture.isRecording, !isShutDown else { return deps.hud.hide() }
 
         let package = deps.package()
         let location = await deps.models.location(of: package, customFolder: deps.customFolder())
@@ -118,7 +134,7 @@ final class DictationController {
             }
         }
         // The user may have cancelled or released the key while the checks ran.
-        guard gesture.isRecording else { return deps.hud.hide() }
+        guard gesture.isRecording, !isShutDown else { return deps.hud.hide() }
 
         let claim = deps.claimEscape { [weak self] in self?.cancel() }
         escapeClaim = claim
@@ -321,13 +337,20 @@ final class DictationController {
         escapeClaim = nil
     }
 
+    private func releaseClaim() {
+        claimToken?.release()
+        claimToken = nil
+    }
+
     /// The plugin is being switched off: drop everything.
     func shutDown() async {
+        isShutDown = true
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()
         await session?.cancel()
         session = nil
+        releaseClaim()
         await deps.lease.evictIdle()
     }
 }
