@@ -11574,20 +11574,20 @@
         }
       }
     },
-    "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles and move windows." : {
+    "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles, move windows and bring them to the front." : {
       "comment" : "Explanation of the Accessibility permission",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles and move windows."
+            "value" : "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles, move windows and bring them to the front."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pozwala aplikacji Lintel wklejać tam, gdzie pracujesz; bez tego Lintel tylko kopiuje. Gdy włączysz Zarządzanie oknami, pozwala też czytać tytuły okien i przesuwać okna."
+            "value" : "Pozwala aplikacji Lintel wklejać tam, gdzie pracujesz; bez tego Lintel tylko kopiuje. Gdy włączysz Zarządzanie oknami, pozwala też czytać tytuły okien, przesuwać okna i wysuwać je na wierzch."
           }
         }
       }
@@ -15210,20 +15210,20 @@
         }
       }
     },
-    "Nothing copied in these apps is recorded." : {
+    "Nothing copied while one of these apps is in front is recorded." : {
       "comment" : "Settings footer of the ignored apps",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing copied in these apps is recorded."
+            "value" : "Nothing copied while one of these apps is in front is recorded."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nic, co skopiujesz w tych aplikacjach, nie jest zapisywane."
+            "value" : "Nic, co skopiujesz, gdy jedna z tych aplikacji jest na wierzchu, nie jest zapisywane."
           }
         }
       }

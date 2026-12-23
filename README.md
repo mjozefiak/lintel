@@ -80,7 +80,7 @@ with their state and a button to the right page in System Settings. None is need
 |---|---|---|
 | Accessibility | Clipboard history: pasting into the previous app (⌘V) | Return copies the entry; you paste yourself. |
 | Accessibility | Dictation: pasting the text into the app you are using | The text is copied; you paste yourself. |
-| Accessibility | Window management: reading window titles, moving and arranging windows | Windows are not moved; a notice says why and opens the setting. |
+| Accessibility | Window management: reading window titles, moving and arranging windows, bringing them to the front | Windows are not moved; a notice says why and opens the setting. |
 | Full Disk Access | File search: Desktop, Documents, Downloads and iCloud Drive without a prompt per folder | Those folders are skipped; add them one at a time in Settings → Files. |
 | Clipboard access (Privacy & Security) | Clipboard history: reading what you copy | If macOS is set to ask or deny, the history shows a notice and records nothing. |
 | Microphone | Dictation and meeting notes | Dictation does not start; a meeting can record only the system audio. |

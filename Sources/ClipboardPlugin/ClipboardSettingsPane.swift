@@ -96,7 +96,8 @@ struct ClipboardPaneContent: View {
             IgnoredAppsRows(settings: settings)
             SettingsFooter(
                 LocalizedStringResource(
-                    "Nothing copied in these apps is recorded.", comment: "Settings footer of the ignored apps"))
+                    "Nothing copied while one of these apps is in front is recorded.",
+                    comment: "Settings footer of the ignored apps"))
             SettingsFooter(
                 LocalizedStringResource(
                     "Entries are encrypted and stay on this Mac. Content its app marks as confidential, as most password managers do, is not recorded.",
