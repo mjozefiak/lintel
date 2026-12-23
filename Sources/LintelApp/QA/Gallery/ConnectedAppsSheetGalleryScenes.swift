@@ -169,9 +169,9 @@ import SwiftUI
         scene(
             "missing", "Missing an app?",
             [
-                sheet("start", "Opens a problem report with the subject \"Missing app:\"; nothing about the user is added.") {
-                    MissingAppSheet()
-                }
+                sheet(
+                    "start", "Opens a problem report, subject \"Missing app:\"; nothing about the user is added."
+                ) { MissingAppSheet() }
             ])
     }
 }

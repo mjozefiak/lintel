@@ -151,7 +151,8 @@ struct MeetingActionsBanner: View {
                 switch state.choiceStep {
                 case .options: options
                 case .claudeConsent: claudeConsent
-                case .serverAddress(let address, let found): ServerChoice(address: address, found: found, actions: actions)
+                case .serverAddress(let address, let found):
+                    ServerChoice(address: address, found: found, actions: actions)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,7 +250,9 @@ struct MeetingActionsBanner: View {
     }
 
     static func gigabytes(_ bytes: Int64) -> String {
+        // The number and its unit stay on one line.
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            .replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 }
 

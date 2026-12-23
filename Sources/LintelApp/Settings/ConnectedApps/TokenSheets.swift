@@ -53,7 +53,10 @@ struct JiraCloudSheet: View {
             ConnectSheetLine(
                 symbol: "lock.fill",
                 text: String(
-                    localized: "Your token is kept in your keychain. Lintel uses it only to create the tickets you approve.",
+                    localized: """
+                        Your token is kept in your keychain. Lintel uses it only to create the tickets you \
+                        approve.
+                        """,
                     comment: "Connect Jira: where the token is kept"))
         } actions: {
             ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
@@ -73,7 +76,8 @@ struct JiraCloudSheet: View {
         case .insecure:
             ConnectSheetNotice(
                 kind: .error,
-                title: String(localized: "This address isn’t secure", comment: "Connect sheet: the address is not https"),
+                title: String(
+                    localized: "This address isn’t secure", comment: "Connect sheet: the address is not https"),
                 detail: String(
                     localized: "Lintel connects only over https://. Use an address that starts with https://.",
                     comment: "Connect sheet: why a plain http address is refused"))
@@ -161,7 +165,10 @@ struct ZapierTokenSheet: View {
             ConnectSheetLine(
                 symbol: "info.circle",
                 text: String(
-                    localized: "Opening a Zapier card asks Zapier for its fields, which can use tasks from your Zapier plan.",
+                    localized: """
+                        Opening a Zapier card asks Zapier for its fields, which can use tasks from your Zapier \
+                        plan.
+                        """,
                     comment: "Connect Zapier: the plan's tasks may be used"))
         }
     }

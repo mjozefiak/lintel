@@ -5,6 +5,8 @@ import SwiftUI
 struct ConnectSheetFrame<Content: View, Actions: View>: View {
     let title: String
     var width: CGFloat = ConnectSheetLayout.width
+    /// The actions place their own `Spacer` (a button on the left, as "Remove…").
+    var spreadsActions = false
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
 
@@ -18,7 +20,7 @@ struct ConnectSheetFrame<Content: View, Actions: View>: View {
                 .accessibilityAddTraits(.isHeader)
             content
             HStack(spacing: 8) {
-                Spacer(minLength: 0)
+                if !spreadsActions { Spacer(minLength: 0) }
                 actions
             }
         }
@@ -58,11 +60,24 @@ struct ConnectSheetField: View {
     let placeholder: String
     var isSecure = false
     var isRefused = false
+    /// A sentence under the field, for what does not fit inside it.
+    var hint: String?
     @Binding var text: String
 
     @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            row
+            if let hint {
+                ConnectSheetText(text: hint, secondary: true)
+                    .padding(.leading, ConnectSheetLayout.labelWidth * textSize.scale + 8)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(verbatim: label)
                 .font(textSize.font(.callout))
@@ -82,14 +97,16 @@ struct ConnectSheetField: View {
                             isRefused ? LintelBrand.statusError : LintelBrand.hairline, lineWidth: isRefused ? 1.5 : 1)
                 }
                 .accessibilityLabel(Text(verbatim: label))
+                .accessibilityHint(Text(verbatim: hint ?? ""))
         }
     }
 
     @ViewBuilder private var field: some View {
+        let prompt = Text(verbatim: placeholder).foregroundStyle(LintelBrand.secondaryText)
         if isSecure {
-            SecureField("", text: $text, prompt: Text(verbatim: placeholder))
+            SecureField("", text: $text, prompt: prompt)
         } else {
-            TextField("", text: $text, prompt: Text(verbatim: placeholder))
+            TextField("", text: $text, prompt: prompt)
         }
     }
 }

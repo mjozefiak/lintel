@@ -20,7 +20,9 @@ import SwiftUI
     ]
 
     static var writer: String {
-        String(localized: "This Mac", comment: "Connected apps: the built-in model named in the footer")
+        String(
+            localized: "This Mac (writer)", defaultValue: "This Mac",
+            comment: "Connected apps: the built-in model named in the footer")
     }
 
     static var connected: ConnectedAppsState {

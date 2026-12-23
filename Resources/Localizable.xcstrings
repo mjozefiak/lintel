@@ -21086,7 +21086,7 @@
       }
     },
     "Sent in a header so your automation can check it" : {
-      "comment" : "Connected apps, connect sheet: placeholder of the webhook secret field",
+      "comment" : "Connected apps, connect sheet: under the webhook secret field",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -25905,6 +25905,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tego układu nie można zapisać. Sprawdź nazwę i strefy."
+          }
+        }
+      }
+    },
+    "This Mac (writer)" : {
+      "comment" : "Connected apps: the built-in model named in the footer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Mac"
           }
         }
       }

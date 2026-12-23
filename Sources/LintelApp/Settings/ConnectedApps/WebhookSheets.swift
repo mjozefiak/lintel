@@ -39,7 +39,7 @@ struct WebhookSheet: View {
     }
 
     var body: some View {
-        ConnectSheetFrame(title: title, width: ConnectSheetLayout.wideWidth) {
+        ConnectSheetFrame(title: title, width: ConnectSheetLayout.wideWidth, spreadsActions: isEdit) {
             ConnectSheetField(
                 label: String(localized: "Name", comment: "Layout editor: the field that names the layout"),
                 placeholder: "Sales Zap", text: $name)
@@ -47,10 +47,11 @@ struct WebhookSheet: View {
             if !isEdit {
                 ConnectSheetField(
                     label: String(localized: "Secret (optional)", comment: "Webhook sheet: the optional secret field"),
-                    placeholder: String(
+                    placeholder: "", isSecure: true,
+                    hint: String(
                         localized: "Sent in a header so your automation can check it",
-                        comment: "Webhook sheet: placeholder of the secret field"),
-                    isSecure: true, text: $secret)
+                        comment: "Webhook sheet: under the secret field"),
+                    text: $secret)
             }
             ConnectSheetLine(
                 symbol: "lock.shield",
@@ -184,7 +185,9 @@ struct MissingAppSheet: View {
 /// The two confirmations (prototype `svc=disconnect|remove`), on the shared `ConfirmSheet`: Cancel is the default.
 enum ConnectedAppsConfirmations {
     static func disconnectGoogle(address: String) -> DestructiveConfirmation {
-        DestructiveConfirmation(
+        // A word joiner (no width) before "@": the sheet's text would otherwise become a link that opens Mail.
+        let address = address.replacingOccurrences(of: "@", with: "\u{2060}@")
+        return DestructiveConfirmation(
             prompt: LocalizedStringResource("Disconnect Google?", comment: "Confirmation: disconnect Google"),
             detail: LocalizedStringResource(
                 "Lintel stops sending from \(address). Actions that need it wait and ask you to sign in again. Nothing already sent is changed.",

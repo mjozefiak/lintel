@@ -217,7 +217,9 @@ struct ConnectedAppsPane: View {
             row(.letters("Z"), name: ConnectedApp.zapier.name, help: nil) {
                 ConnectedAppStatusLabel(tone: .ok, text: Self.connected)
                 ConnectedAppsButton(
-                    title: String(localized: "Manage…", comment: "Settings → Apps: button that lists the apps hidden from suggestions")
+                    title: String(
+                        localized: "Manage…",
+                        comment: "Settings → Apps: button that lists the apps hidden from suggestions")
                 ) { perform(.manage(.zapier)) }
             } below: {
                 zapierTools(zapier)
@@ -268,9 +270,10 @@ struct ConnectedAppsPane: View {
                         .foregroundStyle(LintelBrand.secondaryText)
                     }
                 }
-                .padding(.leading, 38 * textSize.scale)
             }
         }
+        // Under the row's text, past the tile.
+        .padding(.leading, 28 * textSize.scale + 10)
     }
 
     private func webhookRow(_ webhook: ConnectedAppsState.Webhook) -> some View {
@@ -285,9 +288,9 @@ struct ConnectedAppsPane: View {
                 text: String(
                     localized: "Ready (webhook)", defaultValue: "Ready",
                     comment: "Connected apps: a webhook that can be used"))
-            ConnectedAppsButton(title: String(localized: "Edit…", comment: "Layouts window: opens the layout in the editor")) {
-                perform(.editWebhook(webhook.id))
-            }
+            ConnectedAppsButton(
+                title: String(localized: "Edit…", comment: "Layouts window: opens the layout in the editor")
+            ) { perform(.editWebhook(webhook.id)) }
         }
     }
 

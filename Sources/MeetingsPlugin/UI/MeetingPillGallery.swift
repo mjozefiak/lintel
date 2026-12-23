@@ -25,7 +25,7 @@ import SwiftUI
             let model = MeetingHUDModel()
             model.reducesMotion = true
             model.state = content
-            return AnyView(MeetingHUDView(model: model))
+            return AnyView(MeetingHUDView(model: model, drawsGlass: false))
         }
     }
 }

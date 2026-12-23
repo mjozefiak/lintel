@@ -54,7 +54,8 @@ struct BrowserSignInSheet: View {
             ) {
                 ConnectedAppsLink(
                     title: String(
-                        localized: "Open the browser again", comment: "Connect sheet: link that opens the browser again")
+                        localized: "Open the browser again", comment: "Connect sheet: link that opens the browser again"
+                    )
                 ) { perform(.reopenBrowser) }
             }
         case .failed:
