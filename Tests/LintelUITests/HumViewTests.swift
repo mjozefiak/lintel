@@ -157,17 +157,27 @@ import Testing
             #expect(host.fittingSize == CGSize(width: side, height: side), "\(asked)")
         }
     }
+}
 
-    /// Decoration only: the text beside Hum says what it shows.
-    @Test func humAddsNothingForVoiceOver() async throws {
-        let host = NSHostingView(rootView: HumView(.error, size: 38))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 38, height: 38), styleMask: [.borderless], backing: .buffered,
-            defer: true)
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        let children = NSAccessibility.unignoredChildren(from: host.accessibilityChildren() ?? [])
-        #expect(children.isEmpty, "\(children)")
-        withExtendedLifetime(window) {}
+/// Hum is decoration only, so it is always hidden from VoiceOver: the text beside it says what it shows. SwiftUI
+/// builds its accessibility tree only for a connected client, so this scans the view's source, like the pill's test.
+@Suite struct HumAccessibilitySourceScanTests {
+    private func hides(_ source: String) -> Bool {
+        let code = source.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        let labels = [".accessibilityLabel", ".accessibilityElement", ".accessibilityAddTraits", ".accessibilityValue"]
+        return code.contains(".accessibilityHidden(true)") && !labels.contains(where: code.contains)
+    }
+
+    @Test func theViewIsHiddenAndCarriesNoLabel() throws {
+        let url = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "Sources/LintelUI/Brand/HumView.swift")
+        #expect(hides(try String(contentsOf: url, encoding: .utf8)))
+    }
+
+    @Test func theScanSeesAMutation() {
+        #expect(hides("x.accessibilityHidden(true)"))
+        #expect(!hides("x.frame(width: 32)"))
+        #expect(!hides("x.accessibilityHidden(true).accessibilityLabel(\"Hum\")"))
     }
 }
