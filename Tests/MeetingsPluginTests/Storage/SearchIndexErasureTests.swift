@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelPersistence
+import LintelTestSupport
 import Testing
 import os
 
@@ -9,7 +10,7 @@ import os
 // What the two search indexes of `meetings.sqlite` keep of words that were deleted. Made-up words only.
 
 private let secret = "Zqkwarantannax"
-/// Without the first letters: FTS5 stores terms in lower case and leaves out a prefix shared with the term before.
+/// As the index may store it: lower case, possibly without a shared prefix.
 private let needle = Data("kwarantannax".utf8)
 
 private let day: TimeInterval = 86_400
@@ -82,8 +83,28 @@ private struct Seeded {
     var segment: Int64
 }
 
+/// An earlier history of adds and deletes in mixed order, already cleaned up, so nothing waits for a rebuild.
+private func churn(_ store: MeetingsStore) throws {
+    func add(_ name: String, repeating word: String) throws -> Int64 {
+        let id = try store.insertMeeting(uuid: "churn-\(name)", startedAt: now, speechModelID: "m", status: .ready)
+        let text = (0..<300).map { "\(name)\($0)" }.joined(separator: " ")
+        try store.insertSegment(meetingID: id, channel: .mic, startMs: 0, endMs: 1, text: "\(text) \(word) \(word)")
+        try store.setNotes(id, markdown: "- \(word) \(text)", status: .ok)
+        return id
+    }
+    let first = try add("alfa", repeating: "raz")
+    let second = try add("beta", repeating: secret)
+    let third = try add("gama", repeating: "trzy")
+    try store.deleteMeetings([third])
+    try store.deleteMeetings([first])
+    _ = try add("delta", repeating: "cztery")
+    try store.deleteMeetings([second])
+    #expect(store.finishSearchCleanup())
+}
+
 /// A meeting whose title, transcript and notes hold the word, and one that does not.
 private func seed(_ store: MeetingsStore, secretStartedAt: Date = now) throws -> (secret: Seeded, plain: Int64) {
+    try churn(store)
     let plain = try store.insertMeeting(uuid: "plain", startedAt: now, speechModelID: "m", status: .ready)
     for index in 0..<20 {
         try store.insertSegment(
@@ -109,6 +130,8 @@ private func expectSecretIndexed(_ store: MeetingsStore, sourceLocation: SourceL
 private func expectGoneAndPlainFound(
     _ store: MeetingsStore, plain: Int64?, sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
+    // The rebuild a delete queues, without waiting for its delay.
+    #expect(store.finishSearchCleanup(), sourceLocation: sourceLocation)
     #expect(try store.read(indexTablesHoldingSecret) == [], sourceLocation: sourceLocation)
     #expect(try store.searchSegments(secret, limit: 5) == [], sourceLocation: sourceLocation)
     #expect(try store.searchNotes(secret, limit: 5) == [], sourceLocation: sourceLocation)
@@ -120,10 +143,12 @@ private func expectGoneAndPlainFound(
 }
 
 /// Another meeting with more of the same, so a delete of several rows goes the bulk way.
-private func addSecond(_ store: MeetingsStore, startedAt: Date = now) throws {
-    let id = try store.insertMeeting(uuid: "secret-2", startedAt: startedAt, speechModelID: "m", status: .ready)
+@discardableResult
+private func addSecond(_ store: MeetingsStore, uuid: String = "secret-2", startedAt: Date = now) throws -> Int64 {
+    let id = try store.insertMeeting(uuid: uuid, startedAt: startedAt, speechModelID: "m", status: .ready)
     try store.insertSegment(meetingID: id, channel: .mic, startMs: 0, endMs: 1, text: "Drugi \(secret) tutaj")
     try store.setNotes(id, markdown: "- \(secret)", status: .ok)
+    return id
 }
 
 private func retention() async -> RetentionJob {
@@ -171,7 +196,7 @@ private func retention() async -> RetentionJob {
         try addSecond(store)
         try expectSecretIndexed(store)
         let privacy = MeetingsPrivacyActions(library: rig.library, spool: rig.spool, changed: {})
-        #expect(try privacy.clearLibrary().removed == 3)
+        #expect(try privacy.clearLibrary().removed == 4)
         try expectGoneAndPlainFound(store, plain: nil)
         try expectRebuilt(store)
     }
@@ -274,7 +299,7 @@ private final class CrashingSpool: SpoolMaintenance {
             try store.deleteMeeting(seeded.meeting, spool: CrashingSpool(source: directory.url, target: copy.url)))
 
         let recovered = try openStore(copy)
-        #expect(try recovered.meetingCount() == 2)
+        #expect(try recovered.meetingCount() == 3)
         #expect(try recovered.searchSegments(secret, limit: 5) == [seeded.segment])
         #expect(try recovered.searchNotes(secret, limit: 5) == [seeded.meeting])
         #expect(try recovered.deleteMeeting(seeded.meeting, spool: NoSpoolMaintenance()))
@@ -355,6 +380,7 @@ private final class CrashingSpool: SpoolMaintenance {
         let first = try openStore(directory)
         _ = try seed(first)
         try addPolish(first)
+        #expect(first.finishSearchCleanup())
         let dump = try first.read(indexDump)
         try first.close()
         let second = try openStore(directory)
@@ -395,5 +421,201 @@ private final class CrashingSpool: SpoolMaintenance {
         try store.close()
 
         #expect(try openStore(directory).read(indexTablesHoldingSecret) == [])
+    }
+}
+
+/// A database written by the code of tag `v0.1.0-beta.2`: made-up meetings, some edited or deleted, test key.
+@Suite struct MeetingSearchIndexBetaTwoTests {
+    private static let queries = [
+        "budzet", "budget", "zolc", "Łodzi", "Đorđe", "bjorn", "spotkanie", "harmonogram", "kiwi", secret, "nic",
+    ]
+
+    private func results(_ store: MeetingsStore) throws -> [String] {
+        try Self.queries.flatMap { query in
+            [
+                String(describing: try store.searchSegments(query, limit: 50)),
+                String(describing: try store.searchNotes(query, limit: 50)),
+            ]
+        }
+    }
+
+    /// Every row of every table that is not part of a search index.
+    private func rows(_ db: Database) throws -> [String: [String]] {
+        let tables = try String.fetchAll(
+            db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '*_fts*'")
+        return try Dictionary(
+            uniqueKeysWithValues: tables.map { table in
+                (table, try Row.fetchAll(db, sql: "SELECT * FROM \"\(table)\"").map(\.description).sorted())
+            })
+    }
+
+    @Test func theFirstOpenCleansItAndKeepsEverythingElse() throws {
+        let directory = try TemporaryDirectory()
+        let fixture = try #require(
+            Bundle.module.url(forResource: "meetings", withExtension: "sqlite", subdirectory: "Fixtures/beta2"))
+        try FileManager.default.copyItem(at: fixture, to: directory.url.appending(path: MeetingsStore.fileName))
+        let released = try openAsReleased(directory)
+        #expect(try released.read(indexTablesHoldingSecret) != [], "precondition: deleted words are there")
+        let kept = try released.read(rows)
+        let found = try results(released)
+        #expect(found.filter { $0 != "[]" }.count > 8, "precondition")
+        try released.close()
+
+        let store = try openStore(directory)
+        #expect(store.searchIndexFailure == nil)
+        #expect(try store.read(indexTablesHoldingSecret) == [])
+        #expect(try store.read(rows) == kept)
+        #expect(try results(store) == found)
+        try store.write { db in
+            for index in MeetingsStore.searchIndexes {
+                try db.execute(sql: "INSERT INTO \(index)(\(index), rank) VALUES ('integrity-check', 1)")
+            }
+        }
+    }
+}
+
+/// The rebuild a delete queues: once, after the last of a run of deletes, not while a meeting is recorded, and never
+/// at the cost of a write or of a delete.
+@Suite(.timeLimit(.minutes(1))) struct MeetingSearchIndexScheduleTests {
+    private func open(_ directory: TemporaryDirectory, clock: LintelTestSupport.TestClock) throws -> MeetingsStore {
+        try MeetingsStore.open(
+            in: directory.url, keys: testKeys(),
+            searchCleanup: DeferredRebuild(sleep: { try await clock.sleep(for: $0) }))
+    }
+
+    private func waiting(_ store: MeetingsStore) throws -> Bool {
+        try store.read { try !FullTextErasure.isOn($0, index: "meeting_fts") }
+    }
+
+    private func checkIntegrity(_ store: MeetingsStore) throws {
+        try store.write { db in
+            for index in MeetingsStore.searchIndexes {
+                try db.execute(sql: "INSERT INTO \(index)(\(index), rank) VALUES ('integrity-check', 1)")
+            }
+        }
+    }
+
+    @Test func oneRebuildFollowsARunOfDeletes() async throws {
+        let directory = try TemporaryDirectory()
+        let clock = LintelTestSupport.TestClock()
+        let store = try open(directory, clock: clock)
+        let first = try addSecond(store, uuid: "a")
+        let second = try addSecond(store, uuid: "b")
+
+        try store.deleteMeetings([first])
+        #expect(try store.meetingCount() == 1, "the meeting is gone at once")
+        #expect(await clock.waitForSleepers(1))
+        clock.advance(by: .seconds(3))
+        try store.deleteMeetings([second])
+        #expect(await pollUntil("the first wait is dropped") { clock.cancelledSleeps == 1 && clock.sleeperCount == 1 })
+        // Six seconds after the first delete, three after the last: not yet.
+        clock.advance(by: .seconds(3))
+        #expect(try waiting(store))
+        clock.advance(by: .seconds(2))
+
+        #expect(try await pollUntil("rebuilt") { try !waiting(store) })
+        #expect(try store.read(indexTablesHoldingSecret) == [])
+        #expect(clock.sleepCalls == 2)
+    }
+
+    @Test func aRebuildThatNeverRanIsDoneByTheNextOpen() throws {
+        let directory = try TemporaryDirectory()
+        let store = try open(directory, clock: LintelTestSupport.TestClock())
+        try store.deleteMeetings([try addSecond(store, uuid: "gone")])
+        #expect(try store.read(indexTablesHoldingSecret) != [], "precondition")
+        try store.close()
+
+        let reopened = try openStore(directory)
+        #expect(try !waiting(reopened))
+        #expect(try reopened.read(indexTablesHoldingSecret) == [])
+    }
+
+    @Test(arguments: [MeetingStatus.recording, .processing])
+    func aMeetingBeingRecordedPostponesTheRebuild(status: MeetingStatus) async throws {
+        let directory = try TemporaryDirectory()
+        let clock = LintelTestSupport.TestClock()
+        let store = try open(directory, clock: clock)
+        let gone = try addSecond(store, uuid: "gone")
+        let live = try store.insertMeeting(uuid: "live", startedAt: now, speechModelID: "m", status: status)
+        try store.deleteMeetings([gone])
+        #expect(await clock.waitForSleepers(1))
+        clock.advance(by: .seconds(5))
+
+        // It looks, finds the meeting and waits again.
+        #expect(await pollUntil("tried again") { clock.sleepCalls == 2 && clock.sleeperCount == 1 })
+        #expect(try waiting(store))
+        #expect(!store.finishSearchCleanup())
+        for index in 0..<50 {
+            try store.insertSegment(
+                meetingID: live, channel: .mic, startMs: index, endMs: index + 1, text: "Plan budżetu \(index)")
+        }
+        try store.setStatus(live, status: .ready)
+        clock.advance(by: .seconds(5))
+
+        #expect(try await pollUntil("rebuilt") { try !waiting(store) })
+        #expect(try store.read(indexTablesHoldingSecret) == [])
+        #expect(try store.searchSegments("budzetu", limit: 100).count == 50)
+        try checkIntegrity(store)
+    }
+
+    @Test func writesMadeWhileTheIndexIsRebuiltAreKept() async throws {
+        let directory = try TemporaryDirectory()
+        let store = try open(directory, clock: LintelTestSupport.TestClock())
+        let victims = try (0..<20).map { try addSecond(store, uuid: "v\($0)") }
+        let live = try store.insertMeeting(uuid: "live", startedAt: now, speechModelID: "m", status: .ready)
+
+        let writer = Task {
+            for index in 0..<400 {
+                try store.insertSegment(
+                    meetingID: live, channel: .mic, startMs: index, endMs: index + 1,
+                    text: "Plan budżetu \(index)")
+            }
+        }
+        let cleaner = Task {
+            for id in victims {
+                try store.deleteMeetings([id])
+                #expect(store.finishSearchCleanup())
+            }
+        }
+        try await writer.value
+        try await cleaner.value
+
+        #expect(try store.segmentCount() == 400)
+        #expect(try store.searchSegments("budzetu", limit: 1_000).count == 400)
+        #expect(try store.read(indexTablesHoldingSecret) == [])
+        try checkIntegrity(store)
+    }
+
+    enum Damage: CaseIterable { case badPages, lostPages, badStructure }
+
+    @Test(arguments: Damage.allCases) func aDamagedIndexDoesNotStopADelete(damage: Damage) throws {
+        let directory = try TemporaryDirectory()
+        let store = try open(directory, clock: LintelTestSupport.TestClock())
+        let one = try addSecond(store, uuid: "one")
+        let two = try addSecond(store, uuid: "two")
+        try addSecond(store, uuid: "three")
+        _ = try addSecond(store, uuid: "kept")
+        try store.write { db in
+            for index in MeetingsStore.searchIndexes {
+                let change =
+                    switch damage {
+                    case .badPages: "UPDATE \(index)_data SET block = x'ffffffff' WHERE id > 10"
+                    case .lostPages: "DELETE FROM \(index)_data WHERE id > 10"
+                    case .badStructure: "UPDATE \(index)_data SET block = x'ffffffffffff' WHERE id = 10"
+                    }
+                try db.execute(sql: change)
+            }
+        }
+
+        try store.setNotes(two, markdown: "- poprawione \(secret)", status: .ok)
+        try store.deleteMeetings([one])
+        #expect(try store.deleteMeeting(two, spool: NoSpoolMaintenance()))
+        _ = try store.trash(uuid: "three", at: now.addingTimeInterval(-31 * day))
+        _ = try store.purgeTrashed(olderThan: now, excluding: [])
+        #expect(try store.meetingCount() == 1)
+        #expect(store.finishSearchCleanup())
+
+        #expect(try store.searchSegments(secret, limit: 10).count == 1)
+        try checkIntegrity(store)
     }
 }

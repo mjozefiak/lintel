@@ -70,6 +70,7 @@ final class MeetingsStore: Sendable {
 
     /// SQLite's code when this open could not clean a search index; the next open tries again.
     let searchIndexFailure: Int32?
+    private let searchCleanup: DeferredRebuild
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
@@ -79,7 +80,11 @@ final class MeetingsStore: Sendable {
     /// it removed, so no counters outlive their meeting. `nil` for a store built on a bare queue.
     let captureCounters: CaptureCountersStore?
 
-    init(database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil, searchIndexFailure: Int32? = nil) {
+    init(
+        database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil, searchIndexFailure: Int32? = nil,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) {
+        self.searchCleanup = searchCleanup
         self.database = database
         self.captureCounters = captureCounters
         self.searchIndexFailure = searchIndexFailure
@@ -101,7 +106,7 @@ final class MeetingsStore: Sendable {
     }
 
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
-        try access { try $0.write(updates) }
+        try access { try FullTextErasure.write($0, indexes: Self.searchIndexes, updates) }
     }
 
     func vacuum() throws {
@@ -118,6 +123,7 @@ final class MeetingsStore: Sendable {
             return was
         }
         guard !alreadyClosed else { return }
+        searchCleanup.cancel()
         try database.close()
     }
 
@@ -144,9 +150,10 @@ final class MeetingsStore: Sendable {
     }
 
     /// Opens (or creates) the encrypted database in `directory` (mode 0700; the file is 0600).
-    static func open(in directory: URL, keys: MeetingKeys, fileManager: FileManager = .default) throws
-        -> MeetingsStore
-    {
+    static func open(
+        in directory: URL, keys: MeetingKeys, fileManager: FileManager = .default,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) throws -> MeetingsStore {
         try fileManager.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let queue = try DatabaseFactory.openQueue(
@@ -164,16 +171,43 @@ final class MeetingsStore: Sendable {
         }
         return MeetingsStore(
             database: queue, captureCounters: CaptureCountersStore(directory: directory),
-            searchIndexFailure: searchIndexFailure)
+            searchIndexFailure: searchIndexFailure, searchCleanup: searchCleanup)
     }
 
     /// The permanent delete of these meetings inside a write transaction (their speakers, segments and actions go
-    /// with them). The search indexes are rebuilt from the meetings that are left.
-    static func deleteRows(_ ids: [Int64], in db: Database) throws {
-        try FullTextErasure.rebuilding(db, indexes: searchIndexes, when: !ids.isEmpty) {
-            for id in ids {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
+    /// with them).
+    func deleteRows(_ ids: [Int64], in db: Database) throws {
+        guard !ids.isEmpty else { return }
+        try queueSearchCleanup(in: db)
+        for id in ids {
+            try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
+        }
+    }
+
+    /// Called inside every transaction that permanently deletes a meeting, before it does: the search indexes are
+    /// rebuilt once, a few seconds after the last such delete, or else at the next open.
+    func queueSearchCleanup(in db: Database) throws {
+        guard try FullTextErasure.markStale(db, indexes: Self.searchIndexes) else { return }
+        db.afterNextTransaction { [self] _ in
+            searchCleanup.schedule { [weak self] in self?.finishSearchCleanup() ?? true }
+        }
+    }
+
+    /// Rebuilds the search indexes that wait for it. `false` while a meeting is being recorded or processed: a
+    /// rebuild holds the database for a moment, and a recording writes to it.
+    @discardableResult
+    func finishSearchCleanup() -> Bool {
+        do {
+            return try write { db in
+                let busy = try Bool.fetchOne(
+                    db, sql: "SELECT EXISTS (SELECT 1 FROM meeting WHERE status IN ('recording', 'processing'))")
+                guard busy != true else { return false }
+                try FullTextErasure.rebuildStale(db, indexes: Self.searchIndexes)
+                return true
             }
+        } catch {
+            // The indexes are still marked, so the next open does it.
+            return true
         }
     }
 
@@ -589,12 +623,12 @@ extension MeetingsStore {
     /// Deletes meetings; their speakers and segments go with them (`ON DELETE CASCADE`).
     func deleteMeetings(_ ids: [Int64]) throws {
         guard !ids.isEmpty else { return }
-        try write { db in try Self.deleteRows(ids, in: db) }
+        try write { db in try deleteRows(ids, in: db) }
         pruneCaptureCounters()
     }
 
     func deleteAll() throws {
-        try write { db in try Self.deleteRows(try Int64.fetchAll(db, sql: "SELECT id FROM meeting"), in: db) }
+        try write { db in try deleteRows(try Int64.fetchAll(db, sql: "SELECT id FROM meeting"), in: db) }
         pruneCaptureCounters(dropDiscarded: true)
     }
 
@@ -610,7 +644,7 @@ extension MeetingsStore {
                 sql: "SELECT id, uuid FROM meeting WHERE started_at < ? AND status NOT IN ('recording', 'processing')",
                 arguments: [cutoff.timeIntervalSince1970]
             ).filter { !excluding.contains($0["id"] as Int64) }
-            try Self.deleteRows(rows.map { $0["id"] as Int64 }, in: db)
+            try deleteRows(rows.map { $0["id"] as Int64 }, in: db)
             return rows.map { $0["uuid"] as String }
         }
     }

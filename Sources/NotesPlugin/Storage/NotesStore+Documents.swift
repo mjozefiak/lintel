@@ -176,15 +176,33 @@ extension NotesStore {
     }
 
     /// The permanent delete of these documents inside a write transaction (their revisions and comments go with
-    /// them). The search index is rebuilt from the documents that are left.
-    static func deleteRows(_ ids: [Int64], in db: Database) throws {
-        try FullTextErasure.rebuilding(db, indexes: searchIndexes, when: !ids.isEmpty) {
-            for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+    /// them).
+    func deleteRows(_ ids: [Int64], in db: Database) throws {
+        guard !ids.isEmpty else { return }
+        try queueSearchCleanup(in: db)
+        for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+    }
+
+    /// Called inside every transaction that takes documents out of the search index in number, before it does: the
+    /// index is rebuilt once, a few seconds after the last such change, or else at the next open.
+    func queueSearchCleanup(in db: Database) throws {
+        guard try FullTextErasure.markStale(db, indexes: Self.searchIndexes) else { return }
+        db.afterNextTransaction { [self] _ in
+            searchCleanup.schedule { [weak self] in
+                self?.finishSearchCleanup()
+                return true
+            }
         }
     }
 
+    /// Rebuilds the search index when it waits for it.
+    func finishSearchCleanup() {
+        // A failure leaves the index marked, so the next open does it.
+        try? writeMaintenance { db in try FullTextErasure.rebuildStale(db, indexes: Self.searchIndexes) }
+    }
+
     func deleteDocument(_ id: Int64) throws {
-        try writeMaintenance { db in try Self.deleteRows([id], in: db) }
+        try writeMaintenance { db in try deleteRows([id], in: db) }
     }
 
     /// Deletes every live overlay of a recorded note (after the source deleted it). Detached rows stay.
@@ -194,7 +212,7 @@ extension NotesStore {
             let ids = try Int64.fetchAll(
                 db, sql: "SELECT id FROM note_doc WHERE key = ? AND source_state IS NOT 'detached'",
                 arguments: [key.rawValue])
-            try Self.deleteRows(ids, in: db)
+            try deleteRows(ids, in: db)
             return ids.count
         }
     }
@@ -205,7 +223,7 @@ extension NotesStore {
     @discardableResult
     func detach(_ key: NoteKey, alongside: (Database) throws -> Void = { _ in }) throws -> Int {
         try writeMaintenance { db in
-            _ = try Self.deleteMarkedOverlays(of: key, in: db)
+            _ = try deleteMarkedOverlays(of: key, in: db)
             try db.execute(
                 sql: """
                     UPDATE note_doc SET source_state = 'detached'
@@ -229,7 +247,7 @@ extension NotesStore {
                     SELECT d.id FROM note_doc d WHERE d.source_state = 'detached' AND NOT \(Self.keptSQL)
                     """
             ).filter { !openDocIDs.contains($0) }
-            try Self.deleteRows(ids, in: db)
+            try deleteRows(ids, in: db)
             return ids.count
         }
     }

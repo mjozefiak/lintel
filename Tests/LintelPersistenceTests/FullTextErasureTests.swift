@@ -7,7 +7,7 @@ import Testing
 // An external-content index like the real ones. Made-up words only.
 
 private let secret = "Zqkwarantannax"
-/// Without the first letters: FTS5 stores terms in lower case and leaves out a prefix shared with the term before.
+/// As the index may store it: lower case, possibly without a shared prefix.
 private let needle = Data("kwarantannax".utf8)
 
 private func holdsSecret(_ db: Database) throws -> Bool {
@@ -70,12 +70,16 @@ private struct Fixture {
 
     func fileHoldsSecret() throws -> Bool { try Data(contentsOf: url).range(of: needle) != nil }
 
+    /// As the stores do it: marked and deleted in one transaction, rebuilt later.
     func delete(_ ids: [Int]) throws {
         try queue.write { db in
-            try FullTextErasure.rebuilding(db, indexes: ["t_fts"], when: true) {
-                for id in ids { try db.execute(sql: "DELETE FROM t WHERE id = ?", arguments: [id]) }
-            }
+            _ = try FullTextErasure.markStale(db, indexes: ["t_fts"])
+            for id in ids { try db.execute(sql: "DELETE FROM t WHERE id = ?", arguments: [id]) }
         }
+    }
+
+    func rebuild() throws {
+        try queue.write { try FullTextErasure.rebuildStale($0, indexes: ["t_fts"]) }
     }
 }
 
@@ -95,11 +99,13 @@ private struct Stop: Error {}
         #expect(try fixture.fileHoldsSecret() == false)
     }
 
-    @Test func aRebuildingDeleteLeavesNothingInTheFile() throws {
+    @Test func aDeleteFollowedByTheRebuildLeavesNothingInTheFile() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
         #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
         try fixture.delete([1, 2, 3])
+        #expect(try fixture.queue.read { try FullTextErasure.isOn($0, index: "t_fts") } == false)
+        try fixture.rebuild()
         #expect(try fixture.fileHoldsSecret() == false)
         #expect(try fixture.queue.read { try FullTextErasure.isOn($0, index: "t_fts") })
         #expect(
@@ -136,11 +142,9 @@ private struct Stop: Error {}
         #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
         #expect(throws: Stop.self) {
             try fixture.queue.write { db in
-                try FullTextErasure.rebuilding(db, indexes: ["t_fts"], when: true) {
-                    try db.execute(sql: "DELETE FROM t")
-                    #expect(try FullTextErasure.isOn(db, index: "t_fts") == false)
-                    throw Stop()
-                }
+                #expect(try FullTextErasure.markStale(db, indexes: ["t_fts"]))
+                try db.execute(sql: "DELETE FROM t")
+                throw Stop()
             }
         }
         #expect(try fixture.queue.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM t") } == 400)
@@ -158,12 +162,10 @@ private struct Stop: Error {}
         try fixture.queue.write { db in
             // A cache this small writes pages out before the commit, so the copy needs the journal.
             try db.execute(sql: "PRAGMA cache_size = 5")
-            try FullTextErasure.rebuilding(db, indexes: ["t_fts"], when: true) {
-                try db.execute(sql: "DELETE FROM t")
-                try FileManager.default.copyItem(at: fixture.url, to: copy)
-                try FileManager.default.copyItem(
-                    atPath: fixture.url.path + "-journal", toPath: copy.path + "-journal")
-            }
+            _ = try FullTextErasure.markStale(db, indexes: ["t_fts"])
+            try db.execute(sql: "DELETE FROM t")
+            try FileManager.default.copyItem(at: fixture.url, to: copy)
+            try FileManager.default.copyItem(atPath: fixture.url.path + "-journal", toPath: copy.path + "-journal")
         }
         let crashed = try DatabaseFactory.openQueue(at: copy, key: nil, migrator: migrator)
         #expect(try crashed.read { try Int.fetchOne($0, sql: "SELECT count(*) FROM t") } == 400)
@@ -174,23 +176,34 @@ private struct Stop: Error {}
             } == 1)
     }
 
-    @Test func nothingIsRewrittenForAnUnpreparedIndexOrWhenNotNeeded() throws {
+    @Test func aRebuildThatNeverRanIsDoneByTheNextPreparation() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
-        func option() throws -> Int? {
+        #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
+        try fixture.delete([1])
+        #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
+        #expect(try fixture.fileHoldsSecret() == false)
+        #expect(try fixture.queue.read { try FullTextErasure.isOn($0, index: "t_fts") })
+    }
+
+    @Test func nothingIsRewrittenForAnUnpreparedOrAnUntouchedIndex() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        func options() throws -> Int? {
             try fixture.queue.read {
                 try Int.fetchOne($0, sql: "SELECT count(*) FROM t_fts_config WHERE k = 'secure-delete'")
             }
         }
-        try fixture.delete([2])
-        #expect(try option() == 0)
-        #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
-        let dump = try fixture.queue.read { try Data.fetchAll($0, sql: "SELECT block FROM t_fts_data ORDER BY id") }
-        try fixture.queue.write { db in
-            try FullTextErasure.rebuilding(db, indexes: ["t_fts"], when: false) {}
+        func dump() throws -> [Data] {
+            try fixture.queue.read { try Data.fetchAll($0, sql: "SELECT block FROM t_fts_data ORDER BY id") }
         }
+        #expect(try fixture.queue.write { try FullTextErasure.markStale($0, indexes: ["t_fts"]) } == false)
+        #expect(try options() == 0)
         #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
-        #expect(
-            try fixture.queue.read { try Data.fetchAll($0, sql: "SELECT block FROM t_fts_data ORDER BY id") } == dump)
+        try fixture.queue.write { try $0.execute(sql: "DELETE FROM t WHERE id = 2") }
+        let before = try dump()
+        try fixture.rebuild()
+        #expect(FullTextErasure.prepare(fixture.queue, indexes: ["t_fts"]) == nil)
+        #expect(try dump() == before)
     }
 }

@@ -2,7 +2,6 @@ import Foundation
 import GRDB
 import LintelCore
 import LintelKit
-import LintelPersistence
 
 /// One manual note in Recently deleted. Holds the title: never logged.
 struct TrashedManualNote: Sendable, Equatable {
@@ -59,22 +58,20 @@ extension NotesStore {
             {
                 micros += 1
             }
-            // A move takes the notes out of the search index; many at once are quicker as one rebuild.
-            let moved = try FullTextErasure.rebuilding(db, indexes: Self.searchIndexes, when: keys.count > 1) {
-                var moved = 0
-                for part in Self.chunks(keys) {
-                    var values: [any DatabaseValueConvertible] = [TrashStamp.column(micros: micros)]
-                    values += part
-                    try db.execute(
-                        sql: """
-                            UPDATE note_doc SET deleted_at = ?
-                            WHERE \(Self.manualCondition) AND deleted_at IS NULL
-                                AND key IN (\(databaseQuestionMarks(count: part.count)))
-                            """,
-                        arguments: StatementArguments(values))
-                    moved += db.changesCount
-                }
-                return moved
+            // A move takes the notes out of the search index; many at once are quicker with one rebuild after.
+            if keys.count > 1 { try queueSearchCleanup(in: db) }
+            var moved = 0
+            for part in Self.chunks(keys) {
+                var values: [any DatabaseValueConvertible] = [TrashStamp.column(micros: micros)]
+                values += part
+                try db.execute(
+                    sql: """
+                        UPDATE note_doc SET deleted_at = ?
+                        WHERE \(Self.manualCondition) AND deleted_at IS NULL
+                            AND key IN (\(databaseQuestionMarks(count: part.count)))
+                        """,
+                    arguments: StatementArguments(values))
+                moved += db.changesCount
             }
             return moved > 0 ? TrashStamp.date(micros: micros) : nil
         }
@@ -92,11 +89,10 @@ extension NotesStore {
                     sql:
                         "SELECT COUNT(DISTINCT key) FROM note_doc WHERE \(Self.manualCondition) AND deleted_at IS NULL"
                 ) ?? 0
-            try FullTextErasure.rebuilding(db, indexes: Self.searchIndexes, when: count > 1) {
-                try db.execute(
-                    sql: "UPDATE note_doc SET deleted_at = ? WHERE \(Self.manualCondition) AND deleted_at IS NULL",
-                    arguments: [value])
-            }
+            if count > 1 { try queueSearchCleanup(in: db) }
+            try db.execute(
+                sql: "UPDATE note_doc SET deleted_at = ? WHERE \(Self.manualCondition) AND deleted_at IS NULL",
+                arguments: [value])
             return count
         }
     }
@@ -201,7 +197,7 @@ extension NotesStore {
                 try db.execute(
                     sql: "DELETE FROM note_folder_entry WHERE key IN (\(marks))", arguments: StatementArguments(part))
             }
-            try Self.deleteRows(ids, in: db)
+            try deleteRows(ids, in: db)
             return ids
         }
     }
@@ -229,7 +225,7 @@ extension NotesStore {
                 try db.execute(sql: "DELETE FROM note_folder_entry WHERE key = ?", arguments: [raw])
                 if let key = NoteKey(rawValue: raw) { purged.append(key) }
             }
-            try Self.deleteRows(gone, in: db)
+            try deleteRows(gone, in: db)
             return purged
         }
     }
@@ -266,21 +262,20 @@ extension NotesStore {
                                 AND key IN (\(databaseQuestionMarks(count: part.count)))
                             """, arguments: StatementArguments(part)) ?? 0
             }
-            return try FullTextErasure.rebuilding(db, indexes: Self.searchIndexes, when: leaving > 1) {
-                var changed = 0
-                for (key, date) in stamps.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-                    let micros = TrashStamp.micros(date)
-                    try db.execute(
-                        sql: """
-                            UPDATE note_doc SET deleted_at = ?
-                            WHERE key = ? AND \(Self.recordedLiveCondition)
-                                AND (deleted_at IS NULL OR \(TrashStamp.microsSQL) != ?)
-                            """,
-                        arguments: [TrashStamp.column(micros: micros), key.rawValue, micros])
-                    changed += db.changesCount
-                }
-                return changed
+            if leaving > 1 { try queueSearchCleanup(in: db) }
+            var changed = 0
+            for (key, date) in stamps.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+                let micros = TrashStamp.micros(date)
+                try db.execute(
+                    sql: """
+                        UPDATE note_doc SET deleted_at = ?
+                        WHERE key = ? AND \(Self.recordedLiveCondition)
+                            AND (deleted_at IS NULL OR \(TrashStamp.microsSQL) != ?)
+                        """,
+                    arguments: [TrashStamp.column(micros: micros), key.rawValue, micros])
+                changed += db.changesCount
             }
+            return changed
         }
     }
 
@@ -325,7 +320,7 @@ extension NotesStore {
         _ key: NoteKey, alongside: (Database, [DetachedRow]) throws -> Void = { _, _ in }
     ) throws -> (moved: [DetachedRow], deleted: [Int64]) {
         try writeMaintenance { db in
-            let deleted = try Self.deleteMarkedOverlays(of: key, in: db)
+            let deleted = try deleteMarkedOverlays(of: key, in: db)
             let moved = try Row.fetchAll(
                 db,
                 sql: """
@@ -341,11 +336,11 @@ extension NotesStore {
         }
     }
 
-    static func deleteMarkedOverlays(of key: NoteKey, in db: Database) throws -> [Int64] {
+    func deleteMarkedOverlays(of key: NoteKey, in db: Database) throws -> [Int64] {
         let ids = try Int64.fetchAll(
             db,
             sql: """
-                SELECT id FROM note_doc WHERE key = ? AND \(recordedLiveCondition) AND deleted_at IS NOT NULL
+                SELECT id FROM note_doc WHERE key = ? AND \(Self.recordedLiveCondition) AND deleted_at IS NOT NULL
                 ORDER BY id
                 """, arguments: [key.rawValue])
         try deleteRows(ids, in: db)

@@ -11,6 +11,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - Dictation: pressing Escape, switching Dictation off, or cancelling and pressing the shortcut again while a dictation was still starting now leaves the microphone off.
 - Meetings: the microphone is no longer left on after a meeting when starting the microphone had failed.
 - Notes: the Comments and History tabs of a meeting that was interrupted no longer stay on their loading text.
+- Meetings and Notes: text of a deleted meeting or note could stay in the encrypted search index on this Mac. Deleting one now removes it from the index too, a few seconds later (or after the recording, while one runs), and the first start of this version cleans what earlier deletions left.
 - Meetings: speaker recognition now works for meetings up to 3 hours (it used to stop at 90 minutes and split speakers into you and others); if the Mac has too little free memory for the meeting's length (short recordings under 30 minutes are not checked, as before), or one track takes longer (about 3.5 minutes for short recordings, up to about 21 minutes for a 3-hour meeting) while the Mac is awake, the meeting still falls back to you and others instead of failing.
 - Meetings: when Lintel finishes a meeting a second time (after a crash, or with "Finish" or "Finish Transcript") and recognises the speakers again, the speaker you marked with "This is me" stays marked and the names you gave stay, when it can match those speakers again; before, the mark went back to the speaker on your microphone.
 

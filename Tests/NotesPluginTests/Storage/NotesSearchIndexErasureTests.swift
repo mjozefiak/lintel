@@ -9,7 +9,7 @@ import Testing
 // What the search index of `notes.sqlite` keeps of words that were deleted. Made-up words only.
 
 private let secret = "Zqkwarantannax"
-/// Without the first letters: FTS5 stores terms in lower case and leaves out a prefix shared with the term before.
+/// As the index may store it: lower case, possibly without a shared prefix.
 private let needle = Data("kwarantannax".utf8)
 
 private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -60,8 +60,25 @@ private func expectRebuilt(_ store: NotesStore, sourceLocation: SourceLocation =
 private func key(_ id: String) -> NoteKey { NoteKey(pluginID: "notes", id: id) }
 private func meeting(_ id: String) -> NoteKey { NoteKey(pluginID: "meetings", id: id) }
 
-/// Ten notes without the word.
+/// An earlier history of adds and deletes in mixed order, already cleaned up, so nothing waits for a rebuild.
+private func churn(_ store: NotesStore) throws {
+    func add(_ name: String, repeating word: String) throws {
+        let text = (0..<300).map { "\(name)\($0)" }.joined(separator: " ")
+        try store.insertDocument(.manual(name, body: "\(text) \(word) \(word)", title: "\(word) \(name)"))
+    }
+    try add("alfa", repeating: "raz")
+    try add("beta", repeating: secret)
+    try add("gama", repeating: "trzy")
+    try store.deleteManualNotes([key("gama")])
+    try store.deleteManualNotes([key("alfa")])
+    try add("delta", repeating: "cztery")
+    try store.deleteManualNotes([key("beta")])
+    store.finishSearchCleanup()
+}
+
+/// Ten notes without the word, after an earlier history of deletes.
 private func seedPlain(_ store: NotesStore) throws {
+    try churn(store)
     for index in 0..<10 {
         try store.insertDocument(.manual("o\(index)", body: "inna treść numer\(index) o budżecie"))
     }
@@ -77,6 +94,8 @@ private func expectIndexed(_ store: NotesStore, sourceLocation: SourceLocation =
 private func expectGone(
     _ store: NotesStore, indexOnly: Bool = false, sourceLocation: SourceLocation = #_sourceLocation
 ) throws {
+    // The rebuild a delete queues, without waiting for its delay.
+    store.finishSearchCleanup()
     #expect(
         try store.read { try tablesHoldingSecret($0, indexOnly: indexOnly) } == [], sourceLocation: sourceLocation)
     #expect(try store.search(secret) == [], sourceLocation: sourceLocation)
@@ -113,6 +132,10 @@ private func expectGone(
         try seedPlain(rig.store)
         let keys = try seedSecret(rig.store, count: count)
         try await trash(rig.store).trash(keys.map(\.rawValue))
+        if count > 1 {
+            rig.store.finishSearchCleanup()
+            try expectRebuilt(rig.store)
+        }
         // The notes stay, the index no longer holds them.
         try expectGone(rig.store, indexOnly: true)
         try await trash(rig.store).deleteNow(keys.map(\.rawValue))
@@ -125,6 +148,7 @@ private func expectGone(
         try seedPlain(rig.store)
         _ = try seedSecret(rig.store, count: 3)
         try rig.store.trashAllManualNotes(at: start)
+        rig.store.finishSearchCleanup()
         try expectRebuilt(rig.store)
         #expect(try rig.store.read { try tablesHoldingSecret($0, indexOnly: true) } == [])
         #expect(try rig.store.search("budzecie") == [])
@@ -229,6 +253,8 @@ private func expectGone(
         _ = try overlays(rig.store, count: 3, state: .present)
         let stamps = Dictionary(uniqueKeysWithValues: (0..<3).map { (meeting("m\($0)"), start) })
         #expect(try rig.store.markOverlaysTrashed(stamps) == 3)
+        rig.store.finishSearchCleanup()
+        try expectRebuilt(rig.store)
         #expect(try rig.store.read { try tablesHoldingSecret($0, indexOnly: true) } == [])
         for index in 0..<3 {
             if throughSweep {
@@ -299,6 +325,7 @@ private func expectGone(
         let harness = try NotesHarness()
         let first = try harness.openStore()
         try seedPlain(first)
+        first.finishSearchCleanup()
         let dump = try first.read(indexDump)
         try first.close()
         #expect(try harness.openStore().read(indexDump) == dump)
@@ -336,5 +363,117 @@ private func expectGone(
         try store.close()
 
         #expect(try harness.openStore().read { try tablesHoldingSecret($0, indexOnly: true) } == [])
+    }
+}
+
+/// A database written by the code of tag `v0.1.0-beta.2`: made-up notes, some trashed or deleted, test key.
+@Suite struct NotesSearchIndexBetaTwoTests {
+    private static let queries = [
+        "budzet", "zolc", "Łodzi", "Đorđe", "bjorn", "harmonogram", "kiwi", "dopisek", "spotkanie", secret, "nic",
+    ]
+
+    /// Every row of every table that is not part of a search index.
+    private func rows(_ db: Database) throws -> [String: [String]] {
+        let tables = try String.fetchAll(
+            db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '*_fts*'")
+        return try Dictionary(
+            uniqueKeysWithValues: tables.map { table in
+                (table, try Row.fetchAll(db, sql: "SELECT * FROM \"\(table)\"").map(\.description).sorted())
+            })
+    }
+
+    @Test func theFirstOpenCleansItAndKeepsEverythingElse() throws {
+        let harness = try NotesHarness()
+        defer { withExtendedLifetime(harness) {} }
+        let directory = harness.directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: NotesStore.fileName)
+        let fixture = try #require(
+            Bundle.module.url(forResource: "notes", withExtension: "sqlite", subdirectory: "Fixtures/beta2"))
+        try FileManager.default.copyItem(at: fixture, to: file)
+        let keys = try NotesKeys(#require(MasterKeys(master: Data(repeating: 9, count: 32))))
+        let queue = try DatabaseFactory.openQueue(at: file, key: keys.database, migrator: NotesStore.migrator)
+        let released = NotesStore(database: queue)
+        #expect(try released.read { try tablesHoldingSecret($0, indexOnly: true) } != [], "precondition")
+        let kept = try released.read(rows)
+        let found = try Self.queries.map { try released.search($0) }
+        #expect(found.filter { !$0.isEmpty }.count > 6, "precondition")
+        try released.close()
+
+        let store = try NotesStore.open(in: directory, keys: keys)
+        #expect(store.searchIndexFailure == nil)
+        #expect(try store.read { try tablesHoldingSecret($0, indexOnly: false) } == [])
+        #expect(try store.read(rows) == kept)
+        #expect(try Self.queries.map { try store.search($0) } == found)
+        try store.write {
+            try $0.execute(sql: "INSERT INTO note_fts(note_fts, rank) VALUES ('integrity-check', 1)")
+        }
+    }
+}
+
+/// The queued rebuild of the notes index: never at the cost of a save or of a delete.
+@MainActor @Suite(.timeLimit(.minutes(1))) struct NotesSearchIndexScheduleTests {
+    @Test func savesMadeWhileTheIndexIsRebuiltAreKept() async throws {
+        let harness = try NotesHarness()
+        let store = try harness.openStore()
+        for index in 0..<30 {
+            try store.insertDocument(.manual("v\(index)", body: "Zdanie \(secret) numer\(index)."))
+        }
+        let live = try store.insertDocument(.manual("live", body: "Początek."))
+
+        let writer = Task.detached {
+            var applied = 0
+            for round in 0..<200
+            where try store.amendHead(
+                docID: live.docID, revisionID: live.revisionID, body: "Zapis \(round) o budżecie.", blocksJSON: nil,
+                now: start)
+            {
+                applied += 1
+            }
+            return applied
+        }
+        let cleaner = Task.detached {
+            for index in 0..<30 {
+                try store.deleteManualNotes([key("v\(index)")])
+                store.finishSearchCleanup()
+            }
+        }
+        #expect(try await writer.value == 200)
+        try await cleaner.value
+
+        #expect(try store.search("199").count == 1)
+        #expect(try store.read { try tablesHoldingSecret($0, indexOnly: false) } == [])
+        try store.write {
+            try $0.execute(sql: "INSERT INTO note_fts(note_fts, rank) VALUES ('integrity-check', 1)")
+        }
+    }
+
+    enum Damage: CaseIterable { case badPages, lostPages, badStructure }
+
+    @Test(arguments: Damage.allCases) func aDamagedIndexDoesNotStopADelete(damage: Damage) throws {
+        let harness = try NotesHarness()
+        let store = try harness.openStore()
+        for id in ["a", "b", "kept"] {
+            try store.insertDocument(.manual(id, body: "Zdanie \(secret) \(id)."))
+        }
+        try store.write { db in
+            let change =
+                switch damage {
+                case .badPages: "UPDATE note_fts_data SET block = x'ffffffff' WHERE id > 10"
+                case .lostPages: "DELETE FROM note_fts_data WHERE id > 10"
+                case .badStructure: "UPDATE note_fts_data SET block = x'ffffffffffff' WHERE id = 10"
+                }
+            try db.execute(sql: change)
+        }
+
+        try store.deleteManualNotes([key("a")])
+        try store.trashManualNotes([key("b")], at: start)
+        try store.deleteManualNotes([key("b")])
+        store.finishSearchCleanup()
+
+        #expect(try store.search(secret).count == 1)
+        try store.write {
+            try $0.execute(sql: "INSERT INTO note_fts(note_fts, rank) VALUES ('integrity-check', 1)")
+        }
     }
 }

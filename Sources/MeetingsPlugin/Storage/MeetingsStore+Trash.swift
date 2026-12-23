@@ -212,7 +212,7 @@ extension MeetingsStore {
                     """,
                 arguments: [cutoff.timeIntervalSince1970]
             ).filter { !excluding.contains($0["id"] as Int64) }
-            try Self.deleteRows(rows.map { $0["id"] as Int64 }, in: db)
+            try deleteRows(rows.map { $0["id"] as Int64 }, in: db)
             return rows.map { $0["uuid"] as String }
         }
     }

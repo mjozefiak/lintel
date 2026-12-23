@@ -36,7 +36,7 @@ extension NotesStore {
     @discardableResult
     func deleteDocuments(_ ids: [Int64]) throws -> Int {
         try writeMaintenance { db in
-            try Self.deleteRows(ids, in: db)
+            try deleteRows(ids, in: db)
             return ids.count
         }
     }
@@ -83,7 +83,7 @@ extension NotesStore {
                     SELECT id FROM note_doc WHERE key = ? AND source_state = 'detached' AND source_started_at_ms IS ?
                     """,
                 arguments: [key.rawValue, startedAtMs])
-            try Self.deleteRows(ids, in: db)
+            try deleteRows(ids, in: db)
             return ids.count
         }
     }

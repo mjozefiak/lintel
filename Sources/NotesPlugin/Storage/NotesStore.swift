@@ -32,6 +32,8 @@ final class NotesStore: Sendable {
 
     /// SQLite's code when this open could not clean the search index; the next open tries again.
     let searchIndexFailure: Int32?
+    /// One rebuild after a run of deletes (`queueSearchCleanup`).
+    let searchCleanup: DeferredRebuild
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// When the last `VACUUM` of this session ran (`vacuumIfDue`); in memory, like Meetings' retention job.
@@ -43,8 +45,10 @@ final class NotesStore: Sendable {
 
     init(
         database: DatabaseQueue, hasNewerSchema: Bool = false,
-        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchIndexFailure: Int32? = nil
+        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchIndexFailure: Int32? = nil,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
     ) {
+        self.searchCleanup = searchCleanup
         self.searchIndexFailure = searchIndexFailure
         self.database = database
         self.hasNewerSchema = hasNewerSchema
@@ -63,13 +67,13 @@ final class NotesStore: Sendable {
     /// One write transaction. Throws `schemaNewer` or `readOnly` without touching the database.
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
         if let reason = blockedReason { throw reason }
-        return try access { try $0.write(updates) }
+        return try access { try FullTextErasure.write($0, indexes: Self.searchIndexes, updates) }
     }
 
     /// A delete, a retention delete or a detach. Refused only by a newer schema, never by `readOnly`.
     func writeMaintenance<T>(_ updates: (Database) throws -> T) throws -> T {
         if hasNewerSchema { throw NotesError.schemaNewer }
-        return try access { try $0.write(updates) }
+        return try access { try FullTextErasure.write($0, indexes: Self.searchIndexes, updates) }
     }
 
     func vacuum() throws {
@@ -84,6 +88,7 @@ final class NotesStore: Sendable {
             return was
         }
         guard !already else { return }
+        searchCleanup.cancel()
         try database.close()
     }
 
@@ -100,7 +105,7 @@ final class NotesStore: Sendable {
     /// Opens (or creates) the encrypted database in `directory` (mode 0700; the file is 0600).
     static func open(
         in directory: URL, keys: NotesKeys, fileManager: FileManager = .default,
-        writeBlock: @escaping @Sendable () -> NotesError? = { nil }
+        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchCleanup: DeferredRebuild = DeferredRebuild()
     ) throws -> NotesStore {
         try fileManager.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -117,7 +122,7 @@ final class NotesStore: Sendable {
                 newer || writeBlock() != nil ? nil : FullTextErasure.prepare(queue, indexes: searchIndexes)
             return NotesStore(
                 database: queue, hasNewerSchema: newer, writeBlock: writeBlock,
-                searchIndexFailure: searchIndexFailure)
+                searchIndexFailure: searchIndexFailure, searchCleanup: searchCleanup)
         } catch {
             try? queue.close()
             throw error
