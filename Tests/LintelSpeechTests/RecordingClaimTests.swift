@@ -4,7 +4,9 @@ import Testing
 
 @testable import LintelSpeech
 
-@Suite struct RecordingClaimTests {
+/// The time limit matters: a claim that skips a change leaves a stream reader waiting for ever. The limit cancels
+/// the test, the stream ends and the expectation fails.
+@Suite(.timeLimit(.minutes(1))) struct RecordingClaimTests {
     typealias Holder = RecordingClaim.Holder
 
     static let pairs: [(Holder, Holder)] = Holder.allCases.flatMap { first in
