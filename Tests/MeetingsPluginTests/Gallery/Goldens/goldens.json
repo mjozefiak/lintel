@@ -1585,6 +1585,21 @@
       "sha256" : "2de3f92c01e256a3532572f3086bb5791087c486332c0eea297482100d02f9e2",
       "width" : 480
     },
+    "notes.sidebar\/selected-voice@dark-m-en.png" : {
+      "height" : 276,
+      "sha256" : "0d2bdbabf84dab2515a2687ae595483b3e4e817336497c584fa7b2f0d336fcb9",
+      "width" : 480
+    },
+    "notes.sidebar\/selected-voice@light-m-en.png" : {
+      "height" : 276,
+      "sha256" : "f65fea71ea0accfcdda7dc534f0216052480a22510a21d26216e84d829b824a2",
+      "width" : 480
+    },
+    "notes.sidebar\/selected-voice@light-xl-pl.png" : {
+      "height" : 398,
+      "sha256" : "214b13cf041a8b3da0fc678a6d8c5f989723109c699b99de119c361f9b6cb6e3",
+      "width" : 480
+    },
     "onboarding.access\/all-allowed@dark-m-en.png" : {
       "height" : 1160,
       "sha256" : "a2b622a1f78cdacc5f218aad0a8e8dfb1d4127a7779e2868a8cc5350801283ad",
@@ -2402,7 +2417,7 @@
     "scale" : 2,
     "xcode" : "Xcode 27.3 Build version 27C47 "
   },
-  "recordRun" : "50301814287",
+  "recordRun" : "51415796105",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001
