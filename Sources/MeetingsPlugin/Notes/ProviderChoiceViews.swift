@@ -519,7 +519,7 @@ struct NotesWrittenByNotices: View {
             } label: {
                 Text("Use Local", comment: "Settings → Meetings banner button: back to the built-in model")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(LintelPrimaryButtonStyle())
         }
     }
 

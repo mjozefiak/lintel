@@ -12,6 +12,14 @@ struct NotePreviewView: View {
     /// the title's buttons under it, so nothing is cut off.
     var compact = false
     @Environment(\.lintelTextSize) private var textSize
+    /// The preview's width as laid out (unmeasured: wide). The section decides it, so the header's arrangement
+    /// cannot change it back.
+    @State private var width = CGFloat.infinity
+
+    /// A preview narrower than this (times the text scale) puts the title's buttons under it, so no word of the
+    /// title breaks: at Medium the margins (52), Open and Copy in Polish (155), the spacing (16) and a long word
+    /// such as "Podsumowanie" (121) need 344 pt beside each other.
+    static let headerRowMinimumWidth: CGFloat = 350
 
     /// The side margin of everything in the preview.
     private var gutter: CGFloat { (compact ? 14 : 24) * textSize.scale }
@@ -44,6 +52,7 @@ struct NotePreviewView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .background(LintelBrand.windowBackground)
         .environment(\.notesCompact, compact)
         .hiddenContent(model.hidesContent)
@@ -122,8 +131,9 @@ struct NotePreviewView: View {
                 .buttonStyle(LintelSecondaryButtonStyle())
             }
         }
+        .fixedSize()
         return Group {
-            if compact {
+            if compact || width < Self.headerRowMinimumWidth * textSize.scale {
                 VStack(alignment: .leading, spacing: 8 * textSize.scale) {
                     titleText
                     buttons

@@ -124,7 +124,6 @@ struct NewNoteButton: View {
     enum Style { case icon }
     let model: NotesWorkspaceModel
     let style: Style
-    @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
         let isEnabled = model.newNoteAffordance.isEnabled
@@ -132,19 +131,14 @@ struct NewNoteButton: View {
             Task { await model.newNote() }
         } label: {
             switch style {
-            case .icon:
-                Image(systemName: "plus")
-                    .font(textSize.font(.callout, weight: .semibold))
-                    .foregroundStyle(LintelBrand.ink)
-                    .frame(width: 26 * textSize.scale, height: 26 * textSize.scale)
-                    .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 7))
-                    .contentShape(RoundedRectangle(cornerRadius: 7))
-                    .opacity(isEnabled ? 1 : 0.45)
+            case .icon: Image(systemName: "plus")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            LintelCircleButtonStyle(
+                accessibilityLabel: Text("New note", comment: "Accessibility label of the new-note button"))
+        )
         .disabled(!isEnabled)
-        .accessibilityLabel(Text("New note", comment: "Accessibility label of the new-note button"))
         .accessibilityHint(
             Text("Creates a note and opens it for writing", comment: "Accessibility hint of the new-note button")
         )

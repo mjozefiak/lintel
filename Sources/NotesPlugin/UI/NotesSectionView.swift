@@ -151,6 +151,8 @@ struct NoteStackedExplorer: View {
                 if hasPreview {
                     LintelDivider()
                     NotePreviewView(model: model, compact: true)
+                        // The column is too narrow for Open and Copy with full padding: "Otwórz" would break.
+                        .lintelCompactButtons()
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)

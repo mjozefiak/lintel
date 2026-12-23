@@ -114,7 +114,7 @@ struct NoteCompareView: View {
         return model.canResolveProposals(document, snapshot)
     }
 
-    /// Apply is the primary button (prototype `.btn.pri`), Discard the plain one (`.btn`).
+    /// Apply is the primary button, Discard the secondary one.
     private var proposalButtons: some View {
         HStack(spacing: 8 * textSize.scale) {
             if let id = compare.proposalID {
@@ -122,25 +122,14 @@ struct NoteCompareView: View {
                     Task { await model.discardProposal(revisionID: id) }
                 } label: {
                     Text("Discard", comment: "Compare: sets the proposed version aside")
-                        .font(textSize.font(.footnote, weight: .semibold))
-                        .foregroundStyle(LintelBrand.ink)
-                        .padding(.horizontal, 12 * textSize.scale)
-                        .padding(.vertical, 4 * textSize.scale)
-                        .background(LintelBrand.card, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(LintelBrand.hairline))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LintelSecondaryButtonStyle())
                 Button {
                     Task { await model.applyProposal(revisionID: id) }
                 } label: {
                     Text("Apply", comment: "Compare: makes the proposed version the text")
-                        .font(textSize.font(.footnote, weight: .semibold))
-                        .foregroundStyle(LintelBrand.onAccent)
-                        .padding(.horizontal, 12 * textSize.scale)
-                        .padding(.vertical, 4 * textSize.scale)
-                        .background(LintelBrand.accent, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(LintelPrimaryButtonStyle())
             }
         }
     }

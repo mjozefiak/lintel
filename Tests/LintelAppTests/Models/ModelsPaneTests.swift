@@ -643,6 +643,9 @@ final class FakeRecorder {
         let files = [
             "Sources/LintelApp/Settings/Models/ModelRow.swift", "Sources/LintelApp/Settings/Models/ModelsPane.swift",
             "Sources/LintelUI/Components/PrimaryButtonStyle.swift",
+            "Sources/LintelUI/Components/SecondaryButtonStyles.swift",
+            "Sources/LintelUI/Components/CapsuleButton.swift",
+            "Sources/LintelUI/Components/PlainAndCircleButtonStyles.swift",
         ]
         for file in files {
             let text = try source(file)

@@ -42,7 +42,8 @@ struct NotesGalleryTests {
             preview == [
                 "meeting-notes", "meeting-transcript", "my-notes", "my-notes-saving", "my-notes-failed", "dictation",
                 "own-note", "writing", "needs-model",
-                "failed-with-retry", "narrow-failed", "notes-off", "loading", "unreadable",
+                "failed-with-retry", "narrow-failed", "notes-off", "loading", "unreadable", "smallest-window",
+                "tiled-window",
             ])
     }
 

@@ -204,9 +204,17 @@ enum NotesQAFixtures {
 struct NotesQAFixtureSource: NoteSource {
     let pluginID: PluginID
     var now: Date = Date()
+    /// Other titles for some notes (the gallery: how a long one shares the preview's header).
+    var titles: [NoteKey: String] = [:]
 
     private var items: [NoteSummary] {
-        isEmpty ? [] : NotesQAFixtures.summaries(now: now).filter { $0.id.pluginID == pluginID }
+        isEmpty
+            ? []
+            : NotesQAFixtures.summaries(now: now).filter { $0.id.pluginID == pluginID }.map { summary in
+                var summary = summary
+                summary.title = titles[summary.id] ?? summary.title
+                return summary
+            }
     }
 
     /// A query keeps the notes whose title or text holds it (case and accents ignored) and names the line of
@@ -245,7 +253,9 @@ struct NotesQAFixtureSource: NoteSource {
         guard key.pluginID == pluginID else { return nil }
         switch contentStyle {
         case .normal:
-            return NotesQAFixtures.content(for: key, now: now)
+            var content = NotesQAFixtures.content(for: key, now: now)
+            if let title = titles[key] { content?.summary.title = title }
+            return content
         case .notesOff:
             guard var content = NotesQAFixtures.content(for: key, now: now) else { return nil }
             content.layers.removeAll { $0.id == "notes" }

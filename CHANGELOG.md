@@ -6,6 +6,10 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Changed
+
+- Buttons across Lintel now share one shape, a rounded capsule, and grow with the text size. Titles in Settings are larger, and the search field in Notes is rounded to match. When there is little room, the status banner in Settings and the note preview put their buttons under the text.
+
 ### Fixed
 
 - Dictation: pressing Escape, switching Dictation off, or cancelling and pressing the shortcut again while a dictation was still starting now leaves the microphone off.

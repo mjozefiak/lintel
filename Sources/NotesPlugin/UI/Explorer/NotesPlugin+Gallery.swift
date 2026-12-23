@@ -48,6 +48,8 @@ extension NotesPlugin: GalleryProviding {
     var canRetry = false
     /// The preview as a narrow section draws it (a window tiled to about 310 pt).
     var compact = false
+    /// Another title for the selected note.
+    var title: String?
     /// My notes as the user sees them while typing (phase 3b): `nil` leaves the pad the section makes.
     var myNotes: GalleryMyNotes?
 }
@@ -80,7 +82,7 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
 }
 
 @MainActor func galleryModel(_ scenario: NotesExplorerGalleryCase) -> NotesWorkspaceModel {
-    let sources: [any NoteSource]
+    var sources: [any NoteSource]
     let overlays: any OverlayIndex & OverlayDetacher
     switch scenario.sources {
     case .fixtures:
@@ -104,6 +106,13 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     case .withManualNote:
         sources = NotesQAFixtureSource.all(now: galleryNow)
         overlays = GalleryManualNote.Overlays()
+    }
+    if let title = scenario.title, let key = scenario.selected {
+        sources = sources.map { source in
+            guard var fixtures = source as? NotesQAFixtureSource else { return source }
+            fixtures.titles = [key: title]
+            return fixtures
+        }
     }
     var environment = NotesWorkspaceModel.Environment(
         library: NoteLibrary(sources: { sources }, overlays: overlays, detacher: overlays),
@@ -173,7 +182,8 @@ private struct GalleryPasteboard: PasteboardClient {
 /// inside the golden budget); the live window shows them side by side.
 private struct NotesExplorerGalleryHost: View {
     /// `stacked` is a section too narrow for two columns: the list over the preview.
-    enum Part { case list, preview, stacked }
+    /// `section` is the whole section, list beside preview, as the window draws it.
+    enum Part { case list, preview, stacked, section }
 
     let model: NotesWorkspaceModel
     let scenario: NotesExplorerGalleryCase
@@ -185,6 +195,7 @@ private struct NotesExplorerGalleryHost: View {
             case .list: NoteListView(model: model, width: 320)
             case .preview: NotePreviewView(model: model, compact: scenario.compact)
             case .stacked: NoteStackedExplorer(model: model)
+            case .section: NotesSectionView(model: model)
             }
         }
         .background(LintelBrand.windowBackground)
@@ -241,6 +252,31 @@ private struct NotesSidebarGalleryHost: View {
         GalleryVariant(appearance: .light, textSize: .medium, language: "en"),
         GalleryVariant(appearance: .light, textSize: .extraLarge, language: "pl"),
     ]
+
+    /// The preview's header where it is tightest: the preview alone `width` points wide, or (in
+    /// `NotesPreviewHeaderTests`) the list beside the preview in a section that wide. The gallery's states are the
+    /// preview alone, without the list, whose search field renders a point off now and then (#240): 413 pt is what
+    /// the smallest window (880×560) leaves it at Extra Large, 363 pt what a window tiled 600 pt wide does at Medium.
+    static func headerState(
+        title: String, width: CGFloat, textSize: TextSize, previewOnly: Bool, model: NotesWorkspaceModel? = nil,
+        id: String = "smallest-window",
+        summary: String = "The preview in the smallest window (880×560) at Extra Large: Open and Copy under the title."
+    ) -> GalleryState {
+        let scenario = headerCase(title: title)
+        let part: NotesExplorerGalleryHost.Part = previewOnly ? .preview : .section
+        return GalleryState(
+            id: id, summary: summary, presentation: .window(width: width, height: 528),
+            variants: [GalleryVariant(appearance: .light, textSize: textSize, language: "pl")]
+        ) {
+            AnyView(
+                NotesExplorerGalleryHost(model: model ?? galleryModel(scenario), scenario: scenario, part: part))
+        }
+    }
+
+    /// The meeting of the fixtures, selected, under `title`.
+    static func headerCase(title: String) -> NotesExplorerGalleryCase {
+        NotesExplorerGalleryCase(selected: NotesQAFixtures.meetingID, title: title)
+    }
 
     private static func state(
         _ id: String, _ summary: String, _ scenario: NotesExplorerGalleryCase,
@@ -387,6 +423,12 @@ private struct NotesSidebarGalleryHost: View {
                     "unreadable",
                     "The note's plugin did not answer: “Lintel couldn’t read this note. Nothing was deleted.” and Try Again.",
                     NotesExplorerGalleryCase(sources: .none, selected: NotesQAFixtures.meetingID), part: .preview),
+                headerState(title: "Podsumowanie kwartalne", width: 413, textSize: .extraLarge, previewOnly: true),
+                // Just above the threshold, where the buttons are pressed hardest beside the title.
+                headerState(
+                    title: "Podsumowanie kwartalne", width: 363, textSize: .medium, previewOnly: true,
+                    id: "tiled-window",
+                    summary: "The preview in a window tiled 600 pt wide: Open and Copy whole, in the title's row."),
             ])
     }
 

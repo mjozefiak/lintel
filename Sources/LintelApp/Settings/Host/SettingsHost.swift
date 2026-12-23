@@ -257,6 +257,9 @@ struct SettingsHost: View {
                     if let title = model.title(of: selection) {
                         Text(verbatim: title)
                             .font(textSize.paneTitleFont)
+                            // A long title at a large text size takes a second line instead of being cut.
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.bottom, Self.titleSpacing)
