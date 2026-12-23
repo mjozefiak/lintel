@@ -5,6 +5,7 @@ import PackageDescription
 //   LintelApp -> plugins (AppsPlugin, FilesPlugin, ClipboardPlugin, DictationPlugin, MeetingsPlugin, WindowsPlugin, NotesPlugin) -> LintelUI / LintelPersistence / LintelCore -> LintelKit
 //   LintelUI holds the shared views and brand tokens (SwiftUI and AppKit, no I/O) and imports only LintelKit and
 //   LintelCore (docs/decisions/0008-main-window-and-notes-library.md, decision 8)
+//   VoiceNotesPlugin -> LintelAudio (the encrypted audio file) and LintelNotes (pure text rules)
 //   plugins that use speech (DictationPlugin, MeetingsPlugin) -> LintelSpeech, which depends on no repository target
 //   (docs/decisions/0006-shared-speech-layer.md)
 //   LintelApp -> LintelConnectors (the apps post-meeting actions go to) -> LintelKit; no plugin depends on it
@@ -156,6 +157,17 @@ let package = Package(
             ]
         ),
         .target(
+            name: "VoiceNotesPlugin",
+            dependencies: [
+                "LintelKit",
+                "LintelPersistence",
+                "LintelAudio",
+                "LintelNotes",
+                // The plugin owns voicenotes.sqlite and its migrator, like MeetingsPlugin owns meetings.sqlite.
+                .product(name: "GRDB", package: "GRDBCipher"),
+            ]
+        ),
+        .target(
             name: "WindowsPlugin",
             // LintelPersistence for AtomicFile (state.json, layouts); no GRDB, no speech. Registered in
             // PluginRegistry in step 1.12 (off by default).
@@ -192,6 +204,8 @@ let package = Package(
                 "MeetingsPlugin",
                 "WindowsPlugin",
                 "NotesPlugin",
+                // In `PluginRegistry` only while the release flag is on (`VoiceNotesFlag`).
+                "VoiceNotesPlugin",
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
@@ -317,6 +331,13 @@ let package = Package(
         .testTarget(
             name: "LintelNotesTests",
             dependencies: ["LintelNotes"]
+        ),
+        .testTarget(
+            name: "VoiceNotesPluginTests",
+            dependencies: [
+                "VoiceNotesPlugin", "LintelNotes", "LintelAudio", "LintelKit", "LintelPersistence", "LintelTestSupport",
+                .product(name: "GRDB", package: "GRDBCipher"),
+            ]
         ),
         .testTarget(
             name: "LintelAppTests",
