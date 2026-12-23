@@ -197,6 +197,83 @@ import Testing
         #expect(try rig.record(second).status == .ok)
     }
 
+    /// The second meeting waits its turn when ⌘R is pressed on it, and by its turn the notes are local with no model
+    /// on this Mac: it waits for the model as it would have without ⌘R, and is written when the model comes.
+    @Test func aRequestOnAWaitingMeetingKeepsItsLaterNotes() async throws {
+        let gate = Gate()
+        let rig = try await rig(provider(gate))
+        let first = try await rig.addMeeting()
+        let second = try await rig.addMeeting()
+        rig.service.meetingBecameReady(first)
+        rig.service.meetingBecameReady(second)
+        #expect(await gate.reached.wait())
+        rig.service.regenerate(second)
+        chooseLocalWithNoModel(rig)
+        rig.service.selectionChanged()
+        gate.opened.set()
+        #expect(await rig.settle())
+        #expect(try rig.store.meetingsAwaitingNotesModel().sorted() == [first, second])
+        #expect(rig.modelsOpened.get().count == 1, "the request still offers the download")
+
+        rig.file.update { $0 = URL(filePath: "/models/llm/notes-test.gguf") }
+        await rig.service.refreshAvailability()
+        #expect(await rig.settle())
+        #expect(try rig.record(second).status == .ok)
+    }
+
+    @Test func aRequestDuringAnAutomaticJobKeepsItsLaterNotes() async throws {
+        let gate = Gate()
+        let rig = try await rig(provider(gate))
+        let id = try await rig.addMeeting()
+        rig.service.meetingBecameReady(id)
+        #expect(await gate.reached.wait())
+        rig.service.regenerate(id)
+        chooseLocalWithNoModel(rig)
+        rig.service.selectionChanged()
+        gate.opened.set()
+        #expect(await rig.settle())
+        #expect(try rig.store.meetingsAwaitingNotesModel() == [id])
+    }
+
+    @Test func aRequestAfterTheSwitchWentOffAndOnLeavesNoWait() async throws {
+        let gate = Gate()
+        let rig = try await rig(provider(gate))
+        let first = try await rig.addMeeting()
+        let second = try await rig.addMeeting()
+        rig.service.meetingBecameReady(first)
+        rig.service.meetingBecameReady(second)
+        #expect(await gate.reached.wait())
+        rig.service.regenerate(second)
+        chooseLocalWithNoModel(rig)
+        await switchNotes(false, rig)
+        await switchNotes(true, rig)
+        gate.opened.set()
+        #expect(await rig.settle())
+        #expect(try rig.store.meetingsAwaitingNotesModel().isEmpty)
+    }
+
+    /// "Write on This Mac" decides for this Mac only: it leaves no wait that a later run by the setting would end.
+    @Test func writeOnThisMacOnAWaitingMeetingLeavesNoWait() async throws {
+        let gate = Gate()
+        let rig = try await rig(provider(gate))
+        let first = try await rig.addMeeting()
+        let second = try await rig.addMeeting()
+        rig.service.meetingBecameReady(first)
+        rig.service.meetingBecameReady(second)
+        #expect(await gate.reached.wait())
+        rig.service.writeOnThisMac(second)
+        rig.file.update { $0 = nil }
+        gate.opened.set()
+        #expect(await rig.settle())
+        #expect(try rig.store.meetingsAwaitingNotesModel().isEmpty)
+        #expect(rig.service.board.snapshot.awaitingModel.isEmpty)
+    }
+
+    private func chooseLocalWithNoModel(_ rig: NotesServiceRig) {
+        rig.file.update { $0 = nil }
+        rig.settings.clearNotesProvider()
+    }
+
     @Test func offAndOnAgainSendsNothingByItselfForEarlierMeetings() async throws {
         let gate = Gate()
         let process = provider(gate)

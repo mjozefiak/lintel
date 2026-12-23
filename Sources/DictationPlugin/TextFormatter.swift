@@ -142,7 +142,9 @@ struct LocalLLMFormatter: TextFormatter {
     }
 
     private func attempt(_ request: URLRequest, to target: Target) async throws -> Data {
-        // Noted before the answer: the paste may not wait for it. Taken back when nothing reached the server.
+        // Noted before the answer: the paste may not wait for it. Taken back only when the connection failed and
+        // nothing reached the server. No status takes it back: a server may pass on another server's error, also a
+        // "no such model", after the text has left.
         sent?.began(target)
         let data: Data
         let response: HTTPURLResponse
@@ -152,11 +154,7 @@ struct LocalLLMFormatter: TextFormatter {
             if Self.neverArrived(error) { sent?.didNotArrive(target) }
             throw error
         }
-        guard (200..<300).contains(response.statusCode) else {
-            // "No such model": the text reached none. After any other error it may have been passed on.
-            if response.statusCode == 404 { sent?.didNotArrive(target) }
-            throw HTTPFailure(status: response.statusCode)
-        }
+        guard (200..<300).contains(response.statusCode) else { throw HTTPFailure(status: response.statusCode) }
         return data
     }
 

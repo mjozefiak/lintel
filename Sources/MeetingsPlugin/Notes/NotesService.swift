@@ -163,6 +163,11 @@ final class NotesService: ProviderNotesControl {
         /// "Write on This Mac" (owner decision D7=C): this job, and every run that follows from it, uses the built-in
         /// model and sends nothing, whatever the setting says. The setting itself is not changed.
         var local = false
+        /// Lintel queued these notes by itself too, under or after the request: with no model at their turn the wait
+        /// is recorded as if nobody had asked, so asking does not cost the notes that would have come later.
+        var alsoAutomatic = false
+
+        var isAutomatic: Bool { !requested || alsoAutomatic }
     }
 
     let board = NotesBoard()
@@ -314,6 +319,7 @@ final class NotesService: ProviderNotesControl {
     private func stopAutomaticJobs() {
         let waiting = queue.filter { !$0.requested }.map(\.meetingID)
         queue.removeAll { !$0.requested }
+        for index in queue.indices { queue[index].alsoAutomatic = false }
         rerunAutomatic = []
         if let current, !current.requested {
             if rerun[current.meetingID]?.asked != true { rerun[current.meetingID] = nil }
@@ -438,6 +444,7 @@ final class NotesService: ProviderNotesControl {
         }
         if let waiting = queue.firstIndex(where: { $0.meetingID == job.meetingID }) {
             // The waiting job keeps its place; what either of the two asked for holds.
+            queue[waiting].alsoAutomatic = queue[waiting].isAutomatic || job.isAutomatic
             queue[waiting].requested = queue[waiting].requested || job.requested
             queue[waiting].local = queue[waiting].local || job.local
             return
@@ -482,7 +489,10 @@ final class NotesService: ProviderNotesControl {
             let local = job.local || again?.local == true
             if again != nil || (automatic && local) {
                 let requested = job.requested || again?.asked == true
-                enqueue(Job(meetingID: job.meetingID, requested: requested, local: local))
+                enqueue(
+                    Job(
+                        meetingID: job.meetingID, requested: requested, local: local,
+                        alsoAutomatic: job.isAutomatic || automatic))
             } else if automatic {
                 enqueue(Job(meetingID: job.meetingID, requested: false))
             }
@@ -525,14 +535,16 @@ final class NotesService: ProviderNotesControl {
 
         let model = deps.settings.builtInLLMModel
         guard let file = await deps.modelFile(model) else {
-            // Nothing is written: the notes stay as they were, and the library offers the download.
+            // Nothing is written: the notes stay as they were, and the library offers the download. Not for "Write on
+            // This Mac": the run that follows an arrival goes by the setting.
+            let waits = !job.requested || (job.alsoAutomatic && !job.local)
             if board.update({
                 $0.modelMissing = true
-                if !job.requested { $0.awaitingModel.insert(id) }
+                if waits { $0.awaitingModel.insert(id) }
             }) {
                 deps.changed()
             }
-            if !job.requested { await deps.markAwaiting(store, id) }
+            if waits { await deps.markAwaiting(store, id) }
             if job.requested { deps.openModels(model.id) }
             if !board.snapshot.awaitingModel.isEmpty { watchForModel() }
             return

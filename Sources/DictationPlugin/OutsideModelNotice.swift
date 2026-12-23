@@ -3,7 +3,7 @@ import LintelSpeech
 import Observation
 import Synchronization
 
-/// The servers one dictation's text reached; the formatter notes them from whatever thread it runs on.
+/// The servers one dictation's text may have reached; the formatter notes them from whatever thread it runs on.
 final class SentToServer: Sendable {
     private let counts = Mutex<[LocalLLMFormatter.Target: Int]>([:])
 

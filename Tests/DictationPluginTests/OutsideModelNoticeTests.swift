@@ -93,10 +93,11 @@ import Testing
         #expect(try await run.dictate().last == "sentOutside")
     }
 
-    @Test func aModelTheServerDoesNotHaveGotNothing() async throws {
+    /// A server may pass on another server's "no such model" after the text has left it.
+    @Test func aModelTheServerSaysItDoesNotHaveIsStillSaid() async throws {
         let run = try run(List(.elsewhere), answer: .raw("{}", status: 404))
         defer { run.rig.tearDown() }
-        #expect(try await run.dictate().last == "pastedUnformatted:true")
+        #expect(try await run.dictate().last == "sentOutside")
     }
 
     /// A server that answered, also with "I cannot say", is not asked again; one that was not reached is.

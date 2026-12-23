@@ -240,7 +240,7 @@ final class DictationController {
                 {
                     deps.hud.show(.pastedAsSpoken(notice))
                 } else if deps.takeOutsideNotice() {
-                    // Once per launch, and ahead of "pasted without cleanup" (owner decision): with a server that always
+                    // Once per launch, and ahead of "pasted without cleanup" (lead's decision): with a server that always
                     // fails it would otherwise never be shown, while a failed cleanup shows in the text and at the next
                     // dictation. A copy, a problem and the provider's line still come first.
                     deps.hud.show(.sentOutside)
