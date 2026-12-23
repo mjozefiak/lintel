@@ -137,7 +137,7 @@ private final class Received: @unchecked Sendable {
 
         // The default output changes (a monitor disappears): the engine stops and says so.
         center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[0].source)
-        #expect(await wait { engines.all.count == 2 && engines.all[1].started })
+        try #require(await wait { engines.all.count == 2 && engines.all[1].started })
         #expect(engines.all[0].stopped)
         engines.all[1].deliver()
         #expect(await wait { received.loud > before })
@@ -157,7 +157,7 @@ private final class Received: @unchecked Sendable {
         let received = Received()
         received.consume(stream)
         center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[0].source)
-        #expect(await wait { engines.all.count == 2 && engines.all[1].started })
+        try #require(await wait { engines.all.count == 2 && engines.all[1].started })
         let before = received.count
         engines.all[1].deliver(seconds: 0.5)
         #expect(await wait { received.count >= before + 7_000 })
@@ -172,7 +172,7 @@ private final class Received: @unchecked Sendable {
         let capture = capture(uid: usb.uid, devices: { [builtIn, usb] }, engines: engines, center: center)
         _ = try await capture.start(onLevel: { _ in })
         center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[0].source)
-        #expect(await wait { engines.all.count == 2 && engines.all[1].started })
+        try #require(await wait { engines.all.count == 2 && engines.all[1].started })
         #expect(engines.all[0].selected == usb.uid)
         #expect(engines.all[1].selected == usb.uid)
         #expect(capture.fallback == nil)
@@ -193,7 +193,7 @@ private final class Received: @unchecked Sendable {
 
         present.withLock { $0 = [builtIn] }
         center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[0].source)
-        #expect(await wait { engines.all.count == 2 && engines.all[1].started })
+        try #require(await wait { engines.all.count == 2 && engines.all[1].started })
         // No selection of the missing device; the system's input is used and the preference is untouched.
         #expect(engines.all[1].selected == nil)
         let expected = InputFallback(requestedName: "USB MICROPHONE", usingName: "MacBook Pro Microphone")
@@ -206,7 +206,7 @@ private final class Received: @unchecked Sendable {
         // Plugged in again during the next change: the chosen device is back and the handler hears it.
         present.withLock { $0 = [builtIn, usb] }
         center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[1].source)
-        #expect(await wait { engines.all.count == 3 && engines.all[2].started })
+        try #require(await wait { engines.all.count == 3 && engines.all[2].started })
         #expect(engines.all[2].selected == usb.uid)
         #expect(await wait { told.withLock { $0 } == [expected, nil] })
         #expect(capture.fallback == nil)
@@ -272,13 +272,8 @@ private final class Received: @unchecked Sendable {
         let captured = Mutex<MicrophoneCapture?>(nil)
         let engines = Engines { _ in
             FakeCaptureEngine(onStart: { _ in
-                let stopped = DispatchSemaphore(value: 0)
                 let capture = captured.withLock { $0 }
-                Task.detached {
-                    await capture?.stop()
-                    stopped.signal()
-                }
-                _ = stopped.wait(timeout: .now() + 5)
+                blocking { await capture?.stop() }
             })
         }
         let center = NotificationCenter()
@@ -299,13 +294,8 @@ private final class Received: @unchecked Sendable {
         let center = NotificationCenter()
         let capture = capture(
             devices: {
-                let stopped = DispatchSemaphore(value: 0)
                 let capture = captured.withLock { $0 }
-                Task.detached {
-                    await capture?.stop()
-                    stopped.signal()
-                }
-                _ = stopped.wait(timeout: .now() + 5)
+                blocking { await capture?.stop() }
                 return [builtIn]
             }, engines: engines, center: center)
         captured.withLock { $0 = capture }
@@ -347,13 +337,8 @@ private final class Received: @unchecked Sendable {
             guard index == 1 else { return FakeCaptureEngine() }
             // The user stops while the restarted engine is starting.
             return FakeCaptureEngine(onStart: { _ in
-                let stopped = DispatchSemaphore(value: 0)
                 let capture = captured.withLock { $0 }
-                Task.detached {
-                    await capture?.stop()
-                    stopped.signal()
-                }
-                _ = stopped.wait(timeout: .now() + 5)
+                blocking { await capture?.stop() }
             })
         }
         let center = NotificationCenter()
@@ -364,7 +349,7 @@ private final class Received: @unchecked Sendable {
         received.consume(stream)
         center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[0].source)
         #expect(await wait { received.finished })
-        #expect(await wait { engines.all.count == 2 && engines.all[1].started && !engines.all[1].running })
+        try #require(await wait { engines.all.count == 2 && engines.all[1].started && !engines.all[1].running })
         #expect(!engines.all[1].hasTap)
         try await Task.sleep(for: .milliseconds(50))
         #expect(engines.all.count == 2)

@@ -74,16 +74,6 @@ private final class CountingCenter: NotificationCenter, @unchecked Sendable {
     }
 }
 
-/// Blocks an engine's `start` until `work` is over.
-private func during(_ work: @escaping @Sendable () async -> Void) {
-    let done = DispatchSemaphore(value: 0)
-    Task.detached {
-        await work()
-        done.signal()
-    }
-    _ = done.wait(timeout: .now() + 5)
-}
-
 /// A start that fails, or a second start, leaves no engine behind that nobody holds.
 @Suite struct MicrophoneCaptureFailedStartTests {
     private let builtIn = MicrophoneCapture.InputDevice(uid: "builtin", name: "MacBook Pro Microphone")
@@ -112,7 +102,7 @@ private func during(_ work: @escaping @Sendable () async -> Void) {
                 fails: true,
                 whileStarting: { engine in
                     center.post(name: .AVAudioEngineConfigurationChange, object: engine.source)
-                    _ = restarted.wait(timeout: .now() + 5)
+                    #expect(restarted.wait(timeout: .now() + 60) == .success, "no engine took over")
                 })
         }
         let present = Mutex([builtIn, usb])
@@ -126,8 +116,11 @@ private func during(_ work: @escaping @Sendable () async -> Void) {
                 }
             })
         capture.setFallbackHandler { _ in restarted.signal() }
-        await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
-        #expect(engines.all.count == 2)
+        // The first engine blocks its thread until the restart is done, and the restart runs on the pool.
+        await withTaskExecutorPreference(OffPool.shared) {
+            await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
+        }
+        try #require(engines.all.count == 2)
         return (capture, engines, center)
     }
 
@@ -177,12 +170,13 @@ private func during(_ work: @escaping @Sendable () async -> Void) {
                 fails: true,
                 whileStarting: { _ in
                     let capture = held.withLock { $0 }
-                    during { _ = try? await capture?.start(onLevel: { _ in }) }
+                    blocking { _ = try? await capture?.start(onLevel: { _ in }) }
                 })
         }
         let capture = capture(engines: engines, center: center)
         held.withLock { $0 = capture }
         await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
+        try #require(engines.all.count == 2)
         #expect(engines.all[1].running)
         #expect(engines.all[1].hasTap)
         // It still follows a change of the audio configuration.
