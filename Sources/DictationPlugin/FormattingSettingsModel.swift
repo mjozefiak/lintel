@@ -206,8 +206,9 @@ final class FormattingSettingsModel {
     var offersProvider: Bool { providerStatus != nil && Self.descriptor != nil }
     var isProvider: Bool { source == .provider && offersProvider }
 
-    /// The stored choice of the provider was taken back ("Erase Data"): the pane shows what is stored now.
-    func providerForgotten() {
+    /// The stored choices of a model were taken back ("Erase Data"): the pane shows what is stored now.
+    func modelsForgotten() {
+        selectedModel = settings.llmModel
         providerModelID = Self.descriptor?.defaultModelID ?? ""
         providerCheck = .unknown
         providerVersion = nil
@@ -333,7 +334,7 @@ final class FormattingSettingsModel {
     }
 
     /// For the gallery: a server that has answered, with `model` chosen.
-    func galleryShow(server: LLMEndpoint, model: String) {
+    func galleryShow(server: LLMEndpoint, model: String?) {
         endpoints = [server]
         selectedEndpoint = server.baseURL
         selectedModel = model
@@ -366,10 +367,12 @@ final class FormattingSettingsModel {
 
     func chooseEndpoint(_ url: URL) {
         guard LoopbackPolicy.isAllowed(url) else { return }
+        let again = url == selectedEndpoint && selectedModel != nil
         _ = settings.setLLMEndpoint(url.absoluteString)
         selectedEndpoint = url
         address = url.absoluteString
-        chooseModel(endpoints.first { $0.baseURL == url }?.firstModelOnThisMac)
+        // The same server chosen once more keeps its model.
+        if !again { chooseModel(endpoints.first { $0.baseURL == url }?.firstModelOnThisMac) }
     }
 
     func chooseModel(_ model: String?) {

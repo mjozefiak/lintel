@@ -4933,6 +4933,24 @@
         }
       }
     },
+    "Choose a model. Until then Lintel tidies up without one." : {
+      "comment" : "Settings → Dictation: under the empty model menu of the user's server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a model. Until then Lintel tidies up without one."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz model. Do tego czasu Lintel porządkuje bez modelu."
+          }
+        }
+      }
+    },
     "Choose a note in the list." : {
       "comment" : "Notes: hint under the title when no tab is open",
       "extractionState" : "manual",

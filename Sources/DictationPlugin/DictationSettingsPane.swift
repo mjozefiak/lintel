@@ -321,6 +321,11 @@ struct ServerModelRows: View {
                 Text("Model", comment: "Dictation settings label of the formatting model")
                     .font(textSize.font(.body))
             }
+            if formatting.selectedModel == nil {
+                TidySourceText.noModel.font(textSize.font(.callout))
+                    .foregroundStyle(LintelBrand.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let line = TidySourceText.modelLocality(formatting.selectedLocality) {
                 line.font(textSize.font(.callout))
                     .foregroundStyle(

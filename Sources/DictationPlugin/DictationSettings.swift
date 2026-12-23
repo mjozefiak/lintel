@@ -209,10 +209,12 @@ struct DictationSettings: Sendable {
         settings.removeValue(for: Key.providerModel)
     }
 
-    /// Takes the choice of the provider back: the selection goes, and a source that pointed at it is the default again.
-    func forgetProvider() {
+    /// "Erase Data": takes back every choice that can send the text off this Mac. The provider's selection goes, a
+    /// source that pointed at it is the default again, and the server's model is forgotten (its address stays).
+    func forgetModelsOutside() {
         if llmSource == .provider { settings.removeValue(for: Key.llmSource) }
         clearProvider()
+        setLLMModel(nil)
     }
 
     /// Where `level` runs now (spec "Source × level"). `builtInInstalled` is the answer of a cached check, because the

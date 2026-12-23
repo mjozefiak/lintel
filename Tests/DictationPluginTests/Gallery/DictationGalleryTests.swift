@@ -41,7 +41,7 @@ struct DictationGalleryTests {
                 "claude-full-falls-back-to-this-mac", "claude-full-falls-back-to-nothing",
             ])
         let server = scenes.first { $0.id == "dictation.server-model" }?.states.map(\.id)
-        #expect(server == ["on-this-mac", "elsewhere", "unknown"])
+        #expect(server == ["on-this-mac", "elsewhere", "unknown", "no-model"])
         // The HUD pills (minimal HUD, Phase 2): every state of the dictation HUD that has a pill, the three looks.
         let pills = Set(scenes.first { $0.id == "dictation.hud-pills" }?.states.map(\.id) ?? [])
         #expect(

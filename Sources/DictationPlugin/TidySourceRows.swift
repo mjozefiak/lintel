@@ -78,6 +78,13 @@ enum TidySourceText {
         }
     }
 
+    /// The line under the server's "Model" menu while nothing is chosen in it.
+    static var noModel: Text {
+        Text(
+            "Choose a model. Until then Lintel tidies up without one.",
+            comment: "Settings → Dictation: under the empty model menu of the user's server")
+    }
+
     /// The line under the server's model: where it runs, when that is not known to be this Mac.
     static func modelLocality(_ locality: ModelLocality?) -> Text? {
         switch locality {

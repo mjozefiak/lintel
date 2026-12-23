@@ -437,8 +437,9 @@ final class NotesService: ProviderNotesControl {
             return
         }
         if let waiting = queue.firstIndex(where: { $0.meetingID == job.meetingID }) {
-            // The waiting job keeps its place and becomes the one for this Mac.
-            if job.local { queue[waiting] = job }
+            // The waiting job keeps its place; what either of the two asked for holds.
+            queue[waiting].requested = queue[waiting].requested || job.requested
+            queue[waiting].local = queue[waiting].local || job.local
             return
         }
         queue.append(job)

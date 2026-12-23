@@ -179,6 +179,24 @@ import Testing
         #expect(try rig.record(id).status == .ok)
     }
 
+    @Test func whatTheUserAsksForWhileItWaitsIsStillWritten() async throws {
+        let gate = Gate()
+        let process = provider(gate)
+        let rig = try await rig(process)
+        let first = try await rig.addMeeting()
+        let second = try await rig.addMeeting()
+        rig.service.meetingBecameReady(first)
+        rig.service.meetingBecameReady(second)
+        #expect(await gate.reached.wait())
+        rig.service.regenerate(second)
+        await switchNotes(false, rig)
+        gate.opened.set()
+        #expect(await rig.settle())
+        #expect(process.contentRuns == 2)
+        try expectNoError(rig, first)
+        #expect(try rig.record(second).status == .ok)
+    }
+
     @Test func offAndOnAgainSendsNothingByItselfForEarlierMeetings() async throws {
         let gate = Gate()
         let process = provider(gate)

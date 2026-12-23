@@ -2,7 +2,8 @@ import Foundation
 
 /// Where a model that a server lists runs, as far as the server says.
 public enum ModelLocality: Equatable, Sendable {
-    /// The server lists it as a file on this Mac (Ollama's `/api/tags`).
+    /// The server lists it as a file on this Mac (Ollama's `/api/tags`). This is the server's word: a tunnel to a
+    /// server on another computer looks the same from here.
     case onThisMac
     /// The server says it runs elsewhere, or its name ends in `cloud`.
     case elsewhere
@@ -84,19 +85,29 @@ public struct EndpointProbe: Sendable {
         return LLMEndpoint(baseURL: allowed, name: name, models: models, tagged: tagged)
     }
 
-    /// Where one model of the server at `base` runs, without listing the servers.
-    public func locality(of model: String, at base: URL) async -> ModelLocality {
+    /// Where one model of the server at `base` runs, without listing the servers. `nil` when the server was not
+    /// reached and the name says nothing either: worth asking again. `.unknown` is the server's answer.
+    public func locality(of model: String, at base: URL) async -> ModelLocality? {
         guard let allowed = LoopbackPolicy.validated(base) else { return .unknown }
-        return Self.locality(of: model, tagged: await tagged(at: allowed))
+        do {
+            let (data, response) = try await transport.send(request("api/tags", of: allowed))
+            return Self.locality(of: model, tagged: response.statusCode == 200 ? Self.tagged(in: data) : [:])
+        } catch {
+            let named = Self.locality(of: model, tagged: [:])
+            return named == .unknown ? nil : named
+        }
     }
 
-    private func get(_ path: String, of base: URL) async -> Data? {
+    private func request(_ path: String, of base: URL) -> URLRequest {
         var request = URLRequest(url: base.appending(path: path))
         request.httpMethod = "GET"
         request.timeoutInterval = timeout
-        guard let (data, response) = try? await transport.send(request), response.statusCode == 200 else {
-            return nil
-        }
+        return request
+    }
+
+    private func get(_ path: String, of base: URL) async -> Data? {
+        guard let (data, response) = try? await transport.send(request(path, of: base)), response.statusCode == 200
+        else { return nil }
         return data
     }
 

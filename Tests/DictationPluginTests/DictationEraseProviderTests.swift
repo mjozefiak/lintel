@@ -54,4 +54,23 @@ import Testing
         #expect(plugin.settings.llmSource == .builtIn)
         await plugin.deactivate()
     }
+
+    /// A model of the user's server may run anywhere: after "Erase Data" the text goes there only after a new choice.
+    @Test func eraseDataForgetsTheServersModelAndKeepsItsAddress() async throws {
+        let harness = try DictationHarness(
+            settings: [
+                "plugins.dictation.llmEndpoint": .string("http://127.0.0.1:11434"),
+                "plugins.dictation.llmModel": .string("example:cloud"),
+            ], keychain: MemoryKeychain())
+        defer { harness.tearDown() }
+        let plugin = DictationPlugin(context: harness.context)
+        try await plugin.activate()
+        #expect(plugin.formattingModel.selectedModel == "example:cloud")
+        try await plugin.eraseData()
+        #expect(plugin.settings.llmModel == nil)
+        #expect(plugin.settings.llmTarget == nil)
+        #expect(plugin.settings.llmEndpoint?.absoluteString == "http://127.0.0.1:11434")
+        #expect(plugin.formattingModel.selectedModel == nil, "the pane says so too")
+        await plugin.deactivate()
+    }
 }

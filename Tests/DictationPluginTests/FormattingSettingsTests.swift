@@ -57,6 +57,16 @@ private final class FormattingLoopbackStub: LoopbackStub, @unchecked Sendable {}
         #expect(settings.llmTarget == nil)
     }
 
+    @Test func choosingTheSameServerAgainKeepsTheChosenModel() async throws {
+        let (model, settings) = model(transport: listing())
+        model.choice = .standard
+        await model.refresh()
+        model.chooseModel("bielik")
+        model.chooseEndpoint(try #require(URL(string: "http://127.0.0.1:11434")))
+        #expect(model.selectedModel == "bielik")
+        #expect(settings.llmTarget?.model == "bielik")
+    }
+
     @Test func aModelThatDisappearedIsReplaced() async {
         let store = MemorySettingsStore([
             "plugins.dictation.llmEndpoint": .string("http://127.0.0.1:11434"),

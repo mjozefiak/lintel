@@ -135,6 +135,8 @@ struct LocalLLMFormatter: TextFormatter {
             return try await attempt(request, to: target)
         } catch let error as URLError where Self.isConnectionError(error) {
             try Task.checkCancellation()
+            // The settings may have changed since the first try: the text goes again only where it still goes.
+            guard self.target() == target else { throw error }
             return try await attempt(request, to: target)
         }
     }
@@ -150,7 +152,11 @@ struct LocalLLMFormatter: TextFormatter {
             if Self.neverArrived(error) { sent?.didNotArrive(target) }
             throw error
         }
-        guard (200..<300).contains(response.statusCode) else { throw HTTPFailure(status: response.statusCode) }
+        guard (200..<300).contains(response.statusCode) else {
+            // "No such model": the text reached none. After any other error it may have been passed on.
+            if response.statusCode == 404 { sent?.didNotArrive(target) }
+            throw HTTPFailure(status: response.statusCode)
+        }
         return data
     }
 

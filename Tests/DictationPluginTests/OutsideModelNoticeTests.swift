@@ -18,15 +18,16 @@ import Testing
     /// Counts the look-ups and answers them; `gate` holds an answer back.
     private final class List: Sendable {
         let asked = Mutex(0)
-        let answer: Mutex<ModelLocality>
+        let answer: Mutex<ModelLocality?>
         let gate: Latch?
 
-        init(_ answer: ModelLocality, gate: Latch? = nil) {
+        /// `nil` is a server that was not reached.
+        init(_ answer: ModelLocality?, gate: Latch? = nil) {
             self.answer = Mutex(answer)
             self.gate = gate
         }
 
-        func locality() async -> ModelLocality {
+        func locality() async -> ModelLocality? {
             asked.withLock { $0 += 1 }
             if let gate { await gate.wait() }
             return answer.withLock { $0 }
@@ -92,6 +93,43 @@ import Testing
         #expect(try await run.dictate().last == "sentOutside")
     }
 
+    @Test func aModelTheServerDoesNotHaveGotNothing() async throws {
+        let run = try run(List(.elsewhere), answer: .raw("{}", status: 404))
+        defer { run.rig.tearDown() }
+        #expect(try await run.dictate().last == "pastedUnformatted:true")
+    }
+
+    /// A server that answered, also with "I cannot say", is not asked again; one that was not reached is.
+    @Test func aServerThatCouldNotSayIsNotAskedAgain() async throws {
+        for (status, askedTwice) in [(404, false), (200, false), (nil, true)] as [(Int?, Bool)] {
+            let transport = ListTransport(status: status)
+            let probe = EndpointProbe(transport: transport)
+            let notice = OutsideModelNotice { await probe.locality(of: $0.model, at: $0.baseURL) }
+            let server = LocalLLMFormatter.Target(baseURL: Self.target.baseURL, model: "local")
+            for _ in 0..<2 {
+                _ = notice.dictationBegins(server: server)
+                await notice.checking?.value
+            }
+            #expect(transport.asked.withLock { $0 } == (askedTwice ? 2 : 1), "status \(String(describing: status))")
+        }
+    }
+
+    /// `/api/tags`: an empty list with `status`, or no connection at all.
+    private final class ListTransport: HTTPTransport, Sendable {
+        let asked = Mutex(0)
+        let status: Int?
+
+        init(status: Int?) { self.status = status }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            asked.withLock { $0 += 1 }
+            guard let status, let url = request.url,
+                let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)
+            else { throw URLError(.cannotConnectToHost) }
+            return (Data(#"{"models":[]}"#.utf8), response)
+        }
+    }
+
     @Test func aServerThatWasNotReachedGotNothing() async throws {
         let run = try run(List(.elsewhere), answer: .failure(.cannotConnectToHost))
         defer { run.rig.tearDown() }
@@ -129,8 +167,8 @@ import Testing
         #expect(try await run.dictate().last == "pasted")
     }
 
-    @Test func aListThatCouldNotAnswerIsAskedAgain() async throws {
-        let list = List(.unknown)
+    @Test func aServerThatWasNotReachedIsAskedAgain() async throws {
+        let list = List(nil)
         let run = try run(list)
         defer { run.rig.tearDown() }
         _ = try await run.dictate()

@@ -78,7 +78,7 @@ private final class AskedTransport: HTTPTransport, Sendable {
     @Test func oneModelIsAskedAboutWithoutSendingAnything() async throws {
         let transport = AskedTransport()
         let probe = EndpointProbe(transport: transport)
-        #expect(await probe.locality(of: "m", at: url("http://localhost:11434")) == .unknown)
+        #expect(await probe.locality(of: "m", at: url("http://localhost:11434")) == nil, "not reached: ask again")
         #expect(await probe.locality(of: "m:cloud", at: url("http://localhost:11434")) == .elsewhere)
         #expect(await probe.locality(of: "m", at: url("http://example.com:11434")) == .unknown)
         #expect(transport.requests.map(\.url?.absoluteString).allSatisfy { $0 == "http://127.0.0.1:11434/api/tags" })

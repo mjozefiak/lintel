@@ -257,9 +257,12 @@ public final class DictationPlugin: LintelPlugin {
         if level == .light { return LightCleaner(protectedWords: protectedWords) }
         switch settings.effectiveSource(for: level, builtInInstalled: builtInInstalled) {
         case .server:
+            // Until a model of the server is chosen there is nothing to ask: the text is tidied as at Light.
+            guard settings.llmTarget != nil else { return LightCleaner(protectedWords: protectedWords) }
+            // Asked again for every chunk: Off, Light or another source chosen during a dictation sends nothing more.
             return LocalLLMFormatter(
-                transport: transport, target: { settings.llmTarget }, level: level, vocabulary: protectedWords,
-                checksTerms: checksTerms, sent: sent, logger: logger)
+                transport: transport, target: { serverTarget(settings, builtInInstalled) }, level: level,
+                vocabulary: protectedWords, checksTerms: checksTerms, sent: sent, logger: logger)
         case .builtIn:
             return BuiltInFormatter(
                 runtime: builtIn, level: level, vocabulary: protectedWords, checksTerms: checksTerms,
@@ -475,9 +478,9 @@ public final class DictationPlugin: LintelPlugin {
     /// Keychain item; the folder (`dictation.sqlite`) is deleted by the host. Downloaded models live in the
     /// shared `Models/` folder (ADR 0006) and stay; "Remove model" in Settings deletes them.
     public func eraseData() async throws {
-        // The choice of the provider first: a file that cannot be erased must not keep it.
-        settings.forgetProvider()
-        formattingModel.providerForgotten()
+        // The choices of a model first: a file that cannot be erased must not keep them.
+        settings.forgetModelsOutside()
+        formattingModel.modelsForgotten()
         // The vocabulary next: a history that cannot be erased must not keep the user's terms alive.
         try vocabulary.erase()
         vocabularyModel.reload()

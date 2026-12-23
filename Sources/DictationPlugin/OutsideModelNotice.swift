@@ -24,9 +24,10 @@ final class OutsideModelNotice {
     @ObservationIgnored private var told = false
     /// The list being read, so a test can wait for it.
     @ObservationIgnored private(set) var checking: Task<Void, Never>?
-    @ObservationIgnored private let locality: @Sendable (LocalLLMFormatter.Target) async -> ModelLocality
+    @ObservationIgnored private let locality: @Sendable (LocalLLMFormatter.Target) async -> ModelLocality?
 
-    init(locality: @escaping @Sendable (LocalLLMFormatter.Target) async -> ModelLocality) {
+    /// `locality` answers `nil` when the server was not reached.
+    init(locality: @escaping @Sendable (LocalLLMFormatter.Target) async -> ModelLocality?) {
         self.locality = locality
     }
 
@@ -34,12 +35,12 @@ final class OutsideModelNotice {
     /// formatter notes what it sends.
     func dictationBegins(server: LocalLLMFormatter.Target?) -> SentToServer {
         sent = SentToServer()
-        // A list that could not say is read again; an answer holds until Lintel quits.
+        // What a server answered holds until Lintel quits, also "cannot say"; only one not reached is asked again.
         if let server, answers[server] == nil, asked.insert(server).inserted {
             checking = Task { [locality] in
                 let answer = await locality(server)
                 self.asked.remove(server)
-                if answer != .unknown { self.answers[server] = answer }
+                if let answer { self.answers[server] = answer }
             }
         }
         return sent

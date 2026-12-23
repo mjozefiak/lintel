@@ -240,7 +240,9 @@ final class DictationController {
                 {
                     deps.hud.show(.pastedAsSpoken(notice))
                 } else if deps.takeOutsideNotice() {
-                    // Only in place of "pasted": a copy, a problem and the provider's line come first.
+                    // Once per launch, and ahead of "pasted without cleanup" (owner decision): with a server that always
+                    // fails it would otherwise never be shown, while a failed cleanup shows in the text and at the next
+                    // dictation. A copy, a problem and the provider's line still come first.
                     deps.hud.show(.sentOutside)
                 } else if output.formatting.isPartial {
                     deps.hud.show(

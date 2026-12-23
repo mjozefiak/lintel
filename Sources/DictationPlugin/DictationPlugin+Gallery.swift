@@ -216,17 +216,18 @@ private struct ServerModelGalleryPane: View {
             states: states)
     }
 
-    private static func model(_ name: String, _ locality: ModelLocality) -> FormattingSettingsModel {
+    /// The server lists `name`; it is chosen unless `chosen` is `false`.
+    private static func model(
+        _ name: String, _ locality: ModelLocality, chosen: Bool = true
+    ) -> FormattingSettingsModel {
         let address = "http://127.0.0.1:11434"
+        var values: [String: SettingValue] = [
+            "plugins.dictation.mode": .string("cleanup"), "plugins.dictation.cleanupLevel": .string("standard"),
+            "plugins.dictation.llmSource": .string("server"), "plugins.dictation.llmEndpoint": .string(address),
+        ]
+        if chosen { values["plugins.dictation.llmModel"] = .string(name) }
         let settings = DictationSettings(
-            PluginSettings(
-                pluginID: DictationPlugin.manifest.id,
-                store: GallerySettingsStore([
-                    "plugins.dictation.mode": .string("cleanup"),
-                    "plugins.dictation.cleanupLevel": .string("standard"),
-                    "plugins.dictation.llmSource": .string("server"),
-                    "plugins.dictation.llmEndpoint": .string(address), "plugins.dictation.llmModel": .string(name),
-                ])),
+            PluginSettings(pluginID: DictationPlugin.manifest.id, store: GallerySettingsStore(values)),
             offersFull: true)
         let model = FormattingSettingsModel(
             settings: settings, transport: GalleryTransport(),
@@ -236,7 +237,7 @@ private struct ServerModelGalleryPane: View {
             providerStatus: { _ in ProviderStatusReport(status: .notInstalled, version: nil) })
         if let url = URL(string: address) {
             let server = LLMEndpoint(baseURL: url, name: "Ollama", models: [name], localities: [name: locality])
-            model.galleryShow(server: server, model: name)
+            model.galleryShow(server: server, model: chosen ? name : nil)
         }
         return model
     }
@@ -260,6 +261,11 @@ private struct ServerModelGalleryPane: View {
             state(
                 "unknown", "The server does not say where the model runs: the grey line under the model.",
                 "example-model", .unknown),
+            GalleryState(
+                id: "no-model",
+                summary: "No model chosen yet: the menu is empty, with the line that says to choose one.",
+                presentation: window
+            ) { AnyView(ServerModelGalleryPane(formatting: model("example-model", .unknown, chosen: false))) },
         ]
     }
 }
