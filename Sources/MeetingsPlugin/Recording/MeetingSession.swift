@@ -119,6 +119,9 @@ actor MeetingSession {
     private var reviving = false
     private var micUnavailableAnnounced = false
     private var micRetryTask: Task<Void, Never>?
+    /// Restarts and late starts of an input that are under way, and who waits for them to be over.
+    private var reopening = 0
+    private var reopenWaiters: [CheckedContinuation<Void, Never>] = []
     private var inputWatchTask: Task<Void, Never>?
 
     private let limitSamples: Int
@@ -468,7 +471,7 @@ actor MeetingSession {
             }
             observeFallback(of: target.audio, channel: .mic)
             do {
-                let stream = try await target.audio.start(onLevel: target.onLevel ?? { _ in })
+                let stream = try await reopen(target.audio, onLevel: target.onLevel ?? { _ in })
                 guard state == .recording, finishTask == nil else {
                     await target.audio.stop()
                     return false
@@ -488,6 +491,25 @@ actor MeetingSession {
             continuation.yield(.trackUnavailable(.mic))
         }
         return false
+    }
+
+    /// Every start of an input after the meeting's first goes through here. One that comes back to a meeting that is
+    /// over is closed before `runFinish` may say that the capture is over, which gives the recording claim back.
+    private func reopen(
+        _ audio: any AudioInput, onLevel: @escaping @Sendable (Float) -> Void
+    ) async throws -> AsyncStream<[Float]> {
+        reopening += 1
+        defer {
+            reopening -= 1
+            if reopening == 0 {
+                let waiters = reopenWaiters
+                reopenWaiters = []
+                for waiter in waiters { waiter.resume() }
+            }
+        }
+        let stream = try await audio.start(onLevel: onLevel)
+        if finishTask != nil || state != .recording { await audio.stop() }
+        return stream
     }
 
     /// Puts a started microphone into the recording, silence first for the time it was missing.
@@ -710,7 +732,7 @@ actor MeetingSession {
             }
             observeFallback(of: track.audio, channel: channel)
             do {
-                let stream = try await track.audio.start(onLevel: track.onLevel ?? { _ in })
+                let stream = try await reopen(track.audio, onLevel: track.onLevel ?? { _ in })
                 guard tracks[channel] === track, finishTask == nil, state == .recording else {
                     await track.audio.stop()
                     track.resuming = false
@@ -1086,6 +1108,7 @@ actor MeetingSession {
             }
         }
         for track in tracks.values { await track.audio.stop() }
+        while reopening > 0 { await withCheckedContinuation { reopenWaiters.append($0) } }
         for track in tracks.values { await track.consume?.value }
         refreshCaptureStats()
         for track in tracks.values {

@@ -17227,6 +17227,24 @@
         }
       }
     },
+    "Record a thought and keep the exact words." : {
+      "comment" : "Settings → Features: what Voice Notes does",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record a thought and keep the exact words."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagraj myśl i zachowaj dokładne słowa."
+          }
+        }
+      }
+    },
     "Record Meeting / Stop Recording" : {
       "comment" : "Menu item and command that starts or ends a meeting recording",
       "extractionState" : "manual",
@@ -17277,6 +17295,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywaj spotkania i dostawaj transkrypt z rozróżnionymi mówcami. Wszystko działa na tym Macu i nic nie jest wysyłane."
+          }
+        }
+      }
+    },
+    "Record Voice Note" : {
+      "comment" : "Command: start or end a voice note",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record Voice Note"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagraj notatkę głosową"
           }
         }
       }
@@ -25791,6 +25827,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Głos"
+          }
+        }
+      }
+    },
+    "Voice Notes" : {
+      "comment" : "Plugin name of voice notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice Notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki głosowe"
           }
         }
       }

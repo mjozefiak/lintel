@@ -25,14 +25,17 @@ public struct SystemMicrophoneAuthorizer: MicrophoneAuthorizer {
 public enum CaptureError: Error, CustomStringConvertible {
     case noInputDevice
     case converterUnavailable
-    case engineFailed(String)
+    /// The system's status code only: its error text can name the device.
+    case engineFailed(Int)
 
-    /// The case only (and the system's error text for `engineFailed`), for a log line: never audio.
+    static func engineFailure(_ error: any Error) -> CaptureError { .engineFailed((error as NSError).code) }
+
+    /// A closed code, safe for a public log line: never audio and never a device name.
     public var description: String {
         switch self {
         case .noInputDevice: "noInputDevice"
         case .converterUnavailable: "converterUnavailable"
-        case .engineFailed(let message): "engineFailed(\(message))"
+        case .engineFailed(let code): "engineFailed(\(code))"
         }
     }
 }
@@ -111,7 +114,7 @@ final class SystemCaptureEngine: CaptureEngine, @unchecked Sendable {
         do {
             try engine.start()
         } catch {
-            throw CaptureError.engineFailed(error.localizedDescription)
+            throw CaptureError.engineFailure(error)
         }
     }
 
@@ -145,6 +148,8 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
     private var onLevel: (@Sendable (Float) -> Void)?
     /// Counts engines: a notification or a restart that belongs to an older one is ignored.
     private var generation = 0
+    /// Counts `stop()` calls: a start that one of them overtakes opens nothing and leaves nothing running.
+    private var stops = 0
 
     /// - Parameters:
     ///   - deviceUID: the input device's UID from Settings, or `nil` for the system's input. A device that is
@@ -191,18 +196,27 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
         // Before the engine exists: a QA run never builds the input node or selects a device (`RealAudioGuard`).
         try RealAudioGuard.check("microphone")
         #endif
+        let stopsBefore = lock.withLock { stops }
         let (stream, continuation) = AsyncStream<[Float]>.makeStream(bufferingPolicy: .unbounded)
         let engine = makeEngine()
         let used = try attach(engine, continuation: continuation, onLevel: onLevel)
         let token = installObserver(for: engine)
         // The engine is current before it starts, so a configuration change during the start is not lost.
-        lock.withLock {
+        let wanted = lock.withLock { () -> Bool in
+            guard stops == stopsBefore else { return false }
             generation += 1
             activeFallback = used
             self.engine = engine
             self.observer = token
             self.continuation = continuation
             self.onLevel = onLevel
+            return true
+        }
+        guard wanted else {
+            engine.removeTap()
+            notifications.removeObserver(token)
+            continuation.finish()
+            return stream
         }
         do {
             try engine.start()
@@ -222,6 +236,12 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
             notifications.removeObserver(token)
             throw error
         }
+        // A `stop()` (or a restart after a configuration change) may have taken the engine while it was starting:
+        // an engine that is not current any more must not keep the microphone open.
+        if !lock.withLock({ self.engine === engine }) {
+            engine.removeTap()
+            engine.stop()
+        }
         return stream
     }
 
@@ -235,6 +255,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
                 self.onLevel = nil
                 // A restart that is under way notices and gives its new engine back.
                 self.generation += 1
+                self.stops += 1
             }
             return (self.engine, self.observer, self.continuation)
         }
@@ -402,9 +423,9 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
                 if changed { handler?(used) }
                 return
             } catch {
+                let code = (error as? CaptureError)?.description ?? "other"
                 logger.error(
-                    "Audio capture restart failed, attempt \(index + 1, privacy: .public): \(String(describing: error), privacy: .public)"
-                )
+                    "Audio capture restart failed, attempt \(index + 1, privacy: .public): \(code, privacy: .public)")
                 fresh.removeTap()
                 fresh.stop()
             }

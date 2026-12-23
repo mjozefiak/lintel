@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import LintelSpeech
@@ -31,6 +32,16 @@ import Testing
     @Test func aCaptureErrorNamesItsCaseForTheLog() {
         #expect(String(describing: CaptureError.noInputDevice) == "noInputDevice")
         #expect(String(describing: CaptureError.converterUnavailable) == "converterUnavailable")
-        #expect(String(describing: CaptureError.engineFailed("-10868")) == "engineFailed(-10868)")
+        #expect(String(describing: CaptureError.engineFailed(-10868)) == "engineFailed(-10868)")
+    }
+
+    /// The system's own error text can name the device: only its code is kept.
+    @Test func anEngineFailureKeepsTheSystemsCodeAndNoneOfItsText() {
+        let system = NSError(
+            domain: "com.apple.coreaudio.avfaudio", code: -10868,
+            userInfo: [NSLocalizedDescriptionKey: "Zosia's Headset cannot be started", "device": "Zosia's Headset"])
+        let error = CaptureError.engineFailure(system)
+        #expect(String(describing: error) == "engineFailed(-10868)")
+        #expect(!"\(error) \(error.localizedDescription) \(String(reflecting: error))".contains("Zosia"))
     }
 }

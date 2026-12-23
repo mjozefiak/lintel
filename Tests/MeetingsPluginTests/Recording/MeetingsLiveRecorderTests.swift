@@ -195,6 +195,16 @@ private final class RecorderRig {
 
     // MARK: Recording
 
+    @Test func startIsRefusedWhileAVoiceNoteRecords() async throws {
+        let rig = try RecorderRig()
+        let note = try rig.controller.claim.take(.voiceNote)
+        await #expect(throws: LiveRecordingFailure.other) { try await rig.recorder.start() }
+        #expect(rig.recorder.currentStatus == .idle)
+        #expect(rig.controller.sessions.isEmpty)
+        note.release()
+        try await rig.startRecording()
+    }
+
     @Test func aRecordingIsNamedWithItsMeetingKeyAndLooksUpTheKeyOnce() async throws {
         let rig = try RecorderRig()
         try await rig.startRecording()

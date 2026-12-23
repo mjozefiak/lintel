@@ -41,6 +41,38 @@ extension NotesStore {
         }
     }
 
+    /// Every key of a recorded note that Notes holds anything of: an overlay in any state, or a folder entry.
+    func heldSourceKeys() throws -> [NoteKey] {
+        try read { db in
+            try String.fetchAll(
+                db,
+                sql: """
+                    SELECT key FROM note_doc WHERE source_plugin_id != 'notes'
+                    UNION SELECT key FROM note_folder_entry WHERE key NOT LIKE 'notes:%' ORDER BY key
+                    """
+            ).compactMap { NoteKey(rawValue: $0) }
+        }
+    }
+
+    /// Deletes every overlay of these recorded notes, live, trashed and detached, with its revisions and comments
+    /// (ON DELETE CASCADE), and their folder entries, in one transaction. Never a manual note. Returns how many
+    /// documents went.
+    @discardableResult
+    func deleteRemovedNotes(_ keys: [NoteKey]) throws -> Int {
+        guard !keys.isEmpty else { return 0 }
+        return try writeMaintenance { db in
+            var removed = 0
+            for key in keys where key.pluginID != Self.manualPluginID {
+                try db.execute(
+                    sql: "DELETE FROM note_doc WHERE key = ? AND source_plugin_id != 'notes'",
+                    arguments: [key.rawValue])
+                removed += db.changesCount
+                try db.execute(sql: "DELETE FROM note_folder_entry WHERE key = ?", arguments: [key.rawValue])
+            }
+            return removed
+        }
+    }
+
     /// The detached overlays of one original recording (the "Recording removed" row), after the user confirmed it.
     @discardableResult
     func deleteDetachedOverlays(key: NoteKey, startedAtMs: Int64) throws -> Int {
