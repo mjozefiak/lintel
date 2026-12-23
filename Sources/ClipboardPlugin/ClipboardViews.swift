@@ -197,7 +197,7 @@ struct ClipboardEmptyView: View {
     private var message: LocalizedStringResource {
         state.isRecording
             ? LocalizedStringResource(
-                "Copy something and it appears here. Passwords and ignored apps are never recorded.",
+                "Copy something and it appears here. Content marked as confidential and ignored apps are not recorded.",
                 comment: "Empty state message of the clipboard history while recording")
             : LocalizedStringResource(
                 "Recording is off, so nothing new is added.",
@@ -359,7 +359,7 @@ struct ClipboardOnboardingView: View {
                     comment: "Clipboard onboarding note about the shortcut conflict"))
             WelcomeStepItem(
                 Text(
-                    "Passwords, concealed content and apps like password managers are never recorded. You can pause recording from the menu bar.",
+                    "Content marked as confidential and apps you ignore are not recorded. You can pause recording from the menu bar.",
                     comment: "Clipboard onboarding text about privacy"))
             WelcomeStepItem(
                 Text(

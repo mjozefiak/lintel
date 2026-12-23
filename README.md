@@ -1,7 +1,9 @@
 # Lintel
 
 A fast, native macOS launcher that also keeps your clipboard history, dictates, records meeting notes and
-keeps your notes in one place. Everything runs on your Mac.
+keeps your notes in one place. By default everything runs on your Mac. If you choose Claude for meeting notes or
+dictation, that text goes to Anthropic through your own Claude Code, which adds details of your account and
+system to the request. Audio never leaves your Mac.
 
 Website: [lintelapp.com](https://lintelapp.com)
 
@@ -17,11 +19,12 @@ clipboard history and window management are add-ons, off until you turn them on 
   `/Applications`, kept fresh with FSEvents instead of Spotlight. Names only; Lintel never reads what is
   inside your files.
 - **Clipboard history** (off by default; ⌘⇧V): text, rich text, links, images and files from the last 30 days (up to
-  1000 entries), encrypted on disk with SQLCipher and a key in your Keychain. Password managers and
-  concealed items are skipped. Return pastes into the app you were using.
+  1000 entries), encrypted on disk with SQLCipher and a key in your Keychain. Content marked as confidential, as
+  most password managers do, and ignored apps (Passwords, Keychain Access, 1Password and Bitwarden by default) are
+  not recorded. Return pastes into the app you were using.
 - **Dictation:** speak anywhere and Lintel pastes the text. Speech recognition runs on
-  your Mac. An optional cleanup step uses a small built-in model or a server you run yourself on
-  `localhost`. Audio is never written to disk. A history of dictations is kept encrypted.
+  your Mac. An optional cleanup step uses a small built-in model, a server you run yourself on
+  `localhost` or, if you choose it, Claude. Audio is never written to disk. A history of dictations is kept encrypted.
 - **Meeting notes:** records the microphone and the system audio, transcribes on your
   Mac and writes notes, kept in an encrypted library.
 - **Notes:** the main window collects meeting notes, dictations and your own notes, with search, history
@@ -48,8 +51,14 @@ answer, and after a "no", it makes no update request on its own; Settings → Ge
 for when you want one. A check requests `https://lintelapp.com/appcast.xml`, so the site's host sees your IP
 address and the Lintel and Sparkle versions (the User-Agent `Lintel/<version> Sparkle/2.10.1`). No system profile is
 sent (`SUEnableSystemProfiling` is not set).
-There is no other network traffic. Installing from the
-[releases page](https://github.com/mjozefiak/lintel/releases) works as before.
+The update file itself is downloaded from GitHub.
+
+Apart from all this, Lintel itself connects to nothing outside your Mac. When you choose Claude in Settings, for
+meeting notes or for dictation, it starts the Claude Code program on your Mac, which sends the text to Anthropic,
+never audio. A server you run yourself on `localhost` gets the text from Lintel and may pass it on, depending on
+what you run there.
+
+Installing from the [releases page](https://github.com/mjozefiak/lintel/releases) works as before.
 
 ## Install
 
@@ -71,7 +80,7 @@ with their state and a button to the right page in System Settings. None is need
 |---|---|---|
 | Accessibility | Clipboard history: pasting into the previous app (⌘V) | Return copies the entry; you paste yourself. |
 | Accessibility | Dictation: pasting the text into the app you are using | The text is copied; you paste yourself. |
-| Accessibility | Window management: moving and arranging windows | Windows are not moved; a notice says why and opens the setting. |
+| Accessibility | Window management: reading window titles, moving and arranging windows, bringing them to the front | Windows are not moved; a notice says why and opens the setting. |
 | Full Disk Access | File search: Desktop, Documents, Downloads and iCloud Drive without a prompt per folder | Those folders are skipped; add them one at a time in Settings → Files. |
 | Clipboard access (Privacy & Security) | Clipboard history: reading what you copy | If macOS is set to ask or deny, the history shows a notice and records nothing. |
 | Microphone | Dictation and meeting notes | Dictation does not start; a meeting can record only the system audio. |

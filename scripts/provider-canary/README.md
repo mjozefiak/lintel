@@ -7,6 +7,25 @@ library only; run with `python3 -I` from a copy of the script (or `python3 scrip
 
 Tests of the script (no real CLI, a fake one, a fake home): `python3 -I -m unittest discover -s scripts/provider-canary`.
 
+## `request.py`: what one request holds
+
+```sh
+python3 scripts/provider-canary/request.py                 # the installed CLI
+python3 scripts/provider-canary/request.py --claude PATH   # another version
+```
+
+It runs the CLI with the app's arguments, its fixed variables (read from `ProviderDescriptor.swift`) and both kinds of
+login, and fails (exit 1) when the request holds anything of the Mac, a field it does not know or a second request.
+Nothing of yours is used and nothing leaves the Mac: a loopback server stands in for the API, the login is made up,
+`HOME` is temporary and `sandbox-exec` refuses every other address. It prints field and problem names, never values.
+
+**Run it before a release and whenever the supported versions of Claude Code change.** CI cannot: it has no CLI.
+`swift test` holds only what the app passes to the process (`ProviderProcessTests`). A new CLI version can add fields
+that only this run shows; the switches are not promised for future versions.
+
+A new name it reports is either switched off in `ProviderDescriptor.claudeFixedEnvironment` or named in the consent
+texts and added to the script's lists.
+
 ## What it touches of yours (read this first)
 
 - **The default run never loads your own Claude Code settings, hooks, MCP servers or plugins.** Every call that uses

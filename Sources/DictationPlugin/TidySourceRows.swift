@@ -215,6 +215,10 @@ struct TidySourceRows: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: TidySourceText.spokenDisclosure(descriptor)))
+        Text(ClaudeProgramDisclosure.text)
+            .font(textSize.font(.callout))
+            .foregroundStyle(LintelBrand.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
         if let line = TidySourceText.fallbackLine(
             descriptor, level: formatting.choice, offered: offered, fallback: formatting.localFallback)
         {
