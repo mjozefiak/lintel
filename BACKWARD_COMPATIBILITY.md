@@ -102,6 +102,12 @@ Added with voice notes (LIN-139 phase 2, `.ai/specs/2026-12-23-voice-notes.md`),
 
 Defaults are covered by `LintelKitTests/VoiceNotesContractTests`.
 
+Added with voice notes (LIN-139 phase 4a), additive with a default:
+
+- **`NoteLayer.isEditable`** (`Bool`, default `true`, the last parameter of the init): `false` is a text nobody may change (the words of a voice note). Notes then stores no version of the layer and offers no editor, comment, restore or agent request for it, and shows the source's own text even if `notes.sqlite` holds a version. A layer that was editable in a release must not become read-only later: its stored versions would no longer be shown.
+
+Covered by `LintelKitTests/VoiceNotesContractTests` and `NotesPluginTests` (`ReadOnlyLayerTests`).
+
 ## 2. On-disk data and migrations
 
 Location: `~/Library/Application Support/Lintel/`. All files are `0600`; each plugin directory `Plugins/<id>/` is `0700`. Only `ranking.sqlite` and the shared model folder `Models/` live at the root; plugin data lives under `Plugins/<id>/`. The two databases are separate on purpose: a clipboard key problem must never touch ranking, and nothing from the clipboard (item ids, clipboard-mode query prefixes) is ever written to the unencrypted `ranking.sqlite`.

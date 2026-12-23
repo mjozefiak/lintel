@@ -69,6 +69,8 @@ final class NoteEditingSession {
         now: @escaping @Sendable () -> Date = { Date() }, timing: RevisionWriter.Timing = .init(),
         log: any NotesLogging = OSNotesLog()
     ) -> NoteEditingSession? {
+        // Before the store is asked: a layer nobody may change has no writer, also when a version of it exists.
+        if content.layers.contains(where: { $0.id == layerID && !$0.isEditable }) { return nil }
         let key = content.summary.id
         let id = NoteDocumentID.live(key, layer: layerID)
         var existing: DocumentRecord?

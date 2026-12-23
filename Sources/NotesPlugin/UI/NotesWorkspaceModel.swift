@@ -722,7 +722,7 @@ final class NotesWorkspaceModel {
         guard isCurrent(epoch, id, document) else { return }
         switch outcome {
         case .value(let read):
-            let heads = await environment.overlayHeads(id)
+            let heads = NoteOverlayContent.usable(await environment.overlayHeads(id), over: read)
             guard isCurrent(epoch, id, document) else { return }
             document.apply(
                 NoteOverlayContent.compose(item: id, source: read, heads: heads, summary: nil),
@@ -903,10 +903,11 @@ final class NotesWorkspaceModel {
     static let editableLimit = 200_000
 
     /// Whether the pen is on for the open layer (spec: seeding only in the states it allows, an overlay or a manual
-    /// note always, never with `plugins.notes.readOnly`, never beyond the size limit or on a detached note).
+    /// note always, never with `plugins.notes.readOnly`, never beyond the size limit, on a detached note or on a
+    /// layer nobody may change).
     func canEdit(_ document: NoteDocumentModel) -> Bool {
         guard environment.canEditNotes, document.phase == .loaded, !document.showsMine, let content = document.content,
-            let layer = document.selectedLayer
+            let layer = document.selectedLayer, layer.isEditable
         else { return false }
         if case .detached = document.id { return false }
         if layer.markdown.utf16.count > Self.editableLimit { return false }

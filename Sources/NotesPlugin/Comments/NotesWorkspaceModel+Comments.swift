@@ -34,8 +34,8 @@ extension NotesWorkspaceModel {
         document.setComments(state)
     }
 
-    /// Whether the user may comment, reply, resolve and re-anchor here: the store can be written and the document is
-    /// not a detached overlay.
+    /// Whether the user may comment, reply, resolve and re-anchor here: the store can be written, the document is
+    /// not a detached overlay and the layer on screen may be changed.
     func canWriteComments(_ document: NoteDocumentModel) -> Bool {
         canWriteCommentsIgnoringLock(document) && !document.lock.isActive
     }
@@ -43,6 +43,7 @@ extension NotesWorkspaceModel {
     /// The same without the agent's run: "Ask agent" is queued behind a run that is going on, it writes nothing.
     func canWriteCommentsIgnoringLock(_ document: NoteDocumentModel) -> Bool {
         environment.canEditNotes && !document.commentsAreDetached && !isDetached(document)
+            && document.selectedLayer?.isEditable != false
     }
 
     private func isDetached(_ document: NoteDocumentModel) -> Bool {
