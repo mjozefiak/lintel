@@ -30,6 +30,10 @@ public struct DatabaseKey: Sendable, CustomStringConvertible, CustomDebugStringC
 /// Opens databases for one owner each (`ranking.sqlite` for the app, plugin databases for their
 /// plugins), every one with its own `DatabaseMigrator`.
 public enum DatabaseFactory {
+    /// How long a read or write waits while another copy of the app holds the database, before it fails with
+    /// `SQLITE_BUSY`. Longer than a search index rebuild (`FullTextErasure`), the longest transaction there is.
+    static let busyTimeout: TimeInterval = 10
+
     /// Opens or creates a database, encrypted with SQLCipher when a key is given, sets the file to
     /// mode 0600 and runs the owner's migrations.
     ///
@@ -42,6 +46,7 @@ public enum DatabaseFactory {
         fileManager: FileManager = .default
     ) throws -> DatabaseQueue {
         var configuration = Configuration()
+        configuration.busyMode = .timeout(busyTimeout)
         if let key {
             configuration.prepareDatabase { db in
                 try db.usePassphrase(key.rawKeyLiteral)

@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelPersistence
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -8,7 +9,11 @@ import Testing
 
 private func openStore() throws -> (MeetingsStore, TemporaryDirectory) {
     let directory = try TemporaryDirectory()
-    return (try MeetingsStore.open(in: directory.url.appending(path: "meetings"), keys: testKeys()), directory)
+    // No search index rebuild in the background: on a slow machine it would add its triggers in the middle of a test.
+    let still = DeferredRebuild(isBusy: { true }, sleep: { try await NeverClock().sleep(for: $0) })
+    let store = try MeetingsStore.open(
+        in: directory.url.appending(path: "meetings"), keys: testKeys(), searchCleanup: still)
+    return (store, directory)
 }
 
 private let day: TimeInterval = 86_400
