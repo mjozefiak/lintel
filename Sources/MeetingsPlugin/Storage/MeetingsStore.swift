@@ -65,7 +65,11 @@ enum AudioChannel: String, Sendable, CaseIterable {
 /// serialises access, so the store is safe to use from any task. Transcript text and notes never reach a log.
 final class MeetingsStore: Sendable {
     static let fileName = "meetings.sqlite"
+    /// The two full-text indexes (`FullTextErasure`).
+    static let searchIndexes = ["meeting_fts", "meeting_notes_fts"]
 
+    /// SQLite's code when this open could not clean a search index; the next open tries again.
+    let searchIndexFailure: Int32?
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
@@ -75,9 +79,10 @@ final class MeetingsStore: Sendable {
     /// it removed, so no counters outlive their meeting. `nil` for a store built on a bare queue.
     let captureCounters: CaptureCountersStore?
 
-    init(database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil) {
+    init(database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil, searchIndexFailure: Int32? = nil) {
         self.database = database
         self.captureCounters = captureCounters
+        self.searchIndexFailure = searchIndexFailure
     }
 
     /// Drops the capture counters of meetings that no longer exist (numbers only, so a failure is not an error of
@@ -147,13 +152,29 @@ final class MeetingsStore: Sendable {
         let queue = try DatabaseFactory.openQueue(
             at: directory.appending(path: fileName), key: keys.database, migrator: migrator, fileManager: fileManager)
         // Deleted rows are overwritten instead of lingering in free pages.
+        let searchIndexFailure: Int32?
         do {
             try queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
+            // A database a newer Lintel migrated is left as it is.
+            let newer = try queue.read { db in try migrator.hasBeenSuperseded(db) }
+            searchIndexFailure = newer ? nil : FullTextErasure.prepare(queue, indexes: searchIndexes)
         } catch {
             try? queue.close()
             throw error
         }
-        return MeetingsStore(database: queue, captureCounters: CaptureCountersStore(directory: directory))
+        return MeetingsStore(
+            database: queue, captureCounters: CaptureCountersStore(directory: directory),
+            searchIndexFailure: searchIndexFailure)
+    }
+
+    /// The permanent delete of these meetings inside a write transaction (their speakers, segments and actions go
+    /// with them). The search indexes are rebuilt from the meetings that are left.
+    static func deleteRows(_ ids: [Int64], in db: Database) throws {
+        try FullTextErasure.rebuilding(db, indexes: searchIndexes, when: !ids.isEmpty) {
+            for id in ids {
+                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
+            }
+        }
     }
 
     /// The frozen folding expression of migration `v1-meetings`: nested `replace()` calls for ł, Ł, đ, Đ, ø, Ø
@@ -568,16 +589,12 @@ extension MeetingsStore {
     /// Deletes meetings; their speakers and segments go with them (`ON DELETE CASCADE`).
     func deleteMeetings(_ ids: [Int64]) throws {
         guard !ids.isEmpty else { return }
-        try write { db in
-            for id in ids {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
-            }
-        }
+        try write { db in try Self.deleteRows(ids, in: db) }
         pruneCaptureCounters()
     }
 
     func deleteAll() throws {
-        try write { db in try db.execute(sql: "DELETE FROM meeting") }
+        try write { db in try Self.deleteRows(try Int64.fetchAll(db, sql: "SELECT id FROM meeting"), in: db) }
         pruneCaptureCounters(dropDiscarded: true)
     }
 
@@ -593,9 +610,7 @@ extension MeetingsStore {
                 sql: "SELECT id, uuid FROM meeting WHERE started_at < ? AND status NOT IN ('recording', 'processing')",
                 arguments: [cutoff.timeIntervalSince1970]
             ).filter { !excluding.contains($0["id"] as Int64) }
-            for row in rows {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [row["id"] as Int64])
-            }
+            try Self.deleteRows(rows.map { $0["id"] as Int64 }, in: db)
             return rows.map { $0["uuid"] as String }
         }
     }

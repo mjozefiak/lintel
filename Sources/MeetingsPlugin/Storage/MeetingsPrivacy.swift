@@ -13,9 +13,7 @@ extension MeetingsStore {
             let rows = try Row.fetchAll(
                 db, sql: "SELECT id, uuid FROM meeting WHERE status NOT IN ('recording', 'processing')"
             ).filter { !protected.contains($0["id"] as Int64) }
-            for row in rows {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [row["id"] as Int64])
-            }
+            try Self.deleteRows(rows.map { $0["id"] as Int64 }, in: db)
             return rows.map { $0["uuid"] as String }
         }
     }

@@ -167,6 +167,9 @@ final class MeetingsLibrary {
                     try? opened.close()
                     return .failed
                 }
+                if let code = opened.searchIndexFailure {
+                    logger.error("The search index could not be cleaned: \(code, privacy: .public)")
+                }
                 ActionsRecovery.run(store: opened, logger: logger)
                 return .opened(opened, openedKeys, resetArchive: archive, keyWasMissing: keyWasMissing)
             case .unavailable(let error):

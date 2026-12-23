@@ -27,7 +27,11 @@ enum NoteSourceState: String, Sendable {
 /// schema still does (nothing is touched in a database this build does not understand).
 final class NotesStore: Sendable {
     static let fileName = "notes.sqlite"
+    /// The full-text index (`FullTextErasure`).
+    static let searchIndexes = ["note_fts"]
 
+    /// SQLite's code when this open could not clean the search index; the next open tries again.
+    let searchIndexFailure: Int32?
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// When the last `VACUUM` of this session ran (`vacuumIfDue`); in memory, like Meetings' retention job.
@@ -39,8 +43,9 @@ final class NotesStore: Sendable {
 
     init(
         database: DatabaseQueue, hasNewerSchema: Bool = false,
-        writeBlock: @escaping @Sendable () -> NotesError? = { nil }
+        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchIndexFailure: Int32? = nil
     ) {
+        self.searchIndexFailure = searchIndexFailure
         self.database = database
         self.hasNewerSchema = hasNewerSchema
         self.writeBlock = writeBlock
@@ -107,7 +112,12 @@ final class NotesStore: Sendable {
             let applied = try queue.read { db in try migrator.appliedIdentifiers(db) }
             let known = Set(migrator.migrations)
             let newer = !applied.isSubset(of: known)
-            return NotesStore(database: queue, hasNewerSchema: newer, writeBlock: writeBlock)
+            // A newer or read-only database is left as it is.
+            let searchIndexFailure =
+                newer || writeBlock() != nil ? nil : FullTextErasure.prepare(queue, indexes: searchIndexes)
+            return NotesStore(
+                database: queue, hasNewerSchema: newer, writeBlock: writeBlock,
+                searchIndexFailure: searchIndexFailure)
         } catch {
             try? queue.close()
             throw error

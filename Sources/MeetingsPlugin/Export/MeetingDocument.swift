@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelCore
+import LintelPersistence
 
 /// A read-only snapshot of one meeting: what the meeting window shows and `MarkdownExporter` writes.
 struct MeetingDocument: Sendable, Equatable {
@@ -172,10 +173,13 @@ extension MeetingsStore {
                 let uuid = try String.fetchOne(
                     db, sql: "SELECT uuid FROM meeting WHERE id = ?", arguments: [id])
             else { return false }
-            try db.execute(
-                sql: "DELETE FROM meeting WHERE id = ? AND status NOT IN ('recording', 'processing')",
-                arguments: [id])
-            guard db.changesCount == 1 else { throw MeetingActionError.active }
+            let deleted = try FullTextErasure.rebuilding(db, indexes: Self.searchIndexes, when: true) {
+                try db.execute(
+                    sql: "DELETE FROM meeting WHERE id = ? AND status NOT IN ('recording', 'processing')",
+                    arguments: [id])
+                return db.changesCount
+            }
+            guard deleted == 1 else { throw MeetingActionError.active }
             _ = spool.removeSpools(forMeetings: [uuid])
             if spool.hasSpool(forMeeting: uuid) { throw MeetingActionError.spoolNotRemoved }
             return true

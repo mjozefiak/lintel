@@ -36,7 +36,7 @@ extension NotesStore {
     @discardableResult
     func deleteDocuments(_ ids: [Int64]) throws -> Int {
         try writeMaintenance { db in
-            for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+            try Self.deleteRows(ids, in: db)
             return ids.count
         }
     }
@@ -77,10 +77,14 @@ extension NotesStore {
     @discardableResult
     func deleteDetachedOverlays(key: NoteKey, startedAtMs: Int64) throws -> Int {
         try writeMaintenance { db in
-            try db.execute(
-                sql: "DELETE FROM note_doc WHERE key = ? AND source_state = 'detached' AND source_started_at_ms IS ?",
+            let ids = try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT id FROM note_doc WHERE key = ? AND source_state = 'detached' AND source_started_at_ms IS ?
+                    """,
                 arguments: [key.rawValue, startedAtMs])
-            return db.changesCount
+            try Self.deleteRows(ids, in: db)
+            return ids.count
         }
     }
 }

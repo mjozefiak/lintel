@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import LintelCore
 import LintelKit
+import LintelPersistence
 
 /// A new document (a manual note, or an overlaid layer of a recorded note) with its first revision.
 struct NewNoteDocument: Sendable {
@@ -174,17 +175,27 @@ extension NotesStore {
         return id
     }
 
+    /// The permanent delete of these documents inside a write transaction (their revisions and comments go with
+    /// them). The search index is rebuilt from the documents that are left.
+    static func deleteRows(_ ids: [Int64], in db: Database) throws {
+        try FullTextErasure.rebuilding(db, indexes: searchIndexes, when: !ids.isEmpty) {
+            for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+        }
+    }
+
     func deleteDocument(_ id: Int64) throws {
-        try writeMaintenance { db in try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+        try writeMaintenance { db in try Self.deleteRows([id], in: db) }
     }
 
     /// Deletes every live overlay of a recorded note (after the source deleted it). Detached rows stay.
     @discardableResult
     func deleteLiveOverlays(of key: NoteKey) throws -> Int {
         try writeMaintenance { db in
-            try db.execute(
-                sql: "DELETE FROM note_doc WHERE key = ? AND source_state IS NOT 'detached'", arguments: [key.rawValue])
-            return db.changesCount
+            let ids = try Int64.fetchAll(
+                db, sql: "SELECT id FROM note_doc WHERE key = ? AND source_state IS NOT 'detached'",
+                arguments: [key.rawValue])
+            try Self.deleteRows(ids, in: db)
+            return ids.count
         }
     }
 
@@ -218,7 +229,7 @@ extension NotesStore {
                     SELECT d.id FROM note_doc d WHERE d.source_state = 'detached' AND NOT \(Self.keptSQL)
                     """
             ).filter { !openDocIDs.contains($0) }
-            for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+            try Self.deleteRows(ids, in: db)
             return ids.count
         }
     }

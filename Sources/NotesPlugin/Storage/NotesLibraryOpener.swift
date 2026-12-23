@@ -95,6 +95,9 @@ final class NotesLibraryOpener {
                 status = opened.hasNewerSchema ? .readOnlySchemaNewer : .ready
                 if opened.hasNewerSchema { log.error(NotesLogEvent("open", code: NotesError.schemaNewer.code)) }
                 if archive != nil { log.notice(NotesLogEvent("reset")) }
+                if opened.searchIndexFailure != nil {
+                    log.error(NotesLogEvent("open", code: "searchIndexNotCleaned"))
+                }
                 log.notice(NotesLogEvent("open", durationMs: Self.milliseconds(since: started)))
                 // Only a successful open may delete anything: a locked Keychain or a failed open keeps every file.
                 opener.purgeOldArchives(now: now())
