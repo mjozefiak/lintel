@@ -45,6 +45,8 @@ final class DictationController {
     /// Set by `shutDown()`: a start still running its checks must not open the microphone any more.
     private var isShutDown = false
     private var session: DictationSession?
+    /// Counts the starts: one that a cancel and a new press overtook while it was checking gives up.
+    private var attempt = 0
     /// The tidy-up model of THIS dictation, read when its session (and so its formatter) was built: the history says where
     /// the text went, even when the source is switched while the dictation runs.
     private var formatterModelAtStart: String?
@@ -110,10 +112,12 @@ final class DictationController {
             logger.notice("Dictation did not start: \(error.holder.rawValue, privacy: .public) is recording")
             return gesture.finished()
         }
-        finishTask = Task { [weak self] in await self?.prepareAndStart() }
+        attempt += 1
+        let attempt = attempt
+        finishTask = Task { [weak self] in await self?.prepareAndStart(attempt) }
     }
 
-    private func prepareAndStart() async {
+    private func prepareAndStart(_ attempt: Int) async {
         switch deps.authorizer.status() {
         case .granted: break
         case .denied:
@@ -121,12 +125,16 @@ final class DictationController {
         case .notDetermined:
             // The key press is the user's action: the prompt is allowed now.
             deps.hud.show(.allowMicrophone)
-            guard await deps.authorizer.requestAccess() else { return fail(.microphoneDenied) }
+            let granted = await deps.authorizer.requestAccess()
+            guard attempt == self.attempt else { return }
+            guard granted else { return fail(.microphoneDenied) }
         }
         guard gesture.isRecording, !isShutDown else { return deps.hud.hide() }
 
         let package = deps.package()
         let location = await deps.models.location(of: package, customFolder: deps.customFolder())
+        // A newer start owns the pill, the claim and the session.
+        guard attempt == self.attempt else { return }
         guard let folder = location.folder else {
             switch location {
             case .customFolderUnavailable: return fail(.modelUnavailable)
@@ -139,7 +147,7 @@ final class DictationController {
         let claim = deps.claimEscape { [weak self] in self?.cancel() }
         escapeClaim = claim
         let session = deps.makeSession(folder) { [weak self] event in
-            Task { @MainActor in self?.sessionEvent(event) }
+            Task { @MainActor in self?.sessionEvent(event, of: attempt) }
         }
         self.session = session
         formatterModelAtStart = deps.formatterModel()
@@ -151,14 +159,16 @@ final class DictationController {
             try await session.start()
         } catch {
             logger.error("Recording could not start: \(String(describing: error), privacy: .public)")
+            // A dictation cancelled meanwhile has no pill to change.
+            guard self.session === session else { return }
             fail(.noMicrophone)
         }
     }
 
     private var recordingState = HUDState.Recording()
 
-    private func sessionEvent(_ event: DictationSession.Event) {
-        guard session != nil, gesture.isRecording else { return }
+    private func sessionEvent(_ event: DictationSession.Event, of attempt: Int) {
+        guard attempt == self.attempt, session != nil, gesture.isRecording else { return }
         switch event {
         case .level(let level):
             recordingState.level = level

@@ -64,6 +64,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var ranges = [(1 * AudioFormat.sampleRate)..<(2 * AudioFormat.sampleRate)]
         var audioStarted = 0
         var inputFallback: InputFallback?
+        /// The next recording's microphone, instead of the scripted one.
+        var makeInput: (@MainActor () -> any AudioInput)?
         /// The next recordings' microphone does not start, or goes away right after the audio.
         var microphoneFails = false
         var microphoneEndsEarly = false
@@ -116,9 +118,10 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     makeSession: { folder, onEvent in
                         rig.audioStarted += 1
                         return DictationSession(
-                            audio: ScriptedAudioInput(
-                                seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
-                                endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
+                            audio: rig.makeInput?()
+                                ?? ScriptedAudioInput(
+                                    seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
+                                    endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
                             vad: RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.formatter, replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,
