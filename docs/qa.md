@@ -598,6 +598,36 @@ stands on a quote that is in the recording; no task owner nobody named; none of 
 `NOTES-BENCH` lines with the timings, chunk count, dropped count and memory (`docs/perf.md`). It prints no transcript
 text. Record the lines in the PR body together with the model and the Mac.
 
+### Actions quality check (LIN-54): the real-model run
+
+`RealActionsTests` asks a real model about every meeting of the frozen synthetic set `scripts/actions-eval/holdout3`
+with the app's prompt, runs the answer through the app's parser, guard and merger and grades it (`ActionsEval`). It is
+**off by default** and is run by hand; nothing in the app or in CI starts a model. One command each:
+
+```sh
+LINTEL_ACTIONS_LLM_MODEL=/path/to/Qwen3.6-35B-A3B-UD-Q4_K_M.gguf swift test --filter RealActionsTests
+LINTEL_ACTIONS_CLAUDE=1 swift test --filter RealActionsTests
+```
+
+The model file is the one `LLMModelCatalog.actionsModel` pins (22.1 GB, SHA-256 there). The Claude run uses the CLI at
+`~/.local/bin/claude` (`LINTEL_CLAUDE_PATH` for another) with the login of the shell and the app's arguments
+(`ProviderDescriptor.claudeCode`); it sends only the synthetic meetings and uses the subscription.
+`LINTEL_ACTIONS_CLAUDE_MODEL` changes the alias (`sonnet`).
+
+Each command asks 156 times: 26 meetings, 3 runs, and two prompts, the app's and one with a field for the name of a
+needed file (which the app does not have). The local model decides greedily, so its three runs differ only if something
+is wrong; `LINTEL_ACTIONS_RUNS=1` asks 52 times. `LINTEL_ACTIONS_VARIANTS=app` leaves the second prompt out. Every
+answer is stored under `.build/actions-quality/<writer>-<time>/` (or `LINTEL_ACTIONS_OUT`); a run that stopped goes on
+when the command is repeated with `LINTEL_ACTIONS_OUT` set to that folder, and a change of the guard is measured again
+from the stored answers. Progress and the time left are printed to the terminal.
+
+`summary.txt` in that folder says for each prompt and run whether the minimum is met (local: recall 0.82, precision
+0.93, every field right 0.73, at most 2 trap cards; Claude: 0.90, 0.95, 0.90, none), how many wrong cards were left
+ready (must be 0), how many bodies promise an attachment (expected 0), the false and missed file warnings and what the
+reported withdrawals cost. The test passes only when every run of both prompts meets the minimum with no wrong ready
+card and no promised attachment. The local request is one call for the whole meeting in a 16 384 token context; which
+context the app will use is not decided (spec, "Local context").
+
 ### Meeting notes on by default (#252)
 
 A QA profile is a new install, so automatic notes are on (`plugins.meetings.notesEnabled` unset) and the QA data
