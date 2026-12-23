@@ -106,7 +106,7 @@ Until now Lintel could only add events. After C1 there is **one** reader, for **
 | | Adding an approved event | Showing today |
 |---|---|---|
 | Who | `CalendarOnThisMacConnector` | `TodayEventsReader` (new) |
-| Asked | on the first approve | on "Show…" on Start, never by itself |
+| Asked | on the first approve | on "Show…" on Start or its switch in Settings, never by itself |
 | macOS access | write-only | full (macOS has no read-only level) |
 | Reads | nothing | title, start, end of today's events |
 | Switch | approving | `plugins.notes.showsCalendar` (Bool, default `false`) |
@@ -116,15 +116,15 @@ The row is shown only until it is answered once (`calendarAsked`), whatever the 
 | Status | Row on Start | "Show…" | Adding approved events |
 |---|---|---|---|
 | `notDetermined` | shown | macOS asks for full access | allowed after a yes; **refused after a no** |
-| `writeOnly` | shown | macOS asks for full access | works now, and **still works after a no** (see below) |
+| `writeOnly` | shown | macOS asks for full access | works now; **expected to keep working after a no** (step 3 confirms) |
 | `fullAccess` | shown while the switch is off | turns the switch on, no question | works |
-| `denied` | shown until used once | macOS does not ask again: opens System Settings and turns the switch on, so events appear when the user allows access there and comes back | refused until then |
+| `denied` | shown until used once | macOS does not ask again: opens System Settings and turns the switch on, so events appear when the user allows access there and comes back, or after Lintel is opened again (see step 3) | refused until then |
 | `restricted` | not shown | | refused |
 
 **The cost of a no** depends on whether macOS has asked before:
 
 - **Never asked (`notDetermined`).** One status covers reading and adding, so a no also stops Lintel from adding approved events to Calendar on this Mac. The connector then answers `notConnected` or `forbidden`, as after any refusal today, and the card's sentence leads to System Settings.
-- **Adding already allowed (`writeOnly`).** Nothing is lost. Apple's [TN3153](https://developer.apple.com/documentation/technotes/tn3153-adopting-api-changes-for-eventkit-in-ios-macos-and-watchos) says about a refused upgrade: "Your app still has write-only calendar access." and that further calls do not ask again. That section describes the question macOS shows by itself to apps built with an older SDK; Lintel asks with `requestFullAccessToEvents`, for which no page states the result, so step 3 confirms it by hand before release.
+- **Adding already allowed (`writeOnly`).** Adding is expected to keep working. Apple's [TN3153](https://developer.apple.com/documentation/technotes/tn3153-adopting-api-changes-for-eventkit-in-ios-macos-and-watchos) says about a refused upgrade: "Your app still has write-only calendar access." and that further calls do not ask again. That section describes the question macOS shows by itself to apps built with an older SDK; Lintel asks with `requestFullAccessToEvents`, for which no page states the result, so step 3 confirms it by hand before release.
 
 **What the row says before the system's window.** The text under "Show today's meetings" is chosen by the status, so the user reads it before the click:
 
@@ -135,7 +135,9 @@ The row is shown only until it is answered once (`calendarAsked`), whatever the 
 | + `writeOnly` | If you say no, Lintel can still add events you approve. | Jeśli odmówisz, Lintel nadal będzie mógł dodawać zatwierdzone wydarzenia. |
 | `denied`, instead of both | macOS doesn't let Lintel use your calendar. Turn it on in System Settings → Privacy & Security → Calendars. | macOS nie pozwala Lintelowi korzystać z kalendarza. Włącz to tutaj: Ustawienia systemowe → Prywatność i ochrona → Kalendarze. |
 
-The same sentence stands under the switch in Settings → Notes. In `denied` the button reads "Open System Settings" / "Otwórz Ustawienia systemowe". The `writeOnly` sentence ships only after the check in step 3 confirms it.
+| `writeOnly` after the question was answered, only in Settings | Lintel can add events, but not read them. For today's meetings, choose full access in System Settings → Privacy & Security → Calendars. | Lintel może dodawać wydarzenia, ale ich nie czyta. Aby widzieć dzisiejsze spotkania, wybierz pełny dostęp tutaj: Ustawienia systemowe → Prywatność i ochrona → Kalendarze. |
+
+The same sentences stand under the switch in Settings → Notes. Turning the switch on there is the same as "Show…": it asks macOS where macOS still asks, and sets `calendarAsked`. In `denied`, and in `writeOnly` after an answer (also when the user lowers full access to adding only), macOS no longer asks, and the button reads "Open System Settings" / "Otwórz Ustawienia systemowe". The `writeOnly` sentence ships only after the check in step 3 confirms it.
 
 *Considered, not chosen:* on a fresh install asking for adding first and for full access right after, so that a no to the second keeps adding. It shows two system windows in a row and asks for something the user did not request.
 
@@ -145,13 +147,13 @@ macOS calls this "full access" in its own question. Our text there must say what
 
 ### Rules
 
-1. No EventKit call before the click on "Show…", and none while the switch is off, except reading the authorization status.
+1. Events are read and observed only with the switch on **and** the status `fullAccess`. In every other case only the authorization status is read, so a read can never bring up a question by itself. macOS is asked only by a click: "Show…" on Start, or turning the switch on in Settings.
 2. The predicate is today, from local midnight to the next midnight. Left out: all-day events, cancelled ones, and ones the user declined. To know the last, the reader looks at the current user's own answer; it reads no other participant.
 3. The reader returns values with a title, start and end. No guests, notes, address, link, calendar name or event id leaves the reader.
 4. Values live in memory while the window is open. They are never written to a file, setting, `ranking.sqlite` or log, never searched, and never given to a model, a provider, a connector or another plugin.
-5. It reads again when the window opens or Lintel becomes active, on `EKEventStoreChanged`, and at midnight. It observes only while the switch is on and the window is open. No polling.
-6. Lintel never changes or deletes an event through the reader. The only delete will be the Undo of an event Lintel just added (planned in the actions spec, not built yet).
-7. **After a refusal** the row on Start goes away and does not return. Settings → Notes has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. A no in the system question leaves the switch off. If consent is taken away later, the events disappear, the switch stays on and Settings says what is missing, so they come back with the consent.
+5. It reads again when the window opens or Lintel becomes active, on `EKEventStoreChanged`, and at midnight. It observes only while rule 1 allows it and the window is open. No polling.
+6. Lintel never changes or deletes an event through the reader. What Undo does with an event Lintel just added belongs to the actions spec; note that with write-only access an app cannot delete even its own events (TN3153).
+7. **After a refusal** the row on Start goes away and does not return. Settings → Notes has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. A no in the system question leaves the switch off. If consent is taken away later, the events disappear, the switch stays on and Settings says what is missing, so they come back with the consent. macOS may apply a change made in System Settings only after Lintel is quit; step 3 measures it, and if so the sentences for `denied` and `writeOnly` say it.
 8. A QA run (`--qa…`) uses a fake reader and never EventKit.
 
 ### Beside the planned meeting switch
@@ -176,7 +178,7 @@ macOS calls this "full access" in its own question. Our text there must say what
   - **`PluginContext.openRoute: (WorkspaceRoute) -> Bool`** (default `false`). Today a plugin can only ask for `openNote`, and `NotesWorkspaceModel.handle` refuses every other route. The actions spec needs `showActions` too (steps 2.7 and 2.8); whichever lands first adds it.
   - **`ActivitySource`**: `days(from:to:) async throws -> [ActivityDay]` (day, words, milliseconds) and `changes() -> AsyncStream<Void>`, offered through `LintelPlugin.activitySource` (default `nil`) and read through `PluginContext.activitySources` (active plugins only, default none).
   - **port `TodayEvents`** (`access()`, `requestAccess()`, `events()`, `changes()`), default "unavailable". The EventKit implementation is in `LintelApp/Ports/`. **The shell hands the real one only to the plugin `notes`**; every other plugin gets the default, tested for each registered plugin.
-  - **`Permission.calendars`** (from the speaker-names spec). Notes lists it in `requiredPermissions` only while `showsCalendar` is on, and always in `acknowledgedPermissions`, so a refusal of an optional calendar is no warning banner. That field belongs to `SettingsStatus`, which Notes does not offer today: step 3 adds it, and makes the calendar optional in `PermissionRowState.isOptional`, where only Full Disk Access is now. `PermissionStatus` has no write-only: with that access the row in Settings → Permissions reads "not asked", with the line "Lintel can add events, not read them".
+  - **`Permission.calendars`** (from the speaker-names spec). Notes lists it in `requiredPermissions` only while `showsCalendar` is on, and always in `acknowledgedPermissions`, so a refusal of an optional calendar is no warning banner. That field belongs to `SettingsStatus`, which Notes does not offer today: step 3 adds it, and makes the calendar optional in `PermissionRowState.isOptional`, where only Full Disk Access is now. `PermissionStatus` has no write-only: with that access the row in Settings → Permissions reads "Not granted", with the line "Lintel can add events, not read them".
 - **Settings keys** (protected): `plugins.notes.showsCalendar`, `plugins.notes.calendarAsked` (Bool: the row on Start was answered), `plugins.dictation.countsWords`. `app.mainWindow.section` can hold `start`; an older build falls back to the first section.
 - **Documents that change with the code:** `BACKWARD_COMPATIBILITY.md` sections 1 (contracts), 2 (`activity.sqlite`), 3 (keys and `start`), 4 (calendar) and 5 (what the window opens on; today "restores its mode, section and pane"); `SECURITY.md`, which says the dictation store is encrypted: the new file is not, and holds only numbers; `.claude/rules/dictation-history.md` and `notes-plugin.md`.
 - **Order of the first section:** with nothing stored the window opens on the first section, so new users get Start without new code. S5 adds one check at the first opening after launch.
@@ -190,8 +192,8 @@ Each is one PR on a `feat/` branch. They depend on LIN-144 (buttons, titles) and
 2. **Numbers.** The store, counting, one-time fill, formulas, the row on Start, switch and Clear.
    Tests: history off still counts; text never reaches the file (the bytes of the file and its `-wal` are searched for a short sentinel and for the app's bundle id); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; a day that is still "tomorrow"; the fill with the history open, off and locked, with counting off, with trashed entries, and with a dictation right after it; no fill after Clear; Clear, Erase Data, retention; file mode 0600.
 3. **Calendar.** Port, reader, consent, dashed events, "in 25 minutes", settings row, every place listed above.
-   Tests: no EventKit call before the click (counting fake); every row of the status table and the sentence shown for it, in both languages; refusal hides the row for good; consent withdrawn; no observer while the switch is off; the port is "unavailable" for every plugin but `notes`; no banner after a refusal; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
-   Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install; a refusal there followed by approving an event; an install that already allowed adding events, with a yes and with a no (expected: `writeOnly` stays and an approved event is still added); withdrawal in System Settings while the window is open. With screenshots. If a no does take away an existing write-only access, the `writeOnly` sentence is wrong: it is changed and the owner is told before the step is merged.
+   Tests: no EventKit call before the click (counting fake); every row of the status table and the sentence shown for it, in both languages; refusal hides the row for good; consent withdrawn; no read and no observer unless the switch is on and the status is `fullAccess` (switch on with `denied` and with `writeOnly`: zero calls); the switch in Settings asks like "Show…"; the port is "unavailable" for every plugin but `notes`; no banner after a refusal; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
+   Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install; a refusal there followed by approving an event; an install that already allowed adding events, with a yes and with a no (expected: `writeOnly` stays and an approved event is still added); consent given, and withdrawn, in System Settings while Lintel runs. With screenshots. If a no does take away an existing write-only access, the `writeOnly` sentence is wrong: it is changed and the owner is told before the step is merged.
 
 Every step: light and dark, English and Polish, text sizes M and XL, keyboard and VoiceOver, golden pictures recorded by CI and looked at before they are committed.
 
