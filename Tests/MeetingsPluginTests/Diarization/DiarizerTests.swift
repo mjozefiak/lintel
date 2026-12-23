@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import LintelAudio
 import LintelSpeech
@@ -77,10 +78,87 @@ final class CountingSource: AudioSampleSource {
         #expect(try DiarizationAudioBuffer.read(from: quiet, maximumSamples: 2).samples == [-32_768, -32_768])
     }
 
-    @Test func theDefaultBudgetIsTheUnmeasuredNinetyMinuteCap() {
-        #expect(DiarizationBudget.unmeasuredMaximumDuration == .seconds(90 * 60))
-        #expect(DiarizationBudget().maximumSamplesPerTrack == 90 * 60 * 16_000)
+    @Test func theDefaultBudgetCoversThreeHoursWithinMeasuredLimits() {
+        // The limits come from the temporary measurement table in docs/perf.md ("Meeting diarization");
+        // changing one of these numbers is changing that budget on purpose, together with the table.
+        #expect(DiarizationBudget.maximumDuration == .seconds(3 * 60 * 60))
+        let budget = DiarizationBudget()
+        #expect(budget.maximumSamplesPerTrack == 3 * 60 * 60 * 16_000)
+        #expect(budget.maximumSamplesPerTrack == 172_800_000)
+        #expect(DiarizationBudget.memoryMultiplier == 1.5)
+        #expect(DiarizationBudget.timeMultiplier == 4)
+        #expect(DiarizationBudget.minimumProcessingTimeLimit == .seconds(213))
+        #expect(DiarizationBudget.defaultMinimumAvailableMemoryBytes == 2_597_732_352)
+        #expect(budget.minimumAvailableMemoryBytes == nil)
+        #expect(budget.requiredMemoryBytes(forTrackDuration: .seconds(3 * 60 * 60)) == 2_597_732_352)
+        #expect(DiarizationBudget.defaultProcessingTimeLimit == .seconds(1258))
+        #expect(budget.maximumProcessingDuration == nil)
+        #expect(budget.requiredTimeLimit(forTrackDuration: .seconds(3 * 60 * 60)) == .seconds(1258))
         #expect(DiarizationBudget(maximumSamplesPerTrack: -5).maximumSamplesPerTrack == 0)
+        #expect(DiarizationBudget(minimumAvailableMemoryBytes: 1).minimumAvailableMemoryBytes == 1)
+        #expect(
+            DiarizationBudget(minimumAvailableMemoryBytes: 1).requiredMemoryBytes(forTrackDuration: .seconds(60)) == 1)
+        #expect(DiarizationBudget(maximumProcessingDuration: .seconds(1)).maximumProcessingDuration == .seconds(1))
+        #expect(
+            DiarizationBudget(maximumProcessingDuration: .seconds(1)).requiredTimeLimit(forTrackDuration: .seconds(60))
+                == .seconds(1))
+    }
+
+    @Test func theMemoryRequirementFollowsTheMeasuredTableByTrackLength() {
+        // 1.5 × the measured peak of each row in docs/perf.md ("Meeting diarization"): 30, 60, 90, 120, 180 min.
+        #expect(
+            DiarizationBudget.measurements.map(\.peakBytes) == [
+                659_800_064, 941_424_640, 1_079_721_984, 1_380_745_216, 1_731_821_568,
+            ])
+        #expect(DiarizationBudget.measurements.map(\.elapsedSeconds) == [53.1, 90.1, 138.3, 195.2, 314.4])
+        let requirement = DiarizationBudget.measuredMemoryRequirement(forTrackDuration:)
+        #expect(requirement(.seconds(30 * 60)) == 989_700_096)
+        #expect(requirement(.seconds(60 * 60)) == 1_412_136_960)
+        #expect(requirement(.seconds(90 * 60)) == 1_619_582_976)
+        #expect(requirement(.seconds(120 * 60)) == 2_071_117_824)
+        #expect(requirement(.seconds(180 * 60)) == 2_597_732_352)
+        // Linearly interpolated between the rows: 45 min is halfway between the 30 and 60 min peaks, × 1.5.
+        #expect(requirement(.seconds(45 * 60)) == 1_200_918_528)
+        #expect(requirement(.seconds(150 * 60)) == 2_334_425_088)
+        // Below the shortest measured track there is no requirement, as before LIN-119 (no free-memory check);
+        // above it the 3-hour row is held.
+        #expect(requirement(.seconds(12)) == 0)
+        #expect(requirement(.seconds(0)) == 0)
+        #expect(requirement(.seconds(29 * 60 + 59)) == 0)
+        #expect(requirement(.seconds(4 * 60 * 60)) == 2_597_732_352)
+    }
+
+    @Test func theTimeLimitIsFourTimesTheMeasuredTimeForTheTrackLength() {
+        let limit = DiarizationBudget.measuredTimeLimit(forTrackDuration:)
+        // Below 30 min the 213 s minimum covers loading the models; the 30-minute row itself is 4 × 53.1 s
+        // rounded up, also 213 s.
+        #expect(limit(.seconds(12)) == .seconds(213))
+        #expect(limit(.seconds(0)) == .seconds(213))
+        #expect(limit(.seconds(29 * 60)) == .seconds(213))
+        #expect(limit(.seconds(30 * 60)) == .seconds(213))
+        // Each measured row × 4, rounded up to whole seconds; interpolated between rows.
+        #expect(limit(.seconds(45 * 60)) == .seconds(287))
+        #expect(limit(.seconds(60 * 60)) == .seconds(361))
+        #expect(limit(.seconds(90 * 60)) == .seconds(554))
+        #expect(limit(.seconds(120 * 60)) == .seconds(781))
+        #expect(limit(.seconds(150 * 60)) == .seconds(1020))
+        #expect(limit(.seconds(180 * 60)) == .seconds(1258))
+        #expect(limit(.seconds(4 * 60 * 60)) == .seconds(1258))
+        // The limit grows with the track's length, and 3 h is 4 × 314.4 s = 1258 s, not 2× (629 s).
+        #expect(limit(.seconds(30 * 60)) < limit(.seconds(60 * 60)))
+        #expect(limit(.seconds(60 * 60)) < limit(.seconds(120 * 60)))
+        #expect(limit(.seconds(120 * 60)) < limit(.seconds(180 * 60)))
+        #expect(limit(.seconds(180 * 60)) != .seconds(629))
+        #expect(DiarizationBudget().requiredTimeLimit(forTrackDuration: .seconds(12)) == .seconds(213))
+    }
+
+    @Test func theMemoryProbeCountsFreeAndInactivePagesButNotSpeculativeOnes() {
+        // mach/vm_statistics.h: speculative pages are already included in free_count.
+        var statistics = vm_statistics64()
+        statistics.free_count = 100
+        statistics.inactive_count = 23
+        statistics.speculative_count = 1_000
+        #expect(DiarizationMemory.availableBytes(from: statistics) == 123 * UInt64(getpagesize()))
     }
 
     @Test func aCancelledTaskStopsTheReadBetweenChunks() async {
