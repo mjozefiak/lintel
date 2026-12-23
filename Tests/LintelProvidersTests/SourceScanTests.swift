@@ -5,8 +5,9 @@ import Testing
 /// that only gets codes. These read the sources, like `NotesUIScanTests`.
 @Suite struct SourceScanTests {
     private static let repositoryTargets = [
-        "LintelKit", "LintelCore", "LintelPersistence", "LintelUI", "LintelApp", "AppsPlugin", "FilesPlugin",
-        "ClipboardPlugin", "DictationPlugin", "MeetingsPlugin", "NotesPlugin", "WindowsPlugin", "LintelConnectors",
+        "LintelKit", "LintelCore", "LintelPersistence", "LintelAudio", "LintelUI", "LintelApp", "AppsPlugin",
+        "FilesPlugin", "ClipboardPlugin", "DictationPlugin", "MeetingsPlugin", "NotesPlugin", "WindowsPlugin",
+        "LintelConnectors",
     ]
 
     private static var root: URL {

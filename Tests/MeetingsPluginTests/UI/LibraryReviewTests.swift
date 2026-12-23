@@ -2,6 +2,7 @@ import Foundation
 import LintelKit
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 @MainActor

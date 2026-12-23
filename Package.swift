@@ -63,6 +63,12 @@ let package = Package(
             ]
         ),
         .target(
+            name: "LintelAudio",
+            // Shared encrypted audio spool format, writer, reader and storage (LIN-139 phase 1). Depends on
+            // LintelKit and LintelPersistence (for MasterKeys) only; never on a plugin or LintelApp.
+            dependencies: ["LintelKit", "LintelPersistence"]
+        ),
+        .target(
             name: "AppsPlugin",
             // LintelPersistence only for AtomicFile (activity.json, app suggestions spec); no GRDB.
             dependencies: ["LintelKit", "LintelCore", "LintelPersistence", "LintelUI"]
@@ -131,6 +137,7 @@ let package = Package(
                 "LintelKit",
                 "LintelCore",
                 "LintelPersistence",
+                "LintelAudio",
                 "LintelSpeech",
                 "LintelUI",
                 // The notes provider (spec 2026-11-10-external-ai-providers): `ProviderNotesGenerator` runs the
@@ -243,7 +250,7 @@ let package = Package(
         .testTarget(
             name: "MeetingsPluginTests",
             dependencies: [
-                "MeetingsPlugin", "LintelSpeech", "LintelKit", "LintelPersistence", "LintelTestSupport",
+                "MeetingsPlugin", "LintelAudio", "LintelSpeech", "LintelKit", "LintelPersistence", "LintelTestSupport",
                 "LintelProviders",
                 // The design gallery (spec 2026-11-23-swiftui-design-gallery): `GalleryRenderer` and the golden
                 // comparison draw the plugin's scenes. DEBUG only; the tests do not run without it.
@@ -291,6 +298,15 @@ let package = Package(
                 "LintelKit",
                 "LintelCore",
                 .product(name: "GRDB", package: "GRDBCipher"),
+            ]
+        ),
+        .testTarget(
+            name: "LintelAudioTests",
+            dependencies: [
+                "LintelAudio",
+                "LintelKit",
+                "LintelPersistence",
+                "LintelTestSupport",
             ]
         ),
         .testTarget(

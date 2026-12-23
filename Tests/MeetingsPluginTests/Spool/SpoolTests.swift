@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 @Suite struct SpoolTests {
@@ -184,12 +185,12 @@ import Testing
         let micSalt = try salt(of: storage.file(for: meeting, track: .mic))
         let systemSalt = try salt(of: storage.file(for: meeting, track: .system))
         #expect(micSalt != systemSalt)
-        let mic = keys.spoolKey(meeting: meeting, track: .mic, salt: micSalt)
-        let system = keys.spoolKey(meeting: meeting, track: .system, salt: systemSalt)
+        let mic = keys.master.spoolKey(meeting: meeting, track: .mic, salt: micSalt)
+        let system = keys.master.spoolKey(meeting: meeting, track: .system, salt: systemSalt)
         #expect(bytes(mic) != bytes(system))
-        #expect(bytes(mic) != bytes(keys.spoolKey(meeting: UUID(), track: .mic, salt: micSalt)))
-        #expect(bytes(mic) != bytes(keys.spoolKey(meeting: meeting, track: .mic, salt: systemSalt)))
-        #expect(bytes(mic) == bytes(keys.spoolKey(meeting: meeting, track: .mic, salt: micSalt)))
+        #expect(bytes(mic) != bytes(keys.master.spoolKey(meeting: UUID(), track: .mic, salt: micSalt)))
+        #expect(bytes(mic) != bytes(keys.master.spoolKey(meeting: meeting, track: .mic, salt: systemSalt)))
+        #expect(bytes(mic) == bytes(keys.master.spoolKey(meeting: meeting, track: .mic, salt: micSalt)))
         let hex = micSalt.map { String(format: "%02x", $0) }.joined()
         let info = "spool/\(meeting.uuidString.lowercased())/mic/\(hex)"
         #expect(bytes(mic) == bytes(keys.master.derived(info: info)))
@@ -212,8 +213,8 @@ import Testing
         #expect(first[SpoolFormat.saltRange] != second[SpoolFormat.saltRange])
         // Same plaintext, same frame counter (so the same nonce), different key: the ciphertext differs.
         #expect(first.dropFirst(SpoolFormat.headerLength) != second.dropFirst(SpoolFormat.headerLength))
-        let k1 = keys.spoolKey(meeting: meeting, track: .mic, salt: Data(first[SpoolFormat.saltRange]))
-        let k2 = keys.spoolKey(meeting: meeting, track: .mic, salt: Data(second[SpoolFormat.saltRange]))
+        let k1 = keys.master.spoolKey(meeting: meeting, track: .mic, salt: Data(first[SpoolFormat.saltRange]))
+        let k2 = keys.master.spoolKey(meeting: meeting, track: .mic, salt: Data(second[SpoolFormat.saltRange]))
         #expect(bytes(k1) != bytes(k2))
         // The old content cannot be spliced under the new header.
         try (second.prefix(SpoolFormat.headerLength) + first.dropFirst(SpoolFormat.headerLength)).write(to: url)
@@ -230,7 +231,8 @@ import Testing
             try write(samples(32_000 * 3 + 5), track: track)
             let url = storage.file(for: meeting, track: track)
             let data = try Data(contentsOf: url)
-            let key = bytes(keys.spoolKey(meeting: meeting, track: track, salt: Data(data[SpoolFormat.saltRange])))
+            let key = bytes(
+                keys.master.spoolKey(meeting: meeting, track: track, salt: Data(data[SpoolFormat.saltRange])))
             let offsets = try frameOffsets(url)
             #expect(offsets.count == 4)
             for (index, frame) in offsets.enumerated() {
@@ -514,7 +516,7 @@ import Testing
             return Darwin.write(descriptor, pointer, count)
         }
         let writer = try SpoolWriter.create(
-            in: storage, meeting: meeting, track: .mic, keys: keys, freeSpace: { _ in .max }, write: flaky)
+            in: storage, meeting: meeting, track: .mic, keys: keys.master, freeSpace: { _ in .max }, write: flaky)
         #expect(throws: SpoolError.self) { try writer.append(samples(32_000 * 2)) }
         #expect(throws: SpoolError.writerFailed) { try writer.append([1]) }
         #expect(throws: SpoolError.writerFailed) { try writer.close() }

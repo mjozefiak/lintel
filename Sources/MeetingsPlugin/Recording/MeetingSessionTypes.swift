@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import LintelSpeech
 
 /// The session's state in memory (spec: Phasing, "Stany"). `idle` has no row in the database; the others map

@@ -1,6 +1,7 @@
 import CoreML
 import FluidAudio
 import Foundation
+import LintelAudio
 import LintelSpeech
 
 /// Offline speaker diarization through FluidAudio (pyannote Community-1 in Core ML).
@@ -29,7 +30,7 @@ actor FluidDiarizer: Diarizer {
 
     var isLoaded: Bool { manager != nil }
 
-    func diarize(_ source: any AudioSampleSource, maximumSamples: Int) async throws -> [DiarizedSpan] {
+    func diarize(_ source: any LintelAudio.AudioSampleSource, maximumSamples: Int) async throws -> [DiarizedSpan] {
         let buffer = try await DiarizationAudioBuffer.readOffTheCaller(from: source, maximumSamples: maximumSamples)
         guard !buffer.samples.isEmpty else { return [] }
         try Task.checkCancellation()
