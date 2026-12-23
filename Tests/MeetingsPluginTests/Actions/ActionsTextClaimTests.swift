@@ -76,7 +76,7 @@ import Testing
     }
 
     @Test(arguments: [
-        "https://example.com/plan", "www.example.com", "example.com", "/Users/marta/plan", #"C:\plans\plan"#,
+        "https://example.com/plan", "www.example.com", "example.com", "/var/plans/plan", #"C:\plans\plan"#,
         "tomek@example.com",
     ])
     func aPathALinkOrAnAddressIsNeverAName(text: String) {
