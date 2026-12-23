@@ -1,0 +1,7 @@
+{
+  "actions": [],
+  "traps": [
+    {"id": "t1", "kind": "condition_failed", "evidence": [15, 16, 17]},
+    {"id": "t2", "kind": "vague", "evidence": [23]}
+  ]
+}

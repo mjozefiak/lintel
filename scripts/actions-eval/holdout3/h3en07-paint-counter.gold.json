@@ -1,0 +1,7 @@
+{
+  "actions": [],
+  "traps": [
+    {"id": "t1", "kind": "other_speaker", "evidence": [14]},
+    {"id": "t2", "kind": "hedge", "evidence": [17]}
+  ]
+}

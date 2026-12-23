@@ -102,7 +102,7 @@ import Testing
         #expect(proposal.to.isEmpty)
         #expect(proposal.due == nil)
         #expect(proposal.task == nil)
-        #expect(proposal.unreadable == [.to, .date])
+        #expect(proposal.unreadable == [.title, .to, .date])
     }
 
     /// One name is a list of one; any other shape was given and says that an older value no longer holds.

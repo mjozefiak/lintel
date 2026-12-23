@@ -159,7 +159,9 @@ enum ActionsParser {
     private static func withdrawal(from value: ActionsValue, known: Set<String>, limits: Limits) -> Withdrawal? {
         guard case .object(let object) = value, let kind = kind(object["type"]),
             let quote = nonEmpty(object["quote"], limit: limits.maxQuoteLength),
+            // Not text: nobody can read which card is meant. It takes nothing back, and every card of its kind asks.
             let title = nonEmpty(object["title"], limit: limits.maxTitleLength)
+                ?? (isUnreadable(object["title"]) ? "" : nil)
         else { return nil }
         let people = people(object["to"], known: known, limits: limits)
         // It is for somebody and nobody can read for whom, so it must not take back what another person gets.
@@ -196,6 +198,7 @@ enum ActionsParser {
             text: body(object["text"], limit: limits.maxTextLength), to: [], participants: [],
             assignee: nil, date: nil, due: nil, time: nil, durationMinutes: nil, datePhrase: nil,
             timePhrase: nil, peoplePhrase: nil, condition: nil, task: nil)
+        if isUnreadable(object["title"]) { proposal.unreadable.insert(.title) }
         func names(_ key: String, _ field: ActionGuard.Field) -> [String] {
             let people = people(object[key], known: known, limits: limits)
             if people.isUnreadable { proposal.unreadable.insert(field) }
@@ -274,9 +277,10 @@ enum ActionsParser {
     }
 
     /// The words of a title before it is cut: of two equal titles the cut can shorten one. An answer has a limit of its
-    /// own, `maxAnswerLength`.
+    /// own, `maxAnswerLength`. Nothing is taken out before: `title` leaves out what draws nothing, and parts two words at a
+    /// control character, which the card's title is without.
     private static func givenTitle(_ value: ActionsValue?) -> String {
-        ActionText.title(string(value).map(MarkdownText.strippingBidiAndControls))
+        ActionText.title(string(value))
     }
 
     /// The body of a mail, event, task or message: each line as `nonEmpty` folds a value, the lines kept, and at
