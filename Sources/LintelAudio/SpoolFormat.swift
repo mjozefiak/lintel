@@ -8,7 +8,7 @@ public enum SpoolTrack: String, Sendable, CaseIterable {
     case mic
     case system
 
-    public var headerByte: UInt8 {
+    var headerByte: UInt8 {
         switch self {
         case .mic: 0
         case .system: 1
@@ -52,34 +52,34 @@ public enum SpoolError: Error, Equatable, Sendable {
 /// a (key, nonce) pair is never reused, not even when a file with the same meeting and track is created again
 /// (and a file is never reopened for writing).
 public enum SpoolFormat {
-    public static let spoolInfo = "spool"
-    public static let magic = Data("PNCSPOOL".utf8)
-    public static let version: UInt16 = 1
+    static let spoolInfo = "spool"
+    static let magic = Data("PNCSPOOL".utf8)
+    static let version: UInt16 = 1
     public static let sampleRate = 16_000
-    public static let samplesPerFrame = 2 * sampleRate
-    public static let maxFrameBytes = samplesPerFrame * MemoryLayout<Int16>.size
-    public static let headerLength = 44
-    public static let uuidRange = 12..<28
-    public static let saltRange = 28..<44
-    public static let saltLength = 16
-    public static let frameHeaderLength = 5
-    public static let tagLength = 16
-    public static let finalFlag: UInt8 = 1
+    static let samplesPerFrame = 2 * sampleRate
+    static let maxFrameBytes = samplesPerFrame * MemoryLayout<Int16>.size
+    static let headerLength = 44
+    static let uuidRange = 12..<28
+    static let saltRange = 28..<44
+    static let saltLength = 16
+    static let frameHeaderLength = 5
+    static let tagLength = 16
+    static let finalFlag: UInt8 = 1
 
     /// Free space needed to start a recording: 1.5 GiB (about 700 MB of spool for 3 h plus headroom).
     public static let minimumFreeBytes: Int64 = 1_610_612_736
 
-    public static func uuidBytes(_ meeting: UUID) -> Data {
+    static func uuidBytes(_ meeting: UUID) -> Data {
         withUnsafeBytes(of: meeting.uuid) { Data($0) }
     }
 
     /// A fresh random salt for one spool file (system CSPRNG).
-    public static func randomSalt() -> Data {
+    static func randomSalt() -> Data {
         var generator = SystemRandomNumberGenerator()
         return Data((0..<saltLength).map { _ in UInt8.random(in: .min ... .max, using: &generator) })
     }
 
-    public static func header(meeting: UUID, track: SpoolTrack, salt: Data) -> Data {
+    static func header(meeting: UUID, track: SpoolTrack, salt: Data) -> Data {
         var data = magic
         data.append(contentsOf: [UInt8(version >> 8), UInt8(version & 0xFF), track.headerByte, 0])
         data.append(uuidBytes(meeting))
@@ -87,13 +87,13 @@ public enum SpoolFormat {
         return data
     }
 
-    public static func nonce(frame: UInt64) throws -> AES.GCM.Nonce {
+    static func nonce(frame: UInt64) throws -> AES.GCM.Nonce {
         var bytes = Data(count: 4)
         withUnsafeBytes(of: frame.bigEndian) { bytes.append(contentsOf: $0) }
         return try AES.GCM.Nonce(data: bytes)
     }
 
-    public static func authenticatedData(header: Data, frame: UInt64, length: UInt32, flags: UInt8) -> Data {
+    static func authenticatedData(header: Data, frame: UInt64, length: UInt32, flags: UInt8) -> Data {
         var data = header
         withUnsafeBytes(of: frame.bigEndian) { data.append(contentsOf: $0) }
         withUnsafeBytes(of: length.bigEndian) { data.append(contentsOf: $0) }
@@ -105,7 +105,7 @@ public enum SpoolFormat {
 extension MasterKeys {
     /// The key of one spool file: `derived(info: "spool/<uuid>/<track>/<salt hex>")`. The salt is the file's
     /// own (in its header), so recreating a track of the same recording gets a different key.
-    public func spoolKey(meeting: UUID, track: SpoolTrack, salt: Data) -> SymmetricKey {
+    func spoolKey(meeting: UUID, track: SpoolTrack, salt: Data) -> SymmetricKey {
         let hex = salt.map { String(format: "%02x", $0) }.joined()
         return derived(info: "\(SpoolFormat.spoolInfo)/\(SpoolStorage.name(of: meeting))/\(track.rawValue)/\(hex)")
     }

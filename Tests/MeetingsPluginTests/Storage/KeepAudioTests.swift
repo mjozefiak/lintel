@@ -1,8 +1,8 @@
 import Foundation
 import GRDB
-import LintelAudio
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 private let day: TimeInterval = 86_400

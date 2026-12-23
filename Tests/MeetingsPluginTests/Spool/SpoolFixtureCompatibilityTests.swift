@@ -1,8 +1,8 @@
 import Foundation
-import LintelAudio
 import LintelPersistence
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 /// Compatibility fixtures written by `MeetingsPlugin`'s original `SpoolWriter` before moving the format to

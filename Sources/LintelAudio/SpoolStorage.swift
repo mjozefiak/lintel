@@ -8,7 +8,7 @@ import Foundation
 /// `mds`, not a guarantee, and the folder cannot be renamed to `*.noindex` (the path is part of the format).
 /// The content is encrypted anyway, so an indexed file reveals nothing; the marker only saves work.
 public struct SpoolStorage: Sendable {
-    public static let neverIndexMarker = ".metadata_never_index"
+    static let neverIndexMarker = ".metadata_never_index"
 
     /// `.../Plugins/<id>/Spool`
     public let root: URL
@@ -36,7 +36,7 @@ public struct SpoolStorage: Sendable {
     /// Creates the recording's folder (idempotent) with the privacy attributes. An existing root or folder gets
     /// mode 0700 too; a symbolic link in place of either is refused.
     @discardableResult
-    public func prepare(meeting: UUID) throws -> URL {
+    func prepare(meeting: UUID) throws -> URL {
         let fileManager = FileManager.default
         let directory = directory(for: meeting)
         try fileManager.createDirectory(
@@ -66,13 +66,13 @@ public struct SpoolStorage: Sendable {
 
     /// Flushes a file to the disk: `F_FULLFSYNC` (asks the drive to empty its cache too), `fsync` where the
     /// file system does not support it.
-    public static func flush(_ descriptor: Int32) -> Bool {
+    static func flush(_ descriptor: Int32) -> Bool {
         if fcntl(descriptor, F_FULLFSYNC) == 0 { return true }
         return fsync(descriptor) == 0
     }
 
     /// Makes a new directory entry durable: flushes the folder itself.
-    public static func syncDirectory(_ url: URL) throws {
+    static func syncDirectory(_ url: URL) throws {
         let descriptor = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard descriptor >= 0 else { throw SpoolError.ioFailure(errno: errno) }
         defer { Darwin.close(descriptor) }

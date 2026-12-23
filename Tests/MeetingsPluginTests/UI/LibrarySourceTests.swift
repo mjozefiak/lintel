@@ -1,8 +1,8 @@
 import Foundation
-import LintelAudio
 import LintelKit
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 // MARK: Fakes and rig

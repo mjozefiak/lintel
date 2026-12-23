@@ -1,8 +1,10 @@
 import CryptoKit
 import Foundation
-import LintelAudio
 import LintelPersistence
+import Synchronization
 import Testing
+
+@testable import LintelAudio
 
 /// Proves two-way compatibility of the encrypted spool format across the move from `MeetingsPlugin` into
 /// `LintelAudio`:
@@ -261,6 +263,50 @@ import Testing
         }
         #expect(storage.removeSpools(forMeetings: [linkedMeeting.uuidString]).isEmpty)
         #expect(try Data(contentsOf: outsideDir.appending(path: "file")) == Data("keep".utf8))
+    }
+
+    @Test func perFrameSyncRunsAfterHeaderEachFullFrameAndFinalFrame() throws {
+        let temp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let storage = SpoolStorage(pluginDirectory: temp)
+        let master = try keys()
+        let meeting = UUID()
+        let syncs = Mutex(0)
+        let countingSync: SpoolWriter.SyncFunction = { descriptor in
+            syncs.withLock { $0 += 1 }
+            return SpoolWriter.systemSync(descriptor)
+        }
+
+        let writer = try SpoolWriter.create(
+            in: storage, meeting: meeting, track: .mic, keys: master, freeSpace: { _ in .max }, sync: countingSync)
+        #expect(syncs.withLock { $0 } == 1)
+
+        try writer.append(Self.inventedSamples(SpoolFormat.samplesPerFrame * 2 + 100))
+        #expect(syncs.withLock { $0 } == 3)
+
+        try writer.close()
+        #expect(syncs.withLock { $0 } == 4)
+
+        // A failing frame sync poisons the writer so later writes and close fail.
+        let failAtSecondSync = Mutex(0)
+        let failingSync: SpoolWriter.SyncFunction = { descriptor in
+            let count = failAtSecondSync.withLock { value -> Int in
+                value += 1
+                return value
+            }
+            if count == 2 {
+                errno = EIO
+                return false
+            }
+            return SpoolWriter.systemSync(descriptor)
+        }
+        let broken = try SpoolWriter.create(
+            in: storage, meeting: UUID(), track: .mic, keys: master, freeSpace: { _ in .max }, sync: failingSync)
+        #expect(throws: SpoolError.ioFailure(errno: EIO)) {
+            try broken.append(Self.inventedSamples(SpoolFormat.samplesPerFrame))
+        }
+        #expect(throws: SpoolError.writerFailed) { try broken.append([1]) }
+        #expect(throws: SpoolError.writerFailed) { try broken.close() }
     }
 }
 
