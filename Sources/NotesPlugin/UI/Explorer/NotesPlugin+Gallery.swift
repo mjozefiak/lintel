@@ -12,6 +12,7 @@ import SwiftUI
 extension NotesPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
         [NotesExplorerGallery.explorer, NotesExplorerGallery.preview, NotesExplorerGallery.sidebar]
+            + ActionsGallery.scenes
     }
 }
 
