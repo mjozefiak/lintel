@@ -3079,6 +3079,23 @@
         }
       }
     },
+    "Added by the Claude program, and it can’t be turned off: your Claude account’s email and ID, installation and session IDs, its version, your system and processor. Versions older than 2.1.353 also add the system version, your shell, the date and the path of an empty temporary folder." : {
+      "comment" : "Claude consent: what the Claude program adds to a request by itself",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added by the Claude program, and it can’t be turned off: your Claude account’s email and ID, installation and session IDs, its version, your system and processor. Versions older than 2.1.353 also add the system version, your shell, the date and the path of an empty temporary folder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Program Claude dodaje, i nie da się tego wyłączyć: e-mail i numer Twojego konta Claude, numer instalacji i sesji, swoją wersję, system i procesor. Wersje starsze niż 2.1.353 dodają też wersję systemu, powłokę, datę i ścieżkę pustego folderu tymczasowego."
+          }
+        }
+      }
+    },
     "Added: %@" : {
       "comment" : "Accessibility: a block the newer version has",
       "extractionState" : "manual",
@@ -4519,6 +4536,24 @@
         }
       }
     },
+    "By default nothing is sent. If you choose Claude in Settings, the text of meetings or dictations goes to Anthropic. Audio never does." : {
+      "comment" : "Onboarding privacy point 2",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By default nothing is sent. If you choose Claude in Settings, the text of meetings or dictations goes to Anthropic. Audio never does."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domyślnie nic nie jest wysyłane. Jeśli w Ustawieniach wybierzesz Claude, tekst spotkań albo dyktowania trafi do Anthropic. Dźwięk nigdy."
+          }
+        }
+      }
+    },
     "Called by name at %@" : {
       "comment" : "Meeting window: tooltip of a name someone called the person by; the time in the recording",
       "extractionState" : "manual",
@@ -5689,6 +5724,24 @@
         }
       }
     },
+    "Content marked as confidential and apps you ignore are not recorded. You can pause recording from the menu bar." : {
+      "comment" : "Clipboard onboarding text about privacy",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content marked as confidential and apps you ignore are not recorded. You can pause recording from the menu bar."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treści oznaczone jako poufne i ignorowane aplikacje nie są zapisywane. Nagrywanie możesz wstrzymać z paska menu."
+          }
+        }
+      }
+    },
     "Contents need Full Disk Access" : {
       "comment" : "Subtitle of a folder result whose contents Lintel may not read without Full Disk Access",
       "extractionState" : "manual",
@@ -6031,20 +6084,20 @@
         }
       }
     },
-    "Copy something and it appears here. Passwords and ignored apps are never recorded." : {
+    "Copy something and it appears here. Content marked as confidential and ignored apps are not recorded." : {
       "comment" : "Empty state message of the clipboard history while recording",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copy something and it appears here. Passwords and ignored apps are never recorded."
+            "value" : "Copy something and it appears here. Content marked as confidential and ignored apps are not recorded."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skopiuj coś, a pojawi się tutaj. Hasła i ignorowane aplikacje nigdy nie są zapisywane."
+            "value" : "Skopiuj coś, a pojawi się tutaj. Treści oznaczone jako poufne i ignorowane aplikacje nie są zapisywane."
           }
         }
       }
@@ -6877,20 +6930,20 @@
         }
       }
     },
-    "Dictate anywhere and keep notes of your meetings, all on this Mac. Search, clipboard history and more wait in Settings." : {
+    "Dictate anywhere and keep notes of your meetings. By default, everything runs on this Mac. Search, clipboard history and more wait in Settings." : {
       "comment" : "Welcome screen: text of the first page",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dictate anywhere and keep notes of your meetings, all on this Mac. Search, clipboard history and more wait in Settings."
+            "value" : "Dictate anywhere and keep notes of your meetings. By default, everything runs on this Mac. Search, clipboard history and more wait in Settings."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dyktuj w dowolnej aplikacji i miej notatki ze spotkań, wszystko na tym Macu. Wyszukiwanie, historię schowka i inne dodatki włączysz w Ustawieniach."
+            "value" : "Dyktuj w dowolnej aplikacji i miej notatki ze spotkań. Domyślnie wszystko działa na tym Macu. Wyszukiwanie, historię schowka i inne dodatki włączysz w Ustawieniach."
           }
         }
       }
@@ -8011,20 +8064,20 @@
         }
       }
     },
-    "Entries are encrypted and stay on this Mac. Concealed content, such as passwords, is never recorded." : {
+    "Entries are encrypted and stay on this Mac. Content its app marks as confidential, as most password managers do, is not recorded." : {
       "comment" : "Settings footer of clipboard recording",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entries are encrypted and stay on this Mac. Concealed content, such as passwords, is never recorded."
+            "value" : "Entries are encrypted and stay on this Mac. Content its app marks as confidential, as most password managers do, is not recorded."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wpisy są zaszyfrowane i zostają na tym Macu. Ukryta zawartość, np. hasła, nigdy nie jest zapisywana."
+            "value" : "Wpisy są zaszyfrowane i zostają na tym Macu. Treści, które aplikacja oznaczy jako poufne, jak robi większość menedżerów haseł, nie są zapisywane."
           }
         }
       }
@@ -11539,20 +11592,20 @@
         }
       }
     },
-    "Lets Lintel paste into the app you were using. Without it, Lintel only copies." : {
+    "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles, move windows and bring them to the front." : {
       "comment" : "Explanation of the Accessibility permission",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets Lintel paste into the app you were using. Without it, Lintel only copies."
+            "value" : "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles, move windows and bring them to the front."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pozwala aplikacji Lintel wklejać tam, gdzie pracowałeś. Bez tego Lintel tylko kopiuje."
+            "value" : "Pozwala aplikacji Lintel wklejać tam, gdzie pracujesz; bez tego Lintel tylko kopiuje. Gdy włączysz Zarządzanie oknami, pozwala też czytać tytuły okien, przesuwać okna i wysuwać je na wierzch."
           }
         }
       }
@@ -12565,6 +12618,24 @@
         }
       }
     },
+    "Meeting notes: by default, Lintel writes them on this Mac, without the internet." : {
+      "comment" : "Meetings onboarding step about the notes model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting notes: by default, Lintel writes them on this Mac, without the internet."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki ze spotkań: domyślnie Lintel pisze je na tym Macu, bez internetu."
+          }
+        }
+      }
+    },
     "Meeting recording started" : {
       "comment" : "VoiceOver announcement when a meeting recording starts",
       "extractionState" : "manual",
@@ -12957,24 +13028,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modele oferowane przez %@"
-          }
-        }
-      }
-    },
-    "Models run on this Mac. Audio never leaves it." : {
-      "comment" : "Models pane footer: models run locally",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Models run on this Mac. Audio never leaves it."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Modele działają na tym Macu. Dźwięk go nie opuszcza."
           }
         }
       }
@@ -15049,24 +15102,6 @@
         }
       }
     },
-    "Notes on this Mac: Lintel writes your meeting notes here, without the internet." : {
-      "comment" : "Meetings onboarding step about the notes model",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes on this Mac: Lintel writes your meeting notes here, without the internet."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notatki na tym Macu: Lintel pisze notatki ze spotkań tutaj, bez internetu."
-          }
-        }
-      }
-    },
     "Notes outdated" : {
       "comment" : "Meeting library badge: a speaker was renamed",
       "extractionState" : "manual",
@@ -15193,20 +15228,20 @@
         }
       }
     },
-    "Nothing copied in these apps is recorded." : {
+    "Nothing copied while one of these apps is in front is recorded." : {
       "comment" : "Settings footer of the ignored apps",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing copied in these apps is recorded."
+            "value" : "Nothing copied while one of these apps is in front is recorded."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nic, co skopiujesz w tych aplikacjach, nie jest zapisywane."
+            "value" : "Nic, co skopiujesz, gdy jedna z tych aplikacji jest na wierzchu, nie jest zapisywane."
           }
         }
       }
@@ -16273,24 +16308,6 @@
         }
       }
     },
-    "Passwords, concealed content and apps like password managers are never recorded. You can pause recording from the menu bar." : {
-      "comment" : "Clipboard onboarding text about privacy",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Passwords, concealed content and apps like password managers are never recorded. You can pause recording from the menu bar."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hasła, ukryta zawartość i aplikacje takie jak menedżery haseł nigdy nie są zapisywane. Nagrywanie możesz wstrzymać z paska menu."
-          }
-        }
-      }
-    },
     "Paste" : {
       "comment" : "Clipboard action that pastes into the previous app",
       "extractionState" : "manual",
@@ -17299,20 +17316,20 @@
         }
       }
     },
-    "Record meetings and get a transcript with the speakers told apart. Everything runs on this Mac and nothing is uploaded." : {
+    "Record meetings and get a transcript with the speakers told apart. By default everything runs on this Mac and nothing is uploaded." : {
       "comment" : "Meetings onboarding text",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Record meetings and get a transcript with the speakers told apart. Everything runs on this Mac and nothing is uploaded."
+            "value" : "Record meetings and get a transcript with the speakers told apart. By default everything runs on this Mac and nothing is uploaded."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nagrywaj spotkania i dostawaj transkrypt z rozróżnionymi mówcami. Wszystko działa na tym Macu i nic nie jest wysyłane."
+            "value" : "Nagrywaj spotkania i dostawaj transkrypt z rozróżnionymi mówcami. Domyślnie wszystko działa na tym Macu i nic nie jest wysyłane."
           }
         }
       }
@@ -19243,20 +19260,20 @@
         }
       }
     },
-    "Search, paste and dictate. All on your Mac." : {
+    "Search, paste and dictate. By default, all on your Mac." : {
       "comment" : "About window: one-line description",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search, paste and dictate. All on your Mac."
+            "value" : "Search, paste and dictate. By default, all on your Mac."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Szukaj, wklejaj i dyktuj. Wszystko na Twoim Macu."
+            "value" : "Szukaj, wklejaj i dyktuj. Domyślnie wszystko na Twoim Macu."
           }
         }
       }
@@ -23797,6 +23814,24 @@
         }
       }
     },
+    "These models run on this Mac. Audio never leaves it." : {
+      "comment" : "Models pane footer: models run locally",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These models run on this Mac. Audio never leaves it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te modele działają na tym Macu. Dźwięk go nie opuszcza."
+          }
+        }
+      }
+    },
     "These notes may be out of date: a speaker was renamed after they were written." : {
       "comment" : "Markdown export: note under the notes heading when a speaker was renamed",
       "extractionState" : "manual",
@@ -27199,6 +27234,42 @@
         }
       }
     },
+    "Your words stay on this Mac by default" : {
+      "comment" : "Onboarding privacy page heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words stay on this Mac by default"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domyślnie Twoje słowa zostają na tym Macu"
+          }
+        }
+      }
+    },
+    "Your words, on this Mac by default." : {
+      "comment" : "Onboarding rail: the line under the app name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words, on this Mac by default."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Twoje słowa, domyślnie na tym Macu."
+          }
+        }
+      }
+    },
     "You’re set" : {
       "comment" : "Welcome screen: title of the final page",
       "extractionState" : "manual",
@@ -28124,13 +28195,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **%@**. Choosing this provider is your consent."
+            "value" : "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **%@**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transkrypty spotkań, imiona mówców i zatwierdzone terminy ze słownika opuszczają tego Maca i trafiają do **%@**. Wybór tego dostawcy oznacza Twoją zgodę."
+            "value" : "Transkrypty spotkań, imiona mówców i zatwierdzone terminy ze słownika opuszczają tego Maca i trafiają do **%@**. Program, który je wysyła, dodaje dane Twojego konta i systemu (patrz Szczegóły). Wybór tego dostawcy oznacza Twoją zgodę."
           }
         }
       }
@@ -30529,24 +30600,6 @@
         }
       }
     },
-    "Your words stay on this Mac" : {
-      "comment" : "Onboarding privacy page heading",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your words stay on this Mac"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twoje słowa zostają na tym Macu"
-          }
-        }
-      }
-    },
     "This is how Lintel works, from the first day." : {
       "comment" : "Onboarding privacy page line",
       "extractionState" : "manual",
@@ -30583,24 +30636,6 @@
         }
       }
     },
-    "Nothing is sent anywhere. Later you can choose Claude to write notes; Lintel asks first." : {
-      "comment" : "Onboarding privacy point 2",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing is sent anywhere. Later you can choose Claude to write notes; Lintel asks first."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nic nie jest nigdzie wysyłane. Później możesz wybrać Claude do pisania notatek; Lintel najpierw zapyta."
-          }
-        }
-      }
-    },
     "No account and no sign-up." : {
       "comment" : "Onboarding privacy point 3",
       "extractionState" : "manual",
@@ -30633,24 +30668,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gdy nagrywasz spotkanie, uprzedź rozmówców. Lintel Ci o tym przypomni."
-          }
-        }
-      }
-    },
-    "Your words, on this Mac." : {
-      "comment" : "Onboarding rail: the line under the app name",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your words, on this Mac."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twoje słowa, na tym Macu."
           }
         }
       }

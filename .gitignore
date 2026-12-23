@@ -13,3 +13,4 @@ dist/
 .ai/meta/
 .ai/runs/merge-buddy/
 .om-freeze-tests
+__pycache__/

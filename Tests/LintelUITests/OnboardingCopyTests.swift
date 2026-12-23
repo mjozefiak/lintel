@@ -54,7 +54,8 @@ import Testing
     @Test func theScanFindsTheStringsOfEveryPage() throws {
         let keys = try Self.keys()
         for key in [
-            "What would you like Lintel to do?", "Your words stay on this Mac", "Lintel needs your OK for a few things",
+            "What would you like Lintel to do?", "Your words stay on this Mac by default",
+            "Lintel needs your OK for a few things",
             "Step %lld of %lld", "Set Up Both", "Needs your OK", "Not needed now", "Back",
         ] {
             #expect(keys.contains(key), "the scan missed \(key)")
@@ -152,7 +153,7 @@ import Testing
         let catalog = try Self.catalog()
         let expected = [
             "What would you like Lintel to do?": "W czym Lintel ma Ci pomagać?",
-            "Your words stay on this Mac": "Twoje słowa zostają na tym Macu",
+            "Your words stay on this Mac by default": "Domyślnie Twoje słowa zostają na tym Macu",
             "Lintel needs your OK for a few things": "Lintel potrzebuje Twojej zgody na kilka rzeczy",
             "Step %lld of %lld": "Krok %lld z %lld",
             "Your goal": "Twój cel",

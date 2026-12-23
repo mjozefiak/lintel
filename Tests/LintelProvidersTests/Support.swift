@@ -62,7 +62,8 @@ struct FakeCLI {
         [
             "HOME": dir.appending(path: "home").path, "USER": "tester", "LANG": "en_US.UTF-8",
             "CLAUDE_CONFIG_DIR": configDir.path, "HTTPS_PROXY": "http://127.0.0.1:9",
-            "CLAUDE_CODE_SOMETHING": "1", "CLAUDECODE": "1", "CLAUDE_FAKE_FLAG": "1", "ANTHROPIC_MODEL": "x",
+            "CLAUDE_CODE_SOMETHING": "1", "CLAUDE_CODE_DISABLE_CURRENT_DATE": "0", "CLAUDECODE": "1",
+            "CLAUDE_FAKE_FLAG": "1", "ANTHROPIC_MODEL": "x",
             "ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "SECRET_TOKEN": "nope", "ANTHROPIC_API_KEY": "synthetic-key",
         ]
     }
@@ -87,8 +88,10 @@ struct FakeCLI {
         fi
         printf '%s\n' "$@" > "$here/argv"
         env | cut -d= -f1 | sort > "$here/envnames"
+        env | grep '^CLAUDE_CODE_DISABLE_' | sort > "$here/switches"
         env | grep '^USER=' > "$here/userenv"
         pwd > "$here/cwd"
+        pwd -P > "$here/cwdreal"
         ls -A . > "$here/cwdlist"
         stat -f %Lp . > "$here/cwdmode"
         stdin="$(cat)"

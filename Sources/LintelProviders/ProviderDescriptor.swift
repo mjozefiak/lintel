@@ -74,6 +74,8 @@ public struct ProviderDescriptor: Sendable {
     public let isolationVerified: Bool
     /// The only variables a child gets, apart from the fixed `PATH`.
     public let environmentAllowlist: [String]
+    /// Variables every child gets with these values, whatever the app's own environment holds.
+    let fixedEnvironment: [String: String]
     /// Makes the argv from a model id and our static prompt. Injectable so a test can hand the runner a descriptor
     /// whose argv breaks an isolation requirement.
     let argumentBuilder: @Sendable (String, String) throws -> [String]
@@ -81,7 +83,7 @@ public struct ProviderDescriptor: Sendable {
     init(
         id: ProviderID, recipient: String, displayName: String, binaryNames: [String], versionArguments: [String],
         authStatusArguments: [String], supportedVersions: ClosedRange<ProviderVersion>, models: [ProviderModel],
-        isolationVerified: Bool, environmentAllowlist: [String],
+        isolationVerified: Bool, environmentAllowlist: [String], fixedEnvironment: [String: String] = [:],
         argumentBuilder: @escaping @Sendable (String, String) throws -> [String] = ProviderDescriptor.claudeArguments
     ) {
         self.id = id
@@ -94,6 +96,7 @@ public struct ProviderDescriptor: Sendable {
         self.models = models
         self.isolationVerified = isolationVerified
         self.environmentAllowlist = environmentAllowlist
+        self.fixedEnvironment = fixedEnvironment
         self.argumentBuilder = argumentBuilder
     }
 
@@ -102,7 +105,8 @@ public struct ProviderDescriptor: Sendable {
             id: id, recipient: recipient, displayName: displayName, binaryNames: binaryNames,
             versionArguments: versionArguments, authStatusArguments: authStatusArguments,
             supportedVersions: supportedVersions, models: models, isolationVerified: isolationVerified,
-            environmentAllowlist: environmentAllowlist, argumentBuilder: argumentBuilder)
+            environmentAllowlist: environmentAllowlist, fixedEnvironment: fixedEnvironment,
+            argumentBuilder: argumentBuilder)
     }
 
     /// The name a sentence uses ("Claude too slow"): the company's product for Anthropic, else the display name.
@@ -143,7 +147,7 @@ public struct ProviderDescriptor: Sendable {
             ProviderModel(id: "fable", displayName: "Fable", heavier: true),
         ],
         isolationVerified: true,
-        environmentAllowlist: Self.claudeEnvironmentAllowlist)
+        environmentAllowlist: Self.claudeEnvironmentAllowlist, fixedEnvironment: Self.claudeFixedEnvironment)
 
     /// `USER` is needed: without it the CLI does not find the login in the Keychain. Authentication variables pass
     /// unchanged (the terms forbid disabling the user's methods); every other `CLAUDE_*` / `ANTHROPIC_*` does not.
@@ -151,6 +155,13 @@ public struct ProviderDescriptor: Sendable {
         "HOME", "USER", "LANG", "TMPDIR", "CLAUDE_CONFIG_DIR",
         "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
         "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+    ]
+
+    /// Asks the CLI to add nothing of the Mac to a request (working directory, system version, shell, date) and to
+    /// send nothing besides it. Measured with `scripts/provider-canary`; the account's own fields stay.
+    static let claudeFixedEnvironment: [String: String] = [
+        "CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO": "1", "CLAUDE_CODE_DISABLE_CURRENT_DATE": "1",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
     ]
 
     // MARK: argv

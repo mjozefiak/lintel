@@ -6,6 +6,11 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Changed
+
+- Clipboard history and Settings → Permissions: the texts say more exactly which copied content is left out and what Accessibility is used for.
+- Claude for meeting notes and dictation: Lintel tells Claude Code to leave your system version, shell and the date out of its requests (Claude Code 2.1.353 or newer) and runs it from a temporary folder, so the folder's path does not hold your Mac account name. The Claude program still adds your Claude account's email and ID, installation and session IDs, its version, your system and processor, and the consent texts now say so.
+
 ### Fixed
 
 - Dictation: pressing Escape, switching Dictation off, or cancelling and pressing the shortcut again while a dictation was still starting now leaves the microphone off.

@@ -46,7 +46,7 @@ struct NotesOnThisMacRows: View {
     @Bindable var model: NotesSettingsModel
 
     static let text = Text(
-        "Notes on this Mac: Lintel writes your meeting notes here, without the internet.",
+        "Meeting notes: by default, Lintel writes them on this Mac, without the internet.",
         comment: "Meetings onboarding step about the notes model")
 
     private func bytes(_ value: Int) -> String {

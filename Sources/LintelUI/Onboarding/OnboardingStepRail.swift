@@ -51,7 +51,8 @@ public struct OnboardingStepRail: View {
     }
 
     public static var tagline: String {
-        String(localized: "Your words, on this Mac.", comment: "Onboarding rail: the line under the app name")
+        String(
+            localized: "Your words, on this Mac by default.", comment: "Onboarding rail: the line under the app name")
     }
 
     private func row(index: Int, step: OnboardingRailStep) -> some View {

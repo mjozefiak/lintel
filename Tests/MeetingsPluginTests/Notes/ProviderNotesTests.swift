@@ -256,8 +256,12 @@ import Testing
         #expect(stdin.contains("[00:05]"))
         let argv = spec.arguments.joined(separator: "\n")
         for utterance in NotesFixtures.meeting() { #expect(!argv.contains(utterance.text)) }
-        // Nothing else of the user's: the environment is the allowlist and the folder is new and empty.
-        #expect(Set(spec.environment.keys).isSubset(of: Set(ProviderDescriptor.claudeEnvironmentAllowlist + ["PATH"])))
+        // Nothing else of the user's: the environment is the allowlist and the app's own fixed variables, and the
+        // folder is new and empty.
+        let fixed = ProviderDescriptor.claudeFixedEnvironment
+        let known = ProviderDescriptor.claudeEnvironmentAllowlist + ["PATH"] + fixed.keys
+        #expect(Set(spec.environment.keys).isSubset(of: Set(known)))
+        for (name, value) in fixed { #expect(spec.environment[name] == value, "\(name)") }
     }
 
     @Test func aFailedProviderRunRetriesOnceThenFailsWithoutTheBuiltInModel() async throws {
