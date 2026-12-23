@@ -14,6 +14,9 @@ extension DictationPlugin: GalleryProviding {
     }
 }
 
+/// The invented server of the states, written once (`ExternalLinksPrivacyTests` lists every address in the code).
+private let galleryServerAddress = "http://127.0.0.1:11434"
+
 /// The pane a state draws: only the row of "Tidy up my text", like in Settings → Dictation → Basics.
 private struct TidyUpGalleryPane: View {
     @State var choice: FormattingSettingsModel.TidyChoice
@@ -117,7 +120,7 @@ private struct TidySourceGalleryPane: View {
             values["plugins.dictation.providerModel"] = .string(providerModel ?? "sonnet")
         }
         if server {
-            values["plugins.dictation.llmEndpoint"] = .string("http://127.0.0.1:11434")
+            values["plugins.dictation.llmEndpoint"] = .string(galleryServerAddress)
             values["plugins.dictation.llmModel"] = .string("qwen")
         }
         let settings = DictationSettings(
@@ -220,7 +223,7 @@ private struct ServerModelGalleryPane: View {
     private static func model(
         _ name: String, _ locality: ModelLocality, chosen: Bool = true
     ) -> FormattingSettingsModel {
-        let address = "http://127.0.0.1:11434"
+        let address = galleryServerAddress
         var values: [String: SettingValue] = [
             "plugins.dictation.mode": .string("cleanup"), "plugins.dictation.cleanupLevel": .string("standard"),
             "plugins.dictation.llmSource": .string("server"), "plugins.dictation.llmEndpoint": .string(address),
