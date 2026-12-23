@@ -20,12 +20,28 @@ import Testing
         for type in ConnectorRegistry.all { #expect(type.descriptor.hosts == .none) }
     }
 
-    @Test func onlyAnEventWithGuestsWaits() {
-        let guest = ActionPerson(name: "Ingrid")
-        let calendar = CalendarOnThisMacConnector.descriptor.hold
-        #expect(calendar.duration(for: eventDraft()) == nil)
-        #expect(calendar.duration(for: eventDraft(guests: [guest])) == .seconds(6))
-        #expect(MailDraftConnector.descriptor.hold.duration(for: mailDraft()) == nil)
+    /// Every calendar event waits, with guests or without (owner decision 2026-12-23); an email draft never does.
+    @Test func aCalendarEventWaitsAndADraftDoesNot() {
+        #expect(CalendarOnThisMacConnector.descriptor.hold.duration == .seconds(6))
+        #expect(MailDraftConnector.descriptor.hold.duration == nil)
+    }
+
+    @Test func onlyAnAppThatCannotInviteDraftsTheInvitationAndOnlyForGuests() {
+        let guests = [ActionPerson(name: "Ingrid")]
+        let calendar = CalendarOnThisMacConnector.descriptor
+        #expect(calendar.needsInvitationDraft(eventDraft(guests: guests)))
+        #expect(!calendar.needsInvitationDraft(eventDraft()))
+        #expect(!MailDraftConnector.descriptor.needsInvitationDraft(eventDraft(guests: guests)))
+        #expect(!MailDraftConnector.descriptor.needsInvitationDraft(mailDraft()))
+    }
+
+    /// Removal is offered only by an app that says it can: these two add and never remove.
+    @Test func theFirstConnectorsRemoveNothing() async {
+        for connector in ConnectorRegistry(environment: environment()).connectors {
+            await #expect(throws: ConnectorError.unsupported) {
+                try await connector.revert(remoteID: "r", kind: .event)
+            }
+        }
     }
 
     @Test func theCardsHaveTheFieldsOfThePrototype() {

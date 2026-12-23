@@ -23,6 +23,7 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             /// What each `execute` got as its context: the permission, and the answer of a checkpoint.
             var mayEnable: [Bool] = []
             var stored: [Bool] = []
+            var removed: [String] = []
         }
         let state = Mutex(State())
         var drafts: [ActionDraft] { state.withLock { $0.drafts } }
@@ -61,6 +62,10 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             }
             if let failure { throw failure }
             return ActionReceipt(remoteID: Self.descriptor.id.rawValue, completedAt: .distantPast)
+        }
+        func revert(remoteID: String, kind: LintelKit.ActionKind) async throws(ConnectorError) {
+            if let failure = record.state.withLock({ $0.failure }) { throw failure }
+            record.state.withLock { $0.removed.append(remoteID) }
         }
     }
 
@@ -111,6 +116,42 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         }
         #expect(mail.drafts == drafts)
         #expect(calendar.drafts.isEmpty)
+    }
+
+    /// An app that cannot invite gets the event; the invitation then opens as an email draft. Only for an event that
+    /// was added and has guests, and a draft that does not open leaves the answer as it was.
+    @Test func anEventWithGuestsIsFollowedByAnInvitationDraft() async {
+        let invited = ActionDraft(
+            kind: .event, connectorID: Self.calendarID, target: .native(.event),
+            values: [.init(id: .guests, value: .people([ActionPerson(name: "Ingrid")]))])
+        let added = ActionExecution.done(ActionReceipt(remoteID: "calendar.mac", completedAt: .distantPast))
+        #expect(await hub.execute(invited) == added)
+        #expect(mail.drafts == [invited])
+
+        mail.state.withLock { $0.failure = .unsupported }
+        #expect(await hub.execute(invited) == added, "the event exists: a retry would add it twice")
+        #expect(mail.drafts.count == 2)
+
+        _ = await hub.execute(draft(.event, Self.calendarID))
+        calendar.state.withLock { $0.failure = .forbidden }
+        #expect(await hub.execute(invited) == .failed(.forbidden))
+        #expect(mail.drafts.count == 2, "no draft without an event, and none without guests")
+    }
+
+    @Test func aRemovalGoesToTheAppThatMadeIt() async throws {
+        try await hub.revert(kind: .event, connector: Self.calendarID, remoteID: "r-1")
+        #expect(calendar.state.withLock { $0.removed } == ["r-1"] && mail.state.withLock { $0.removed }.isEmpty)
+        await #expect(throws: ActionFailure.notConnected) {
+            try await hub.revert(kind: .task, connector: ConnectorID(rawValue: "jira"), remoteID: "r")
+        }
+        await #expect(throws: ActionFailure.unsupported) {
+            try await hub.revert(kind: .mail, connector: Self.calendarID, remoteID: "r")
+        }
+        calendar.state.withLock { $0.failure = .offline }
+        await #expect(throws: ActionFailure.offline) {
+            try await hub.revert(kind: .event, connector: Self.calendarID, remoteID: "r-2")
+        }
+        #expect(calendar.state.withLock { $0.removed } == ["r-1"])
     }
 
     @Test func aConnectorsErrorIsTheCardsFailure() async throws {
@@ -166,7 +207,7 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         }
         let guest = ActionPerson(name: "Ingrid")
         #expect(await hub.hold(for: event(guests: [guest]), automation: nil) == .seconds(6))
-        #expect(await hub.hold(for: event(guests: []), automation: nil) == nil)
+        #expect(await hub.hold(for: event(guests: []), automation: nil) == .seconds(6))
         #expect(await hub.hold(for: draft(.mail, Self.mailID), automation: nil) == nil)
         #expect(
             await hub.hold(for: event(guests: [guest], ConnectorID(rawValue: "jira")), automation: nil) == nil)

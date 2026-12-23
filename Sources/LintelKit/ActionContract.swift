@@ -546,6 +546,9 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
     public var isEdited: Bool
     public var taskRef: ActionTaskRef?
     public var createdAt: Date
+    /// A call of this card ended without an answer at some time, so it may have gone through. It stays through later
+    /// tries, a failure that is certain, dismiss and restore: the card keeps its warning (spec C12).
+    public var unconfirmedEarlierTry = false
 
     public var id: ActionKey { key }
 
@@ -681,12 +684,19 @@ public protocol ActionSource: Sendable {
     /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
     /// connected, the source answers with the card's normal failure, never another account.
     func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
-    /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
-    /// deletes anything else.
+    /// Cancels a hold: nothing is sent. For a finished card it removes what that card created, and only where the app
+    /// offers that (`ActionConnectors.revert`); it never removes anything else, and a calendar event is never
+    /// removed. Throws, changing nothing, when there is nothing it can undo.
     func undo(_ key: ActionKey) async throws
     func dismiss(_ key: ActionKey) async throws
     /// Brings a dismissed action back.
     func restore(_ key: ActionKey) async throws
+    /// "I confirm the promise": the answer to a card that asks because the meeting seemed to take the promise back. It
+    /// clears that question and nothing else, so the card is then `ready`, or still `needsYou` when something else is
+    /// missing. It starts and sends nothing, and `approve` of a card that asks does not do it. Throws, changing
+    /// nothing, for a card with no such question.
+    @discardableResult
+    func confirmPromise(_ key: ActionKey) async throws -> ActionItem
     /// Hands the email to the mail app; the action is then done, and the answer is the state it is in then. The stale
     /// rule of `approve` holds: a click on a card the action has moved on from (two windows can show the same
     /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in.
@@ -709,6 +719,12 @@ public protocol ActionSource: Sendable {
     func detectionStatus(for note: NoteKey) -> ActionDetectionStatus
     /// Runs a failed detection again.
     func retryDetection(for note: NoteKey) async throws
+}
+
+extension ActionSource {
+    /// A source that never asks about a promise has none to confirm.
+    @discardableResult
+    public func confirmPromise(_ key: ActionKey) async throws -> ActionItem { throw ActionFailure.unsupported }
 }
 
 // MARK: - Connectors
@@ -1076,9 +1092,18 @@ public protocol ActionConnectors: Sendable {
     func preferredMailAccount() async -> ActionAccount?
     /// Asks for the fields of a suggested action before its card is shown. It turns nothing on and runs nothing.
     func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation
+    /// Removes what `execute` created, for Undo of a finished card; `remoteID` is that receipt's. It removes only that
+    /// one thing. An app that offers no such thing answers `unsupported`, the default, and the card stays done.
+    /// Called only after the user's click.
+    func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure)
 }
 
 extension ActionConnectors {
+    /// Nothing can be removed.
+    public func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure) {
+        throw .unsupported
+    }
+
     /// `execute(_:context:)` for a caller that stores nothing on the way: the answer of every checkpoint is `false`,
     /// and nothing may be turned on.
     public func execute(_ draft: ActionDraft) async -> ActionExecution {
@@ -1114,5 +1139,8 @@ public struct NoConnectors: ActionConnectors {
     public func preferredMailAccount() async -> ActionAccount? { nil }
     public func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation {
         .drop(.notConnected)
+    }
+    public func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure) {
+        throw .notConnected
     }
 }

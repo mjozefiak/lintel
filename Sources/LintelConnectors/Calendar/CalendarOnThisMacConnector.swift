@@ -17,7 +17,7 @@ public struct CalendarOnThisMacConnector: Connector {
         layout: .native(.event),
         auth: .systemPermission(.calendarWriteOnly),
         hosts: .none,
-        hold: .eventWithGuests(.seconds(6)),
+        hold: .fixed(.seconds(6)),
         copy: ConnectorCopy(
             name: name,
             help: LocalizedStringResource(
@@ -25,7 +25,11 @@ public struct CalendarOnThisMacConnector: Connector {
                 comment: "Connected apps: what Lintel uses the calendar of this Mac for"),
             via: LocalizedStringResource(
                 "connectors.calendarMac.via", defaultValue: "Goes to Calendar on this Mac. No one else is invited.",
-                comment: "Actions: the line of an event card without guests")))
+                comment: "Actions: the line of an event card without guests")),
+        draftsInvitation: true)
+
+    /// Opens the Calendar app. The event itself cannot be linked: write-only access reads none back.
+    static let openCalendar = URL(string: "ical://")
 
     private let environment: ConnectorEnvironment
     let question = CalendarAccessQuestion()
@@ -104,7 +108,7 @@ public struct CalendarOnThisMacConnector: Connector {
         }
         do {
             let id = try await environment.calendar.add(event)
-            return ConnectorReceipt(remoteID: id, completedAt: environment.now())
+            return ConnectorReceipt(remoteID: id, link: Self.openCalendar, completedAt: environment.now())
         } catch {
             switch error {
             case .notAllowed: throw .forbidden

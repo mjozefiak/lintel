@@ -318,6 +318,29 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(changes == 0)
     }
 
+    /// A host written before removal compiles unchanged and removes nothing; `NoConnectors` says, as for everything
+    /// that would reach an app, that none is connected. A card starts without the warning of an unanswered try.
+    @Test func removalAndTheWarningOfATryAreOffByDefault() async {
+        let google = ConnectorID(rawValue: "google")
+        let older: any ActionConnectors = PlainConnectors(log: ActionLog())
+        await #expect(throws: ActionFailure.unsupported) {
+            try await older.revert(kind: .task, connector: google, remoteID: "r")
+        }
+        let none: any ActionConnectors = NoConnectors()
+        await #expect(throws: ActionFailure.notConnected) {
+            try await none.revert(kind: .task, connector: google, remoteID: "r")
+        }
+        #expect(card(revision: "r").unconfirmedEarlierTry == false)
+    }
+
+    /// A source written before the confirmation has none to give.
+    @Test func aSourceWithoutPromisesConfirmsNothing() async {
+        let source: any ActionSource = ScriptedActions()
+        await #expect(throws: ActionFailure.unsupported) {
+            _ = try await source.confirmPromise(ActionKey(pluginID: "meetings", id: "1"))
+        }
+    }
+
     /// It runs nothing, so nothing waits.
     @Test func noConnectorsHoldsNothing() async {
         let connectors: any ActionConnectors = NoConnectors()

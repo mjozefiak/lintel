@@ -37,6 +37,13 @@ public protocol Connector: Sendable {
     func execute(
         _ draft: ActionDraft, context: ActionExecutionContext
     ) async throws(ConnectorError) -> ConnectorReceipt
+    /// Removes the one thing `execute` created, named by the receipt's id; only after the user's click on Undo. The
+    /// default refuses, so an app removes something only when it says it can.
+    func revert(remoteID: String, kind: ActionKind) async throws(ConnectorError)
+}
+
+extension Connector {
+    public func revert(remoteID: String, kind: ActionKind) async throws(ConnectorError) { throw .unsupported }
 }
 
 /// What the connectors reach the system through, so tests and QA runs never open a mail app or a calendar.

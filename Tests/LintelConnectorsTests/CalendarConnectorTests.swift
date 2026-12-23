@@ -22,7 +22,9 @@ import Testing
 
         let receipt = try await calendar.execute(eventDraft())
         #expect(store.requests == 1)
-        #expect(receipt == ActionReceipt(remoteID: "event-1", completedAt: completion))
+        // The link opens the app: write-only access reads no event back to link to.
+        let calendarApp = URL(string: "ical://")
+        #expect(receipt == ActionReceipt(remoteID: "event-1", link: calendarApp, completedAt: completion))
         _ = try await calendar.execute(eventDraft())
         #expect(store.requests == 1, "asked once")
         let event = CalendarEvent(title: "Kick-off", start: start, end: start + 3600, details: "Plan")
