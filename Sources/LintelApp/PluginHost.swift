@@ -256,6 +256,11 @@ final class PluginHost {
         }
     }
 
+    /// Tells every plugin the app is quitting, before anything is stopped.
+    func prepareForQuit() {
+        for entry in entries { entry.plugin.prepareForQuit() }
+    }
+
     /// Deactivates every plugin, for app termination. The enabled setting is not changed.
     func stop() async {
         for entry in entries {

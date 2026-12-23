@@ -112,7 +112,9 @@ public struct CalendarOnThisMacConnector: Connector {
         } catch {
             switch error {
             case .notAllowed: throw .forbidden
-            case .noCalendar: throw .notFound
+            // No default calendar: nothing was created and the user can set one, so this can be tried again, unlike
+            // `notFound` for a thing that is gone.
+            case .noCalendar: throw .needsField(.calendar)
             case .failed: throw .serverError(httpStatus: nil)
             }
         }

@@ -416,6 +416,23 @@ extension MeetingsStore {
             [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
     }
 
+    /// The success of a call the row no longer shows as running: the library was closed while it was out, so recovery
+    /// named it unknown (and it may have been dismissed since). `startedAt` names the call, so no other one is answered.
+    /// `earlierTry`: a try before this one was never confirmed, and its warning stays.
+    @discardableResult
+    func completeLateAction(_ uuid: String, receipt: ActionReceipt, startedAt: Date, earlierTry: Bool) throws -> Bool {
+        let stored = try ActionJSON.encode(
+            StoredActionReceipt(remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt))
+        return try transition(
+            uuid, from: [.unknownOutcome, .dismissed, .holding],
+            set: """
+                state = 'done', failure = NULL, receipt_json = ?, done_at = ?, hold_until = NULL, hold_token = NULL,
+                flags_json = json_set(flags_json, '$.unconfirmedTry', json(?))
+                """,
+            [stored, receipt.completedAt.timeIntervalSince1970, earlierTry ? "true" : "false"],
+            and: "failure = 'unknownOutcome' AND started_at = ?", [startedAt.timeIntervalSince1970], liveOnly: false)
+    }
+
     /// Stores what a running call reported before it ended (`ActionExecutionContext.reached`), so a quit in between
     /// does not lose it. True when it is stored; false for a card that is not running and for a checkpoint this
     /// build does not know.

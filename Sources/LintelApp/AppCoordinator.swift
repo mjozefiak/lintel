@@ -385,6 +385,8 @@ final class AppCoordinator {
 
     /// Deactivates every plugin before the app exits.
     func stop() async {
+        // Before the first suspension: nothing may be sent while the rest of the shutdown runs.
+        host.prepareForQuit()
         // The visible workspace section flushes what it holds before the plugins stop.
         await mainWindow?.prepareForTermination()
         await host.stop()

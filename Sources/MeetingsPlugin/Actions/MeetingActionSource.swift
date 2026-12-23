@@ -70,6 +70,10 @@ final class MeetingActionSource: ActionSource {
     func start() async { await runs.open() }
 
     /// The plugin goes off or the app quits. Nothing held is sent (`ActionRuns.shutDown`).
+    nonisolated func prepareForQuit() { runs.quit() }
+
+    func settleTimers() async { await runs.settleTimers() }
+
     func shutDown() async { await runs.shutDown() }
 
     /// The writer of the notes finds the actions too (D8).
@@ -217,13 +221,15 @@ final class MeetingActionSource: ActionSource {
         case .expired: return .signInExpired
         case .notConnected, .needsUpdate: return .notConnected
         }
+        // The account the user picked is gone: nothing is sent, neither from another one nor from none.
+        if let chosen = item.chosenAccountID, !item.accountChoices.contains(where: { $0.id == chosen }) {
+            return .notConnected
+        }
         var account: ActionAccount?
-        if let shownAccountID {
-            // Never another account than the one the user saw.
-            guard let shown = item.accountChoices.first(where: { $0.id == shownAccountID }) else {
-                return .notConnected
-            }
-            account = shown
+        if let wanted = shownAccountID ?? item.chosenAccountID {
+            // Never another account than the one the user saw, or picked.
+            guard let found = item.accountChoices.first(where: { $0.id == wanted }) else { return .notConnected }
+            account = found
         }
         let draft = Self.draft(of: item, target: card.target, account: account)
         let hold = await connectors.hold(for: draft, automation: nil)
@@ -495,9 +501,12 @@ final class MeetingActionSource: ActionSource {
             return (kind: action.kind, connector: action.connector)
         }
         let context = await context(kind: form.kind, connector: form.connector)
-        let (selfName, pluginID) = (settings.selfName, pluginID)
+        let (selfName, pluginID, runs) = (settings.selfName, pluginID, runs)
         let item = try await Self.perform(in: store) { store in
             try store.changeAction(uuid) { card in
+                // What is on its way to the mail app stays as it left. Asked inside the transaction: a draft claims the
+                // card before it reads it, so it reads what was written here or this is refused.
+                guard !runs.isClaimed(uuid) else { throw MeetingActionSourceError.notEditable }
                 func read(changedByUser: Bool) throws -> (action: StoredAction, item: ActionItem) {
                     guard let (action, speakers) = try card.read() else { throw MeetingActionSourceError.notFound }
                     return (

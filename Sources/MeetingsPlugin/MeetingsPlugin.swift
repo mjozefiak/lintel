@@ -291,6 +291,8 @@ public final class MeetingsPlugin: LintelPlugin {
     /// meeting is registered as live (recovery, retention and "Dokończ" leave it alone) and the library is
     /// closed by a background task as soon as the session ends, unless the plugin was activated again by then.
     /// So after `deactivate()` returns, `library.status` is `.closed` only when nothing was still running.
+    public func prepareForQuit() { actionSource.prepareForQuit() }
+
     public func deactivate() async {
         // The streams end when this method returns (the `defer` runs last), after the library is closed or
         // handed to a lingering session; a read that starts before that may still answer, a later one throws.

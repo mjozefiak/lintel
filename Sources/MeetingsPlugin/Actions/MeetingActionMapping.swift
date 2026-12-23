@@ -186,8 +186,13 @@ enum MeetingActionMapping {
         case .unknownOutcome: return .unknownOutcome
         case .failed:
             switch action.failure {
-            case .notConnected: return .notConnected
-            case .signInExpired: return .signInExpired
+            case .notConnected, .signInExpired:
+                // The next connection answers it: the card is then what its fields make it, and where the app stands
+                // now is said as for any card (`item`). Without that answer the stored failure stays.
+                if context.connection != nil {
+                    return needsUser(fields: fields, speaker: speaker, specs: specs) ? .needsYou : .ready
+                }
+                return action.failure == .notConnected ? .notConnected : .signInExpired
             // A code of a newer build: it may stand for a call that went through.
             case .unknownOutcome, nil: return .unknownOutcome
             case .some(let failure): return .failed(failure)

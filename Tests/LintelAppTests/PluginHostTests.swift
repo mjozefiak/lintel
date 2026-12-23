@@ -372,6 +372,19 @@ import Testing
         #expect(LifecycleLog.shared.events == ["alpha.activate", "alpha.deactivate", "beta.deactivate"])
     }
 
+    /// Quitting is said before any shutdown step, so a countdown cannot end while the app still stops.
+    @Test func quittingIsSaidBeforeAnyPluginStops() async {
+        defer { env.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: env.environment, pluginTypes: [QuitPlugin.self], registrar: InMemoryHotkeyRegistrar(),
+            occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+
+        await coordinator.stop()
+
+        #expect(LifecycleLog.shared.events == ["quit.prepareForQuit", "quit.deactivate"])
+    }
+
     @Test func overlappingTogglesRunInOrder() async {
         defer { env.tearDown() }
         let host = env.makeHost([AlphaPlugin.self])

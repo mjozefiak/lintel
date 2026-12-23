@@ -133,6 +133,15 @@ final class AlphaPlugin: LintelPlugin {
     }
 }
 
+final class QuitPlugin: LintelPlugin {
+    static let manifest = PluginManifest(id: "quit", displayName: "Quit", symbolName: "power", order: 9)
+
+    init(context: PluginContext) {}
+
+    func prepareForQuit() { LifecycleLog.shared.record("quit.prepareForQuit") }
+    func deactivate() async { LifecycleLog.shared.record("quit.deactivate") }
+}
+
 final class BetaPlugin: LintelPlugin {
     static let manifest = PluginManifest(
         id: "beta",

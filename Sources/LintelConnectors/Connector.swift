@@ -23,6 +23,8 @@ public protocol Connector: Sendable {
     static var descriptor: ConnectorDescriptor { get }
     init(environment: ConnectorEnvironment)
 
+    /// After a call that failed with `signInExpired` or `notConnected` it answers so until the user has signed in or
+    /// connected again: a card shows the stored failure only until this says `connected`.
     func status() async -> ConnectionStatus
     /// Connects the app from the Connected apps page.
     func connect() async throws(ConnectorError) -> ConnectionStatus

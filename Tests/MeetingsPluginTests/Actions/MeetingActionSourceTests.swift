@@ -760,8 +760,8 @@ private final class SourceRig {
         ("state = 'holding', hold_until = 3010", ActionState.holding(until: Date(timeIntervalSince1970: 3010))),
         ("state = 'running'", .running), ("state = 'dismissed'", .dismissed),
         ("state = 'unknownOutcome', failure = 'unknownOutcome'", .unknownOutcome),
-        ("state = 'failed', failure = 'notConnected'", .notConnected),
-        ("state = 'failed', failure = 'signInExpired'", .signInExpired),
+        ("state = 'failed', failure = 'notConnected'", .ready),
+        ("state = 'failed', failure = 'signInExpired'", .ready),
         ("state = 'failed', failure = 'offline'", .failed(.offline)),
         ("state = 'failed', failure = 'aCodeOfANewerBuild'", .unknownOutcome),
     ])

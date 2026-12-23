@@ -92,6 +92,9 @@ private final class RunRig {
     let clock = LintelTestSupport.TestClock()
     let bell = ChangeBell()
     let pasteboard = RecordingPasteboard()
+    /// What the wall clock reads besides the time that passes on `clock`, and a wall clock that stands still.
+    let drift = Shared<TimeInterval>(0)
+    let frozen = Shared<Date?>(nil)
     let source: MeetingActionSource
     let meeting: Int64
     let anna: Int64
@@ -111,12 +114,14 @@ private final class RunRig {
             meetingID: meeting, channel: .system, startMs: 4200, endMs: 6000, text: "I will send it", speakerID: anna)
         let bell = bell
         let service = rig.service
+        let (date, drift, frozen) = (clock.date(origin: origin), drift, frozen)
+        let now: @Sendable () -> Date = { frozen.get() ?? date().addingTimeInterval(drift.get()) }
         source = MeetingActionSource(
             library: rig.library, settings: rig.settings, connectors: connectors, board: service.board,
             hub: NoteChangeHub(), retry: { await service.retry($0) }, changed: { bell.ring() },
-            now: clock.date(origin: origin), pasteboard: pasteboard,
+            now: now, pasteboard: pasteboard,
             runs: ActionRuns(
-                library: rig.library, connectors: connectors, clock: clock, now: clock.date(origin: origin),
+                library: rig.library, connectors: connectors, clock: clock, now: now,
                 changed: { bell.ring() }, logger: rig.harness.context.logger))
     }
 
@@ -572,6 +577,241 @@ private final class RunRig {
         #expect(connectors.calls.get().isEmpty)
     }
 
+    // MARK: Sleep and the wall clock
+
+    /// The Mac slept through the end of the countdown: there was no time left to press Undo, so nothing is sent.
+    @Test func aCountdownThatEndsLongAfterItsDeadlineSendsNothing() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        rig.drift.update { $0 = 60 }
+        rig.clock.advance(by: .seconds(6))
+        await rig.wait(key, .ready)
+        #expect(rig.calls.isEmpty)
+    }
+
+    @Test func aCountdownThatEndsAFewMomentsLateStillSends() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        rig.drift.update { $0 = 1.5 }
+        await rig.finishHold(key)
+        #expect(rig.calls.count == 1)
+    }
+
+    /// The hold is measured by the sleep: a wall clock set back meanwhile does not leave the card counting for good.
+    @Test func aWallClockSetBackStillEndsTheCountdown() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        rig.drift.update { $0 = -3600 }
+        await rig.finishHold(key)
+        #expect(rig.calls.count == 1)
+    }
+
+    /// Two failures with the same code are two cards to a click: the one made before the second try sends nothing.
+    @Test func aClickMadeBeforeTheSecondOfTwoEqualFailuresSendsNothing() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        rig.connectors.ends.update { $0 = [.failed(.offline), .failed(.offline)] }
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.wait(key, .failed)
+        let afterTheFirst = try await rig.card(key).revision
+        rig.clock.advance(by: .seconds(1))
+        _ = try await rig.source.approve(key, revision: afterTheFirst, shownAccountID: nil)
+        await rig.connectors.entered.wait(atLeast: 2)
+        await rig.wait(key, .failed)
+        #expect(try await rig.source.approve(key, revision: afterTheFirst, shownAccountID: nil) == .failed(.offline))
+        #expect(rig.calls.count == 2)
+    }
+
+    /// The app is quitting: the countdown ends before the plugin is stopped, and nothing is sent.
+    @Test func nothingIsSentOnceTheAppIsQuitting() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        rig.source.prepareForQuit()
+        rig.clock.advance(by: .seconds(6))
+        await rig.source.settleTimers()
+        await rig.source.shutDown()
+        #expect(rig.calls.isEmpty)
+        #expect(try rig.store.action(uuid: key.id)?.state == .ready)
+    }
+
+    @Test func nothingStartsAfterQuit() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        let key = try rig.detect()
+        rig.source.prepareForQuit()
+        #expect(try await rig.approve(key) == .ready)
+        let revision = try await rig.card(key).revision
+        #expect(try await rig.source.openAsDraft(key, revision: revision, shownAccountID: nil) == .ready)
+        await rig.source.shutDown()
+        #expect(rig.calls.isEmpty && rig.connectors.drafts.get().isEmpty)
+    }
+
+    // MARK: Undo that cannot be written
+
+    /// Whatever the database does, nothing is sent after Undo.
+    @Test func anUndoThatCannotBeWrittenStillSendsNothing() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        try rig.store.write {
+            try $0.execute(
+                sql: """
+                    CREATE TRIGGER no_way_back BEFORE UPDATE ON meeting_action WHEN NEW.state = 'ready'
+                    BEGIN SELECT RAISE(ABORT, 'synthetic'); END
+                    """)
+        }
+        await #expect(throws: MeetingActionSourceError.storeUnavailable) { try await rig.source.undo(key) }
+        await rig.clock.waitForCancelledSleeps(1)
+        rig.clock.advance(by: .seconds(6))
+        #expect(rig.calls.isEmpty)
+        try rig.store.write { try $0.execute(sql: "DROP TRIGGER no_way_back") }
+        try await rig.source.undo(key)
+        #expect(try rig.store.action(uuid: key.id)?.state == .ready && rig.calls.isEmpty)
+    }
+
+    // MARK: A sign-in that came back
+
+    @Test(arguments: [
+        (ActionFailure.signInExpired, ConnectionStatusSummary.State.expired, ActionState.signInExpired),
+        (.notConnected, .notConnected, .notConnected),
+    ])
+    func aSignInFailureEndsWithTheNextConnection(
+        failure: ActionFailure, status: ConnectionStatusSummary.State, shown: ActionState
+    ) async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        rig.connectors.ends.update { $0 = [.failed(failure)] }
+        let key = try rig.detect()
+        try await rig.approve(key)
+        await rig.wait(key, .failed)
+        rig.connectors.connection.update { $0 = status }
+        #expect(try await rig.card(key).state == shown)
+        rig.connectors.connection.update { $0 = .connected }
+        #expect(try await rig.card(key).state == .ready)
+        rig.clock.advance(by: .seconds(1))
+        try await rig.approve(key)
+        await rig.wait(key, .done)
+        #expect(rig.calls.count == 2)
+    }
+
+    // MARK: An answer that comes late
+
+    /// The plugin went off and on while the call was out: what the app then says it made is made.
+    @Test(arguments: [false, true])
+    func aSuccessThatComesAfterAReopenIsStored(dismissed: Bool) async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        let gate = Latch()
+        rig.connectors.gate.update { $0 = gate }
+        let key = try rig.detect(kind: .task)
+        try await rig.approve(key)
+        await rig.connectors.entered.wait(atLeast: 1)
+        rig.rig.library.close()
+        rig.rig.library.open()
+        #expect(try await rig.card(key).state == .unknownOutcome)
+        // Meanwhile Try Again does nothing: the call is still out.
+        _ = try await rig.approve(key)
+        if dismissed { try await rig.source.dismiss(key) }
+        gate.open()
+        await rig.wait(key, .done)
+        let card = try await rig.card(key)
+        #expect(!card.unconfirmedEarlierTry, "the only try went through")
+        #expect(rig.calls.count == 1)
+    }
+
+    @Test func aSuccessThatComesWhileThePluginIsOffIsStoredWhenItComesBack() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        let gate = Latch()
+        rig.connectors.gate.update { $0 = gate }
+        let key = try rig.detect(kind: .task)
+        try await rig.approve(key)
+        await rig.connectors.entered.wait(atLeast: 1)
+        let source = rig.source
+        let off = Task { await source.shutDown() }
+        await rig.clock.waitForSleepers(1)
+        rig.clock.advance(by: ActionRuns.shutdownLimit)
+        await off.value
+        rig.rig.library.close()
+        gate.open()
+        // Waits for the call, which now finds no library.
+        await source.shutDown()
+        rig.rig.library.open()
+        await source.start()
+        #expect(try rig.store.action(uuid: key.id)?.state == .done)
+    }
+
+    /// An earlier try that nobody confirmed may still have made a second one: its warning stays.
+    @Test func aLateSuccessKeepsTheWarningOfAnEarlierTry() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        rig.connectors.ends.update { $0 = [.failed(.unknownOutcome)] }
+        let key = try rig.detect(kind: .task)
+        try await rig.approve(key)
+        await rig.wait(key, .unknownOutcome)
+        let gate = Latch()
+        rig.connectors.gate.update { $0 = gate }
+        rig.clock.advance(by: .seconds(1))
+        try await rig.approve(key)
+        await rig.connectors.entered.wait(atLeast: 2)
+        rig.rig.library.close()
+        rig.rig.library.open()
+        gate.open()
+        await rig.wait(key, .done)
+        #expect(try await rig.card(key).unconfirmedEarlierTry)
+    }
+
+    // MARK: A draft under way, and an account that is gone
+
+    @Test func aCardCannotBeChangedWhileItsDraftOpens() async throws {
+        let rig = try RunRig()
+        let gate = Latch()
+        rig.connectors.draftGate.update { $0 = gate }
+        let key = try rig.detect()
+        let revision = try await rig.card(key).revision
+        let source = rig.source
+        let draft = Task { try await source.openAsDraft(key, revision: revision, shownAccountID: nil) }
+        await rig.connectors.draftEntered.wait(atLeast: 1)
+        await #expect(throws: MeetingActionSourceError.notEditable) {
+            try await rig.source.edit(key, field: subject, value: .text("Another"))
+        }
+        gate.open()
+        _ = try await draft.value
+        let sent = try #require(rig.connectors.drafts.get().first?.values.first { $0.id == subject })
+        #expect(try await rig.card(key).fields.first { $0.id == subject }?.value == sent.value)
+    }
+
+    /// The account the user picked is gone: nothing is sent, and never without an account.
+    @Test func aChosenAccountThatIsGoneSendsNothing() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        let accounts = ["a", "b"].map {
+            ActionAccount(
+                id: $0, connectorID: ConnectorID(rawValue: "google"), appName: "Google", address: "\($0)@example.com")
+        }
+        rig.connectors.accounts.update { $0 = accounts }
+        let key = try rig.detect()
+        try await rig.source.chooseAccount(key, "b")
+        rig.connectors.accounts.update { $0 = [accounts[0]] }
+        #expect(try await rig.approve(key) == .notConnected)
+        #expect(rig.calls.isEmpty)
+        rig.connectors.accounts.update { $0 = accounts }
+        // A screen that names none still sends from the one the user picked.
+        try await rig.approve(key)
+        await rig.wait(key, .done)
+        #expect(rig.calls.first?.account == accounts[1])
+    }
+
     // MARK: Undo of a finished card
 
     @Test func undoOfAFinishedCardRemovesWhatItCreated() async throws {
@@ -605,6 +845,31 @@ private final class RunRig {
         await rig.wait(key, .done)
         await #expect(throws: MeetingActionSourceError.unavailable) { try await rig.source.undo(key) }
         #expect(try rig.store.action(uuid: key.id)?.state == .done)
+    }
+
+    /// A removal the database could not record would leave a card that says it is done.
+    @Test func undoOnANewerLibraryRemovesNothing() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        let key = try rig.detect(kind: .task)
+        try await rig.approve(key)
+        await rig.wait(key, .done)
+        try rig.store.write {
+            try $0.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v99-synthetic-later')")
+        }
+        await #expect(throws: MeetingActionSourceError.readOnly) { try await rig.source.undo(key) }
+        #expect(rig.connectors.removals.get().isEmpty)
+    }
+
+    /// The card of an app that is not connected lacks nothing any more, and its row says so.
+    @Test func anAnsweredCardOfADisconnectedAppIsStoredReady() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect(
+            readiness: .needsYou, fields: [StoredActionField(id: subject, type: .text, value: .empty)])
+        rig.connectors.connection.update { $0 = .notConnected }
+        let card = try await rig.source.edit(key, field: subject, value: .text("Offer"))
+        #expect(card.state == .notConnected)
+        #expect(try rig.store.action(uuid: key.id)?.state == .ready)
     }
 
     // MARK: Open as Draft and Copy Text

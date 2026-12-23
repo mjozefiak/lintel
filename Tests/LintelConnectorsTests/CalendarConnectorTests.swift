@@ -141,7 +141,7 @@ import Testing
     }
 
     @Test(arguments: [
-        (CalendarStoreError.notAllowed, ConnectorError.forbidden), (.noCalendar, .notFound),
+        (CalendarStoreError.notAllowed, ConnectorError.forbidden), (.noCalendar, .needsField(.calendar)),
         (.failed, .serverError(httpStatus: nil)),
     ])
     func theStoresErrorsHaveACode(stored: CalendarStoreError, expected: ConnectorError) async {
