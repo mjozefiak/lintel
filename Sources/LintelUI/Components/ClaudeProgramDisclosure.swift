@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// What the Claude program puts into every request besides Lintel's own text, and Lintel cannot switch off. One
 /// sentence for every consent that leads to Claude (notes, dictation). Measured with

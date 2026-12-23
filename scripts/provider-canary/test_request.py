@@ -38,7 +38,7 @@ class ProblemsTests(unittest.TestCase):
         self.assertIn("environment block: Today's date", self.found(captured("Today's date is 2000-01-01.")))
 
     def test_a_marker_of_the_mac_fails_wherever_it_is(self):
-        self.assertIn("of this Mac: user name", self.found(captured(headers={"user-agent": "x /Users/usermarker"})))
+        self.assertIn("of this Mac: user name", self.found(captured(headers={"user-agent": "x usermarker"})))
 
     def test_an_unknown_header_and_identifier_fail(self):
         found = self.found(captured(headers={"x-new": "1"}, identifiers={"host_name": "h"}))
