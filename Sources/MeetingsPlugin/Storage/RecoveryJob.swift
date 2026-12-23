@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import os
 
 /// What one recovery pass did. Ids only: no text, no uuids.

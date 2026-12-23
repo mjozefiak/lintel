@@ -42,11 +42,11 @@ Upstream references: cli/cli#11983 (`gh pr edit` aborts without any project flag
 - PRs open as **drafts** when a skill says so; a human (or **mark-pr-ready**) promotes them.
 - GitHub ownership is the create-only `refs/om-locks/{kind}-{number}` ref. Acquire it first, then retain run/comment ids and the lock SHA in a `🤖` claim comment, assign when supported, and verify guarded `in-progress` as the second check. Same-login runs still compete. Assignees, labels and legacy active comments remain additional conflict signals. The `ci-monitoring` label is **not** a claim signal — it marks work that is finished and reported while its CI-result follow-up is still owed, and never makes another skill back off.
 - **Repository process rules** (`SDLC.md`). They apply on top of the installed skills; none of them edits a skill:
-  - **Priority is the milestone.** There are no `priority-*` labels: the guards below turn a `priority-*` name into a no-op, so a step that says "apply exactly one priority label" lands nothing. Set the issue's milestone (`beta.2` or `later`) with **set-milestone** instead.
+  - **Priority is Linear's native priority field.** There are no `priority-*` labels: the guards below turn a `priority-*` name into a no-op, so a step that says "apply exactly one priority label" lands nothing. Set the field on the Linear ticket instead. The milestone (`beta.2` or `later`, **set-milestone**) says when the work is needed, not how urgent it is.
   - **Categories are the `type:*` labels.** `labels.category` in the config lists `type:bug`, `type:feature` and `type:chore`; the guards map the upstream category names a skill passes (`bug`, `feature`, `refactor`, `documentation`, `dependencies`) onto them.
   - **No label-rationale prose.** Labels are self-explanatory; a step that posts a comment explaining why labels were applied posts only its marker line (for example `` 🤖 `om-auto-review-pr` — 🏷️ label rationale ``, so the next run finds and rewrites the same comment) and the machine-readable `<!-- qa-triage v1 ... -->` block (one comment, edited in place, because the human-QA lane reads it), and no sentence per label. The run's summary comment may name the labels in one line.
   - **Review nits are never filed as issues.** A nit or non-blocking finding is fixed in the same PR or dropped (and listed as dropped in the summary comment). Only a real bug becomes a new issue (`type:bug` + `area:*`); a flaky test is added as a checklist line to the open umbrella issue "Flaky tests" (#240) instead of a new issue. Steps such as "file follow-up issues for nits" do not run.
-  - **`risk-*` labels are for PRs only.** `apply_issue_label` skips them; an issue's weight is its milestone.
+  - **`risk-*` labels are for PRs only.** `apply_issue_label` skips them; an issue's urgency is Linear's priority field.
   - **One QA comment per PR, edited in place.** The QA evidence and the `QA head:` line live in a single comment that each QA round rewrites through **update-comment**; a new QA round never posts a second QA comment.
   - **`qa-approved` by agents.** Only a QA agent that neither wrote nor reviewed the change may apply `qa-approved`, never the author (owner decision of 2026-12-13), and only when all three hold: an independent `om-auto-review-pr` verdict from a fresh context on an Opus-class model is approved, the QA agent's own run of the change with screenshots (light and dark mode) on the final head is recorded in the PR's QA comment with its `QA head:` line, and CI is green. PRs that carry a design decision or are in `state:needs-decision` are human-QA (`needs-human-qa`, see `SDLC.md`): the owner applies `qa-approved` there. `risk-high` PRs take the agent lane like every other PR (owner decision of 2026-12-09).
 - Long, multi-line comment bodies are posted with `--body-file` (or a heredoc via process substitution) so formatting is preserved.
@@ -68,7 +68,7 @@ tracker_repo() {
 }
 
 # Upstream category names -> this repository's `type:*` labels, and priority labels -> no-op
-# (priority is a milestone, see Conventions). Every other name passes through unchanged.
+# (priority is Linear's native field, see Conventions). Every other name passes through unchanged.
 resolve_label() {
   case "$1" in
     bug)                                 printf '%s' 'type:bug' ;;
@@ -100,12 +100,17 @@ apply_label() {
 # delegates; it keeps its own name because skills call the guards by name. $1 = label,
 # $2 = issue id.
 # In this repository an issue carries no risk label (risk is a PR label, SDLC.md).
+# When .ai/trackers/linear.md is loaded too, its Linear versions of apply_issue_label and
+# remove_issue_label win in either load order: these GitHub versions are defined only when
+# none exists yet.
+if ! command -v apply_issue_label >/dev/null 2>&1; then
 apply_issue_label() {
   case "$1" in
     risk-*) echo "Skipping label '$1' on issue $2 (risk labels are for PRs, see SDLC.md)" ;;
     *)      apply_label "$1" "$2" ;;
   esac
 }
+fi
 
 # Removal. $1 = label, $2 = PR or issue number. A label that is not currently applied
 # answers 404 — a no-op, not a failure, so removal needs no existence check.
@@ -117,7 +122,7 @@ remove_label() {
     "repos/$(tracker_repo)/issues/$2/labels/$(printf '%s' "$_label" | jq -sRr @uri)" \
     >/dev/null 2>&1 || true
 }
-remove_issue_label() { remove_label "$1" "$2"; }
+command -v remove_issue_label >/dev/null 2>&1 || remove_issue_label() { remove_label "$1" "$2"; }
 
 # Pipeline labels are mutually exclusive: setting one removes the others first.
 # Note the argument order, unchanged: $1 = PR number, $2 = label.
@@ -260,7 +265,7 @@ gh api -X DELETE repos/{owner}/{repo}/issues/{issueId}/assignees -f "assignees[]
 Always through the guards: `apply_issue_label "<label>" {issueId}` / `remove_issue_label "<label>" {issueId}`.
 
 #### set-milestone
-`{issueId}`, milestone title (`beta.2` or `later`, from `labels.milestones` in the config) → the issue's milestone. This repository expresses priority with milestones, not labels. An empty title clears the milestone.
+`{issueId}`, milestone title (`beta.2` or `later`, from `labels.milestones` in the config) → the issue's milestone. The milestone says when the work is needed; priority is Linear's native field and never a label. An empty title clears the milestone.
 ```bash
 MS_NUMBER=$(gh api repos/{owner}/{repo}/milestones --jq '.[] | select(.title=="<title>") | .number')
 if [ -n "$MS_NUMBER" ]; then
@@ -627,6 +632,30 @@ gh api "repos/{owner}/{repo}/pulls/{prNumber}" --jq '{login: .user.login, associ
   elif $a == "FIRST_TIME_CONTRIBUTOR" or $a == "FIRST_TIMER" then "first-time-contributor"
   else "none" end)}'
 ```
+
+#### get-label-events
+`{prNumber}`, `{label}` → the complete label history of that one label on the PR, every page read, as a JSON array sorted oldest first: `[{label, action: "labeled"|"unlabeled", actor: {login, isBot}, createdAt}]`. `isBot` is `true`/`false` when the host says, else `null`. An unreadable or partial history is an error (non-zero exit), never `[]`. Consumers (the review gate in `om-review-pr`, `om-auto-review-pr`, `om-auto-merge-buddy`) use it to verify who added an acceptance label; a descriptor without this operation makes them fail closed (no acceptance).
+```bash
+gh_get_label_events() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  case "$2" in ''|*[!A-Za-z0-9._:/-]*) return 1 ;; esac
+  label_pages=$(gh api --paginate --slurp "repos/$(tracker_repo)/issues/$1/events?per_page=100") || return 1
+  printf '%s' "$label_pages" | jq -ce --arg label "$2" 'if type == "array" and all(.[]; type == "array") then [.[][] | select((.event == "labeled" or .event == "unlabeled") and .label.name == $label) | {label: .label.name, action: .event, actor: {login: (.actor.login // ""), isBot: (if .actor.type == null then null else .actor.type == "Bot" end)}, createdAt: .created_at}] | sort_by(.createdAt) else error("unreadable label history") end'   # label-events normalizer
+}
+gh_get_label_events "{prNumber}" "{label}"
+```
+
+#### get-collaborator-permission
+`{login}` → `{login, permission}` for that account on this repository, `permission` normalized to `admin`, `maintain`, `write`, `triage`, `read` or `none`. A failed or ambiguous read is an error (non-zero exit), never a guessed level. Consumers treat an error as "not core" (fail closed). Used by the review gate only when `prTriage.coreTeamFile` is `null`.
+```bash
+gh_get_collaborator_permission() {
+  case "$1" in ''|*[!A-Za-z0-9-]*) return 1 ;; esac
+  perm_json=$(gh api "repos/$(tracker_repo)/collaborators/$1/permission") || return 1
+  printf '%s' "$perm_json" | jq -ce --arg login "$1" '{"admin": "admin", "maintain": "maintain", "write": "write", "triage": "triage", "read": "read", "none": "none"} as $known | (if (.role_name | type) == "string" and $known[.role_name] != null then .role_name else .permission end) as $p | if ($p | type) != "string" then error("unreadable permission") else {login: $login, permission: ($known[$p] // error("unknown permission"))} end'   # permission normalizer
+}
+gh_get_collaborator_permission "{login}"
+```
+GitHub's `role_name` distinguishes `maintain` and `triage`; the legacy `permission` field folds them into `write` and `read`. An organization custom repository role reports its own name in `role_name`, so the read falls back to the base level in `permission`. Bot accounts (`*[bot]`) are not looked up: consumers rule them out before the permission check.
 
 #### checkout-pr
 `{prNumber}` → the PR's head available locally (needed for cross-repository fork PRs where the head branch cannot be fetched from `origin`).

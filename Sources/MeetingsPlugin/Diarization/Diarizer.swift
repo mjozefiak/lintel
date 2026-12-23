@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 
 /// One stretch of one speaker on one track, as the diarizer reports it. `cluster` is only meaningful inside
 /// its own track (two tracks are diarized separately, so "S1" of the microphone is not "S1" of the system track).

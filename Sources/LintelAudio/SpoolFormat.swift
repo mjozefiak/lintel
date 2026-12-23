@@ -1,9 +1,10 @@
 import CryptoKit
 import Foundation
+import LintelPersistence
 
-/// Which side of the call a spool file holds. The raw value is the name in `<track>.spool` and in the
+/// Which side of the recording a spool file holds. The raw value is the name in `<track>.spool` and in the
 /// sub-key `info`.
-enum SpoolTrack: String, Sendable, CaseIterable {
+public enum SpoolTrack: String, Sendable, CaseIterable {
     case mic
     case system
 
@@ -15,7 +16,7 @@ enum SpoolTrack: String, Sendable, CaseIterable {
     }
 }
 
-enum SpoolError: Error, Equatable, Sendable {
+public enum SpoolError: Error, Equatable, Sendable {
     /// The file already exists. A spool file is created exclusively and never reopened for writing, because
     /// writing again would repeat a (key, nonce) pair.
     case alreadyExists
@@ -50,10 +51,11 @@ enum SpoolError: Error, Equatable, Sendable {
 /// per file: it is derived from the meeting, the track and a random per-file salt (stored in the header), so
 /// a (key, nonce) pair is never reused, not even when a file with the same meeting and track is created again
 /// (and a file is never reopened for writing).
-enum SpoolFormat {
+public enum SpoolFormat {
+    static let spoolInfo = "spool"
     static let magic = Data("PNCSPOOL".utf8)
     static let version: UInt16 = 1
-    static let sampleRate = 16_000
+    public static let sampleRate = 16_000
     static let samplesPerFrame = 2 * sampleRate
     static let maxFrameBytes = samplesPerFrame * MemoryLayout<Int16>.size
     static let headerLength = 44
@@ -65,7 +67,7 @@ enum SpoolFormat {
     static let finalFlag: UInt8 = 1
 
     /// Free space needed to start a recording: 1.5 GiB (about 700 MB of spool for 3 h plus headroom).
-    static let minimumFreeBytes: Int64 = 1_610_612_736
+    public static let minimumFreeBytes: Int64 = 1_610_612_736
 
     static func uuidBytes(_ meeting: UUID) -> Data {
         withUnsafeBytes(of: meeting.uuid) { Data($0) }
@@ -100,11 +102,11 @@ enum SpoolFormat {
     }
 }
 
-extension MeetingKeys {
-    /// The key of one spool file: `master.derived(info: "spool/<meeting uuid>/<track>/<salt hex>")`. The salt
-    /// is the file's own (in its header), so recreating a track of the same meeting gets a different key.
+extension MasterKeys {
+    /// The key of one spool file: `derived(info: "spool/<uuid>/<track>/<salt hex>")`. The salt is the file's
+    /// own (in its header), so recreating a track of the same recording gets a different key.
     func spoolKey(meeting: UUID, track: SpoolTrack, salt: Data) -> SymmetricKey {
         let hex = salt.map { String(format: "%02x", $0) }.joined()
-        return master.derived(info: "\(Self.spoolInfo)/\(SpoolStorage.name(of: meeting))/\(track.rawValue)/\(hex)")
+        return derived(info: "\(SpoolFormat.spoolInfo)/\(SpoolStorage.name(of: meeting))/\(track.rawValue)/\(hex)")
     }
 }

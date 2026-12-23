@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import LintelAudio
 
 extension MeetingsStore {
     /// Deletes every meeting that is not being recorded or processed and returns their `uuid`s (their spool
