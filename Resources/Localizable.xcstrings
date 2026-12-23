@@ -28765,6 +28765,24 @@
         }
       }
     },
+    "Voice notes you record appear here." : {
+      "comment" : "Explorer empty state of Voice Notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice notes you record appear here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu pojawią się nagrane notatki głosowe."
+          }
+        }
+      }
+    },
     "My notes" : {
       "comment" : "Preview: the tab with your own notes",
       "extractionState" : "manual",
@@ -28815,6 +28833,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Brak notatek dla „%@” w spotkaniach."
+          }
+        }
+      }
+    },
+    "No notes match “%@” in Voice Notes." : {
+      "comment" : "Explorer: a search in the Voice Notes list found nothing; the query",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes match “%@” in Voice Notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak notatek dla „%@” w notatkach głosowych."
           }
         }
       }
@@ -28923,6 +28959,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Szukaj spotkań"
+          }
+        }
+      }
+    },
+    "Search voice notes" : {
+      "comment" : "Explorer: placeholder of the search field in the Voice Notes list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search voice notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukaj notatek głosowych"
           }
         }
       }
@@ -29316,6 +29370,60 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld spotkania"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld voice notes" : {
+      "comment" : "Notes status bar: how many voice notes the list holds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld voice note"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld voice notes"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notatka głosowa"
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notatki głosowe"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notatek głosowych"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notatki głosowej"
                 }
               }
             }

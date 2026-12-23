@@ -86,7 +86,10 @@ final class SourceReconciler: Sendable {
         }
         var results: [String: RevisionWriter.Reconciliation] = [:]
         for document in documents {
-            guard let layer = content.layers.first(where: { $0.id == document.layer }) else { continue }
+            // A layer nobody may change gets no version and no proposal, whatever the source's text does.
+            guard let layer = content.layers.first(where: { $0.id == document.layer }), layer.isEditable else {
+                continue
+            }
             let writer =
                 await registry.writer(for: .live(key, layer: document.layer))
                 ?? RevisionWriter(store: store, target: .existing(docID: document.id), clock: clock, now: now, log: log)

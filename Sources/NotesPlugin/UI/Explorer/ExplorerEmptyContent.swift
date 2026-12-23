@@ -83,6 +83,10 @@ struct ExplorerEmptyContent: Equatable {
             return ExplorerEmptyContent(
                 message: String(
                     localized: "Meetings you record appear here.", comment: "Explorer empty state of Meetings"))
+        case .voice:
+            return ExplorerEmptyContent(
+                message: String(
+                    localized: "Voice notes you record appear here.", comment: "Explorer empty state of Voice Notes"))
         case .dictations:
             guard dictationOn else {
                 return ExplorerEmptyContent(
@@ -113,6 +117,12 @@ struct ExplorerEmptyContent: Equatable {
                 message: String(
                     localized: "No notes match “\(query)” in Meetings.",
                     comment: "Explorer: a search in the Meetings list found nothing; the query"),
+                action: .searchAllNotes)
+        case .voice:
+            ExplorerEmptyContent(
+                message: String(
+                    localized: "No notes match “\(query)” in Voice Notes.",
+                    comment: "Explorer: a search in the Voice Notes list found nothing; the query"),
                 action: .searchAllNotes)
         case .dictations:
             ExplorerEmptyContent(

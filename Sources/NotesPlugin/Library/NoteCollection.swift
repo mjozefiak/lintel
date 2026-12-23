@@ -1,14 +1,17 @@
 import Foundation
 import LintelKit
 
-/// The explorer's collections (spec `2026-11-24-notes-explorer-main-window`, phase 3a): All notes, Meetings and
-/// Dictations, the rows of the sidebar's Notes block. A collection filters one list; it is not a place a note lives.
+/// The explorer's collections (spec `2026-11-24-notes-explorer-main-window`, phase 3a): All notes, Meetings, Voice
+/// Notes (LIN-139) and Dictations, the rows of the sidebar's Notes block. A collection filters one list; it is not a
+/// place a note lives.
 /// Classification only reads the plugin id and the kind that the contract already carries, so no plugin is imported
 /// and the contract is untouched.
 ///
 /// - `all` has no filter: meetings, dictations, manual notes and kept copies.
 /// - `meetings` is what a `meetings` source owns (or a note of kind `meeting`), kept copies of meetings included;
 ///   manual notes are only in `all` (spec Q15).
+/// - `voice` is what a `voicenotes` source owns (or a note of kind `voice`); its sidebar row exists only while that
+///   source does.
 /// - `dictations` is what a `dictation` source owns (or a note of kind `dictation`).
 ///
 /// The raw value is what `plugins.notes.explorer.collection` stores; an unknown value (a later release's `folder:<id>`
@@ -16,8 +19,11 @@ import LintelKit
 enum NoteCollection: String, Sendable, CaseIterable, Equatable {
     case all
     case meetings
+    case voice
     case dictations
 
+    /// The plugin whose recordings are voice notes.
+    static let voicePlugin: PluginID = "voicenotes"
     /// The plugin whose recordings are dictations.
     static let dictationPlugin: PluginID = "dictation"
     /// The plugin whose recordings are meetings.
@@ -34,6 +40,7 @@ enum NoteCollection: String, Sendable, CaseIterable, Equatable {
         case .all: true
         case .dictations: kind == .dictation || key.pluginID == Self.dictationPlugin
         case .meetings: kind == .meeting || key.pluginID == Self.meetingPlugin
+        case .voice: kind == .voice || key.pluginID == Self.voicePlugin
         }
     }
 
@@ -47,6 +54,7 @@ enum NoteCollection: String, Sendable, CaseIterable, Equatable {
         case .all: true
         case .dictations: id == Self.dictationPlugin
         case .meetings: id == Self.meetingPlugin
+        case .voice: id == Self.voicePlugin
         }
     }
 
@@ -66,11 +74,15 @@ struct NoteCollectionCounts: Sendable, Equatable {
     var all: Int?
     var meetings: Int?
     var dictations: Int?
+    /// Zero when there is no voice-note source and no copy of one; `nil` while a voice source has not answered (the
+    /// explorer starts with `nil`, so a source that never answered shows no number).
+    var voice: Int? = 0
 
     func count(of collection: NoteCollection) -> Int? {
         switch collection {
         case .all: all
         case .meetings: meetings
+        case .voice: voice
         case .dictations: dictations
         }
     }
@@ -79,6 +91,7 @@ struct NoteCollectionCounts: Sendable, Equatable {
         switch collection {
         case .all: all = value
         case .meetings: meetings = value
+        case .voice: voice = value
         case .dictations: dictations = value
         }
     }
@@ -87,6 +100,6 @@ struct NoteCollectionCounts: Sendable, Equatable {
     func filling(from previous: NoteCollectionCounts) -> NoteCollectionCounts {
         NoteCollectionCounts(
             all: all ?? previous.all, meetings: meetings ?? previous.meetings,
-            dictations: dictations ?? previous.dictations)
+            dictations: dictations ?? previous.dictations, voice: voice ?? previous.voice)
     }
 }

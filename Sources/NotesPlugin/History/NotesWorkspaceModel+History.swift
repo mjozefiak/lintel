@@ -34,9 +34,11 @@ extension NotesWorkspaceModel {
         if tab == .history, let id = currentID { Task { await loadHistory(for: id) } }
     }
 
-    /// Whether Restore is offered: the store can be written and the document is not a detached overlay.
+    /// Whether Restore is offered: the store can be written, the document is not a detached overlay and the layer
+    /// on screen may be changed.
     func canRestore(_ document: NoteDocumentModel, _ snapshot: HistorySnapshot) -> Bool {
         environment.canEditNotes && !snapshot.isDetached && !document.lock.isActive
+            && document.selectedLayer?.isEditable != false
     }
 
     // MARK: Compare

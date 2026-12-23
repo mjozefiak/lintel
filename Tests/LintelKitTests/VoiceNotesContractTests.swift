@@ -23,4 +23,8 @@ private struct PlainRemovals: NoteSourceRemovals {
     @Test func theVoiceKindHasAStableName() {
         #expect(NoteKind.voice.rawValue == "voice")
     }
+
+    @Test func aLayerCanBeChangedByDefault() {
+        #expect(NoteLayer(id: "notes", author: .agent, markdown: "a", version: "1").isEditable)
+    }
 }

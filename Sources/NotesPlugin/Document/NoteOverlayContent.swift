@@ -63,6 +63,13 @@ enum NoteOverlayContent {
         Dictionary(heads.compactMap { head in head.attribution.map { (head.layerID, $0) } }) { first, _ in first }
     }
 
+    /// The heads that may be shown over what the source returned: a layer the source says nobody may change
+    /// (`NoteLayer.isEditable`) is always the source's own text, whatever the store holds for it.
+    static func usable(_ heads: [OverlayLayerHead], over source: NoteContent?) -> [OverlayLayerHead] {
+        let fixed = Set((source?.layers ?? []).filter { !$0.isEditable }.map(\.id))
+        return heads.filter { !fixed.contains($0.layerID) }
+    }
+
     /// The pending proposals by layer id (only layers that have one).
     static func proposals(heads: [OverlayLayerHead]) -> [String: Int] {
         Dictionary(heads.filter { $0.pendingProposals > 0 }.map { ($0.layerID, $0.pendingProposals) }) { a, _ in a }

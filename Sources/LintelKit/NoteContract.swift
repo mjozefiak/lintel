@@ -281,6 +281,10 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
     /// `.thisMac`, `"claude-code"` is `.claude`, anything else or no notes is `nil`; see `NoteWriter`), never the
     /// UI. Added with the notes explorer.
     public var writer: NoteWriter?
+    /// `false` for a text nobody may change (the exact words of a voice note). Notes then offers no editor,
+    /// comment, restore or agent request for the layer and never stores a version of it; reading, search, copying
+    /// and export work as for any layer. Added with voice notes (LIN-139).
+    public var isEditable: Bool
 
     public init(
         id: String,
@@ -288,7 +292,8 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         markdown: String,
         provenance: [NoteBlockProvenance] = [],
         version: String,
-        writer: NoteWriter? = nil
+        writer: NoteWriter? = nil,
+        isEditable: Bool = true
     ) {
         self.id = id
         self.author = author
@@ -296,6 +301,7 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         self.provenance = provenance
         self.version = version
         self.writer = writer
+        self.isEditable = isEditable
     }
 }
 

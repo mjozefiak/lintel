@@ -33,6 +33,8 @@ extension NotesPlugin: GalleryProviding {
         case slowText
         /// The fixtures and one note you wrote (`GalleryManualNote`).
         case withManualNote
+        /// The fixtures and a voice-note source with two notes (`GalleryVoiceNotes`).
+        case withVoiceNotes
     }
 
     var sources: Sources = .fixtures
@@ -104,6 +106,9 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     case .withManualNote:
         sources = NotesQAFixtureSource.all(now: galleryNow)
         overlays = GalleryManualNote.Overlays()
+    case .withVoiceNotes:
+        sources = NotesQAFixtureSource.all(now: galleryNow) + [GalleryVoiceNotes()]
+        overlays = NoOverlays()
     }
     var environment = NotesWorkspaceModel.Environment(
         library: NoteLibrary(sources: { sources }, overlays: overlays, detacher: overlays),
@@ -130,6 +135,28 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     model.prepareCollection(scenario.collection)
     if let query = scenario.query { model.searchText = query }
     return model
+}
+
+/// Two voice notes, for the sidebar's row and its number; the scene draws no text of theirs.
+private struct GalleryVoiceNotes: NoteSource {
+    var pluginID: PluginID { NoteCollection.voicePlugin }
+
+    private var items: [NoteSummary] {
+        [("first", 1.0), ("second", 26.0)].map { id, hoursAgo in
+            NoteSummary(
+                id: NoteKey(pluginID: pluginID, id: id), kind: .voice, title: "Ideas for the export",
+                startedAt: galleryNow.addingTimeInterval(-hoursAgo * 3600), durationMs: 95_000, state: .ready)
+        }
+    }
+
+    func list(matching: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage {
+        NotePage(items: items, total: items.count)
+    }
+    func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> { Set(keys).intersection(items.map(\.id)) }
+    func content(for key: NoteKey) async throws -> NoteContent? { nil }
+    func delete(_ key: NoteKey) async throws {}
+    func actions(for key: NoteKey) -> [NoteSourceAction] { [] }
+    func makeChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
 }
 
 /// A note you wrote, read as the head of its own document (a manual note has no source).
@@ -404,7 +431,20 @@ private struct NotesSidebarGalleryHost: View {
                         NotesSidebarGalleryHost(
                             model: galleryModel(NotesExplorerGalleryCase()), collection: collection))
                 }
-            })
+            } + [sidebarWithVoiceNotes])
+    }
+
+    /// The row "Voice Notes" is there only with a voice-note source.
+    private static var sidebarWithVoiceNotes: GalleryState {
+        GalleryState(
+            id: "selected-voice",
+            summary: "The Notes block with a voice-note source: the Voice Notes row, selected, with its count.",
+            presentation: .window(width: 240)
+        ) {
+            AnyView(
+                NotesSidebarGalleryHost(
+                    model: galleryModel(NotesExplorerGalleryCase(sources: .withVoiceNotes)), collection: .voice))
+        }
     }
 }
 #endif
