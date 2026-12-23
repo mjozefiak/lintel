@@ -4,8 +4,10 @@ import LintelKit
 /// The voice notes as Notes sees them. A note carries no layer yet (the words layer comes with the first screens),
 /// so nothing in Notes can edit one.
 ///
-/// Absence is reported only by an open database: without one, `exists`, `content` and `removedKeys` throw, and
-/// Notes changes nothing.
+/// Absence is reported by an open database, or when there is verifiably no database (erased, lost or left empty):
+/// then no note exists, as `list` says too, and Notes keeps what the user wrote as copies of removed recordings.
+/// Nothing is recorded as removed then, so nothing of it is deleted. A database that cannot be read (switched off,
+/// the key gone or locked away) throws, and Notes changes nothing.
 struct VoiceNoteSource: NoteSourceRemovals {
     static let id: PluginID = "voicenotes"
 
@@ -18,10 +20,8 @@ struct VoiceNoteSource: NoteSourceRemovals {
         key.pluginID == id ? UUID(uuidString: key.id) : nil
     }
 
-    private func store() async throws -> VoiceNotesStore {
-        guard let opened = try await library.existing() else { throw VoiceNotesError.noLibrary }
-        return opened.store
-    }
+    /// `nil` when there is verifiably no database.
+    private func store() async throws -> VoiceNotesStore? { try await library.existing()?.store }
 
     func list(matching query: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage {
         // Nothing recorded yet is an empty list, not a source that cannot be read.
@@ -48,7 +48,7 @@ struct VoiceNoteSource: NoteSourceRemovals {
             switch note.state {
             case .recording: .recording
             case .waiting: .processing
-            case .ready, .noWords: .ready
+            case .ready, .noWords, .discarded: .ready
             }
         return NoteSummary(
             id: key(note.uuid), kind: .voice, title: note.title, startedAt: note.createdAt,
@@ -56,18 +56,21 @@ struct VoiceNoteSource: NoteSourceRemovals {
     }
 
     func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> {
-        let found = try await store().existing(among: keys.compactMap(Self.uuid))
+        guard let store = try await store() else { return [] }
+        let found = try store.existing(among: keys.compactMap(Self.uuid))
         return Set(keys.filter { Self.uuid($0).map(found.contains) ?? false })
     }
 
     func removedKeys(_ keys: [NoteKey]) async throws -> Set<NoteKey> {
-        let found = try await store().removed(among: keys.compactMap(Self.uuid))
+        guard let store = try await store() else { return [] }
+        let found = try store.removed(among: keys.compactMap(Self.uuid))
         return Set(keys.filter { Self.uuid($0).map(found.contains) ?? false })
     }
 
     func content(for key: NoteKey) async throws -> NoteContent? {
-        let store = try await store()
-        guard let uuid = Self.uuid(key), let note = try store.note(uuid) else { return nil }
+        guard let store = try await store(), let uuid = Self.uuid(key), let note = try store.note(uuid) else {
+            return nil
+        }
         return NoteContent(summary: Self.summary(note))
     }
 

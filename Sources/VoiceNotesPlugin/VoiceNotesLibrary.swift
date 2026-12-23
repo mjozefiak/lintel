@@ -51,7 +51,21 @@ actor VoiceNotesLibrary {
     }
 
     nonisolated var databaseURL: URL { directory.appending(path: VoiceNotesStore.fileName) }
-    nonisolated var databaseExists: Bool { FileManager.default.fileExists(atPath: databaseURL.path) }
+    /// `true` also when it cannot be told, so whoever goes on to open it gets the error.
+    nonisolated var databaseExists: Bool { (try? Self.hasDatabase(in: directory)) ?? true }
+
+    /// Whether there is a database: `false` only when the file is verifiably not there, or has no bytes (which holds
+    /// no note, and must not be taken for a library without notes). Throws when the file cannot be examined, which
+    /// means "unknown", never "no database".
+    private static func hasDatabase(in directory: URL) throws -> Bool {
+        let database = directory.appending(path: VoiceNotesStore.fileName)
+        do {
+            let size = try FileManager.default.attributesOfItem(atPath: database.path)[.size] as? NSNumber
+            return size?.int64Value != 0
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
+        }
+    }
 
     private var keyStore: MasterKeyStore { MasterKeyStore(service: Self.keychainService, keychain: keychain) }
 
@@ -75,7 +89,7 @@ actor VoiceNotesLibrary {
     func existing() throws -> Opened? {
         guard !isClosed else { throw VoiceNotesError.closed }
         if let opened { return opened }
-        guard databaseExists else { return nil }
+        guard try Self.hasDatabase(in: directory) else { return nil }
         switch keyStore.lookup() {
         case .found(let keys):
             let result = Opened(store: try VoiceNotesStore.open(in: directory, key: keys.database), keys: keys)
@@ -94,9 +108,12 @@ actor VoiceNotesLibrary {
         if opened == nil {
             let directory = directory
             let date = now()
+            // A Keychain that cannot answer changes nothing, the place of the audio included.
+            if case .failed(let error) = keyStore.lookup() { throw VoiceNotesError.keyUnavailable(error) }
+            // Before the opener looks at the key: audio without a database is never archived (and purged) with one.
+            try Self.setAsideAudioWithoutDatabase(in: directory, now: date)
             let outcome = try opener.open(now: date) { keys in
-                try Self.setAsideAudioWithoutDatabase(in: directory, now: date)
-                return Opened(store: try VoiceNotesStore.open(in: directory, key: keys.database), keys: keys)
+                Opened(store: try VoiceNotesStore.open(in: directory, key: keys.database), keys: keys)
             }
             switch outcome {
             case .opened(let result, let archive):
@@ -111,15 +128,12 @@ actor VoiceNotesLibrary {
         return opened
     }
 
-    /// Audio with no database beside it (the file was removed or lost) has no rows, so the sweep would take all of
-    /// it for orphans. It is moved out of the sweep's reach before a new database is made.
+    /// Audio with no database beside it (the file was removed, lost or left empty) has no rows, so the sweep would
+    /// take all of it for orphans. It is moved out of the sweep's reach before a new database is made.
     private static func setAsideAudioWithoutDatabase(in directory: URL, now: Date) throws {
         let fileManager = FileManager.default
-        let database = directory.appending(path: VoiceNotesStore.fileName)
         let audio = directory.appending(path: audioFolderName)
-        guard !fileManager.fileExists(atPath: database.path), fileManager.fileExists(atPath: audio.path) else {
-            return
-        }
+        guard try !hasDatabase(in: directory), fileManager.fileExists(atPath: audio.path) else { return }
         var target = directory.appending(path: orphanedAudioPrefix + EncryptedDatabaseOpener.stamp(now))
         if fileManager.fileExists(atPath: target.path) {
             target = directory.appending(path: target.lastPathComponent + "-" + UUID().uuidString)
@@ -161,10 +175,38 @@ actor VoiceNotesLibrary {
         try removeNote(uuid)
     }
 
-    /// The recorder's "Discard": removes the recording it was making, after it closed the file.
-    func discard(_ uuid: UUID) throws {
-        try removeNote(uuid)
+    /// The recorder's "Discard": the recording it was making, after it closed the file. Whatever happens, it is no
+    /// longer a running recording. The outcome says what became of it.
+    func discard(_ uuid: UUID) -> DiscardOutcome {
         live.remove(uuid)
+        do {
+            try removeNote(uuid)
+            return .removed
+        } catch {
+            logger.error(
+                "A discarded voice note was not removed: \(String(describing: type(of: error)), privacy: .public)")
+        }
+        do {
+            if let opened = try existing(), try opened.store.markDiscarded(uuid) {
+                changes.signal()
+                return .pending
+            }
+        } catch {
+            logger.error("A discard was not recorded: \(String(describing: type(of: error)), privacy: .public)")
+        }
+        return .kept
+    }
+
+    /// Removes what was discarded and could not be removed at once. One that still fails waits for the next pass.
+    private func finishDiscards(_ store: VoiceNotesStore) throws {
+        for uuid in try store.discarded() where !live.contains(uuid) {
+            do {
+                try removeNote(uuid)
+            } catch {
+                logger.error(
+                    "A discarded voice note was not removed: \(String(describing: type(of: error)), privacy: .public)")
+            }
+        }
     }
 
     private func removeNote(_ uuid: UUID) throws {
@@ -188,11 +230,13 @@ actor VoiceNotesLibrary {
 
     // MARK: Maintenance
 
-    /// Closes the recordings a crash left open: each keeps everything that reached the disk, and nothing is ever
-    /// deleted here. Returns the recovered notes; a database of a newer Lintel is left alone.
+    /// Closes the recordings a crash (or a failed write at their end) left open: each keeps everything that reached
+    /// the disk, and none is ever deleted here. Only recordings the user discarded are removed first. Returns the
+    /// recovered notes; a database of a newer Lintel is left alone.
     @discardableResult
     func recover() async throws -> [UUID] {
         guard let opened = try existing(), !opened.store.hasNewerSchema else { return [] }
+        try finishDiscards(opened.store)
         var recovered: [UUID] = []
         for uuid in try opened.store.interrupted() where !live.contains(uuid) {
             // Off the actor: a long recording takes a while to read, and the list must not wait for it.
@@ -224,6 +268,7 @@ actor VoiceNotesLibrary {
     /// database has never heard of.
     func sweepFiles() throws {
         guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
+        try finishDiscards(opened.store)
         // The folders first, then the database: a folder listed here already has its row.
         let folders = try opened.store.folders(spool.spoolFolderNames())
         let running = Set(live.map(VoiceNotesStore.name))
@@ -242,6 +287,16 @@ actor VoiceNotesLibrary {
     func purgeOldArchives() {
         opener.purgeOldArchives(now: now())
     }
+}
+
+/// What became of a discarded recording.
+enum DiscardOutcome: Equatable, Sendable {
+    /// Removed, with a tombstone.
+    case removed
+    /// It could not be removed now, but that it was discarded is recorded: the next pass removes it.
+    case pending
+    /// Nothing could be written (a full disk, a locked Keychain): the recording stays and becomes a note.
+    case kept
 }
 
 /// The change streams of the note source: one per call, finished when the plugin stops.

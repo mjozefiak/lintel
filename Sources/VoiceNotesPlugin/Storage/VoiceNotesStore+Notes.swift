@@ -9,6 +9,8 @@ enum VoiceNoteState: String, Sendable {
     case waiting
     case ready
     case noWords = "no_words"
+    /// Discarded, but it could not be removed yet: listed nowhere, never recovered, removed by the next pass.
+    case discarded
 }
 
 enum VoiceAudioState: String, Sendable {
@@ -148,7 +150,7 @@ extension VoiceNotesStore {
                     db,
                     sql: """
                         SELECT id, transcript_rev, title, title_by_user FROM voice_note
-                        WHERE uuid = ? AND state != 'recording'
+                        WHERE uuid = ? AND state NOT IN ('recording', 'discarded')
                         """, arguments: [Self.name(uuid)])
             else { return false }
             let id: Int64 = note["id"]
@@ -188,6 +190,8 @@ extension VoiceNotesStore {
                     id, VoiceFullText.fold(title ?? ""),
                     VoiceFullText.fold(sentences.map(\.text).joined(separator: " ")),
                 ])
+            // An earlier revision had a search row: its words leave the index too.
+            if previous > 0 { try Self.purgeSearchIndex(db) }
             return true
         }
     }
@@ -261,7 +265,8 @@ extension VoiceNotesStore {
         -> (notes: [VoiceNoteRecord], total: Int)
     {
         try read { db in
-            var from = "FROM voice_note n WHERE 1"
+            // A discarded recording that still waits to be removed is not a note.
+            var from = "FROM voice_note n WHERE n.state != 'discarded'"
             var arguments: [any DatabaseValueConvertible] = []
             if let match {
                 from += " AND n.id IN (SELECT rowid FROM voice_fts WHERE voice_fts MATCH ?)"
@@ -280,9 +285,14 @@ extension VoiceNotesStore {
         }
     }
 
-    /// Notes whose recording never ended (the app died while it ran).
+    /// Notes whose recording never ended (the app died while it ran). A discarded one is never recovered.
     func interrupted() throws -> [UUID] {
-        try uuids(where: "state = 'recording' OR audio_state = 'recording'")
+        try uuids(where: "(state = 'recording' OR audio_state = 'recording') AND state != 'discarded'")
+    }
+
+    /// Discarded recordings that still wait to be removed.
+    func discarded() throws -> [UUID] {
+        try uuids(where: "state = 'discarded'")
     }
 
     /// Notes whose words are still to be recognised.

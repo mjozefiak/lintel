@@ -17,7 +17,7 @@ extension VoiceNotesStore {
     @discardableResult
     func remove(_ uuids: [UUID], at now: Date) throws -> [UUID] {
         try write { db in
-            try uuids.filter { uuid in
+            let removed = try uuids.filter { uuid in
                 // The sentences, versions, jobs and waveform go by cascade, the search row by trigger.
                 try db.execute(sql: "DELETE FROM voice_note WHERE uuid = ?", arguments: [Self.name(uuid)])
                 guard db.changesCount > 0 else { return false }
@@ -26,6 +26,29 @@ extension VoiceNotesStore {
                     arguments: [Self.name(uuid), Self.milliseconds(now)])
                 return true
             }
+            // Once for the whole batch: its cost is that of the whole index.
+            if !removed.isEmpty { try Self.purgeSearchIndex(db) }
+            return removed
+        }
+    }
+
+    /// FTS5 keeps the words of a deleted row in its old segments until they happen to be merged, and
+    /// `PRAGMA secure_delete` does not reach them. Rewriting the index into one segment, in the transaction that
+    /// deleted, leaves none. EVERY statement that deletes or changes a row of `voice_fts` is followed by this.
+    ///
+    /// Not the `secure-delete` option of FTS5: it costs the same for one note and over 40 times more for hundreds
+    /// (spec "Removing a note").
+    static func purgeSearchIndex(_ db: Database) throws {
+        try db.execute(sql: "INSERT INTO voice_fts(voice_fts) VALUES('optimize')")
+    }
+
+    /// Records that a recording was discarded, when it could not be removed at once. `false` when there is none.
+    @discardableResult
+    func markDiscarded(_ uuid: UUID) throws -> Bool {
+        try write { db in
+            try db.execute(
+                sql: "UPDATE voice_note SET state = 'discarded' WHERE uuid = ?", arguments: [Self.name(uuid)])
+            return db.changesCount > 0
         }
     }
 

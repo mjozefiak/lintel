@@ -131,6 +131,21 @@ import Testing
         #expect(h.keychain.writes == writes)
     }
 
+    @Test func aKeychainThatCannotAnswerMovesNoAudioEvenWithoutADatabase() async throws {
+        let h = try VoiceHarness()
+        let first = h.library()
+        let uuid = try await h.record(first)
+        await first.close()
+        try FileManager.default.removeItem(at: first.databaseURL)
+        let files = h.files()
+        h.keychain.failReads(with: .interactionNotAllowed)
+
+        await #expect(throws: (any Error).self) { try await h.library().beginRecording(autoArrange: false) }
+
+        #expect(h.files() == files)
+        #expect(h.hasAudio(uuid))
+    }
+
     @Test func aMissingKeyArchivesOnlyWhenARecordingStartsAndKeepsTheOldAudio() async throws {
         let h = try VoiceHarness()
         let first = h.library()
@@ -197,16 +212,58 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: old.path))
     }
 
+    @Test func anEmptyDatabaseFileIsNoDatabaseAndItsAudioIsSetAside() async throws {
+        let h = try VoiceHarness()
+        let first = h.library()
+        let uuid = try await h.record(first)
+        await first.close()
+        try Data().write(to: first.databaseURL)
+        try h.age(SpoolStorage.name(of: uuid), seconds: 7_200)
+
+        let library = h.library()
+        try await library.recover()
+        try await library.sweepFiles()
+        #expect(h.hasAudio(uuid), "nothing is swept")
+
+        _ = try await library.beginRecording(autoArrange: false)
+        h.advance(100_000)
+        try await library.sweepFiles()
+        let aside = try #require(h.files().first { $0.hasPrefix("Spool.orphaned-") })
+        let old = h.directory.appending(path: aside)
+            .appending(path: SpoolStorage.name(of: uuid)).appending(path: "mic.spool")
+        #expect(FileManager.default.fileExists(atPath: old.path))
+    }
+
+    /// An empty file and a lost key: the audio is set aside for good, not archived for thirty days with the file.
+    @Test func anEmptyDatabaseFileWithALostKeyKeepsTheAudioForGood() async throws {
+        let h = try VoiceHarness()
+        let first = h.library()
+        _ = try await h.record(first)
+        await first.close()
+        try Data().write(to: first.databaseURL)
+        h.keychain.loseItems()
+
+        _ = try await h.library().beginRecording(autoArrange: false)
+
+        #expect(h.files().contains { $0.hasPrefix("Spool.orphaned-") })
+        #expect(!h.files().contains { $0.hasPrefix("Spool.unreadable-") })
+    }
+
     @Test func readingCreatesNoKeyAndNoFile() async throws {
         let h = try VoiceHarness()
         let library = h.library()
         let source = VoiceNoteSource(library: library)
         #expect(try await source.list(matching: nil, after: nil, limit: 10).items.isEmpty)
         let key = NoteKey(pluginID: "voicenotes", id: VoiceNotesStore.name(UUID()))
-        // Without a database the source never claims a note is absent or removed.
-        await #expect(throws: VoiceNotesError.noLibrary) { try await source.exists([key]) }
-        await #expect(throws: VoiceNotesError.noLibrary) { try await source.content(for: key) }
-        await #expect(throws: VoiceNotesError.noLibrary) { try await source.removedKeys([key]) }
+        // Without a database no note exists, as the list says, and nothing is recorded as removed.
+        #expect(try await source.exists([key]).isEmpty)
+        #expect(try await source.content(for: key) == nil)
+        #expect(try await source.removedKeys([key]).isEmpty)
+        // Switched off, the source says nothing.
+        await library.close()
+        await #expect(throws: VoiceNotesError.closed) { try await source.exists([key]) }
+        await #expect(throws: VoiceNotesError.closed) { try await source.removedKeys([key]) }
+        await library.activate()
         try await library.recover()
         try await library.sweepFiles()
         #expect(h.files().isEmpty)

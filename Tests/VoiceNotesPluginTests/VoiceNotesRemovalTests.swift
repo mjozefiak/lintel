@@ -138,6 +138,142 @@ import Testing
         #expect(try store.count("voice_waveform") == 0)
     }
 
+    /// Everything the search index stores, as bytes: its segments, their keys and its copy of the text.
+    private func indexBytes(_ store: VoiceNotesStore) throws -> Data {
+        try store.read { db in
+            var bytes = Data()
+            for sql in [
+                "SELECT block FROM voice_fts_data",
+                "SELECT CAST(term AS BLOB) FROM voice_fts_idx",
+                "SELECT CAST(c0 || ' ' || c1 || ' ' || c2 AS BLOB) FROM voice_fts_content",
+            ] {
+                for part in try Data.fetchAll(db, sql: sql) { bytes.append(part) }
+            }
+            return bytes
+        }
+    }
+
+    /// The words of `gone` that the index still holds. A term may be stored without the start it shares with the one
+    /// before it, so the end of a word is looked for too.
+    private func traces(of gone: [String], in store: VoiceNotesStore) throws -> [String] {
+        let bytes = try indexBytes(store)
+        return gone.filter {
+            bytes.range(of: Data($0.utf8)) != nil || bytes.range(of: Data($0.dropFirst(2).utf8)) != nil
+        }
+    }
+
+    @Test func noWordOfARemovedNoteStaysInTheSearchIndex() async throws {
+        let h = try VoiceHarness()
+        let library = h.library()
+        let uuid = try await h.record(library, text: "Kwarantanna borsuka i wiewiórki.")
+        _ = try await h.record(library, text: "Zostaje mleko.")
+        let store = try await h.storeOf(library)
+        let gone = ["kwarantanna", "borsuka", "wiewiorki"]
+        #expect(try traces(of: gone, in: store) == gone, "the probe sees the words while they are there")
+
+        try await library.remove(uuid)
+
+        #expect(try traces(of: gone, in: store).isEmpty)
+        #expect(try store.notes(match: VoiceFullText.match("zostaje"), limit: 10).total == 1)
+    }
+
+    @Test func noWordThatANewRecognitionDroppedOrReplacedStaysInTheSearchIndex() async throws {
+        let h = try VoiceHarness()
+        let library = h.library()
+        let uuid = try await h.record(library, text: "Kwarantanna borsuka i wiewiórki.")
+        _ = try await h.record(library, text: "Zostaje mleko.")
+        let store = try await h.storeOf(library)
+
+        try store.saveTranscript(h.sentences("Kwarantanna i wiewiórki."), of: uuid, language: "pl", speechModel: nil)
+        #expect(try traces(of: ["borsuka"], in: store).isEmpty)
+
+        try store.saveTranscript(h.sentences("Zupełnie inne zdanie."), of: uuid, language: "pl", speechModel: nil)
+        #expect(try traces(of: ["kwarantanna", "wiewiorki"], in: store).isEmpty)
+        #expect(try store.notes(match: VoiceFullText.match("zupelnie"), limit: 10).total == 1)
+    }
+
+    /// Makes the write of a tombstone fail, so nothing can be removed.
+    private static let stopRemoval =
+        "CREATE TRIGGER stop BEFORE INSERT ON voice_removed BEGIN SELECT RAISE(ABORT, 'f'); END"
+
+    @Test func aDiscardThatFailsDoesNotBlockTheNote() async throws {
+        let h = try VoiceHarness()
+        let library = h.library()
+        let (uuid, keys) = try await library.beginRecording(autoArrange: false)
+        try h.writeAudio(uuid, keys: keys, seconds: 1, closed: true)
+        let store = try await h.storeOf(library)
+        try store.write { db in try db.execute(sql: Self.stopRemoval) }
+        _ = await library.discard(uuid)
+        try store.write { db in try db.execute(sql: "DROP TRIGGER stop") }
+
+        await #expect(throws: Never.self) { try await library.remove(uuid) }
+        #expect(!h.hasAudio(uuid))
+    }
+
+    @Test func aDiscardThatFailedIsFinishedByTheNextLaunch() async throws {
+        let h = try VoiceHarness()
+        let library = h.library()
+        let (uuid, keys) = try await library.beginRecording(autoArrange: false)
+        try h.writeAudio(uuid, keys: keys, seconds: 1, closed: true)
+        let store = try await h.storeOf(library)
+        try store.write { db in try db.execute(sql: Self.stopRemoval) }
+        _ = await library.discard(uuid)
+        try store.write { db in try db.execute(sql: "DROP TRIGGER stop") }
+        await library.close()
+
+        let relaunched = h.library()
+        #expect(try await relaunched.recover() == [])
+        let reopened = try await h.storeOf(relaunched)
+        #expect(try reopened.note(uuid) == nil)
+        #expect(try reopened.removed(among: [uuid]) == [uuid])
+        #expect(!h.hasAudio(uuid))
+    }
+
+    @Test func aDiscardStillWaitingIsListedNowhereAndNeverRecovered() async throws {
+        let h = try VoiceHarness()
+        let library = h.library()
+        let (uuid, keys) = try await library.beginRecording(autoArrange: false)
+        try h.writeAudio(uuid, keys: keys, seconds: 1, closed: true)
+        let store = try await h.storeOf(library)
+        try store.write { db in try db.execute(sql: Self.stopRemoval) }
+        #expect(await library.discard(uuid) == .pending)
+
+        #expect(try await library.recover() == [])
+        try await library.sweepFiles()
+        #expect(try store.note(uuid)?.state == .discarded)
+        #expect(try store.notes(limit: 10).total == 0)
+        #expect(try store.interrupted() == [] && store.waitingForWords() == [])
+        #expect(try !store.saveTranscript(h.sentences("Nie."), of: uuid, language: "pl", speechModel: nil))
+        #expect(h.hasAudio(uuid), "kept until it can be removed")
+
+        try store.write { db in try db.execute(sql: "DROP TRIGGER stop") }
+        try await library.sweepFiles()
+        #expect(try store.note(uuid) == nil)
+        #expect(!h.hasAudio(uuid))
+    }
+
+    @Test func aDiscardThatCanWriteNothingKeepsTheRecordingAndSaysSo() async throws {
+        let h = try VoiceHarness()
+        let library = h.library()
+        let (uuid, keys) = try await library.beginRecording(autoArrange: false)
+        try h.writeAudio(uuid, keys: keys, seconds: 1, closed: true)
+        let store = try await h.storeOf(library)
+        try store.write { db in
+            try db.execute(sql: Self.stopRemoval)
+            try db.execute(sql: "CREATE TRIGGER full BEFORE UPDATE ON voice_note BEGIN SELECT RAISE(ABORT, 'f'); END")
+        }
+
+        #expect(await library.discard(uuid) == .kept)
+
+        #expect(h.hasAudio(uuid))
+        try store.write { db in
+            try db.execute(sql: "DROP TRIGGER stop")
+            try db.execute(sql: "DROP TRIGGER full")
+        }
+        #expect(try await library.recover() == [uuid], "it comes back as a note, as the outcome said")
+        #expect(h.hasAudio(uuid))
+    }
+
     @Test func aDiscardedRecordingIsNeitherRecoveredNorSentToRecognition() async throws {
         let h = try VoiceHarness()
         let library = h.library()
