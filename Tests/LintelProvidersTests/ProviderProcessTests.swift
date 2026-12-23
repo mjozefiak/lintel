@@ -97,12 +97,17 @@ import Testing
         defer { temp.remove() }
         _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
         let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().lastPathComponent
+        // The caches directory the runner was given is inside the test's own folder, whose name is unique. A path
+        // without that name is not under it, however its symlinks are spelled.
+        let ownFolder = temp.url.lastPathComponent
+        #expect(caches.pathComponents.contains(ownFolder))
         for name in ["cwd", "cwdreal"] {
             let path = cli.read(name).trimmingCharacters(in: .whitespacesAndNewlines)
             let components = URL(filePath: path).pathComponents
             #expect(!path.hasPrefix(NSHomeDirectory()), "\(name)")
             #expect(!components.contains(NSUserName()), "\(name)")
             #expect(components.contains(temporary), "\(name)")
+            #expect(!components.contains(ownFolder), "\(name): under the caches directory")
         }
     }
 
