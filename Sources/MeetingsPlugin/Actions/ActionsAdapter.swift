@@ -48,6 +48,8 @@ struct ActionsAdapter: Sendable {
                 parsed.participants.filter { !isUser($0) && !isUsersShortName($0, quote: parsed.quote) })
         }
 
+        // Still the model's words: `ActionsPipeline` keeps a name only as words of the quote's sentence.
+        proposal.attachment = parsed.file.map { ActionAttachment(name: $0.isEmpty ? nil : $0) }
         proposal.to = people(parsed.to.filter { !isUser($0) })
         // "Wyślę to sobie": nobody to send it to, and not the recipient of an older mention either.
         if proposal.to.isEmpty, !parsed.to.isEmpty { unreadable.insert(.to) }

@@ -34,6 +34,10 @@ import Testing
     static let exempt: [String: String] = [
         "actionsEnabled":
             "the switch comes with the Settings rows of post-meeting actions (Phase 2); gate off until then",
+        "actionsWriter": "the writer card of post-meeting actions is a later screen; gate off until then",
+        "actionsServerURL": "the server row of post-meeting actions is a later screen; gate off until then",
+        "actionsModel": "one model today, no picker; the Models row stays hidden while the gate is off",
+        "actionsWriterAsked": "set by \"Not now\" on the writer card, which is a later screen; no control",
         "qaProviderStatus": "DEBUG-only QA key (--qa-setting): forces the provider's status; release builds ignore it",
         "qaAccountName": "DEBUG-only QA key (--qa-setting): an invented account name for screenshots",
         "qaProviderBinary": "DEBUG-only QA key (--qa-setting): the answer of Choose File…, an invented path",

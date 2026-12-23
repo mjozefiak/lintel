@@ -80,24 +80,30 @@ import Testing
 
     // MARK: Local model
 
-    /// The local model is downloaded and fits the memory → the local model. The user's choice, server and
-    /// "Not now" do not matter once the actions model is ready.
+    /// No choice, and the local model is downloaded and fits the memory → the local model, also after "Not now".
     @Test func aDownloadedActionsModelOnACapableMacRunsLocally() {
         let ready = input(capable: true, downloaded: true, fits: true)
         #expect(ActionsWriterPolicy.decide(ready) == .localModel(Self.actions))
-        #expect(
-            ActionsWriterPolicy.decide(input(downloaded: true, choice: .claude, asked: true))
-                == .localModel(Self.actions))
-        #expect(
-            ActionsWriterPolicy.decide(input(downloaded: true, choice: .server, server: Self.local))
-                == .localModel(Self.actions))
-        #expect(
-            ActionsWriterPolicy.decide(input(downloaded: true, choice: .server, server: Self.remote))
-                == .localModel(Self.actions))
         #expect(ActionsWriterPolicy.decide(input(downloaded: true, asked: true)) == .localModel(Self.actions))
     }
 
-    /// Mac zdolny, ale model nie pobrany (R1) → oferta pobrania; nothing is downloaded by the policy.
+    /// Owner decision 2026-12-23: an explicit choice wins over a ready local model, so downloading the model never
+    /// changes the writer. A chosen server that cannot be used is `needsWriter`, not the local model.
+    @Test func anExplicitChoiceWinsOverAReadyLocalModel() {
+        for asked in [false, true] {
+            #expect(ActionsWriterPolicy.decide(input(downloaded: true, choice: .claude, asked: asked)) == .claude)
+            #expect(
+                ActionsWriterPolicy.decide(input(downloaded: true, choice: .server, server: Self.local, asked: asked))
+                    == .server(Self.local))
+            for address in [nil, Self.remote] {
+                #expect(
+                    ActionsWriterPolicy.decide(input(downloaded: true, choice: .server, server: address, asked: asked))
+                        == .needsWriter)
+            }
+        }
+    }
+
+    /// A capable Mac without the downloaded model (R1) → the download offer; nothing is downloaded by the policy.
     @Test func aCapableMacWithoutTheModelOffersTheDownload() {
         let offer = ActionsWriterPolicy.Decision.offerDownload(Self.actions)
         #expect(ActionsWriterPolicy.decide(input(downloaded: false)) == offer)
