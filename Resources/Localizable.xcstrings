@@ -6103,6 +6103,78 @@
         }
       }
     },
+    "actions.status.waitingAdd" : {
+      "comment" : "Actions: the state of one card while the countdown runs; nothing has left the Mac yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to add"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na dodanie"
+          }
+        }
+      }
+    },
+    "actions.status.waitingCreate" : {
+      "comment" : "Actions: the state of one card while the countdown runs; nothing has left the Mac yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to create"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na założenie"
+          }
+        }
+      }
+    },
+    "actions.status.waitingRun" : {
+      "comment" : "Actions: the state of one card while the countdown runs; nothing has left the Mac yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to run"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na uruchomienie"
+          }
+        }
+      }
+    },
+    "actions.status.waitingSend" : {
+      "comment" : "Actions: the state of one card while the countdown runs; nothing has left the Mac yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to send"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na wysłanie"
+          }
+        }
+      }
+    },
     "actions.suggestion.chip" : {
       "comment" : "Actions: a value Lintel proposed",
       "extractionState" : "manual",

@@ -143,7 +143,8 @@ struct ActionCardPresentation: Sendable {
             if context.accessDenied { return attention(ActionStrings.statusNeedsAccess) }
             return attention(ActionStrings.statusNeedsYou)
         case .holding, .running:
-            return ActionStatus(text: inFlightStatus, symbol: "arrow.up.circle", tone: .neutral)
+            let symbol = if case .holding = item.state { "clock" } else { "arrow.up.circle" }
+            return ActionStatus(text: inFlightStatus, symbol: symbol, tone: .neutral)
         case .done:
             return ActionStatus(text: doneStatus, symbol: "checkmark.circle.fill", tone: .ok)
         case .dismissed:
@@ -172,20 +173,33 @@ struct ActionCardPresentation: Sendable {
         ActionStatus(text: text, symbol: "exclamationmark.triangle.fill", tone: .error)
     }
 
-    /// The word of a card that is counting down or running. Every choice is here: what a countdown says is still the
-    /// owner's to decide.
-    private var inFlightStatus: String {
-        if context.automationDestination != nil { return ActionStrings.statusSending }
+    /// What happens to a card once it is approved.
+    private enum InFlight { case send, create, add, run }
+
+    private var inFlight: InFlight {
+        if context.automationDestination != nil { return .send }
         switch item.layout {
-        case .zapierSuggestion, .dynamic(_, replacesNative: false): return ActionStrings.statusRunning
+        case .zapierSuggestion, .dynamic(_, replacesNative: false): return .run
         default: break
         }
         switch item.kind {
-        case .mail, .message: return ActionStrings.statusSending
-        case .event: return ActionStrings.statusAdding
-        case .task: return isReminders ? ActionStrings.statusAdding : ActionStrings.statusCreating
-        case .tool: return ActionStrings.statusRunning
-        default: return ActionStrings.statusCreating
+        case .mail, .message: return .send
+        case .event: return .add
+        case .task: return isReminders ? .add : .create
+        case .tool: return .run
+        default: return .create
+        }
+    }
+
+    /// The word of a card that is counting down or running, every one of them here. While the countdown runs nothing
+    /// has left the Mac, so the card says it is waiting (an assumption the owner has yet to confirm).
+    private var inFlightStatus: String {
+        let waits = if case .holding = item.state { true } else { false }
+        return switch inFlight {
+        case .send: waits ? ActionStrings.statusWaitingSend : ActionStrings.statusSending
+        case .create: waits ? ActionStrings.statusWaitingCreate : ActionStrings.statusCreating
+        case .add: waits ? ActionStrings.statusWaitingAdd : ActionStrings.statusAdding
+        case .run: waits ? ActionStrings.statusWaitingRun : ActionStrings.statusRunning
         }
     }
 

@@ -196,6 +196,30 @@ enum ActionStrings {
             defaultValue: "Running…",
             comment: "Actions: the state of one card")
     }
+    static var statusWaitingSend: String {
+        String(
+            localized: "actions.status.waitingSend",
+            defaultValue: "Waiting to send",
+            comment: "Actions: the state of one card while the countdown runs; nothing has left the Mac yet")
+    }
+    static var statusWaitingCreate: String {
+        String(
+            localized: "actions.status.waitingCreate",
+            defaultValue: "Waiting to create",
+            comment: "Actions: the state of one card while the countdown runs; nothing has left the Mac yet")
+    }
+    static var statusWaitingAdd: String {
+        String(
+            localized: "actions.status.waitingAdd",
+            defaultValue: "Waiting to add",
+            comment: "Actions: the state of one card while the countdown runs; nothing has left the Mac yet")
+    }
+    static var statusWaitingRun: String {
+        String(
+            localized: "actions.status.waitingRun",
+            defaultValue: "Waiting to run",
+            comment: "Actions: the state of one card while the countdown runs; nothing has left the Mac yet")
+    }
     static var appJiraObject: String {
         String(
             localized: "actions.app.jira.object",
