@@ -2,8 +2,8 @@ import Foundation
 import LintelKit
 
 /// The retention rules that run on store open and in each sweep (spec "Data Model", Retention): a `detached` row
-/// without user writing and without an open comment (and not open in the registry) is deleted, and a `VACUUM`
-/// follows at most once a day, only after something was deleted, as in Meetings and Dictation.
+/// that is not kept (and not open in the registry) is deleted, and a `VACUUM` follows at most once a day, only
+/// after something was deleted, as in Meetings and Dictation.
 ///
 /// With `purgesTrash` (the sweeps after the first one, never the store open: notes explorer spec, Deletion
 /// lifecycle) a manual note in Recently deleted for 30 days is purged too. Notes never purges another owner's
