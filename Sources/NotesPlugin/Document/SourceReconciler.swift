@@ -6,6 +6,8 @@ import LintelKit
 /// nothing is reconciled, nothing is detached.
 final class SourceReconciler: Sendable {
     enum OpenResult: Sendable, Equatable {
+        /// The source removed the note: what Notes held of it was deleted.
+        case removed
         /// The source did not answer (off, locked, slow, no source): nothing changed.
         case unavailable
         /// The recording is gone or was recreated: its overlays were detached.
@@ -25,6 +27,7 @@ final class SourceReconciler: Sendable {
     private let now: @Sendable () -> Date
     private let log: any NotesLogging
     private let trash: NoteTrashSweep
+    private let removals: NoteRemovalSweep
     /// Told when the purge removed manual notes from Recently deleted (Notes' own `TrashSource` change stream).
     private let trashChanged: @Sendable () -> Void
 
@@ -44,6 +47,8 @@ final class SourceReconciler: Sendable {
         self.log = log
         self.trashChanged = trashChanged
         trash = NoteTrashSweep(store: store, library: library, clock: clock, budget: budget, log: log)
+        removals = NoteRemovalSweep(
+            store: store, library: library, registry: registry, clock: clock, budget: budget, now: now, log: log)
     }
 
     /// A note was opened (or its source said it changed): reads its content once, detaches overlays written
@@ -63,7 +68,14 @@ final class SourceReconciler: Sendable {
         let content: NoteContent
         switch outcome {
         case .value(let value):
-            guard let value else { return await detach(key, reason: .sourceGone) }
+            guard let value else {
+                // Gone because it was removed: delete. Unknown: change nothing.
+                if let removing = source as? any NoteSourceRemovals {
+                    guard let removed = await removals.removed([key], of: removing) else { return .unavailable }
+                    if removed.contains(key) { return await removals.delete(removed) ? .removed : .unavailable }
+                }
+                return await detach(key, reason: .sourceGone)
+            }
             content = value
         case .failed, .timedOut, .cancelled:
             return .unavailable
@@ -106,20 +118,23 @@ final class SourceReconciler: Sendable {
         for key in await registry.openLiveKeys { await reconcile(key) }
     }
 
-    /// The trash sweep alone (`NoteTrashSweep.run`): what a source's `makeChanges()` event triggers, so a note
-    /// deleted in the launcher's panel leaves Notes' search without waiting for the next full sweep.
+    /// The removal sweep and the trash sweep (`NoteTrashSweep.run`): what a source's `makeChanges()` event
+    /// triggers, so a note deleted elsewhere leaves Notes without waiting for the next full sweep.
     @discardableResult
     func trashSweep() async -> NoteTrashSweep.Result {
-        await trash.run()
+        await removals.run()
+        return await trash.run()
     }
 
-    /// The trash sweep (marks and clears the overlays of notes their owner trashed or restored), then the detach
+    /// The removal sweep first (`NoteRemovalSweep`: notes their source removed for good), then the trash sweep
+    /// (marks and clears the overlays of notes their owner trashed or restored), then the detach
     /// sweep (`exists` in batches of 500, only through an open source; a gone key whose overlays carry a mark is
     /// deleted, never kept as a copy), the removal of folder entries whose key is gone, and the persistent delete
     /// of detached rows that are neither kept nor open. With `purgesTrash` the manual notes trashed 30 days ago or
     /// more are purged too. Returns the keys it detached or deleted.
     @discardableResult
     func sweep(purgesTrash: Bool = false) async -> [NoteKey] {
+        await removals.run()
         await trash.run()
         let detached = await library.sweep()
         await trash.removeGoneFolderEntries()

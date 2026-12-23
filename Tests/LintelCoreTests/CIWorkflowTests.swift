@@ -13,6 +13,7 @@ import Testing
     static let sanitizedSuites: Set<String> = [
         "PluginHostTests", "RecoveryOrderingTests", "PluginServicesTests",
         "NotesPluginTests",
+        "VoiceNotesPluginTests",
         "FilesPluginTests",
         "SpeechEngineLeaseTests", "LLMLeaseTests", "ModelManagerRegistryTests", "ModelManagerQueueTests",
         "DictationSessionLeaseTests", "RecordingClaimTests",
