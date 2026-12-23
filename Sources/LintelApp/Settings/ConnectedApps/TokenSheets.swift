@@ -54,15 +54,16 @@ struct JiraCloudSheet: View {
                 symbol: "lock.fill",
                 text: String(
                     localized: """
-                        Your token is kept in your keychain. Lintel uses it only to create the tickets you \
-                        approve.
+                        Your token goes into your keychain. Lintel uses it to check your account, to show choices on \
+                        a card and to create the tickets you approve.
                         """,
                     comment: "Connect Jira: where the token is kept"))
         } actions: {
-            ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
-            ConnectedAppsButton(title: ConnectSheetWords.connect, kind: .primary) {
+            ConnectedAppsButton(title: ConnectSheetWords.cancel, shortcut: .cancelAction) { perform(.cancel) }
+            ConnectedAppsButton(title: ConnectSheetWords.connect, kind: .primary, shortcut: .defaultAction) {
                 perform(.connectJira(site: site, email: email, token: token))
             }
+            .disabled(phase == .checking)
         }
     }
 
@@ -120,10 +121,12 @@ struct ZapierTokenSheet: View {
             content
         } actions: {
             if case .connected = phase {
-                ConnectedAppsButton(title: ConnectSheetWords.done, kind: .primary) { perform(.done) }
+                ConnectedAppsButton(title: ConnectSheetWords.done, kind: .primary, shortcut: .defaultAction) {
+                    perform(.done)
+                }
             } else {
-                ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
-                ConnectedAppsButton(title: ConnectSheetWords.connect, kind: .primary) {
+                ConnectedAppsButton(title: ConnectSheetWords.cancel, shortcut: .cancelAction) { perform(.cancel) }
+                ConnectedAppsButton(title: ConnectSheetWords.connect, kind: .primary, shortcut: .defaultAction) {
                     perform(.connectZapier(token: token))
                 }
             }

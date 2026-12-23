@@ -97,18 +97,22 @@ struct BrowserSignInSheet: View {
     @ViewBuilder private var actions: some View {
         switch phase {
         case .start:
-            ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
+            ConnectedAppsButton(title: ConnectSheetWords.cancel, shortcut: .cancelAction) { perform(.cancel) }
             ConnectedAppsButton(
                 title: String(localized: "Open Browser", comment: "Connect sheet: button that opens the sign-in page"),
-                kind: .primary
+                kind: .primary, shortcut: .defaultAction
             ) { perform(.openBrowser) }
         case .waiting:
-            ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
+            ConnectedAppsButton(title: ConnectSheetWords.cancel, shortcut: .cancelAction) { perform(.cancel) }
         case .failed:
-            ConnectedAppsButton(title: ConnectSheetWords.close) { perform(.cancel) }
-            ConnectedAppsButton(title: ConnectSheetWords.tryAgain, kind: .primary) { perform(.tryAgain) }
+            ConnectedAppsButton(title: ConnectSheetWords.close, shortcut: .cancelAction) { perform(.cancel) }
+            ConnectedAppsButton(title: ConnectSheetWords.tryAgain, kind: .primary, shortcut: .defaultAction) {
+                perform(.tryAgain)
+            }
         case .limit:
-            ConnectedAppsButton(title: ConnectSheetWords.close, kind: .primary) { perform(.cancel) }
+            ConnectedAppsButton(title: ConnectSheetWords.close, kind: .primary, shortcut: .defaultAction) {
+                perform(.cancel)
+            }
         }
     }
 }

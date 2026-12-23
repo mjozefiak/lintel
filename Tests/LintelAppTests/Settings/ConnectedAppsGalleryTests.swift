@@ -23,8 +23,8 @@ struct ConnectedAppsGalleryTests {
         "settings.apps.sheet.zapier": ["start", "failed", "connected"],
         "settings.apps.sheet.webhook": ["start", "insecure", "testing", "tested", "failed"],
         "settings.apps.sheet.webhook-edit": ["start", "testing", "tested", "failed"],
-        "settings.apps.sheet.disconnect": ["google"],
-        "settings.apps.sheet.remove": ["jira"],
+        "settings.apps.sheet.disconnect": ["google", "linear", "zapier"],
+        "settings.apps.sheet.remove": ["jira", "webhook"],
         "settings.apps.sheet.missing": ["start"],
         "actions.menu-bar-dot": ["waiting", "none"],
     ]

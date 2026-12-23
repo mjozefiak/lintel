@@ -77,6 +77,10 @@ struct ConnectedAppsButton: View {
     let title: String
     var kind = Kind.bordered
     var symbol: String?
+    /// The app of the button's row, read after the title: a page of "Connect…" buttons says which one is which.
+    var app: String?
+    /// Return and Esc in a sheet.
+    var shortcut: KeyboardShortcut?
     let action: () -> Void
 
     var body: some View {
@@ -95,6 +99,8 @@ struct ConnectedAppsButton: View {
             }
             .frame(minHeight: 18)
         }
+        .keyboardShortcut(shortcut)
+        .accessibilityLabel(Text(verbatim: app.map { "\(title), \($0)" } ?? title))
     }
 }
 

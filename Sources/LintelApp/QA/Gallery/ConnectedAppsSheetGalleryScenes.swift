@@ -148,20 +148,27 @@ import SwiftUI
 
     private static var disconnect: GalleryScene {
         scene(
-            "disconnect", "Disconnect Google",
+            "disconnect", "Disconnect an app",
             [
                 confirmation(
                     ConnectedAppsConfirmations.disconnectGoogle(address: email), "google",
-                    "Disconnect Google: Cancel is the default button.")
+                    "Disconnect Google: Cancel is the default button."),
+                confirmation(
+                    ConnectedAppsConfirmations.disconnectLinear, "linear", "Disconnect Linear (a proposal)."),
+                confirmation(
+                    ConnectedAppsConfirmations.disconnectZapier, "zapier", "Disconnect Zapier (a proposal)."),
             ])
     }
 
     private static var remove: GalleryScene {
         scene(
-            "remove", "Remove Jira",
+            "remove", "Remove Jira or a webhook",
             [
                 confirmation(
-                    ConnectedAppsConfirmations.removeJira, "jira", "Remove Jira: Cancel is the default button.")
+                    ConnectedAppsConfirmations.removeJira, "jira", "Remove Jira: Cancel is the default button."),
+                confirmation(
+                    ConnectedAppsConfirmations.removeWebhook(name: "Sales Zap"), "webhook",
+                    "Remove a webhook (a proposal)."),
             ])
     }
 

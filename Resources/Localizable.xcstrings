@@ -7825,6 +7825,42 @@
         }
       }
     },
+    "Disconnect Linear?" : {
+      "comment" : "Confirmation: disconnect Linear",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect Linear?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłączyć Linear?"
+          }
+        }
+      }
+    },
+    "Disconnect Zapier?" : {
+      "comment" : "Confirmation: disconnect Zapier",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect Zapier?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłączyć Zapier?"
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "comment" : "Button that dismisses a notice",
       "extractionState" : "manual",
@@ -11797,20 +11833,20 @@
         }
       }
     },
-    "Jira Cloud · your key is kept in your keychain" : {
+    "Jira Cloud · your token goes into your keychain" : {
       "comment" : "Settings → Connected apps: Jira row help while not connected",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jira Cloud · your key is kept in your keychain"
+            "value" : "Jira Cloud · your token goes into your keychain"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jira Cloud · klucz jest w Twoim pęku kluczy"
+            "value" : "Jira Cloud · token trafi do Twojego pęku kluczy"
           }
         }
       }
@@ -12733,6 +12769,42 @@
         }
       }
     },
+    "Lintel deletes the connection token from your keychain and stops offering Zapier actions. Nothing changes in your Zapier account, and what already ran stays done." : {
+      "comment" : "Confirmation detail: what disconnecting Zapier changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the connection token from your keychain and stops offering Zapier actions. Nothing changes in your Zapier account, and what already ran stays done."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa token połączenia z Twojego pęku kluczy i przestaje proponować akcje Zapiera. Na Twoim koncie Zapier nic się nie zmienia, a to, co już się wykonało, zostaje."
+          }
+        }
+      }
+    },
+    "Lintel deletes the Linear sign-in from your keychain. Issues Lintel already created stay in Linear. Waiting ones ask you to connect again." : {
+      "comment" : "Confirmation detail: what disconnecting Linear changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the Linear sign-in from your keychain. Issues Lintel already created stay in Linear. Waiting ones ask you to connect again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa logowanie do Linear z Twojego pęku kluczy. Zgłoszenia, które Lintel już założył, zostają w Linear. Czekające poproszą o ponowne połączenie."
+          }
+        }
+      }
+    },
     "Lintel deletes the token from your keychain. Tickets Lintel already created stay in Jira. Waiting tickets say “Jira isn’t connected”." : {
       "comment" : "Confirmation detail: what removing Jira changes",
       "extractionState" : "manual",
@@ -12747,6 +12819,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel usuwa token z Twojego pęku kluczy. Tickety, które Lintel już założył, zostają w Jirze. Czekające tickety pokażą „Jira nie jest połączona”."
+          }
+        }
+      }
+    },
+    "Lintel deletes the webhook’s address and secret from your keychain. You can’t send cards there any more. What was already sent isn’t changed." : {
+      "comment" : "Confirmation detail: what removing a webhook changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the webhook’s address and secret from your keychain. You can’t send cards there any more. What was already sent isn’t changed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa adres i sekret webhooka z Twojego pęku kluczy. Nie wyślesz tam już kart. To, co już wysłano, się nie zmienia."
           }
         }
       }
@@ -13251,6 +13341,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel nie wysyła nic zwykłym http."
+          }
+        }
+      }
+    },
+    "Lintel signs each request with it, so your automation can check the sender. The secret itself is never sent." : {
+      "comment" : "Connected apps, connect sheet: under the webhook secret field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel signs each request with it, so your automation can check the sender. The secret itself is never sent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel podpisuje nim każde wysłanie, żeby automatyzacja mogła sprawdzić nadawcę. Samego sekretu nie wysyła."
           }
         }
       }
@@ -19429,6 +19537,24 @@
         }
       }
     },
+    "Remove “%@”?" : {
+      "comment" : "Confirmation: remove a webhook; its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@”?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usunąć „%@”?"
+          }
+        }
+      }
+    },
     "Removed %lld blocks" : {
       "comment" : "Inspector, History: how many blocks went",
       "extractionState" : "manual",
@@ -21081,24 +21207,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wysyła zatwierdzone przez Ciebie maile i zaproszenia"
-          }
-        }
-      }
-    },
-    "Sent in a header so your automation can check it" : {
-      "comment" : "Connected apps, connect sheet: under the webhook secret field",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sent in a header so your automation can check it"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wysyłany w nagłówku, żeby automatyzacja mogła go sprawdzić"
           }
         }
       }
@@ -29293,20 +29401,20 @@
         }
       }
     },
-    "Your token is kept in your keychain. Lintel uses it only to create the tickets you approve." : {
+    "Your token goes into your keychain. Lintel uses it to check your account, to show choices on a card and to create the tickets you approve." : {
       "comment" : "Connected apps, connect sheet: where the token is kept",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your token is kept in your keychain. Lintel uses it only to create the tickets you approve."
+            "value" : "Your token goes into your keychain. Lintel uses it to check your account, to show choices on a card and to create the tickets you approve."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Token jest w Twoim pęku kluczy. Lintel używa go tylko do zakładania zatwierdzonych ticketów."
+            "value" : "Token trafia do Twojego pęku kluczy. Lintel używa go do sprawdzenia konta, do list wyboru na karcie i do zakładania zatwierdzonych ticketów."
           }
         }
       }

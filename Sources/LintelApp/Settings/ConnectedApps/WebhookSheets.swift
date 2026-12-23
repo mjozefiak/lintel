@@ -49,7 +49,8 @@ struct WebhookSheet: View {
                     label: String(localized: "Secret (optional)", comment: "Webhook sheet: the optional secret field"),
                     placeholder: "", isSecure: true,
                     hint: String(
-                        localized: "Sent in a header so your automation can check it",
+                        localized:
+                            "Lintel signs each request with it, so your automation can check the sender. The secret itself is never sent.",
                         comment: "Webhook sheet: under the secret field"),
                     text: $secret)
             }
@@ -67,18 +68,23 @@ struct WebhookSheet: View {
                 ) { perform(.removeWebhook) }
                 Spacer(minLength: 0)
             } else {
-                ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
+                ConnectedAppsButton(title: ConnectSheetWords.cancel, shortcut: .cancelAction) { perform(.cancel) }
             }
             ConnectedAppsButton(
                 title: String(
                     localized: "Test (webhook)", defaultValue: "Test", comment: "Webhook sheet: sends a test request")
             ) { perform(.testWebhook(name: name, address: address, secret: secret)) }
+            .disabled(phase == .testing)
             if isEdit {
-                ConnectedAppsButton(title: ConnectSheetWords.done, kind: .primary) { perform(.done) }
+                ConnectedAppsButton(title: ConnectSheetWords.done, kind: .primary, shortcut: .defaultAction) {
+                    perform(.done)
+                }
             } else {
                 ConnectedAppsButton(
-                    title: String(localized: "Add", comment: "Button that adds an item to a list"), kind: .primary
+                    title: String(localized: "Add", comment: "Button that adds an item to a list"), kind: .primary,
+                    shortcut: .defaultAction
                 ) { perform(.addWebhook(name: name, address: address, secret: secret)) }
+                .disabled(phase == .testing)
             }
         }
     }
@@ -173,16 +179,17 @@ struct MissingAppSheet: View {
                         "Lintel opens a problem report with the subject “Missing app:” filled in. Tell us which app you need there. Lintel adds nothing about you or your meetings.",
                     comment: "Missing app sheet: what opens and what is added"))
         } actions: {
-            ConnectedAppsButton(title: ConnectSheetWords.cancel) { perform(.cancel) }
+            ConnectedAppsButton(title: ConnectSheetWords.cancel, shortcut: .cancelAction) { perform(.cancel) }
             ConnectedAppsButton(
                 title: String(localized: "Open Report", comment: "Missing app sheet: opens the problem report"),
-                kind: .primary
+                kind: .primary, shortcut: .defaultAction
             ) { perform(.openReport) }
         }
     }
 }
 
-/// The two confirmations (prototype `svc=disconnect|remove`), on the shared `ConfirmSheet`: Cancel is the default.
+/// The confirmations on the shared `ConfirmSheet`: Cancel is the default. Google and Jira are the prototype's
+/// (`svc=disconnect|remove`); Linear, Zapier and a webhook are a proposal for the owner in the same words.
 enum ConnectedAppsConfirmations {
     static func disconnectGoogle(address: String) -> DestructiveConfirmation {
         // A word joiner (no width) before "@": the sheet's text would otherwise become a link that opens Mail.
@@ -202,6 +209,35 @@ enum ConnectedAppsConfirmations {
             detail: LocalizedStringResource(
                 "Lintel deletes the token from your keychain. Tickets Lintel already created stay in Jira. Waiting tickets say “Jira isn’t connected”.",
                 comment: "Confirmation detail: what removing Jira changes"),
+            confirmTitle: LocalizedStringResource("Remove", comment: "Button that removes the selected ignored app"))
+    }
+
+    static var disconnectLinear: DestructiveConfirmation {
+        DestructiveConfirmation(
+            prompt: LocalizedStringResource("Disconnect Linear?", comment: "Confirmation: disconnect Linear"),
+            detail: LocalizedStringResource(
+                "Lintel deletes the Linear sign-in from your keychain. Issues Lintel already created stay in Linear. Waiting ones ask you to connect again.",
+                comment: "Confirmation detail: what disconnecting Linear changes"),
+            confirmTitle: LocalizedStringResource(
+                "Disconnect", comment: "Connected apps: button that disconnects an account"))
+    }
+
+    static var disconnectZapier: DestructiveConfirmation {
+        DestructiveConfirmation(
+            prompt: LocalizedStringResource("Disconnect Zapier?", comment: "Confirmation: disconnect Zapier"),
+            detail: LocalizedStringResource(
+                "Lintel deletes the connection token from your keychain and stops offering Zapier actions. Nothing changes in your Zapier account, and what already ran stays done.",
+                comment: "Confirmation detail: what disconnecting Zapier changes"),
+            confirmTitle: LocalizedStringResource(
+                "Disconnect", comment: "Connected apps: button that disconnects an account"))
+    }
+
+    static func removeWebhook(name: String) -> DestructiveConfirmation {
+        DestructiveConfirmation(
+            prompt: LocalizedStringResource("Remove “\(name)”?", comment: "Confirmation: remove a webhook; its name"),
+            detail: LocalizedStringResource(
+                "Lintel deletes the webhook’s address and secret from your keychain. You can’t send cards there any more. What was already sent isn’t changed.",
+                comment: "Confirmation detail: what removing a webhook changes"),
             confirmTitle: LocalizedStringResource("Remove", comment: "Button that removes the selected ignored app"))
     }
 }

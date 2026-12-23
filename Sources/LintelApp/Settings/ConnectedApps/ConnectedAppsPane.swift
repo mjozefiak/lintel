@@ -102,16 +102,19 @@ struct ConnectedAppsPane: View {
         switch account {
         case .notConnected:
             ConnectedAppStatusLabel(tone: .neutral, text: Self.notConnected)
-            ConnectedAppsButton(title: Self.connect) { perform(.connect(app)) }
+            ConnectedAppsButton(title: Self.connect, app: app.name) { perform(.connect(app)) }
         case .connected:
             ConnectedAppStatusLabel(tone: .ok, text: Self.connected)
-            ConnectedAppsButton(title: removes ? Self.remove : Self.disconnect) { perform(.disconnect(app)) }
+            ConnectedAppsButton(title: removes ? Self.remove : Self.disconnect, app: app.name) {
+                perform(.disconnect(app))
+            }
         case .signInExpired:
             ConnectedAppStatusLabel(
                 tone: .attention,
                 text: String(localized: "Sign in again", comment: "Connected apps: the sign-in expired (status)"))
             ConnectedAppsButton(
-                title: String(localized: "Sign In Again", comment: "Connected apps: button after an expired sign-in")
+                title: String(localized: "Sign In Again", comment: "Connected apps: button after an expired sign-in"),
+                app: app.name
             ) { perform(.signInAgain(app)) }
         }
     }
@@ -180,7 +183,7 @@ struct ConnectedAppsPane: View {
             ConnectedAppsButton(
                 title: String(
                     localized: "Open System Settings", comment: "Settings banner button: opens a permission's page"),
-                symbol: "arrow.up.forward.square"
+                symbol: "arrow.up.forward.square", app: app.name
             ) { perform(.openSystemSettings(app)) }
         }
     }
@@ -190,7 +193,7 @@ struct ConnectedAppsPane: View {
         switch state.jira {
         case .notConnected:
             help = String(
-                localized: "Jira Cloud · your key is kept in your keychain",
+                localized: "Jira Cloud · your token goes into your keychain",
                 comment: "Connected apps: Jira row help while not connected")
         case .connected(let site), .signInExpired(let site):
             help = String(
@@ -219,7 +222,8 @@ struct ConnectedAppsPane: View {
                 ConnectedAppsButton(
                     title: String(
                         localized: "Manage…",
-                        comment: "Settings → Apps: button that lists the apps hidden from suggestions")
+                        comment: "Settings → Apps: button that lists the apps hidden from suggestions"),
+                    app: ConnectedApp.zapier.name
                 ) { perform(.manage(.zapier)) }
             } below: {
                 zapierTools(zapier)
@@ -292,7 +296,8 @@ struct ConnectedAppsPane: View {
                     localized: "Ready (webhook)", defaultValue: "Ready",
                     comment: "Connected apps: a webhook that can be used"))
             ConnectedAppsButton(
-                title: String(localized: "Edit…", comment: "Layouts window: opens the layout in the editor")
+                title: String(localized: "Edit…", comment: "Layouts window: opens the layout in the editor"),
+                app: webhook.name
             ) { perform(.editWebhook(webhook.id)) }
         }
     }
