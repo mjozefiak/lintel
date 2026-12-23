@@ -107,8 +107,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
     var kind = ActionKind.mail
     /// The transition needs a current hold on the row (`hold_token`, `hold_until`), not only its state.
     var needsHold = false
-    /// The transition needs the receipt of a locally created event (`StoredActionReceipt.localEvent`).
-    var needsLocalEvent = false
+    /// The transition needs a receipt that names what was created (`StoredActionReceipt.revertibleID`).
+    var needsRemoteID = false
     /// The transition needs a reported withdrawal nobody has answered (`ActionFlags.withdrawalReported`).
     var needsReportedWithdrawal = false
     let perform: @Sendable (MeetingsStore, String) throws -> Bool
@@ -123,9 +123,9 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             assignments += ["decided_at = 3000", "hold_until = 3010", "hold_token = ?"]
             values.append(forcedToken.uuidString)
         }
-        if needsLocalEvent {
+        if needsRemoteID {
             assignments.append("receipt_json = ?")
-            values.append(try ActionJSON.encode(StoredActionReceipt(completedAt: at(3000), localEvent: true)))
+            values.append(try ActionJSON.encode(StoredActionReceipt(remoteID: "r-1", completedAt: at(3000))))
         }
         if needsReportedWithdrawal {
             assignments.append("flags_json = ?")
@@ -182,10 +182,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         ActionTransition(name: "finishActionAsDraft", sources: editable, target: .done) {
             try $0.finishActionAsDraft($1, at: at(3000))
         },
-        ActionTransition(
-            name: "reopenEventAction", sources: [.done], target: .ready, kind: .event, needsLocalEvent: true
-        ) {
-            try $0.reopenEventAction($1)
+        ActionTransition(name: "reopenRevertedAction", sources: [.done], target: .ready, needsRemoteID: true) {
+            try $0.reopenRevertedAction($1)
         },
         ActionTransition(name: "dismissAction", sources: editable, target: .dismissed) {
             try $0.dismissAction($1, at: at(3000))
@@ -378,73 +376,35 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid) == before)
     }
 
-    /// Undo from `done` deletes a calendar event, so only an event this app created locally with no guests qualifies:
-    /// a task never, and an event that came from elsewhere or went through a webhook never either.
-    @Test func onlyALocallyCreatedGuestlessEventComesBackFromDone() throws {
+    /// Undo from `done` removes what the card created, so only a receipt that names it brings the card back: not one
+    /// without an id, a webhook delivery or a draft.
+    @Test func onlyAReceiptThatNamesWhatWasCreatedComesBackFromDone() throws {
         let library = try Library()
         let uuids = try library.detect([
-            library.detected("Task", kind: .task), library.detected("External", kind: .event),
-            library.detected("Webhook", kind: .event), library.detected("Local", kind: .event),
-            library.detected("Task local", kind: .task),
+            library.detected("No id", kind: .task), library.detected("Webhook", kind: .task),
+            library.detected("Draft", kind: .mail), library.detected("Named", kind: .task),
         ])
         #expect(try library.store.startAction(uuids[0], at: at(3000)))
         #expect(try library.store.completeAction(uuids[0], receipt: ActionReceipt(completedAt: at(3001))))
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[0]) }
-        #expect(try library.read(uuids[0]).state == .done)
-
         #expect(try library.store.startAction(uuids[1], at: at(3000)))
         #expect(
             try library.store.completeAction(
-                uuids[1], receipt: ActionReceipt(remoteID: "evt-1", completedAt: at(3001))))
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[1]) }
-        #expect(try library.read(uuids[1]).state == .done)
-
-        #expect(try library.store.startAction(uuids[2], at: at(3000)))
-        #expect(
-            try library.store.completeAction(
-                uuids[2], receipt: ActionReceipt(remoteID: "evt-2", completedAt: at(3001)), webhookID: "hook-1"))
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[2]) }
-        #expect(try library.read(uuids[2]).state == .done)
+                uuids[1], receipt: ActionReceipt(remoteID: "r-2", completedAt: at(3001)), webhookID: "hook-1"))
+        #expect(try library.store.finishActionAsDraft(uuids[2], at: at(3000)))
+        for uuid in uuids.prefix(3) {
+            #expect(throws: ActionStoreError.notRevertible) { _ = try library.store.reopenRevertedAction(uuid) }
+            #expect(try library.read(uuid).state == .done)
+        }
 
         #expect(try library.store.startAction(uuids[3], at: at(3000)))
         #expect(
             try library.store.completeAction(
-                uuids[3], receipt: ActionReceipt(remoteID: "local-1", completedAt: at(3001)), localEvent: true))
-        #expect(try library.store.reopenEventAction(uuids[3]))
-        let event = try library.read(uuids[3])
-        #expect(event.state == .ready)
-        #expect(event.receipt == nil)
-        #expect(event.startedAt == nil && event.decidedAt == nil && event.doneAt == nil)
-
-        // A receipt marker never makes another kind an event.
-        #expect(try library.store.startAction(uuids[4], at: at(3000)))
-        #expect(
-            try library.store.completeAction(
-                uuids[4], receipt: ActionReceipt(completedAt: at(3001)), localEvent: true))
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[4]) }
-        #expect(try library.read(uuids[4]).state == .done)
-    }
-
-    @Test func aWebhookDeliveryIsNeverALocalEvent() throws {
-        let library = try Library()
-        let uuid = try library.add(library.detected(kind: .event))
-        #expect(try library.store.startAction(uuid, at: at(3000)))
-        #expect(throws: ActionStoreError.contradictoryReceipt) {
-            _ = try library.store.completeAction(
-                uuid, receipt: ActionReceipt(completedAt: at(3001)), webhookID: "hook-1", localEvent: true)
-        }
-        #expect(try library.read(uuid).state == .running)
-
-        // A receipt that says both, however it got there, never lets Undo delete an event.
-        let both = try ActionJSON.encode(
-            StoredActionReceipt(completedAt: at(3001), webhookID: "hook-1", localEvent: true))
-        try library.queue.write {
-            try $0.execute(
-                sql: "UPDATE meeting_action SET state = 'done', receipt_json = ? WHERE uuid = ?",
-                arguments: [both, uuid])
-        }
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuid) }
-        #expect(try library.read(uuid).state == .done)
+                uuids[3], receipt: ActionReceipt(remoteID: "r-4", completedAt: at(3001))))
+        #expect(try library.store.reopenRevertedAction(uuids[3]))
+        let action = try library.read(uuids[3])
+        #expect(action.state == .ready)
+        #expect(action.receipt == nil)
+        #expect(action.startedAt == nil && action.decidedAt == nil && action.doneAt == nil)
     }
 
     @Test func theAnswerToWhoWillDoItIsKeptOnlyForAnUnsureSpeaker() throws {
@@ -488,18 +448,18 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.store.waitingActionCount() == 1)
     }
 
-    /// An event with no guests is created at once and its Undo deletes what that call created. After a retry, the
-    /// unconfirmed earlier call may still have left an event of its own, so the warning comes back with the card.
+    /// Undo removes what the last call created. After a retry, the unconfirmed earlier call may still have left a
+    /// thing of its own, so the warning comes back with the card.
     @Test(
         arguments: [
             (ActionFailure.unknownOutcome, StoredActionState.unknownOutcome),
             (ActionFailure.offline, StoredActionState.ready),
         ], [false, true])
-    func undoOfARetriedEventRemembersAnUnconfirmedTry(
+    func undoOfARetriedActionRemembersAnUnconfirmedTry(
         first: (failure: ActionFailure, undone: StoredActionState), held: Bool
     ) throws {
         let library = try Library()
-        let uuid = try library.add(library.detected(kind: .event))
+        let uuid = try library.add(library.detected(kind: .task))
         #expect(try library.store.startAction(uuid, at: at(3000)))
         #expect(try library.store.failAction(uuid, failure: first.failure))
         if held {
@@ -510,14 +470,51 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         }
         #expect(try library.read(uuid).failure == nil)
         #expect(
-            try library.store.completeAction(
-                uuid, receipt: ActionReceipt(completedAt: at(4011)), localEvent: true))
+            try library.store.completeAction(uuid, receipt: ActionReceipt(remoteID: "r", completedAt: at(4011))))
         #expect(try library.read(uuid).failure == nil)
-        #expect(try library.store.reopenEventAction(uuid))
+        #expect(try library.store.reopenRevertedAction(uuid))
         let action = try library.read(uuid)
         #expect(action.state == first.undone)
         #expect(action.failure == (first.undone == .unknownOutcome ? .unknownOutcome : nil))
         #expect(action.receipt == nil && action.doneAt == nil)
+        #expect(action.flags.unconfirmedTry == (first.failure == .unknownOutcome))
+    }
+
+    /// A retry that fails for certain settles nothing about the call that got no answer (C12): through the failure,
+    /// dismiss and restore the card goes on saying so.
+    @Test func theFirstTrysWarningOutlivesACertainFailure() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        #expect(try library.read(uuid).flags.unconfirmedTry == false)
+        #expect(try library.store.failAction(uuid, failure: .unknownOutcome))
+        #expect(try library.store.startAction(uuid, at: at(3100)))
+        #expect(
+            try library.store.failAction(
+                uuid, failure: .offline, trace: ActionFailureTrace(enabledInZapier: true)))
+        let failed = try library.read(uuid)
+        #expect(failed.state == .failed && failed.failure == .offline)
+        #expect(failed.flags.unconfirmedTry && failed.flags.enabledInZapier)
+        #expect(try library.store.dismissAction(uuid, at: at(3200)))
+        #expect(try library.store.restoreAction(uuid, as: .ready))
+        let restored = try library.read(uuid)
+        #expect(restored.state == .ready && restored.flags.unconfirmedTry)
+    }
+
+    /// What a card asked may show in no field, so Restore brings back the question and not a `ready` card.
+    @Test(arguments: [true, false])
+    func restoringKeepsThatTheCardAsked(asked: Bool) throws {
+        let library = try Library()
+        let uuid = try library.add()
+        try library.force(uuid, state: asked ? .needsYou : .ready)
+        #expect(try library.store.dismissAction(uuid, at: at(3000)))
+        #expect(try library.store.restoreAction(uuid, as: .ready))
+        #expect(try library.read(uuid).state == (asked ? .needsYou : .ready))
+        // The answer is not remembered past the restore.
+        try library.force(uuid, state: .ready)
+        #expect(try library.store.dismissAction(uuid, at: at(3100)))
+        #expect(try library.store.restoreAction(uuid, as: .ready))
+        #expect(try library.read(uuid).state == .ready)
     }
 
     @Test func aQuitLeavesHeldActionsUnsentAndRunningOnesUnknown() throws {
@@ -814,8 +811,10 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid)["proposed_json"] == proposed.databaseValue)
         #expect(try library.row(uuid)["speaker_name"] == "Speaker 1".databaseValue)
         let flags =
-            #"{"ambiguousDate":true,"conditional":false,"enabledInZapier":false,"fallbackLayout":false,"#
-            + #""notYetEnabled":false,"otherSpeakerAddress":false,"vendorAIFields":[],"withdrawalReported":false}"#
+            #"{"ambiguousDate":true,"asksBesides":false,"conditional":false,"enabledInZapier":false,"#
+            + #""fallbackLayout":false,"#
+            + #""notYetEnabled":false,"otherSpeakerAddress":false,"unconfirmedTry":false,"vendorAIFields":[],"#
+            + #""withdrawalReported":false}"#
         #expect(try library.row(uuid)["flags_json"] == flags.databaseValue)
         #expect(try library.row(uuid)["edited_json"] == .null)
         #expect(try library.store.editActionField(uuid, field: subject, value: .toggle(true)))
@@ -1232,6 +1231,23 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
 }
 
 @Suite struct ActionLifecycleTests {
+    /// A late success answers its own call and no other: `started_at` names it.
+    @Test func aLateSuccessAnswersOnlyTheCallThatMadeIt() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        #expect(try library.store.recoverInterruptedActions().unknown == 1)
+        let receipt = ActionReceipt(remoteID: "made", completedAt: at(3001))
+        func complete(startedAt: TimeInterval) throws -> Bool {
+            try library.store.completeLateAction(
+                uuid, receipt: receipt, startedAt: at(startedAt), earlierTry: false)
+        }
+        #expect(try complete(startedAt: 2999) == false)
+        #expect(try library.row(uuid)["state"] == "unknownOutcome".databaseValue)
+        #expect(try complete(startedAt: 3000))
+        #expect(try library.row(uuid)["state"] == "done".databaseValue)
+    }
+
     @Test(arguments: [false, true])
     func trashHidesTheActionsAndCancelsHoldsAndRestoreShowsThem(all: Bool) throws {
         let library = try Library()
@@ -1476,7 +1492,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         // A quit before the run ends.
         _ = try library.store.recoverInterruptedActions()
         #expect(try library.read(uuid).state == .unknownOutcome)
-        #expect(try library.read(uuid).flags == ActionFlags(notYetEnabled: true, enabledInZapier: true))
+        let flags = ActionFlags(notYetEnabled: true, enabledInZapier: true, unconfirmedTry: true)
+        #expect(try library.read(uuid).flags == flags)
     }
 
     @Test func theInboxGoesFromTheNewestMeetingAndPagesWithoutGaps() throws {
@@ -1623,7 +1640,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             #expect(try library.store.startAction(uuid, at: at(3000)))
             #expect(
                 try library.store.completeAction(
-                    uuid, receipt: ActionReceipt(completedAt: at(3001)), localEvent: true))
+                    uuid, receipt: ActionReceipt(remoteID: "r", completedAt: at(3001))))
         }
         try library.queue.write {
             for (column, uuid) in zip(["state", "kind", "receipt_json"], uuids) {
@@ -1631,10 +1648,11 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
             }
         }
         let before = try uuids.map { try library.row($0) }
-        #expect(try library.store.reopenEventAction(uuids[0]) == false)
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[1]) }
-        #expect(throws: ActionStoreError.notALocalEvent) { _ = try library.store.reopenEventAction(uuids[2]) }
-        #expect(try uuids.map { try library.row($0) } == before)
+        #expect(try library.store.reopenRevertedAction(uuids[0]) == false)
+        // The kind says nothing about Undo, so a damaged one does not stop it.
+        #expect(try library.store.reopenRevertedAction(uuids[1]))
+        #expect(throws: ActionStoreError.notRevertible) { _ = try library.store.reopenRevertedAction(uuids[2]) }
+        #expect(try [uuids[0], uuids[2]].map { try library.row($0) } == [before[0], before[2]])
     }
 
     @Test func theWaitingCountIgnoresRowsThisBuildCannotRead() throws {

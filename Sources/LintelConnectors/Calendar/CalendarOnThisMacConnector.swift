@@ -17,7 +17,7 @@ public struct CalendarOnThisMacConnector: Connector {
         layout: .native(.event),
         auth: .systemPermission(.calendarWriteOnly),
         hosts: .none,
-        hold: .eventWithGuests(.seconds(6)),
+        hold: .fixed(.seconds(6)),
         copy: ConnectorCopy(
             name: name,
             help: LocalizedStringResource(
@@ -25,7 +25,11 @@ public struct CalendarOnThisMacConnector: Connector {
                 comment: "Connected apps: what Lintel uses the calendar of this Mac for"),
             via: LocalizedStringResource(
                 "connectors.calendarMac.via", defaultValue: "Goes to Calendar on this Mac. No one else is invited.",
-                comment: "Actions: the line of an event card without guests")))
+                comment: "Actions: the line of an event card without guests")),
+        draftsInvitation: true)
+
+    /// Opens the Calendar app. The event itself cannot be linked: write-only access reads none back.
+    static let openCalendar = URL(string: "ical://")
 
     private let environment: ConnectorEnvironment
     let question = CalendarAccessQuestion()
@@ -97,6 +101,8 @@ public struct CalendarOnThisMacConnector: Connector {
         guard draft.target == .native(.event) else { throw .unsupported }
         // Checked first, so a card that cannot be added never brings up the system's question.
         let event = try draft.calendarEvent()
+        // The invitation goes by email after the event: a guest it cannot go to is asked for before anything is added.
+        _ = try draft.addresses(.guests)
         switch await question.access(to: environment.calendar) {
         case .allowed: break
         case .notAsked, .denied: throw .forbidden
@@ -104,11 +110,13 @@ public struct CalendarOnThisMacConnector: Connector {
         }
         do {
             let id = try await environment.calendar.add(event)
-            return ConnectorReceipt(remoteID: id, completedAt: environment.now())
+            return ConnectorReceipt(remoteID: id, link: Self.openCalendar, completedAt: environment.now())
         } catch {
             switch error {
             case .notAllowed: throw .forbidden
-            case .noCalendar: throw .notFound
+            // No default calendar: nothing was created and the user can set one, so this can be tried again, unlike
+            // `notFound` for a thing that is gone.
+            case .noCalendar: throw .needsField(.calendar)
             case .failed: throw .serverError(httpStatus: nil)
             }
         }

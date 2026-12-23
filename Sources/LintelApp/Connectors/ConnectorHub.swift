@@ -58,13 +58,33 @@ nonisolated struct ConnectorHub: ActionConnectors {
     func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
         if automation != nil { return HoldPolicy.automation }
         guard let connector = registry[draft.connectorID] else { return nil }
-        return type(of: connector).descriptor.hold.duration(for: draft)
+        return type(of: connector).descriptor.hold.duration
     }
 
+    /// An app that cannot invite gets the event, and the invitation then opens as an email draft. A draft that does
+    /// not open changes nothing about the answer: the event exists, and a retry would add it twice.
     func execute(_ draft: ActionDraft, context: ActionExecutionContext) async -> ActionExecution {
         guard let connector = registry[draft.connectorID] else { return .failed(.notConnected) }
-        guard type(of: connector).descriptor.kinds.contains(draft.kind) else { return .failed(.unsupported) }
-        return await run(draft, in: connector, context: context)
+        let descriptor = type(of: connector).descriptor
+        guard descriptor.kinds.contains(draft.kind) else { return .failed(.unsupported) }
+        let execution = await run(draft, in: connector, context: context)
+        guard case .done(var receipt) = execution, descriptor.needsInvitationDraft(draft) else { return execution }
+        if case .done = await openDraft(draft) { return execution }
+        receipt.invitationMissing = true
+        return .done(receipt)
+    }
+
+    func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure) {
+        guard let connector = registry[connector] else { throw .notConnected }
+        let descriptor = type(of: connector).descriptor
+        guard descriptor.kinds.contains(kind) else { throw .unsupported }
+        do {
+            try await connector.revert(remoteID: remoteID, kind: kind)
+            ConnectorLog.reverted(descriptor)
+        } catch {
+            ConnectorLog.failed(descriptor, error)
+            throw error.failure
+        }
     }
 
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary {

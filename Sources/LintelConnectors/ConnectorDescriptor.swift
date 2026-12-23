@@ -12,6 +12,13 @@ public struct ConnectorDescriptor: Sendable {
     public let hosts: HostAllowlist
     public let hold: HoldPolicy
     public let copy: ConnectorCopy
+    /// The app cannot invite anyone: after an event with guests is added, their invitation opens as an email draft.
+    public var draftsInvitation = false
+
+    /// Whether this finished draft still has guests to be told, by an email draft.
+    public func needsInvitationDraft(_ draft: ActionDraft) -> Bool {
+        draftsInvitation && draft.kind == .event && !draft.people(.guests).isEmpty
+    }
 }
 
 /// The app's group on the Connected apps page.
@@ -49,16 +56,17 @@ public struct HostAllowlist: Sendable, Equatable {
 /// How long an approved action waits before it runs; Undo during the wait cancels it.
 public enum HoldPolicy: Sendable, Equatable {
     case none
-    /// Only an event with guests waits (Q7 = A, D6 = B).
-    case eventWithGuests(Duration)
+    /// Every approve of the app waits this long. A calendar event too, with or without guests (owner decision
+    /// 2026-12-23): write-only access cannot delete what was added, so Undo works only before it is.
+    case fixed(Duration)
 
     /// A send to one of the user's webhooks waits this long, whatever the card's own app holds (I21, I24).
     public static let automation = Duration.seconds(10)
 
-    public func duration(for draft: ActionDraft) -> Duration? {
+    public var duration: Duration? {
         switch self {
         case .none: nil
-        case .eventWithGuests(let duration): draft.people(.guests).isEmpty ? nil : duration
+        case .fixed(let duration): duration
         }
     }
 }

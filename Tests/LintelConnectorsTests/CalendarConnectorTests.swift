@@ -22,7 +22,9 @@ import Testing
 
         let receipt = try await calendar.execute(eventDraft())
         #expect(store.requests == 1)
-        #expect(receipt == ActionReceipt(remoteID: "event-1", completedAt: completion))
+        // The link opens the app: write-only access reads no event back to link to.
+        let calendarApp = URL(string: "ical://")
+        #expect(receipt == ActionReceipt(remoteID: "event-1", link: calendarApp, completedAt: completion))
         _ = try await calendar.execute(eventDraft())
         #expect(store.requests == 1, "asked once")
         let event = CalendarEvent(title: "Kick-off", start: start, end: start + 3600, details: "Plan")
@@ -139,13 +141,22 @@ import Testing
     }
 
     @Test(arguments: [
-        (CalendarStoreError.notAllowed, ConnectorError.forbidden), (.noCalendar, .notFound),
+        (CalendarStoreError.notAllowed, ConnectorError.forbidden), (.noCalendar, .needsField(.calendar)),
         (.failed, .serverError(httpStatus: nil)),
     ])
     func theStoresErrorsHaveACode(stored: CalendarStoreError, expected: ConnectorError) async {
         let calendar = connector(FakeCalendarStore(.allowed, failure: stored))
         let found = await failure(of: eventDraft(), in: calendar)
         #expect(found == expected)
+    }
+
+    /// The invitation goes by email after the event: a guest it cannot go to is asked for before anything is added.
+    @Test func aGuestWithoutOneAddressStopsTheEventBeforeItIsAdded() async {
+        let store = FakeCalendarStore(.notAsked)
+        let guest = ActionPerson(name: "Ingrid", address: "ingrid@example.com, ola@example.com")
+        let found = await failure(of: eventDraft(guests: [guest]), in: connector(store))
+        #expect(found == .needsField(.guests))
+        #expect(store.requests == 0 && store.added.isEmpty)
     }
 
     @Test func onlyAnEventIsAdded() async {

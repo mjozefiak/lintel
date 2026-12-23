@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import LintelCore
 import LintelKit
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -370,6 +371,44 @@ import Testing
 
         #expect(host.activeCommands.isEmpty)
         #expect(LifecycleLog.shared.events == ["alpha.activate", "alpha.deactivate", "beta.deactivate"])
+    }
+
+    /// Quitting is said before any shutdown step, so a countdown cannot end while the app still stops.
+    @Test func quittingIsSaidBeforeAnyPluginStops() async {
+        defer { env.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: env.environment, pluginTypes: [QuitPlugin.self], registrar: InMemoryHotkeyRegistrar(),
+            occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+
+        await coordinator.stop()
+
+        #expect(LifecycleLog.shared.events == ["quit.prepareForQuit", "quit.deactivate"])
+    }
+
+    /// The visible section may take long to flush: quitting is said before that too.
+    @Test func quittingIsSaidBeforeTheWindowFlushes() async {
+        defer { env.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: env.environment, pluginTypes: [QuitPlugin.self], registrar: InMemoryHotkeyRegistrar(),
+            occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+        let section = WorkspaceSection(
+            id: "notes", title: "Notes", symbolName: "note", order: 0, makeView: { AnyView(EmptyView()) },
+            willHide: { LifecycleLog.shared.record("section.willHide") })
+        let window = MainWindowController(
+            settings: InMemorySettingsStore(), sections: { [section] }, settingsPanes: { ["general"] },
+            // Off screen, so a test run never puts it on the display.
+            screens: { [NSRect(x: -10_000, y: -10_000, width: 1440, height: 875)] },
+            frameAutosaveName: nil, makeContent: { _, _ in AnyView(EmptyView()) })
+        window.activatesApp = false
+        window.showWorkspace()
+        coordinator.mainWindow = window
+        defer { window.close() }
+
+        await coordinator.stop()
+
+        #expect(LifecycleLog.shared.events == ["quit.prepareForQuit", "section.willHide", "quit.deactivate"])
     }
 
     @Test func overlappingTogglesRunInOrder() async {

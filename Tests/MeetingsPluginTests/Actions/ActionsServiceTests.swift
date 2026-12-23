@@ -1213,5 +1213,10 @@ import Testing
             let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)
             #expect(!text.contains("logger") && !text.contains("print(") && !text.contains("Logger("), "\(name)")
         }
+        // The holds and calls log fixed sentences only.
+        let runs = try String(contentsOf: TestPaths.meetingsSource(named: "ActionRuns.swift"), encoding: .utf8)
+        let lines = runs.split(separator: "\n").filter { $0.contains("logger.") }
+        #expect(!lines.isEmpty && lines.allSatisfy { !$0.contains("\\(") && !$0.contains("privacy:") })
+        #expect(!runs.contains("print("))
     }
 }

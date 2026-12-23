@@ -2863,6 +2863,132 @@
         }
       }
     },
+    "actions.done.calendarMac" : {
+      "comment" : "Actions: the result line of an event added to the calendar of this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to Calendar on this Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodano do Kalendarza na tym Macu"
+          }
+        }
+      }
+    },
+    "actions.done.draft" : {
+      "comment" : "Actions: the result line of an email handed to the mail app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opened as a draft"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwarto jako szkic"
+          }
+        }
+      }
+    },
+    "actions.done.event" : {
+      "comment" : "Actions: the result line of an event; %@ is the calendar app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodano do: %@"
+          }
+        }
+      }
+    },
+    "actions.done.invitationMissing" : {
+      "comment" : "Actions: the result line of an event that was added while its invitation draft was not",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to Calendar, but the invitation draft didn’t open"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodano do Kalendarza, ale szkic zaproszenia się nie otworzył"
+          }
+        }
+      }
+    },
+    "actions.done.openApp" : {
+      "comment" : "Actions: the link of a finished action; %@ is the app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz w: %@"
+          }
+        }
+      }
+    },
+    "actions.done.openCalendar" : {
+      "comment" : "Actions: the link of a finished event",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Calendar"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz w Kalendarzu"
+          }
+        }
+      }
+    },
+    "actions.done.openDraft" : {
+      "comment" : "Actions: the button that opens the invitation draft that did not open",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Draft"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz szkic"
+          }
+        }
+      }
+    },
     "Add" : {
       "comment" : "Button that adds an item to a list",
       "extractionState" : "manual",

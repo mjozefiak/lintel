@@ -147,6 +147,11 @@ public protocol LintelPlugin: AnyObject {
     /// the layout library (`.lintellayouts`); the default takes nothing.
     func handleOpenedFile(_ url: URL) async -> Bool
 
+    /// The app is quitting. Called first, before any step of the shutdown and before `deactivate()`, which may come
+    /// much later: from now on the plugin starts nothing that leaves the Mac. It must return at once. Added with
+    /// post-meeting actions (a countdown must not end while the app stops); the default does nothing.
+    func prepareForQuit()
+
     /// Removes data the plugin keeps outside its storage directory (for example a Keychain item).
     /// "Erase Data" calls `deactivate()`, then this method, and then the host deletes the whole
     /// `Plugins/<id>/` directory, so the default only needs to do nothing.
@@ -158,6 +163,7 @@ extension LintelPlugin {
     public func handleOpenedFile(_ url: URL) async -> Bool { false }
     public func activate() async throws {}
     public func deactivate() async {}
+    public func prepareForQuit() {}
     public var searchSources: [any SearchSource] { [] }
     public var commands: [PluginCommand] { [] }
     public var panelModes: [PanelMode] { [] }

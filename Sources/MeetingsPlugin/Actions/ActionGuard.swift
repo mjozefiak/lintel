@@ -209,6 +209,8 @@ struct ActionGuard: Sendable {
         /// The title as the model gave it, folded. The parser may cut one of two equal titles, and the guard may take a
         /// link out of it.
         var givenTitle = ""
+        /// Set by `ActionMerger` beside a reported withdrawal: the card asks about something else too.
+        var asksBesides = false
 
         /// The title on the card: the quote when the model gave none.
         var shownTitle: String {

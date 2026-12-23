@@ -112,6 +112,7 @@ struct ActionMerger: Sendable {
             for mention in mentions.dropFirst() { fill(&result.action, from: mention.action, isOpen: group.isOpen) }
             removeTexts(about: group.gone, from: &result.action)
             if group.isOpen {
+                result.action.asksBesides = !result.action.proposal.unreadable.isEmpty
                 result.action.proposal.unreadable.insert(ActionGuard.peopleField(of: result.action.proposal.kind))
                 result.action.proposal.question = .withdrawalReported
             }
