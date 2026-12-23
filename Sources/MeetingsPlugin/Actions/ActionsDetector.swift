@@ -74,7 +74,10 @@ struct ActionsDetector: ActionsDetecting {
             servedModel: servedModel)
     }
 
-    /// One generation on the actions model, at `background` priority: dictation goes first, like for the notes.
+    /// One generation on the actions model, at `background` priority. That does not put dictation first here:
+    /// `LLMLease` hands a model over only for the same file, and this one is never dictation's, so while it loads and
+    /// writes, dictation with the built-in model finds the lease busy and pastes the raw text. To change before the
+    /// release gate opens (spec, step 2.10).
     private func generate(
         _ messages: [ChatMessage], on model: LLMModel, authorization: ActionsAuthorization
     ) async throws(ActionsDetectionFailure) -> GenerationResult {

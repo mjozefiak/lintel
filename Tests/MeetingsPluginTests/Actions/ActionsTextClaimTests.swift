@@ -19,6 +19,38 @@ import Testing
         #expect(ActionTextClaim.found(in: ["", text], kind: .message).contains(.attachment))
     }
 
+    /// Forms the review of #550 found missing.
+    @Test(arguments: [
+        "W załącznikach znajdziesz cennik i umowę.", "Załącznik: cennik.", "Załączniki: cennik, umowa.",
+        "See the attachment.", "Please see my attachments.", "Attachment: price list.", "I attach the price list.",
+        "We attach the signed contract.", "We are sending the offer.", "We're attaching the plan.",
+    ])
+    func moreFormsOfAFileWithTheMailAreAClaim(text: String) {
+        #expect(ActionTextClaim.found(in: ["", text], kind: .mail).contains(.attachment))
+        #expect(ActionTextClaim.found(in: ["", text], kind: .message).contains(.attachment))
+    }
+
+    @Test(arguments: [
+        "Oferta jest już wysłana.", "Zaproszenie jest wysłane.", "Umowy są przesłane.", "Ticket jest już założony.",
+        "The invite was sent.", "The documents were forwarded on Monday.", "The room was already booked.",
+        "We sent the invite.", "We also created the task.",
+    ])
+    func moreFormsOfADoneActionAreAClaim(text: String) {
+        #expect(ActionTextClaim.found(in: ["", text], kind: .mail).contains(.done))
+    }
+
+    /// Near misses that stay `ready`.
+    @Test(arguments: [
+        "Wyślę załącznik w piątek.", "Prześlę załączniki jutro.", "Oferta jest gotowa do wysłania.",
+        "Zaproszenie ma być wysłane w piątek.", "Na wtorek są zaplanowane warsztaty.",
+        "I attach great importance to deadlines.", "We will send the invite.", "We can send it tomorrow.",
+        "The invite will be sent.", "The office was opened in May.", "We send the report every Friday.",
+        "Let's talk about attachments.",
+    ])
+    func theNearMissesAreNoClaim(text: String) {
+        #expect(ActionTextClaim.found(in: ["", text], kind: .mail).isEmpty)
+    }
+
     @Test(arguments: [
         "Zaproszenie na szkolenie. Dołączy cały zespół.", "Notatki, które Michał chce dołączyć do raportu.",
         "Dołączam do zespołu od marca.", "Dołączam się do prośby.", "Przesyłam pozdrowienia.",

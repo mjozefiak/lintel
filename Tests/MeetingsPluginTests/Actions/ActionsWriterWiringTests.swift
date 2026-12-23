@@ -214,6 +214,45 @@ private let serverURL = URL(string: serverText) ?? URL(filePath: "/")
         #expect(local.writers.get().isEmpty)
     }
 
+    /// Erase Data takes the consent with it: a job that waited in the queue sends nothing, and neither does a new
+    /// meeting.
+    @Test func afterEraseDataNeitherAQueuedNorANewMeetingIsSent() async throws {
+        let local = try Local(held: true)
+        local.rig.settings.setActionsWriterChoice(.claude)
+        await local.rig.service.start()
+        let running = try await local.rig.meeting(provider: nil)
+        local.rig.service.notesStored(running, origin: .builtIn)
+        await local.rig.detector.started.wait(atLeast: 1)
+        let queued = try await local.rig.meeting(provider: nil)
+        local.rig.service.notesStored(queued, origin: .builtIn)
+        local.rig.settings.clearActionsWriter()
+        local.release.open()
+        await local.rig.settle()
+        let later = try await local.rig.meeting(provider: nil)
+        local.rig.service.notesStored(later, origin: .builtIn)
+        await local.rig.settle()
+        #expect(local.writers.get().count == 1)
+        #expect(try local.rig.status(queued) != .ok)
+        #expect(try local.rig.status(later) == .needsWriter)
+    }
+
+    /// "The library cannot say" is not "the meeting is gone": it is looked at again.
+    @Test func aReadThatFailsKeepsTheMeetingWaiting() async throws {
+        let local = try Local()
+        let id = try await local.notes()
+        func rename(_ from: String, to: String) throws {
+            try local.rig.store.write { try $0.execute(sql: "ALTER TABLE meeting RENAME COLUMN \(from) TO \(to)") }
+        }
+        try rename("notes_provider", to: "notes_provider_away")
+        local.downloaded.update { $0 = true }
+        await local.tick()
+        #expect(local.writers.get().isEmpty)
+        #expect(local.rig.service.waitingMeetings == [id])
+        try rename("notes_provider_away", to: "notes_provider")
+        await local.tick()
+        #expect(local.writers.get() == [.localModel(model)])
+    }
+
     @Test func shutDownEndsTheWatch() async throws {
         let local = try Local()
         _ = try await local.notes()

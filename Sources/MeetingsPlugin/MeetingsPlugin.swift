@@ -341,9 +341,11 @@ public final class MeetingsPlugin: LintelPlugin {
     /// archives and the spool). Models live in the shared `Models/` folder and stay.
     public func eraseData() async throws {
         libraryActions.closeWindows()
-        // Erase Data also forgets the provider choice and the hand-picked CLI (spec: "Cykl życia wyboru").
+        // Erase Data also forgets the provider choice and the hand-picked CLI (spec: "Cykl życia wyboru"), and the
+        // writer of the actions: a new meeting sends nothing before a new choice.
         settings.clearNotesProvider()
         settings.setNotesProviderBinary(nil)
+        settings.clearActionsWriter()
         try await library.eraseAfterOpens()
     }
 

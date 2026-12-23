@@ -165,6 +165,14 @@ struct MeetingsSettings: Sendable {
 
     func setActionsWriterAsked() { settings.set(true, for: Key.actionsWriterAsked) }
 
+    /// Erase Data: the writer of the actions, its server and model, and "Not now". The choice of Claude is a consent,
+    /// so it goes like the notes provider.
+    func clearActionsWriter() {
+        for key in [Key.actionsWriter, Key.actionsServerURL, Key.actionsModel, Key.actionsWriterAsked] {
+            settings.removeValue(for: key)
+        }
+    }
+
     /// The Claude model a job of the actions uses when the notes did not name one (notes written on this Mac, "Use
     /// Claude" chosen for actions): the one stored for notes if it is still offered, else the provider's default.
     var actionsClaudeSelection: NotesProviderSelection {

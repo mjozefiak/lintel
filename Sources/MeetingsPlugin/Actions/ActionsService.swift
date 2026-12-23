@@ -313,9 +313,12 @@ final class ActionsService {
         let epoch = epoch
         let resolver = resolver
         for id in waiting.keys.sorted() {
-            let state = await ActionsIO.state(id, in: store)
+            let look = await ActionsIO.look(id, in: store)
             guard epoch == self.epoch, deps.library.store === store else { return }
-            guard let state, state.isLive, state.status == .needsWriter || state.status == .running,
+            // A read that failed says nothing of the meeting: it waits for the next look.
+            if case .unknown = look { continue }
+            guard case .found(let state) = look, state.isLive,
+                state.status == .needsWriter || state.status == .running,
                 let notes = ActionsWriterResolver.notes(provider: state.notesProvider)
             else {
                 waiting[id] = nil
@@ -659,6 +662,23 @@ private enum ActionsIO {
     /// `nil` when the meeting is gone or the library cannot say.
     @concurrent static func state(_ id: Int64, in store: MeetingsStore) async -> DetectionState? {
         await database { try? store.detectionState(id) }
+    }
+
+    /// `state` for a caller that forgets a meeting that is gone and must keep one the library cannot say anything of.
+    enum Look: Sendable {
+        case found(DetectionState)
+        case gone
+        case unknown
+    }
+
+    @concurrent static func look(_ id: Int64, in store: MeetingsStore) async -> Look {
+        await database {
+            do {
+                return try store.detectionState(id).map(Look.found) ?? .gone
+            } catch {
+                return .unknown
+            }
+        }
     }
 
     static func fits(

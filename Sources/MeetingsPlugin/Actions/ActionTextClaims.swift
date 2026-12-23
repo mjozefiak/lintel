@@ -21,7 +21,15 @@ enum ActionTextClaim: String, CaseIterable, Sendable {
             if matches(text, attached) || carries && matches(text, sentWith) { claims.insert(.attachment) }
             if matches(text, doneWords) { claims.insert(.done) }
         }
+        if texts.contains(where: hasAttachmentLabel) { claims.insert(.attachment) }
         return claims
+    }
+
+    /// "Załącznik: cennik." heads a list of files. Read with its colon, which `ActionText.fold` drops; without one the
+    /// word is only a word ("Wyślę załącznik w piątek").
+    private static func hasAttachmentLabel(_ text: String) -> Bool {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .range(of: "\\b(?:za[łl]aczniki?|attachments?)\\s*:", options: .regularExpression) != nil
     }
 
     private static func matches(_ text: String, _ patterns: [String]) -> Bool {
@@ -31,15 +39,18 @@ enum ActionTextClaim: String, CaseIterable, Sendable {
     /// Never the bare stem "dołącz": "Dołączy cały zespół" is about people.
     private static let attached = [
         "zalaczam|zalaczamy|zalacza sie|zalaczyl(?:em|am|ismy|ysmy)|zalaczon(?:y|a|e|ym|ej|ych)",
-        "w zalaczeniu|w zalaczniku",
+        "w zalaczeniu|w zalacznik(?:u|ach)",
         "(?:dolaczam|dolaczamy|dolaczyl(?:em|am|ismy|ysmy)|dolaczon(?:y|a|e|ym|ej|ych))(?! (?:do|sie)\\b)",
         "attached|attaching|enclosed|enclosing",
+        "see (?:the |my |our |your )?attachments?",
+        "(?:i|we)(?: also| now)? attach(?! (?:great|much|importance|a lot|little|no)\\b)",
     ]
 
     private static let sentWith = [
         "(?:przesylam|przesylamy|wysylam|wysylamy)(?! (?:pozdrowienia|serdecznosci|usciski|zyczenia|serdeczne|cieple)\\b)",
         "here (?:is|s|are) (?:the|a|an|my|our|your)",
         "i (?:m|am) (?:sending|attaching)",
+        "we (?:re|are) (?:sending|attaching)",
     ]
 
     private static let doneWords = [
@@ -47,8 +58,15 @@ enum ActionTextClaim: String, CaseIterable, Sendable {
         "(?:wyslal|przeslal|rozeslal|zalozyl|utworzyl|dodal|zaprosil|zaplanowal|wpisal|zglosil|napisal|zarezerwowal|ustawil)(?:em|am|ismy|ysmy)",
         "(?<!\\bsie )umowil(?:em|am|ismy|ysmy)(?! sie\\b)",
         "(?:zostal|zostala|zostalo|zostaly) (?:juz )?(?:wyslan|przeslan|zalozon|utworzon|dodan|zaplanowan|wpisan|zarezerwowan)(?:y|a|e)",
+        // "jest wysłana" says it is done; "są zaplanowane" may be what the meeting agreed on, so those need "już".
+        "(?:jest|sa) (?:juz )?(?:wyslan|przeslan|rozeslan)(?:y|a|e)",
+        "(?:jest juz|sa juz|juz jest|juz sa) (?:zalozon|utworzon|dodan|zaplanowan|wpisan|zarezerwowan)(?:y|a|e)",
         "i (?:ve |have |also |already |just )*(?:sent|created|filed|opened|booked|scheduled|added|invited|shared|forwarded|emailed|set up)",
         "we (?:ve|have) (?:also |already |just )*(?:sent|created|filed|opened|booked|scheduled|added|invited|shared|forwarded|emailed|set up)",
+        // Without "have" not "set up": "we set up a call every week" is no past.
+        "we (?:also |already |just )*(?:sent|created|filed|opened|booked|scheduled|added|invited|shared|forwarded|emailed)",
+        "(?:was|were) (?:already |also )?(?:sent|forwarded|emailed)",
+        "(?:was|were) already (?:created|filed|opened|booked|scheduled|added|invited|shared)",
         "(?:has|have) (?:already |also )?been (?:sent|created|filed|opened|booked|scheduled|added|invited|shared|forwarded|emailed)",
     ]
 }
