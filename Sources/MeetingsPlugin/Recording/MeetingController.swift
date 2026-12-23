@@ -301,6 +301,9 @@ final class MeetingController {
         case .copyConsentText: copyConsentText()
         case .retryMicrophone: retryMicrophone()
         case .openModels: deps.openModels(deps.settings.speechModelID)
+        // Actions step 2.8 opens the meeting on Notes here; nothing shows the "Ready" pill yet.
+        case .openMeeting: break
+        case .close: hideHUD()
         case .openMicrophoneSettings:
             if let url = Self.microphonePrivacyURL { deps.openURL(url) }
         case .recordSystemAudioOnly:

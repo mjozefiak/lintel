@@ -102,6 +102,7 @@ final class MeetingHUDPanel: HUDPresenter {
         case .processing: "processing"
         case .saved: "saved"
         case .savedIncomplete: "savedIncomplete"
+        case .ready: "ready"
         case .problem(let problem): "problem.\(problem)"
         }
     }
@@ -158,6 +159,9 @@ struct MeetingHUDView: View {
     static let cornerRadius: CGFloat = 22
 
     let model: MeetingHUDModel
+    /// `false` only in the design gallery: an offscreen picture does not draw the glass, and under the effect the
+    /// labels and the symbols come out in the wrong colours.
+    var drawsGlass = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -194,7 +198,7 @@ struct MeetingHUDView: View {
         }
         .padding(.horizontal, 14)
         .frame(width: 400, height: state.pillHeight, alignment: .leading)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        .modifier(MeetingHUDGlass(isOn: drawsGlass))
         .overlay {
             if contrast == .increased {
                 RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
@@ -233,6 +237,18 @@ struct MeetingHUDView: View {
     private func actionButton(_ action: MeetingHUDState.Action, in state: MeetingHUDState) -> some View {
         let title = state.title(for: action)
         switch action {
+        case .close:
+            Button {
+                model.onAction(action)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.primary.opacity(0.6))
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
         case .stop:
             Button(title) { model.onAction(action) }
                 .buttonStyle(.borderedProminent)
@@ -261,7 +277,7 @@ struct MeetingHUDView: View {
                 .accessibilityHidden(true)
         case .finishing, .processing:
             ProgressView().controlSize(.small)
-        case .saved:
+        case .saved, .ready:
             Image(systemName: state.symbolName).foregroundStyle(.green)
                 .font(.title3).accessibilityHidden(true)
         case .savedIncomplete, .allowMicrophone:
@@ -270,6 +286,19 @@ struct MeetingHUDView: View {
         case .problem:
             Image(systemName: state.symbolName).foregroundStyle(.red)
                 .font(.title3).accessibilityHidden(true)
+        }
+    }
+}
+
+private struct MeetingHUDGlass: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.glassEffect(
+                .regular, in: RoundedRectangle(cornerRadius: MeetingHUDView.cornerRadius, style: .continuous))
+        } else {
+            content
         }
     }
 }

@@ -107,6 +107,20 @@ import Testing
         #expect(MeetingHUDState.allowMicrophone.hidesAfter == nil)
     }
 
+    // Actions step 2.8 (Stage 1: on today's pill). Nothing shows it yet; the step that runs detection does.
+    @Test func theReadyPillSaysHowManyActionsWithOpenAndCloseForEightSeconds() {
+        let state = MeetingHUDState.ready(actions: 5)
+        // Tests have no string catalog: the plural forms are in `Localizable.xcstrings`.
+        #expect(state.title == "Ready · 5 actions")
+        #expect(state.detail == nil)
+        #expect(state.actions == [.openMeeting, .close])
+        #expect(state.actions.map(state.title(for:)) == ["Open", "Close"])
+        #expect(state.symbolName == "checkmark.circle.fill")
+        #expect(state.pillHeight == 44)
+        #expect(state.hidesAfter == .seconds(8))
+        #expect(state.announcement == state.title)
+    }
+
     // Changes in actions step 2.8: with actions to detect, "Ready · N actions · Open ✕" for 8 s takes this pill's
     // place. Today there is no button at all, neither "Open" nor ✕.
     @Test func theSavedPillSaysMeetingSavedHasNoButtonAndLastsThreeSeconds() {

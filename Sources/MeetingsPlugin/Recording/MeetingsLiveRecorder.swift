@@ -132,7 +132,7 @@ final class MeetingsLiveRecorder: LiveRecorder {
             failPendingStart()
             lastRecording = nil
             if let key = resolvedKey() { set(.processing(key: key, progress: nil)) }
-        case .saved, .savedIncomplete:
+        case .saved, .savedIncomplete, .ready:
             // A saved meeting still becomes `ready` and asks `suppressesNotes`, so a pending stop-without-notes
             // keeps its answer until then.
             recordingEnded()

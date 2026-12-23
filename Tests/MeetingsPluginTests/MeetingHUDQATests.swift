@@ -16,7 +16,7 @@ import Testing
         let screens = Set(states.map(MeetingHUDPanel.screen))
         #expect(screens.contains("allowMicrophone") && screens.contains("recording"))
         #expect(screens.contains("finishing") && screens.contains("processing"))
-        #expect(screens.contains("saved") && screens.contains("savedIncomplete"))
+        #expect(screens.contains("saved") && screens.contains("savedIncomplete") && screens.contains("ready"))
         let problems = states.compactMap { state -> MeetingHUDState.Problem? in
             if case .problem(let problem) = state { problem } else { nil }
         }
