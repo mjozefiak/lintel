@@ -1,5 +1,6 @@
 import Foundation
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -130,11 +131,10 @@ private final class GatedInput: AudioInput {
         let session = session(rig, .mic, input, clock: clock)
         _ = try await session.start()
         // The retry waits on the session's clock before it starts the microphone again.
-        for _ in 0..<2_000 where !input.isHeld {
+        await pollUntil("the retry to start the microphone") {
             clock.tick(advancing: 0)
-            try await Task.sleep(for: .milliseconds(1))
+            return input.isHeld
         }
-        #expect(input.isHeld)
         // It does not wait for the retry.
         _ = await session.finish()
         input.gate.open()
