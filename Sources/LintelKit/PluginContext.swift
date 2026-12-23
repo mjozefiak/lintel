@@ -180,6 +180,9 @@ public struct PluginContext: Sendable {
     /// The features behind a release flag that are on in this build, by name (`voicenotes`). A plugin shows nothing
     /// of a feature that is not here. Added with voice notes; the default has none.
     public let releasedFeatures: Set<String>
+    /// The numbers per day of the ACTIVE plugins, for the Start screen. Added with the dictation numbers; the default
+    /// has none.
+    public let activitySources: @MainActor @Sendable () -> [any ActivitySource]
 
     public init(
         storageDirectory: URL,
@@ -224,7 +227,8 @@ public struct PluginContext: Sendable {
         actionSources: @escaping @MainActor @Sendable () -> [any ActionSource] = { [] },
         connectors: any ActionConnectors = NoConnectors(),
         setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
-        releasedFeatures: Set<String> = []
+        releasedFeatures: Set<String> = [],
+        activitySources: @escaping @MainActor @Sendable () -> [any ActivitySource] = { [] }
     ) {
         self.storageDirectory = storageDirectory
         self.settings = settings
@@ -263,5 +267,6 @@ public struct PluginContext: Sendable {
         self.connectors = connectors
         self.setMenuBarAttention = setMenuBarAttention
         self.releasedFeatures = releasedFeatures
+        self.activitySources = activitySources
     }
 }
