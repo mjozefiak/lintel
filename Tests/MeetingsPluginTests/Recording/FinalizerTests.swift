@@ -4,6 +4,7 @@ import LintelTestSupport
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 /// A diarizer without a model. Reads the whole track like the real one does (so the budget and the spool

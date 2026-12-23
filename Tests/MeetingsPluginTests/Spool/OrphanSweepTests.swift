@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 /// A spool that cannot remove anything: the folders stay on "disk".

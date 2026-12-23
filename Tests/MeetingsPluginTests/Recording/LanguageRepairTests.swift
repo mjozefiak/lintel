@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import LintelSpeech
 import LintelTestSupport
 import Synchronization

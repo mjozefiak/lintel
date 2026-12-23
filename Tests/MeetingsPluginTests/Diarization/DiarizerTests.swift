@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import LintelAudio
 import LintelSpeech
 import Synchronization
 import Testing
