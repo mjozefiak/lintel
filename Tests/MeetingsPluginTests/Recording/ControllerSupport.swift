@@ -302,6 +302,7 @@ final class ControllerRig {
     let authorizer: FakeAuthorizer
     let clock = ManualClock()
     let activity = MeetingActivity()
+    let claim: RecordingClaim
     var lookup = SpeechModelLookup.ready(modelID: "parakeet-ultra", folder: URL(filePath: "/tmp/lintel-test-model"))
     var behaviour = ScriptedSession.Behaviour()
     private(set) var sessions: [ScriptedSession] = []
@@ -321,8 +322,10 @@ final class ControllerRig {
         keychainError: KeychainError? = nil,
         shutdownTimeout: Duration = .seconds(5), observer: (any MeetingRecordingObserver)? = nil,
         hudObserver: @escaping @MainActor (MeetingHUDState?) -> Void = { _ in },
-        meetingRegistered: @escaping @MainActor (Int64) -> Void = { _ in }
+        meetingRegistered: @escaping @MainActor (Int64) -> Void = { _ in },
+        claim: RecordingClaim = RecordingClaim()
     ) throws {
+        self.claim = claim
         harness = try MeetingsHarness(settings: settings)
         library = harness.library()
         authorizer = FakeAuthorizer(access)
@@ -344,7 +347,7 @@ final class ControllerRig {
                 changed: { changes.update { $0 += 1 } }, pasteboard: pasteboard,
                 now: { [unowned self] in self.consentClock }, shutdownTimeout: shutdownTimeout,
                 stateChanged: { ChangeSignal.shared.fire() }, hudObserver: hudObserver,
-                meetingRegistered: meetingRegistered, recordingObserver: observer))
+                meetingRegistered: meetingRegistered, recordingObserver: observer, claim: claim))
     }
 
     /// Starts and waits until the recording runs.

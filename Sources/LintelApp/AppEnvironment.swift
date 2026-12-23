@@ -156,7 +156,8 @@ struct AppEnvironment {
             deleteKeptNoteCopies: deleteKeptNoteCopies,
             liveRecorder: liveRecorder,
             speechLanguages: speechLanguages,
-            connectors: connectors
+            connectors: connectors,
+            releasedFeatures: VoiceNotesFlag.releasedFeatures()
         )
     }
 

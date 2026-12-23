@@ -1,6 +1,7 @@
 import Foundation
 import LintelCore
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 import os
@@ -64,6 +65,18 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var ranges = [(1 * AudioFormat.sampleRate)..<(2 * AudioFormat.sampleRate)]
         var audioStarted = 0
         var inputFallback: InputFallback?
+        /// The next recordings' microphone does not start, or goes away right after the audio.
+        var microphoneFails = false
+        var microphoneEndsEarly = false
+        let claim = RecordingClaim()
+        /// The next recording's microphone, instead of the scripted one.
+        var makeInput: (@MainActor () -> any AudioInput)?
+        /// Measures how long switching off waits for a microphone; by default it waits until the microphone answers.
+        var closeClock: any Clock<Duration> = NeverClock()
+        /// Told when a recording reads its model package, right after the permission check.
+        var onPackage: (@MainActor () -> Void)?
+        /// How each recording's session tells the controller something, in the order they were made.
+        var sessionEvents: [@Sendable (DictationSession.Event) -> Void] = []
         var formatter: (any TextFormatter)?
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
@@ -101,12 +114,20 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
             let rig = self
             return DictationController(
                 .init(
-                    authorizer: authorizer, models: models, package: { [package] in package },
+                    authorizer: authorizer, models: models,
+                    package: { [package] in
+                        rig.onPackage?()
+                        return package
+                    },
                     customFolder: { nil },
                     makeSession: { folder, onEvent in
                         rig.audioStarted += 1
+                        rig.sessionEvents.append(onEvent)
                         return DictationSession(
-                            audio: ScriptedAudioInput(seconds: rig.audioSeconds, fallback: rig.inputFallback),
+                            audio: rig.makeInput?()
+                                ?? ScriptedAudioInput(
+                                    seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
+                                    endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
                             vad: RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.formatter, replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,
@@ -122,7 +143,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     clock: paste.clock, now: { rig.now },
                     recordHistory: { rig.recorded.append($0) },
                     frontmostBundleID: { "com.example.target" },
-                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName }))
+                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName },
+                    claim: claim, closeClock: rig.closeClock))
         }
 
         func tearDown() { paste.pasteboard.release() }

@@ -94,6 +94,17 @@ actor NoteLibrary {
         return sources.accepted[key.pluginID]
     }
 
+    /// Whether any active source records removals (`NoteSourceRemovals`).
+    func hasRemovalSources() async -> Bool {
+        await ensureSources()
+        return sources.accepted.values.contains { $0 is any NoteSourceRemovals }
+    }
+
+    /// Removed notes leave the in-memory copies too.
+    func forget(_ keys: Set<NoteKey>) {
+        detachedInMemory = detachedInMemory.filter { !keys.contains($0.value.key) }
+    }
+
     /// One stream that yields when any source says its notes changed or the set of sources changed. Pass the
     /// context's `noteSourcesChanged()` stream. The library has already read the new set when it yields; a source's own change stream is followed from the
     /// first read on.
@@ -529,7 +540,19 @@ actor NoteLibrary {
                 undecidedOwners.insert(plugin)
                 continue
             }
-            for key in pluginKeys where !existing.contains(key) {
+            var gone = pluginKeys.filter { !existing.contains($0) }
+            // A removed note is not a recording that went away: its edits must not become a kept copy. Asked here,
+            // after `exists`, so a note removed a moment ago is caught; the removal sweep deletes it.
+            if !gone.isEmpty, let removals = source as? any NoteSourceRemovals {
+                guard
+                    let removed = await NoteRemovalSweep.removed(gone, of: removals, clock: clock, budget: budget)
+                else {
+                    undecidedOwners.insert(plugin)
+                    continue
+                }
+                gone.removeAll(where: Set(removed).contains)
+            }
+            for key in gone {
                 do {
                     try await detacher.detach(key, reason: .sourceGone)
                     detached.append(key)

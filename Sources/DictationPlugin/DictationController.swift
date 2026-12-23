@@ -1,4 +1,5 @@
 import Foundation
+import LintelCore
 import LintelKit
 import LintelSpeech
 import os
@@ -32,16 +33,34 @@ final class DictationController {
         /// The provider's name in a HUD line ("Claude"); read when the line is shown.
         var providerName: () -> String = { "Claude" }
         var wallClock: () -> Date = { Date() }
+        /// Who is recording, app-wide: a dictation does not start while a voice note records.
+        var claim: RecordingClaim = .shared
+        /// Measures `closeLimit`.
+        var closeClock: any Clock<Duration> = ContinuousClock()
     }
 
+    /// How long switching off (also at quit) waits for a microphone that does not answer.
+    static let closeLimit: Duration = .seconds(2)
+
     private let deps: Dependencies
-    private var gesture: RecordingGesture
+    private var gesture: RecordingGesture {
+        // With a session the microphone may still be open: `dropSession` gives the claim back once it is closed.
+        didSet { if gesture.state == .idle, session == nil { releaseClaim() } }
+    }
+    /// This dictation's place in the recording claim, from the key press until it is over.
+    private var claimToken: RecordingClaim.Token?
+    /// The microphones of dropped dictations that are still closing.
+    private var closing: Task<Void, Never>?
+    /// Set by `shutDown()`: a start still running its checks must not open the microphone any more.
+    private var isShutDown = false
     private var session: DictationSession?
+    /// Counts the starts: one that a cancel and a new press overtook while it was checking gives up.
+    private var attempt = 0
     /// The tidy-up model of THIS dictation, read when its session (and so its formatter) was built: the history says where
     /// the text went, even when the source is switched while the dictation runs.
     private var formatterModelAtStart: String?
     private var escapeClaim: EscapeKeyClaim?
-    private var finishTask: Task<Void, Never>?
+    private(set) var finishTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "com.lintelapp", category: "dictation")
 
     /// The raw transcript of the last dictation (before any formatting), kept in memory only, for "paste the
@@ -94,10 +113,20 @@ final class DictationController {
     // MARK: Start
 
     private func begin() {
-        finishTask = Task { [weak self] in await self?.prepareAndStart() }
+        guard !isShutDown else { return gesture.finished() }
+        do throws(RecordingClaim.Refusal) {
+            claimToken = try deps.claim.take(.dictation)
+        } catch {
+            // Only a voice note refuses a dictation. The pill that says so comes with the voice note's recorder.
+            logger.notice("Dictation did not start: \(error.holder.rawValue, privacy: .public) is recording")
+            return gesture.finished()
+        }
+        attempt += 1
+        let attempt = attempt
+        finishTask = Task { [weak self] in await self?.prepareAndStart(attempt) }
     }
 
-    private func prepareAndStart() async {
+    private func prepareAndStart(_ attempt: Int) async {
         switch deps.authorizer.status() {
         case .granted: break
         case .denied:
@@ -105,12 +134,16 @@ final class DictationController {
         case .notDetermined:
             // The key press is the user's action: the prompt is allowed now.
             deps.hud.show(.allowMicrophone)
-            guard await deps.authorizer.requestAccess() else { return fail(.microphoneDenied) }
+            let granted = await deps.authorizer.requestAccess()
+            guard attempt == self.attempt else { return }
+            guard granted else { return fail(.microphoneDenied) }
         }
-        guard gesture.isRecording else { return deps.hud.hide() }
+        guard gesture.isRecording, !isShutDown else { return deps.hud.hide() }
 
         let package = deps.package()
         let location = await deps.models.location(of: package, customFolder: deps.customFolder())
+        // A newer start owns the pill, the claim and the session.
+        guard attempt == self.attempt else { return }
         guard let folder = location.folder else {
             switch location {
             case .customFolderUnavailable: return fail(.modelUnavailable)
@@ -118,12 +151,12 @@ final class DictationController {
             }
         }
         // The user may have cancelled or released the key while the checks ran.
-        guard gesture.isRecording else { return deps.hud.hide() }
+        guard gesture.isRecording, !isShutDown else { return deps.hud.hide() }
 
         let claim = deps.claimEscape { [weak self] in self?.cancel() }
         escapeClaim = claim
         let session = deps.makeSession(folder) { [weak self] event in
-            Task { @MainActor in self?.sessionEvent(event) }
+            Task { @MainActor in self?.sessionEvent(event, of: attempt) }
         }
         self.session = session
         formatterModelAtStart = deps.formatterModel()
@@ -135,14 +168,16 @@ final class DictationController {
             try await session.start()
         } catch {
             logger.error("Recording could not start: \(String(describing: error), privacy: .public)")
+            // A dictation cancelled meanwhile, or a plugin switched off, has no pill to change.
+            guard self.session === session, !isShutDown else { return }
             fail(.noMicrophone)
         }
     }
 
     private var recordingState = HUDState.Recording()
 
-    private func sessionEvent(_ event: DictationSession.Event) {
-        guard session != nil, gesture.isRecording else { return }
+    private func sessionEvent(_ event: DictationSession.Event, of attempt: Int) {
+        guard attempt == self.attempt, session != nil, gesture.isRecording else { return }
         switch event {
         case .level(let level):
             recordingState.level = level
@@ -156,10 +191,7 @@ final class DictationController {
             recordingState.fallback = fallback
         case .loadFailed(let busy):
             // No point in recording for a model that will not come: tell the user now.
-            let session = session
-            releaseEscape()
-            end(with: busy ? .speechModelBusy : .modelFailedToLoad)
-            Task { await session?.cancel() }
+            fail(busy ? .speechModelBusy : .modelFailedToLoad)
             return
         case .limitReached, .audioLost:
             // What was said so far is still finished and pasted. The capture restarts itself after an audio
@@ -291,23 +323,36 @@ final class DictationController {
     // MARK: Cancel and errors
 
     private func abort() {
-        let session = session
-        self.session = nil
         finishTask?.cancel()
         finishTask = nil
         releaseEscape()
         deps.hud.hide()
-        Task { await session?.cancel() }
+        dropSession()
     }
 
     private func fail(_ problem: HUDState.Problem) {
         releaseEscape()
         deps.hud.show(.problem(problem))
-        if let session {
-            self.session = nil
-            Task { await session.cancel() }
-        }
+        dropSession()
         gesture.finished()
+    }
+
+    /// Cancels the session, if there is one. Its place in the claim is given back only when its microphone is closed.
+    /// Returns the session's `cancel()` under way.
+    @discardableResult
+    private func dropSession() -> Task<Void, Never>? {
+        guard let session else { return nil }
+        self.session = nil
+        let token = claimToken
+        claimToken = nil
+        let previous = closing
+        closing = Task {
+            await previous?.value
+            await session.closeMicrophone()
+            token?.release()
+        }
+        // Next to it, not after it: the model is given back while the microphone may still be opening.
+        return Task { await session.cancel() }
     }
 
     private func end(with problem: HUDState.Problem) {
@@ -321,13 +366,30 @@ final class DictationController {
         escapeClaim = nil
     }
 
-    /// The plugin is being switched off: drop everything.
+    private func releaseClaim() {
+        claimToken?.release()
+        claimToken = nil
+    }
+
+    /// The plugin is being switched off: drop everything. A microphone that does not answer holds this up for
+    /// `closeLimit` only; it goes on closing, so one that opens later is closed again, and its place in the claim
+    /// comes back when it is.
     func shutDown() async {
+        isShutDown = true
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()
-        await session?.cancel()
-        session = nil
+        let running = session
+        let cancelling = dropSession()
+        releaseClaim()
+        // Given back before the wait: the microphone may never answer.
+        await running?.giveBackModel()
+        // One limit for both: the running dictation and the dropped ones whose microphone is still closing.
+        let closing = closing
+        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) {
+            await cancelling?.value
+            await closing?.value
+        }
         await deps.lease.evictIdle()
     }
 }

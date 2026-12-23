@@ -285,6 +285,35 @@ import Testing
         _ = try await running.value
     }
 
+    /// The removal of a note deletes its rows once this returns, so it must not return while a write is running.
+    @Test func discardingARemovedNoteReturnsOnlyOnceTheRunningWriteEnded() async throws {
+        let rig = try DocRig()
+        let entered = CountLatch()
+        let gate = CountLatch()
+        let waited = CountLatch()
+        let progress = CountLatch()
+        let gated = try gatedWriter(rig, entered: entered, gate: gate) {
+            waited.increment()
+            progress.increment()
+        }
+        let registry = NoteDocumentRegistry(log: rig.log)
+        let writer = registry.writer(for: .live(rig.meeting, layer: "notes"), item: .live(rig.meeting)) { gated }
+        writer.submit("typed")
+        let running = Task { try await writer.flush() }
+        await entered.wait()
+        let discard = Task {
+            defer { progress.increment() }
+            await registry.discard(removed: [rig.meeting])
+        }
+        await progress.wait()
+        #expect(waited.count > 0, "it waits for the write")
+        gate.increment()
+        await discard.value
+        #expect(try rig.store.liveDocument(key: rig.meeting, layer: "notes") != nil, "written before it returned")
+        #expect(registry.writer(for: .live(rig.meeting, layer: "notes")) == nil)
+        _ = try await running.value
+    }
+
     @Test func aFlushThatWaitedForAFailedWriteWritesItsTextItselfOrThrows() async throws {
         let rig = try DocRig()
         let entered = CountLatch()

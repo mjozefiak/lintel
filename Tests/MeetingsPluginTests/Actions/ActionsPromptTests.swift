@@ -5,8 +5,32 @@ import Testing
 @testable import MeetingsPlugin
 
 @Suite struct ActionsPromptTests {
-    @Test func theVersionIsActionsTwoUntilThePromptChanges() {
-        #expect(ActionsPrompt.version == "actions2")
+    @Test func theVersionNamesThePromptAndItsVariant() {
+        #expect(ActionsPrompt.version(asksForFile: false) == "actions3")
+        #expect(ActionsPrompt.version(asksForFile: true) == "actions3-file")
+        #expect(ActionsPrompt.version == ActionsPrompt.version(asksForFile: ActionsPrompt.asksForFile))
+    }
+
+    /// L0, 2026-12-18: Lintel adds no files, and the text of a card says neither that one is attached nor that an
+    /// action is done. Only the variant that asks for the file has its field.
+    @Test(arguments: [false, true]) func thePromptSaysNoFileIsAddedAndNothingIsDone(asksForFile: Bool) throws {
+        for trackers in [[], [ConnectorID(rawValue: "jira")]] {
+            let text = ActionsPrompt.systemText(trackers: trackers, asksForFile: asksForFile)
+            #expect(text.contains("- Lintel adds no files to anything it prepares."))
+            #expect(text.contains("- The actions you list are only proposals: nothing has been sent, booked or filed."))
+            #expect(text.contains("claim only what was said in the meeting"))
+            #expect(text.contains("list in \"withdrawals\" every promise"))
+            #expect(text.contains("- \"file\": (mail, message)") == asksForFile)
+            let example = try #require(text.components(separatedBy: "</transcript>\n").last)
+            #expect(example.contains(#""file": """#) == asksForFile)
+            let parsed = try ActionsParser.parse(example, targets: ActionsFixtures.targets)
+            #expect(parsed.proposals.map(\.file) == [asksForFile ? "" : nil, nil, nil])
+            // The example is not a claim the app would warn about.
+            for proposal in parsed.proposals {
+                #expect(
+                    ActionTextClaim.found(in: [proposal.title, proposal.text ?? ""], kind: proposal.kind).isEmpty)
+            }
+        }
     }
 
     /// `actions2`: the model says who promised and which promises were taken back, after the actions, because the
@@ -348,11 +372,15 @@ import Testing
     }
 
     /// The text of the prompts is a contract: a change shows here and bumps `ActionsPrompt.version`. One golden
-    /// file for targets without a tracker, one for targets that take a task.
-    @Test(arguments: [("prompt-actions-v2.txt", false), ("prompt-actions-v2-tracker.txt", true)])
-    func thePromptMatchesTheGoldenFile(name: String, tracker: Bool) throws {
+    /// file for each variant without a tracker, and one for targets that take a task.
+    @Test(arguments: [
+        ("prompt-actions-v3.txt", false, false), ("prompt-actions-v3-file.txt", false, true),
+        ("prompt-actions-v3-tracker.txt", true, true),
+    ])
+    func thePromptMatchesTheGoldenFile(name: String, tracker: Bool, asksForFile: Bool) throws {
         let targets = ActionsFixtures.targets.filter { tracker || $0.content != .native(.task) }
-        let messages = ActionsPrompt.messages(ActionsFixtures.meeting(targets: targets))
+        let messages = ActionsPrompt.messages(
+            ActionsFixtures.meeting(targets: targets), asksForFile: asksForFile)
         let text =
             messages.map { "### \($0.role)\n\($0.content)" }.joined(separator: "\n\n") + "\n"
         try Golden.check(text, named: name)

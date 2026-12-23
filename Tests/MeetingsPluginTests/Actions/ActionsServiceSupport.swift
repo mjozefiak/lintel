@@ -54,6 +54,19 @@ final class FakeDetector: ActionsDetecting {
     }
 }
 
+extension ActionsAuthorization {
+    /// A job of Claude, where the policy's writer is the provider chosen for notes.
+    init(
+        writer: ActionsWriter, isOn: @escaping @Sendable () -> Bool,
+        currentSelection: @escaping @Sendable () -> NotesProviderSelection?,
+        isMeetingLive: @escaping @Sendable () async -> Bool
+    ) {
+        self.init(
+            writer: writer, isOn: isOn, currentWriter: { currentSelection().map(ActionsWriter.provider) },
+            isMeetingLive: isMeetingLive)
+    }
+}
+
 /// Invented meetings. The words of `private` must never reach a log, an error or a status.
 enum ActionsFixtureSet {
     static let title = "Zielony Projekt"
@@ -94,11 +107,13 @@ final class ActionsRig {
 
     init(
         _ detector: FakeDetector = FakeDetector(), settings initial: [String: SettingValue] = ProviderFixtures.chosen,
-        released: Bool = true, detects: Bool = true, adjust: (inout ActionsService.Dependencies) -> Void = { _ in }
+        released: Bool = true, detects: Bool = true, memory: UInt64 = 64 << 30,
+        adjust: (inout ActionsService.Dependencies) -> Void = { _ in }
     ) throws {
         harness = try MeetingsHarness(settings: initial)
         library = harness.library()
-        settings = harness.meetingsSettings
+        // The Mac's memory is stated, so the writer the policy names is the same on every machine.
+        settings = MeetingsSettings(harness.context.settings, physicalMemory: memory)
         self.detector = detector
         library.open()
         let bell = bell

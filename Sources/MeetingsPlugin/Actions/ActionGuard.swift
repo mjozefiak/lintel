@@ -130,6 +130,8 @@ struct ActionGuard: Sendable {
         /// recipient): empty here, and refused unless the transcript itself gives a value. Also the people the card is
         /// for, when the words leave it open whether it still is: then they stay, and the card asks.
         var unreadable: Set<Field> = []
+        /// The file the mail or the message is to carry. The guard passes it on.
+        var attachment: ActionAttachment?
         /// Why the card asks for whom it is, when the guard can say it; `unreadable` then has that field.
         var question: Question?
 
@@ -556,6 +558,7 @@ struct ActionGuard: Sendable {
             kind: proposal.kind, quote: Self.capped(Self.oneLine(shownQuote(quote)), Caps.quote), speaker: speaker.name,
             title: "", task: proposal.task.flatMap { $0 > 0 ? $0 : nil }, sourceIndex: line.utterance.id,
             target: proposal.target)
+        action.attachment = proposal.attachment
 
         action.title = clean(proposal.title, cap: Caps.title, findings: &findings)
         if ActionContacts.isNothingElse(in: Self.stripped(proposal.title, cap: Caps.title)) {

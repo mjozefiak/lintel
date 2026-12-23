@@ -105,13 +105,19 @@ public struct SpoolStorage: Sendable {
     /// whatever its age. Returns the candidates whose folder was last written before `cutoff` and was removed.
     @discardableResult
     public func removeSpools(olderThan cutoff: Date, among candidates: Set<String>) -> [String] {
+        spools(writtenBefore: cutoff, among: candidates).filter { candidate in
+            guard let parsed = UUID(uuidString: candidate) else { return false }
+            return (try? FileManager.default.removeItem(at: directory(for: parsed))) != nil
+        }
+    }
+
+    /// The candidates whose folder was last written before `cutoff`, in order. Removes nothing.
+    public func spools(writtenBefore cutoff: Date, among candidates: Set<String>) -> [String] {
         candidates.sorted().filter { candidate in
             guard let parsed = UUID(uuidString: candidate) else { return false }
             let directory = directory(for: parsed)
-            guard isRealDirectory(directory), let written = lastWrite(in: directory), written < cutoff else {
-                return false
-            }
-            return (try? FileManager.default.removeItem(at: directory)) != nil
+            guard isRealDirectory(directory), let written = lastWrite(in: directory) else { return false }
+            return written < cutoff
         }
     }
 
