@@ -16,6 +16,9 @@ public nonisolated enum LintelButtonMetrics {
         (LintelSpacing.l * textSize.scale).rounded()
     }
 
+    /// The side padding of a label that would otherwise break: a narrow column keeps its word on one line.
+    static let squeezedPadding = LintelSpacing.s
+
     /// One dimming rule for every button: 0.45 disabled, 0.8 pressed, `hovered` under the pointer (0.9 for a
     /// filled button, 1 for one that shows the pointer with `LintelBrand.fill` instead).
     static func opacity(isEnabled: Bool, isPressed: Bool, isHovered: Bool, hovered: Double = 1) -> Double {
@@ -46,13 +49,23 @@ struct LintelCapsuleButton: View {
     @Environment(\.lintelTextSize) private var textSize
     @State private var isHovered = false
 
+    /// The label with its full side padding; with less of it when only that keeps it on one line; else wrapped.
+    private var label: some View {
+        let full = LintelButtonMetrics.horizontalPadding(textSize)
+        return ViewThatFits(in: .horizontal) {
+            configuration.label.padding(.horizontal, full)
+            configuration.label.padding(.horizontal, LintelButtonMetrics.squeezedPadding)
+            // Nothing fits on one line: the last choice is taken, and it wraps inside the full padding.
+            configuration.label.padding(.horizontal, full)
+        }
+    }
+
     var body: some View {
-        configuration.label
+        label
             .font(textSize.lintelFont(.bodyStrong))
             .fontWeight(.semibold)
             .foregroundStyle(appearance.text)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, LintelButtonMetrics.horizontalPadding(textSize))
             .padding(.vertical, LintelSpacing.xs)
             .frame(minHeight: LintelButtonMetrics.height(textSize))
             // Never stretched by a taller row: the least height, or the text's when it wraps.

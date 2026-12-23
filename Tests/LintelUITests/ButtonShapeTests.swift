@@ -83,6 +83,23 @@ struct ButtonShapeTests {
         }
     }
 
+    @Test func aLabelThatNearlyFitsGivesUpSidePaddingBeforeItBreaks() {
+        for textSize in TextSize.allCases {
+            let button = Button {
+            } label: {
+                Text(verbatim: "Otwórz").fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(LintelSecondaryButtonStyle())
+            let oneLine = size(button, textSize)
+            // Narrower than the full padding needs, wider than the label with the least padding.
+            let width = oneLine.width - 2 * LintelButtonMetrics.horizontalPadding(textSize) + 2 * LintelSpacing.s + 1
+            let hosting = NSHostingController(rootView: button.environment(\.lintelTextSize, textSize))
+            let squeezed = hosting.sizeThatFits(in: CGSize(width: width, height: 1000))
+            #expect(squeezed.height == oneLine.height, "\(textSize): \(squeezed) in \(width), one line is \(oneLine)")
+            #expect(squeezed.width <= width, "\(textSize): \(squeezed) in \(width)")
+        }
+    }
+
     @Test func aLongLabelGrowsTheCapsuleInsteadOfBeingCut() {
         let button = Button("Otwórz szkic wiadomości i sprawdź wszystkie załączniki przed wysłaniem") {}
             .buttonStyle(LintelSecondaryButtonStyle())
