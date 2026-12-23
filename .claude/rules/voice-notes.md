@@ -23,9 +23,12 @@ Read first: `.ai/specs/2026-12-23-voice-notes.md`, `Sources/VoiceNotesPlugin/`, 
 **What deletes data** (keep this list complete):
 
 - `VoiceNotesStore.remove`: one transaction deletes the note, words, versions, jobs, waveform and search row and leaves a tombstone. The audio folder goes afterwards, and again at every sweep.
+- Every transaction that deletes or changes a row of `voice_fts` ends with `VoiceNotesStore.purgeSearchIndex` (once per batch), or the old words stay in the index.
 - `VoiceNotesStore.removeAudio` (by hand, later by retention): one transaction marks kept audio `deleted`; the waveform goes with it. The note and its words stay.
 - `VoiceNotesLibrary.sweepFiles()`: folders of a tombstone or of deleted audio; a folder with neither row nor tombstone only after an hour without writes; never a running recording, never with a database it cannot read or of a newer build.
-- Recovery (`recover()`) deletes nothing, ever: what it finds stays until the user removes it.
+- Recovery (`recover()`) deletes nothing it finds: what a crash left stays until the user removes it. Only a recording the user discarded (`state = 'discarded'`) is removed, by it and by every sweep.
 - `NoteRemovalSweep` (`NotesPlugin`): deletes what Notes holds of a removed note (all overlays, detached too, revisions, comments, folder entry) on the source's recorded answer only (`NoteSourceRemovals.removedKeys`); it runs before the trash sweep and before anything detaches, and both paths that detach a gone note ask first. An error decides nothing.
 
-A recorder (step 3) starts with `beginRecording` (the row before the first frame), writes with `SpoolWriter` to `library.spool`, ends with `endRecording` or `discard`; recovery, the sweeps and Delete leave a running recording alone.
+A recorder (step 3) starts with `beginRecording` (the row before the first frame), writes with `SpoolWriter` to `library.spool`, ends with `endRecording` or `discard` (which answers `removed`, `pending` or `kept`, and says `kept` to the user); recovery, the sweeps and Delete leave a running recording alone.
+
+A database file that is not there or has no bytes is no database (audio set aside, no note exists); one that cannot be examined or read is "unknown" and throws.
