@@ -55,22 +55,19 @@ public final class VoiceNotesPlugin: LintelPlugin {
         try await library.eraseKey()
     }
 
-    /// At activation and every hour: recordings a crash left open are closed (once), the audio of removed notes
-    /// and orphaned folders is deleted. A library that cannot be opened now is tried again at the next pass.
+    /// At activation and every hour: recordings left open (a crash, or an end that could not be written) are closed,
+    /// a running one never, and the audio of removed notes and orphaned folders is deleted. A library that cannot
+    /// be opened now is tried again at the next pass.
     private func startMaintenance() {
         maintenance?.cancel()
         let library = library
         let clock = context.clock
         let logger = context.logger
         maintenance = Task { [weak self] in
-            var recovered = false
             while !Task.isCancelled {
                 if library.databaseExists {
                     do {
-                        if !recovered {
-                            try await library.recover()
-                            recovered = true
-                        }
+                        try await library.recover()
                         try await library.sweepFiles()
                         await library.purgeOldArchives()
                     } catch {

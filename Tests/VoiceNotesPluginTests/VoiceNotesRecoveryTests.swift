@@ -87,13 +87,13 @@ import Testing
 
     // MARK: Folders without a row
 
-    @Test func aFolderWithoutARowOrATombstoneIsDeletedOnlyAfterAnHour() async throws {
+    @Test func aFolderWithoutARowOrATombstoneIsSetAsideOnlyAfterAnHour() async throws {
         let h = try VoiceHarness()
         let library = h.library()
         let kept = try await h.record(library)
         try h.age(SpoolStorage.name(of: kept), seconds: 100_000)
-        let young = try h.strayFolder(ageSeconds: 3_590)
-        let old = try h.strayFolder(ageSeconds: 3_610)
+        let young = try h.strayFolder(ageSeconds: 59 * 60)
+        let old = try h.strayFolder(ageSeconds: 61 * 60)
         let other = h.spool.root.appending(path: "not-a-uuid", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
 
@@ -101,6 +101,7 @@ import Testing
 
         #expect(h.hasAudio(kept) && h.hasAudio(young))
         #expect(!h.hasAudio(old))
+        #expect(h.aside.entries().map(\.uuid) == [SpoolStorage.name(of: old)], "set aside, not deleted")
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 
@@ -247,6 +248,30 @@ import Testing
 
         #expect(h.files().contains { $0.hasPrefix("Spool.orphaned-") })
         #expect(!h.files().contains { $0.hasPrefix("Spool.unreadable-") })
+    }
+
+    /// A database file that cannot be examined is "unknown", never "there is none": nothing is moved and no note
+    /// is reported absent, which would turn the user's edits in Notes into copies of removed recordings.
+    @Test func aDatabaseThatCannotBeExaminedIsUnknown() async throws {
+        let h = try VoiceHarness()
+        let first = h.library()
+        let uuid = try await h.record(first)
+        await first.close()
+        let library = h.library()
+        let source = VoiceNoteSource(library: library)
+        let key = NoteKey(pluginID: "voicenotes", id: VoiceNotesStore.name(uuid))
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: h.directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: h.directory.path) }
+
+        #expect(library.databaseExists)
+        await #expect(throws: (any Error).self) { try await source.exists([key]) }
+        await #expect(throws: (any Error).self) { try await source.removedKeys([key]) }
+        await #expect(throws: (any Error).self) { try await library.beginRecording(autoArrange: false) }
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: h.directory.path)
+        #expect(h.hasAudio(uuid))
+        #expect(!h.files().contains { $0.hasPrefix("Spool.") })
+        #expect(try await source.exists([key]) == [key])
     }
 
     @Test func readingCreatesNoKeyAndNoFile() async throws {

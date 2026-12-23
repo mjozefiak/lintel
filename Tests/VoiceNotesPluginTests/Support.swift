@@ -87,6 +87,7 @@ final class VoiceHarness: Sendable {
     }
 
     var spool: SpoolStorage { SpoolStorage(pluginDirectory: directory) }
+    var aside: SetAsideAudio { SetAsideAudio(pluginDirectory: directory, spool: spool) }
 
     func hasAudio(_ uuid: UUID) -> Bool {
         FileManager.default.fileExists(atPath: spool.file(for: uuid, track: .mic).path)

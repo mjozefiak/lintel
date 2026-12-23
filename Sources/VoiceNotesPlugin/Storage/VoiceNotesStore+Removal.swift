@@ -32,14 +32,14 @@ extension VoiceNotesStore {
         }
     }
 
-    /// FTS5 keeps the words of a deleted row in its old segments until they happen to be merged, and
-    /// `PRAGMA secure_delete` does not reach them. Rewriting the index into one segment, in the transaction that
-    /// deleted, leaves none. EVERY statement that deletes or changes a row of `voice_fts` is followed by this.
+    /// FTS5 keeps the words of a deleted row in its old segments, and `PRAGMA secure_delete` does not reach them.
+    /// Building the index again from the rows that are left, in the transaction that deleted, leaves none. EVERY
+    /// statement that deletes or changes a row of `voice_fts` is followed by this.
     ///
-    /// Not the `secure-delete` option of FTS5: it costs the same for one note and over 40 times more for hundreds
-    /// (spec "Removing a note").
+    /// Not `optimize`: after some histories of inserts and deletes it keeps the delete markers, and the words with
+    /// them. Not the `secure-delete` option: far slower for hundreds of notes (spec "Removing a note").
     static func purgeSearchIndex(_ db: Database) throws {
-        try db.execute(sql: "INSERT INTO voice_fts(voice_fts) VALUES('optimize')")
+        try db.execute(sql: "INSERT INTO voice_fts(voice_fts) VALUES('rebuild')")
     }
 
     /// Records that a recording was discarded, when it could not be removed at once. `false` when there is none.

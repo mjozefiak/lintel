@@ -100,6 +100,41 @@ private final class Settings: SettingsStore {
         await plugin.deactivate()
     }
 
+    /// A recording whose end could not be written (or whose "Discard" wrote nothing) does not stay "recording" until
+    /// the next launch. One that is still running is left alone.
+    @Test func everyPassClosesWhatCouldNotBeEndedAndLeavesARunningRecording() async throws {
+        let h = try VoiceHarness()
+        let clock = TestClock()
+        let plugin = plugin(h, clock: clock)
+        let passes = CountLatch()
+        plugin.maintenancePassFinished = { passes.increment() }
+        _ = try await h.record(plugin.library)
+        try await plugin.activate()
+        #expect(await passes.wait(atLeast: 1))
+
+        let library = plugin.library
+        let (failed, keys) = try await library.beginRecording(autoArrange: false)
+        try h.writeAudio(failed, keys: keys, seconds: 2, closed: true)
+        let (running, _) = try await library.beginRecording(autoArrange: false)
+        let store = try await h.storeOf(library)
+        try store.write { db in
+            try db.execute(sql: "CREATE TRIGGER full BEFORE UPDATE ON voice_note BEGIN SELECT RAISE(ABORT, 'f'); END")
+        }
+        await #expect(throws: (any Error).self) {
+            try await library.endRecording(failed, durationMs: 2_000, reason: .stopped)
+        }
+        try store.write { db in try db.execute(sql: "DROP TRIGGER full") }
+
+        #expect(await clock.waitForSleepers(1))
+        clock.advance(by: .seconds(3600))
+        #expect(await passes.wait(atLeast: 2))
+
+        #expect(try store.note(failed)?.state == .waiting)
+        #expect(try store.note(failed)?.durationMs == 2_000)
+        #expect(try store.note(running)?.state == .recording)
+        await plugin.deactivate()
+    }
+
     @Test func switchingOffEndsTheChangeStreamsAndOnAgainOpensAgain() async throws {
         let h = try VoiceHarness()
         let plugin = plugin(h, clock: TestClock())

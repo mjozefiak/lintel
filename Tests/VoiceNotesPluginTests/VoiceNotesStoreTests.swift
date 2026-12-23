@@ -131,5 +131,6 @@ import Testing
         try await library.recover()
         try await library.sweepFiles()
         #expect(h.hasAudio(uuid) && h.hasAudio(stray))
+        #expect(h.aside.entries().isEmpty, "nothing is set aside either")
     }
 }
