@@ -1,6 +1,7 @@
 import Foundation
 import LintelAudio
 import LintelKit
+import LintelNotes
 import LintelPersistence
 import Synchronization
 import os
@@ -151,6 +152,24 @@ actor VoiceNotesLibrary {
         guard let opened = try existing() else { return }
         try opened.store.endRecording(uuid, durationMs: durationMs, reason: reason)
         changes.signal()
+    }
+
+    /// How much audio of a recording can be read back, for one whose file could not be closed.
+    nonisolated func readableDurationMs(of uuid: UUID, keys: MasterKeys) async -> Int {
+        await Self.recordedDurationMs(spool: spool, uuid: uuid, keys: keys)
+    }
+
+    func saveWaveform(_ waveform: VoiceWaveform, of uuid: UUID) throws {
+        guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
+        try opened.store.saveWaveform(waveform, of: uuid)
+    }
+
+    /// Ignored for a note that was removed meanwhile.
+    func saveTranscript(_ sentences: [NoteSentence], of uuid: UUID, language: String?, speechModel: String?) throws {
+        guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
+        if try opened.store.saveTranscript(sentences, of: uuid, language: language, speechModel: speechModel) {
+            changes.signal()
+        }
     }
 
     // MARK: Removing

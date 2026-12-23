@@ -21,6 +21,14 @@ enum VoiceEndReason: String, Sendable {
     case stopped
     case limit
     case recovered
+    /// The microphone went away and no input could be started again.
+    case microphoneLost = "microphone_lost"
+    /// More audio waited for the disk than the spec allows.
+    case diskSlow = "disk_slow"
+    case diskFull = "disk_full"
+    case writeFailed = "write_failed"
+    /// The app quit or the plugin was switched off.
+    case closed
 }
 
 struct VoiceNoteRecord: Sendable, Equatable {
