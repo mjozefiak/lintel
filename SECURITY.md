@@ -2,8 +2,7 @@
 
 ## Supported versions
 
-Lintel has not published a tagged release yet. Until it does, only `main` receives fixes. After the first
-release, only the latest release (and `main`) will.
+Only the latest release and `main` receive fixes. Earlier releases do not.
 
 ## Reporting a vulnerability
 

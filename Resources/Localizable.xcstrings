@@ -4536,6 +4536,24 @@
         }
       }
     },
+    "By default nothing is sent. If you choose Claude in Settings, the text of meetings or dictations goes to Anthropic. Audio never does." : {
+      "comment" : "Onboarding privacy point 2",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By default nothing is sent. If you choose Claude in Settings, the text of meetings or dictations goes to Anthropic. Audio never does."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domyślnie nic nie jest wysyłane. Jeśli w Ustawieniach wybierzesz Claude, tekst spotkań albo dyktowania trafi do Anthropic. Dźwięk nigdy."
+          }
+        }
+      }
+    },
     "Called by name at %@" : {
       "comment" : "Meeting window: tooltip of a name someone called the person by; the time in the recording",
       "extractionState" : "manual",
@@ -27144,6 +27162,24 @@
         }
       }
     },
+    "Your words stay on this Mac by default" : {
+      "comment" : "Onboarding privacy page heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your words stay on this Mac by default"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domyślnie Twoje słowa zostają na tym Macu"
+          }
+        }
+      }
+    },
     "You’re set" : {
       "comment" : "Welcome screen: title of the final page",
       "extractionState" : "manual",
@@ -30438,24 +30474,6 @@
         }
       }
     },
-    "Your words stay on this Mac" : {
-      "comment" : "Onboarding privacy page heading",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your words stay on this Mac"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Twoje słowa zostają na tym Macu"
-          }
-        }
-      }
-    },
     "This is how Lintel works, from the first day." : {
       "comment" : "Onboarding privacy page line",
       "extractionState" : "manual",
@@ -30488,24 +30506,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrania, notatki i dyktowania są zapisywane na tym Macu, zaszyfrowane."
-          }
-        }
-      }
-    },
-    "Nothing is sent anywhere. Later you can choose Claude to write notes; Lintel asks first." : {
-      "comment" : "Onboarding privacy point 2",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing is sent anywhere. Later you can choose Claude to write notes; Lintel asks first."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nic nie jest nigdzie wysyłane. Później możesz wybrać Claude do pisania notatek; Lintel najpierw zapyta."
           }
         }
       }

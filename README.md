@@ -50,8 +50,12 @@ answer, and after a "no", it makes no update request on its own; Settings → Ge
 for when you want one. A check requests `https://lintelapp.com/appcast.xml`, so the site's host sees your IP
 address and the Lintel and Sparkle versions (the User-Agent `Lintel/<version> Sparkle/2.10.1`). No system profile is
 sent (`SUEnableSystemProfiling` is not set).
-There is no other network traffic. Installing from the
-[releases page](https://github.com/mjozefiak/lintel/releases) works as before.
+The update file itself is downloaded from GitHub.
+
+Apart from all this, only the Claude Code program on your Mac connects to the network, and only when you choose
+Claude in Settings, for meeting notes or for dictation. What goes is then text, never audio.
+
+Installing from the [releases page](https://github.com/mjozefiak/lintel/releases) works as before.
 
 ## Install
 

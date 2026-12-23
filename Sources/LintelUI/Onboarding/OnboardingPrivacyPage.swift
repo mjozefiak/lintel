@@ -11,7 +11,7 @@ public nonisolated struct OnboardingPrivacyState: Equatable, Sendable {
     }
 }
 
-/// Step 2, "Your words stay on this Mac" (prototype `onb.privacy`): three points, and with meetings one sentence
+/// Step 2, "Your words stay on this Mac by default" (prototype `onb.privacy`): three points, and with meetings one sentence
 /// about telling the other people. Nothing to choose; the button is "Next: Allow Access". Pure view.
 public struct OnboardingPrivacyPage: View {
     private let state: OnboardingPrivacyState
@@ -28,7 +28,8 @@ public struct OnboardingPrivacyPage: View {
     }
 
     public static var heading: String {
-        String(localized: "Your words stay on this Mac", comment: "Onboarding privacy page heading")
+        String(
+            localized: "Your words stay on this Mac by default", comment: "Onboarding privacy page heading")
     }
 
     public static var subheading: String {
@@ -48,7 +49,7 @@ public struct OnboardingPrivacyPage: View {
                 "shield",
                 String(
                     localized:
-                        "Nothing is sent anywhere. Later you can choose Claude to write notes; Lintel asks first.",
+                        "By default nothing is sent. If you choose Claude in Settings, the text of meetings or dictations goes to Anthropic. Audio never does.",
                     comment: "Onboarding privacy point 2")
             ),
             (
