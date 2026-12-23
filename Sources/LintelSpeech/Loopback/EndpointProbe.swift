@@ -28,6 +28,13 @@ public struct LLMEndpoint: Equatable, Sendable, Identifiable {
     public var firstModelOnThisMac: String? { models.first { locality(of: $0) == .onThisMac } }
 }
 
+extension LLMEndpoint {
+    /// For previews of what is drawn over a server's list; the probe builds the real ones.
+    package init(baseURL: URL, name: String, models: [String], localities: [String: ModelLocality]) {
+        self.init(baseURL: baseURL, name: name, models: models, tagged: localities)
+    }
+}
+
 /// Finds OpenAI-compatible servers: `GET /v1/models` on the usual ports and on the address from Settings
 /// (spec: `EndpointProbe`), and `GET /api/tags` for where their models run. Only loopback addresses are asked, and
 /// the questions carry nothing.

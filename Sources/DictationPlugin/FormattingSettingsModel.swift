@@ -331,6 +331,13 @@ final class FormattingSettingsModel {
         providerVersion = version
         builtInLocation = builtInInstalled ? .installed(URL(filePath: "/gallery/model")) : .missing
     }
+
+    /// For the gallery: a server that has answered, with `model` chosen.
+    func galleryShow(server: LLMEndpoint, model: String) {
+        endpoints = [server]
+        selectedEndpoint = server.baseURL
+        selectedModel = model
+    }
     #endif
 
     /// "Check Again" of the status line.

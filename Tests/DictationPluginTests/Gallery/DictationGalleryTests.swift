@@ -27,7 +27,10 @@ struct DictationGalleryTests {
     func scenesAreValid() {
         let scenes = DictationPlugin.galleryScenes
         #expect(GalleryScene.validationProblems(scenes).isEmpty, "\(GalleryScene.validationProblems(scenes))")
-        #expect(scenes.map(\.id) == ["dictation.tidy-up", "dictation.tidy-source", "dictation.hud-pills"])
+        #expect(
+            scenes.map(\.id) == [
+                "dictation.tidy-up", "dictation.tidy-source", "dictation.server-model", "dictation.hud-pills",
+            ])
         let tidyUp = Set(scenes.first { $0.id == "dictation.tidy-up" }?.states.map(\.id) ?? [])
         #expect(tidyUp == ["off", "light", "standard", "full", "full-small-model", "standard-dimmed"])
         let source = Set(scenes.first { $0.id == "dictation.tidy-source" }?.states.map(\.id) ?? [])
@@ -37,11 +40,13 @@ struct DictationGalleryTests {
                 "claude-heavier-model", "claude-signed-out", "claude-not-installed", "claude-checking",
                 "claude-full-falls-back-to-this-mac", "claude-full-falls-back-to-nothing",
             ])
+        let server = scenes.first { $0.id == "dictation.server-model" }?.states.map(\.id)
+        #expect(server == ["on-this-mac", "elsewhere", "unknown"])
         // The HUD pills (minimal HUD, Phase 2): every state of the dictation HUD that has a pill, the three looks.
         let pills = Set(scenes.first { $0.id == "dictation.hud-pills" }?.states.map(\.id) ?? [])
         #expect(
             pills.isSuperset(of: ["recording", "recording-hover", "recording-loading-model", "finishing", "pasted"]))
-        #expect(pills.isSuperset(of: ["reduced-motion-recording", "increased-contrast-recording"]))
+        #expect(pills.isSuperset(of: ["reduced-motion-recording", "increased-contrast-recording", "sent-outside"]))
         #expect(pills.isSuperset(of: ["recording-microphone-fallback", "recording-microphone-fallback-collapsed"]))
     }
 

@@ -101,6 +101,9 @@ import SwiftUI
                 "pasted-unformatted",
                 "The whole text is raw because cleanup failed: one line, 3 s, no hint (OD-4).",
                 .pastedUnformatted(all: true)),
+            state(
+                "sent-outside", "Pasted, and the dictated text went to a model outside this Mac: one line, 3 s.",
+                .sentOutside),
             state("copied", "Copied but not pasted: one line, 3 s.", .copied(.targetGone)),
             state(
                 "copied-no-accessibility",

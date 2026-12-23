@@ -10,7 +10,7 @@ import SwiftUI
 /// template, over a fixed choice. Nothing starts: no server probe, no model, no file. The sentences are invented.
 extension DictationPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
-        [TidyUpGallery.scene, TidySourceGallery.scene, HUDPillGallery.scene]
+        [TidyUpGallery.scene, TidySourceGallery.scene, ServerModelGallery.scene, HUDPillGallery.scene]
     }
 }
 
@@ -186,6 +186,80 @@ private struct TidySourceGalleryPane: View {
                 "If Claude did not serve Full and nothing local is set up: the line says the text is pasted untidied.",
                 offered: [.standard]
             ) { model(level: "full", source: "provider", check: .known(.ready), builtInInstalled: false) },
+        ]
+    }
+}
+
+/// The pane a server state draws: "Tidy up my text", "Tidy up with" and the rows of the user's own server.
+private struct ServerModelGalleryPane: View {
+    @State var formatting: FormattingSettingsModel
+
+    var body: some View {
+        SettingsPane {
+            Section {
+                TidyUpRow(choice: $formatting.choice, choices: formatting.choices, showsSmallModelHint: false)
+                TidySourceRows(formatting: formatting)
+                ServerModelRows(formatting: formatting)
+            }
+        }
+    }
+}
+
+/// Settings → Dictation, "My server": the line under the chosen model, for each thing Lintel can know about where the
+/// model runs. The server and the model names are invented.
+@MainActor enum ServerModelGallery {
+    private static let window = GalleryPresentation.window(width: SettingsLayout.mainColumnWidth)
+
+    static var scene: GalleryScene {
+        GalleryScene(
+            id: "dictation.server-model", title: "Settings → Dictation → My server, where the model runs",
+            states: states)
+    }
+
+    private static func model(_ name: String, _ locality: ModelLocality) -> FormattingSettingsModel {
+        let address = "http://127.0.0.1:11434"
+        let settings = DictationSettings(
+            PluginSettings(
+                pluginID: DictationPlugin.manifest.id,
+                store: GallerySettingsStore([
+                    "plugins.dictation.mode": .string("cleanup"),
+                    "plugins.dictation.cleanupLevel": .string("standard"),
+                    "plugins.dictation.llmSource": .string("server"),
+                    "plugins.dictation.llmEndpoint": .string(address), "plugins.dictation.llmModel": .string(name),
+                ])),
+            offersFull: true)
+        let model = FormattingSettingsModel(
+            settings: settings, transport: GalleryTransport(),
+            llmModels: ModelManager(
+                directory: FileManager.default.temporaryDirectory.appending(
+                    path: "lintel-gallery-dictation-models", directoryHint: .isDirectory)),
+            providerStatus: { _ in ProviderStatusReport(status: .notInstalled, version: nil) })
+        if let url = URL(string: address) {
+            let server = LLMEndpoint(baseURL: url, name: "Ollama", models: [name], localities: [name: locality])
+            model.galleryShow(server: server, model: name)
+        }
+        return model
+    }
+
+    private static func state(
+        _ id: String, _ summary: String, _ name: String, _ locality: ModelLocality
+    ) -> GalleryState {
+        GalleryState(id: id, summary: summary, presentation: window) {
+            AnyView(ServerModelGalleryPane(formatting: model(name, locality)))
+        }
+    }
+
+    static var states: [GalleryState] {
+        [
+            state(
+                "on-this-mac", "The model is a file on this Mac: no line under the model.",
+                "example-mini:4b", .onThisMac),
+            state(
+                "elsewhere", "The model runs outside this Mac: the warning line under the model, in amber.",
+                "example-large:120b-cloud", .elsewhere),
+            state(
+                "unknown", "The server does not say where the model runs: the grey line under the model.",
+                "example-model", .unknown),
         ]
     }
 }
