@@ -57,7 +57,7 @@ import Testing
         Assigned("Not sure whether Tomek will file the ticket.", "Natalia"),
         Assigned("Tomek założy ticket.", "Tomek"),
         Assigned("Powiem Tomkowi, żeby założył ticket.", "Natalia"),
-        Assigned("Założę ticket dla Tomka.", "Natalia"),
+        Assigned("Założę ticket dla Tomka.", "Tomek"),
         Assigned("Tomek nie założy ticketu, zrobię to sama.", "Natalia"),
         Assigned("Tomek załatwi ten ticket.", "Natalia"),
         Assigned("I'll ask Tomek to file the ticket.", "Natalia"),

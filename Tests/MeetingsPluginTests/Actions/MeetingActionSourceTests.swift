@@ -185,6 +185,27 @@ private final class SourceRig {
         #expect(rig.connectors.forbidden.get().isEmpty)
     }
 
+    /// "Do końca tygodnia": the card marks the suggested day until the user changes that field, and no other field.
+    @Test func aSuggestedDayIsMarkedUntilTheUserChangesIt() async throws {
+        let due = ActionFieldID(rawValue: "due")
+        let specs = [
+            ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: .text),
+            ActionFieldSpec(id: due, label: .verbatim("Due"), type: .date),
+        ]
+        let rig = try SourceRig(DrawOnlyConnectors(specs: specs))
+        let fields = [
+            StoredActionField(id: subject, type: .text, value: .text("Offer")),
+            StoredActionField(id: due, type: .date, value: .date(.day(year: 2026, month: 12, day: 11))),
+        ]
+        let key = try #require(
+            try rig.detect([rig.detected(kind: .task, fields: fields, flags: ActionFlags(suggestedDate: true))]).first)
+        #expect(try await rig.card(key).fields.map(\.isSuggested) == [false, true])
+        let other = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(other.fields.map(\.isSuggested) == [false, true])
+        let edited = try await rig.source.edit(key, field: due, value: .date(.day(year: 2026, month: 12, day: 14)))
+        #expect(edited.fields.map(\.isSuggested) == [false, false])
+    }
+
     /// "Who will do it?" is another question than "who said it": the answer names its own person and changes neither
     /// the speaker nor the quote, and a later merge or second plan keeps the two apart.
     @Test func theOwnerMayBeSomebodyElseThanTheQuotedSpeaker() async throws {

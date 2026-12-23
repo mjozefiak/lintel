@@ -109,6 +109,8 @@ struct ActionGuard: Sendable {
         var date: ActionDay?
         /// The words of the transcript that give the day.
         var datePhrase: String?
+        /// Set by the guard: `date` was not said, Lintel suggests it (`ActionDateResolver.endOfWeek`).
+        var isDateSuggested = false
         /// The model's `HH:MM`; it counts only as one of the readings of `timePhrase`.
         var time: String?
         /// The words of the transcript that give the time.
@@ -209,6 +211,9 @@ struct ActionGuard: Sendable {
         /// The title as the model gave it, folded. The parser may cut one of two equal titles, and the guard may take a
         /// link out of it.
         var givenTitle = ""
+        /// "Ticket dla niego", or a name two people carry: nobody is on the card, and a later mention that names
+        /// nobody does not answer it (`ActionMerger`).
+        var asksWhoDoesIt = false
 
         /// The title on the card: the quote when the model gave none.
         var shownTitle: String {
@@ -604,6 +609,7 @@ struct ActionGuard: Sendable {
             findings.append(.personRemoved)
             refused.insert(.assignee)
         }
+        if assignee.asks { action.unreadable.insert(.assignee) }
 
         action.links = links(proposal.links, findings: &findings)
         if action.links.isEmpty, !proposal.links.isEmpty { refused.insert(.links) }
@@ -635,7 +641,7 @@ struct ActionGuard: Sendable {
             length: quote.count, ownerID: isOneVoice(quote) ? line.speaker?.id : nil, refused: refused,
             isAssigneeNamed: assignee.isNamed, isConditional: isConditional,
             hadContact: findings.contains { $0 == .emailRemoved || $0 == .linkRemoved },
-            givenTitle: proposal.givenTitle)
+            givenTitle: proposal.givenTitle, asksWhoDoesIt: assignee.asks)
         return (guarded, findings)
     }
 
@@ -936,18 +942,28 @@ struct ActionGuard: Sendable {
             !ActionContacts.isPresent(in: said.text)
         {
             action.datePhrase = said.text
-            let readings = contexts(
+            let phrases = contexts(
                 of: said, belongs: ActionDateResolver.belongsToDate, isReading: ActionDateResolver.isDay,
                 takesNext: ActionDateResolver.isReadWithTheNextWord,
                 // "Wersję 2.1" is no date, and only the word before the number says it.
                 takesPrevious: { ActionRegex.fullMatch("\\d{1,2}\\.\\d{1,2}", $0) != nil }
-            ).map(resolver.resolve)
+            )
+            let readings = phrases.map(resolver.resolve)
             let days = readings.reduce(into: Set<ActionDay>()) { $0.formUnion($1) }
             // A place where the neighbours leave the day open ("nie w piątek") makes it open.
             if days.count == 1, !readings.contains([]), let day = days.first,
                 !sentences(of: said).contains(where: { resolver.isDoubted(day, by: $0) })
             {
                 action.date = day
+            } else if let end = endOfWeek(phrases, readAs: days),
+                !sentences(of: said).contains(where: {
+                    resolver.isDoubted(end.friday, by: $0)
+                        // "Do końca tygodnia, a właściwie do czwartku": no Friday is suggested beside another day.
+                        || end.isSuggestion && resolver.namesAnotherDay(than: end.friday, in: $0)
+                })
+            {
+                action.date = end.friday
+                action.isDateSuggested = end.isSuggestion
             }
         }
         if action.date == nil {
@@ -957,6 +973,17 @@ struct ActionGuard: Sendable {
         } else if action.date != proposal.date {
             findings.append(.dateFixed)
         }
+    }
+
+    /// The Friday of "do końca tygodnia" (`ActionDateResolver.endOfWeek`), when every place the phrase was said at
+    /// reads so and nothing else gives a day.
+    private func endOfWeek(_ phrases: Set<String>, readAs days: Set<ActionDay>) -> (
+        friday: ActionDay, isSuggestion: Bool
+    )? {
+        let ends = phrases.compactMap(resolver.endOfWeek)
+        guard let friday = ends.first?.friday, ends.count == phrases.count, days == [friday, friday.adding(days: 2)]
+        else { return nil }
+        return (friday, ends.allSatisfy(\.isSuggestion))
     }
 
     private func setTime(
@@ -1080,10 +1107,25 @@ struct ActionGuard: Sendable {
         return only
     }
 
-    /// Who does it (rule 4): the person the quote gives the task to, when that is the full name of exactly one
-    /// participant; else the line's speaker, and nobody when the speaker is not certain. A person the quote only mentions
-    /// ("założę ticket dla Oli") does not get the task.
+    /// Who does it (rule 4): what the words say of an assignment or a takeover (`statedAssignee`), else whom the
+    /// speaker's ticket is for (`ticketFor`), else the line's speaker, and nobody when the speaker is not certain.
     private func assignee(
+        _ proposed: ActionPerson?, kind: ActionKind, quote: QuoteMatch, speaker: ActionSpeaker
+    ) -> (person: ActionPerson?, isNamed: Bool, isRefused: Bool, asks: Bool) {
+        let stated = statedAssignee(proposed, kind: kind, quote: quote, speaker: speaker)
+        if kind == .task, !stated.isNamed {
+            switch ticketFor(quote) {
+            case .person(let person): return (person, true, false, false)
+            case .unclear: return (nil, false, true, true)
+            case nil: break
+            }
+        }
+        return (stated.person, stated.isNamed, stated.isRefused, false)
+    }
+
+    /// The person the quote gives the task to, when that is the full name of exactly one participant; else the line's
+    /// speaker. A person the quote only mentions ("Ola o to prosiła") does not get the task.
+    private func statedAssignee(
         _ proposed: ActionPerson?, kind: ActionKind, quote: QuoteMatch, speaker: ActionSpeaker
     ) -> (person: ActionPerson?, isNamed: Bool, isRefused: Bool) {
         let row = material.lines[quote.line].speaker
@@ -1126,6 +1168,118 @@ struct ActionGuard: Sendable {
             return (person(named: name), true, false)
         }
         return (own, takesOver, true)
+    }
+
+    private enum TicketOwner {
+        case person(ActionPerson)
+        /// Nobody can tell who: the card asks.
+        case unclear
+    }
+
+    /// "Założę ticket dla Marka" (`ActionTicketFor`): the one participant or guest the ticket is for. `nil` when the
+    /// words say nothing about it or name the speaker. Unclear for a name that is nobody's here or two people's, for
+    /// "dla niego", for two names, and when the sentence also names somebody else or hands the task on.
+    private func ticketFor(_ quote: QuoteMatch) -> TicketOwner? {
+        let line = material.lines[quote.line]
+        let quoted = quote.position..<quote.position + quote.count
+        let sentence = material.sentence(around: quoted, line: quote.line, reach: 40)
+        let words = sentence.map { index in
+            // The dot of "17.4" ends no clause.
+            let isInNumber =
+                index > 0 && material.gap(line: quote.line, before: index) == "."
+                && line.folded.tokens[index].allSatisfy(\.isNumber)
+                && line.folded.tokens[index - 1].allSatisfy(\.isNumber)
+            return ActionTicketFor.Word(
+                folded: line.folded.tokens[index], written: material.text(line: quote.line, words: index..<index + 1),
+                startsClause: !isInNumber && material.startsClause(line: quote.line, index))
+        }
+        let targets = ActionTicketFor.targets(
+            in: words, overlapping: quoted.lowerBound - sentence.lowerBound..<quoted.upperBound - sentence.lowerBound)
+        var found: [ActionPerson] = []
+        var named: Set<Int> = []
+        var isUnclear = false
+        for target in targets {
+            guard case .name(let range) = target else {
+                isUnclear = true
+                continue
+            }
+            named.formUnion(range)
+            let heard = words[range].map(\.folded)
+            let people = participants(named: heard)
+            // "For Friday" and "for May" name a day, unless somebody is called that.
+            if people.isEmpty, heard.allSatisfy(Self.isDayName) { continue }
+            guard people.count == 1, let person = people[0] else {
+                isUnclear = true
+                continue
+            }
+            if !found.contains(person) { found.append(person) }
+        }
+        guard isUnclear || !found.isEmpty else { return nil }
+        if isUnclear || found.count > 1 || isAlsoSomebodyElses(words, beside: named, than: found, line: quote.line) {
+            return .unclear
+        }
+        let isSpeaker = found[0].speakerID.map { $0 == line.speaker?.id } ?? false
+        return isSpeaker ? nil : .person(found[0])
+    }
+
+    private static func isDayName(_ word: String) -> Bool {
+        ActionDateResolver.isWeekday(word) || ActionDateResolver.isMonthName(word)
+            || ["christmas", "easter"].contains(word)
+    }
+
+    /// The speakers and guests these words can name; `nil` for one with no name that can stand on a card. A guest whose
+    /// name is the only one that holds a speaker's name is that speaker.
+    private func participants(named heard: [String]) -> [ActionPerson?] {
+        func isNamed(_ label: String) -> Bool {
+            let name = ActionText.fullName(label)
+            return heard.allSatisfy { word in name.contains { material.isHeard(word, as: $0) } }
+        }
+        let speakers = material.namedSpeakers.filter { isNamed($0.label) }
+        var guests = meeting.inviteGuests.filter { isNamed($0.name) }
+        for speaker in speakers {
+            let own = Set(ActionText.fullName(speaker.label))
+            let holding = guests.indices.filter { own.isSubset(of: ActionText.fullName(guests[$0].name)) }
+            if holding.count == 1 { guests.remove(at: holding[0]) }
+        }
+        return speakers.map { speaker in
+            let name = Self.displayName(speaker.label)
+            guard !name.isEmpty else { return nil }
+            var person = person(named: name)
+            person.speakerID = speaker.id
+            return person
+        }
+            + guests.map { guest in
+                // A surname nobody said is not put on a card: the words of the name heard here stand on it then.
+                let said = guest.name.split(whereSeparator: \.isWhitespace)
+                    .map { $0.trimmingCharacters(in: .punctuationCharacters) }
+                    .filter { part in
+                        heard.contains { word in ActionText.fullName(part).contains { material.isHeard(word, as: $0) } }
+                    }
+                return (supportedName(guest.name) ?? supportedName(said.joined(separator: " "))).map(person(named:))
+            }
+    }
+
+    /// The sentence also names another participant, or assigns or gives the task away ("…i przypiszę komuś").
+    private func isAlsoSomebodyElses(
+        _ words: [ActionTicketFor.Word], beside named: Set<Int>, than found: [ActionPerson], line: Int
+    ) -> Bool {
+        let own = material.lines[line].speaker.map { Set(ActionText.fullName($0.label)) } ?? []
+        let others = (material.namedSpeakers.map(\.label) + meeting.inviteGuests.map(\.name))
+            .map { Set(ActionText.fullName($0)) }
+            .filter { name in
+                name != own && !found.contains { !name.isDisjoint(with: ActionText.fullName($0.name)) }
+            }
+        return words.indices.contains { index in
+            let word = words[index].folded
+            if ActionAssignment.isAssignVerb(word) { return true }
+            if ActionAssignment.giveVerbs.contains(word),
+                words[(index + 1)...].prefix(2).contains(where: { ["go", "to", "it"].contains($0.folded) })
+            {
+                return true
+            }
+            guard !named.contains(index), words[index].written.first?.isUppercase == true else { return false }
+            return others.contains { name in name.contains { material.isHeard(word, as: $0) } }
+        }
     }
 
     /// Where the quote says this name, word by word in some grammatical case.
@@ -1846,7 +2000,7 @@ struct ActionAssignment {
         "dla", "for", "z", "ze", "od", "do", "u", "o", "na", "po", "przez", "przed", "w", "we", "with", "from", "about",
         "by", "of", "to", "przy", "bez", "jak", "niz", "than", "like", "via", "at", "on",
     ]
-    private static let giveVerbs: Set<String> = [
+    static let giveVerbs: Set<String> = [
         "dam", "daje", "damy", "dajemy", "dac", "daj", "dajmy", "dajcie", "oddam", "oddaje", "oddac", "oddaj",
         "przekaze",
         "przekazuje", "przekazac", "przekaz", "give", "giving", "hand", "handing", "pass", "passing", "delegate",
@@ -1860,7 +2014,7 @@ struct ActionAssignment {
             word.hasPrefix($0)
         }
     }
-    private static func isAssignVerb(_ word: String) -> Bool {
+    static func isAssignVerb(_ word: String) -> Bool {
         ["przypis", "przypisz", "przydziel", "powierz", "zlec", "assign"].contains { word.hasPrefix($0) }
     }
     /// What may follow the name in "dam Oli, …" without being the thing that is given ("dam Oli znać", "give Leo access").

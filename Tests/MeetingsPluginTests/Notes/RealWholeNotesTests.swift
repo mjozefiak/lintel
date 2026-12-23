@@ -358,9 +358,14 @@ final class ClaudeCLIGenerator: NotesGenerating, @unchecked Sendable {
     let profile = NotesGeneratorProfile(
         strategy: .wholeTranscript, inputBudgetTokens: 100_000, promptFormat: WholeNotesPrompt.version + "+cli1")
     private let model: String
+    /// The whole argv for a system prompt; `nil`: the flags of the notes harness below.
+    private let arguments: (@Sendable (String) throws -> [String])?
     private let state = Mutex((texts: [String](), input: 0, output: 0))
 
-    init(model: String) { self.model = model }
+    init(model: String, arguments: (@Sendable (String) throws -> [String])? = nil) {
+        self.model = model
+        self.arguments = arguments
+    }
 
     var allTexts: [String] { state.withLock { $0.texts } }
     var lastText: String? { state.withLock { $0.texts.last } }
@@ -388,11 +393,12 @@ final class ClaudeCLIGenerator: NotesGenerating, @unchecked Sendable {
 
         let process = Process()
         process.executableURL = URL(filePath: binary)
-        process.arguments = [
-            "-p", "--model", model, "--output-format", "json", "--tools", "", "--no-session-persistence",
-            "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "", "--system-prompt",
-            serialized.system,
-        ]
+        process.arguments =
+            try arguments?(serialized.system) ?? [
+                "-p", "--model", model, "--output-format", "json", "--tools", "", "--no-session-persistence",
+                "--disable-slash-commands", "--strict-mcp-config", "--setting-sources", "", "--system-prompt",
+                serialized.system,
+            ]
         process.environment = env
         process.currentDirectoryURL = work
         let input = Pipe()

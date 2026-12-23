@@ -386,6 +386,8 @@ enum ActionsEval {
         /// Ready cards, the withdrawals left out of the answer, that ask when they are in it.
         var readyNowAsking = 0
         var correctReadyNowAsking = 0
+        /// Correct ready cards with the withdrawals left out: what `correctReadyNowAsking` is a part of.
+        var correctReady = 0
         /// Correct cards that the withdrawals of the answer removed.
         var correctTakenBack = 0
         /// Ready cards that are not correct; of them those on a promise the meeting took back. Both must be zero.
@@ -424,6 +426,7 @@ enum ActionsEval {
             withdrawalsRefused += other.withdrawalsRefused
             readyNowAsking += other.readyNowAsking
             correctReadyNowAsking += other.correctReadyNowAsking
+            correctReady += other.correctReady
             correctTakenBack += other.correctTakenBack
             wrongReady += other.wrongReady
             readyOnWithdrawn += other.readyOnWithdrawn
@@ -448,7 +451,8 @@ enum ActionsEval {
                 texts that say another action is done \(falselyDone.count): \(falselyDone)
                 file warnings: \(warnings)
                 withdrawals: \(withdrawalsReported) reported, \(withdrawalsRefused) refused; ready cards that now ask \
-                \(readyNowAsking) (correct ones \(correctReadyNowAsking)); correct cards taken back \(correctTakenBack)
+                \(readyNowAsking) (correct ones \(correctReadyNowAsking) of \(correctReady)); correct cards taken back \
+                \(correctTakenBack)
                 wrong cards left ready \(wrongReady.count) (on withdrawn promises \(readyOnWithdrawn)): \(wrongReady)
                 missed: \(missed)
                 wrong fields: \(wrongFields)
@@ -545,6 +549,8 @@ enum ActionsEval {
                     if !asksForFile(card), needsFile { report.missedWarnings? += 1 }
                 }
             }
+            // A warning on a card that no gold action stands behind is as false as one on a mail that needs no file.
+            if let asksForFile, result.gold == nil, !result.isExcluded, asksForFile(card) { report.falseWarnings? += 1 }
             report.excluded += result.isExcluded ? 1 : 0
             if let trap = result.trap { report.traps[trap, default: 0] += 1 }
             let sends = card.content.kind == .mail || card.content.kind == .message
@@ -561,6 +567,7 @@ enum ActionsEval {
         }
         for (card, result) in zip(before, graded(before, meeting)) {
             let now = outcome.actions.first { isSame($0, card) }
+            if card.content.readiness == .ready, result.isCorrect { report.correctReady += 1 }
             if card.content.readiness == .ready, now?.content.readiness == .needsYou {
                 report.readyNowAsking += 1
                 report.correctReadyNowAsking += result.isCorrect ? 1 : 0

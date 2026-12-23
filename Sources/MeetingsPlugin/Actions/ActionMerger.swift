@@ -318,7 +318,15 @@ struct ActionMerger: Sendable {
         }
         let old = earlier.proposal
         if old.unreadable.contains(.title) { later.proposal.unreadable.insert(.title) }
+        // "W czwartek" and later "do końca tygodnia": the Friday Lintel would suggest does not replace a day that was
+        // said, and the user picks.
+        if later.proposal.isDateSuggested, !old.isDateSuggested, let said = old.date, said != later.proposal.date {
+            later.proposal.date = nil
+            later.proposal.isDateSuggested = false
+            later.refused.insert(.date)
+        }
         take(.date, ifMissing: later.proposal.date == nil) {
+            $0.isDateSuggested = old.isDateSuggested
             $0.date = old.date
             $0.datePhrase = old.datePhrase
         }
@@ -345,6 +353,13 @@ struct ActionMerger: Sendable {
         if earlier.hadContact { later.hadContact = true }
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
         // The speaker by default is no news: a person named earlier is still the one who does it.
+        // "Ticket dla niego" stays a question while the later words name nobody.
+        if earlier.asksWhoDoesIt, !later.isAssigneeNamed {
+            later.proposal.assignee = nil
+            later.proposal.unreadable.insert(.assignee)
+            later.refused.insert(.assignee)
+            later.asksWhoDoesIt = true
+        }
         take(.assignee, ifMissing: !later.isAssigneeNamed) {
             guard earlier.isAssigneeNamed else { return }
             $0.assignee = old.assignee

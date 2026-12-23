@@ -256,6 +256,12 @@ extension ActionDateResolver {
         return false
     }
 
+    /// Whether the sentence names a day other than this one, in words that are a day by themselves.
+    func namesAnotherDay(than date: ActionDay, in sentence: String) -> Bool {
+        let (words, breaks) = Self.clauseWords(sentence)
+        return mentions(in: words, breaks: breaks).contains { $0.day != date }
+    }
+
     /// "No", "nie", "that is" and "to będzie" take a day back only right before the other one: "Friday, no, Monday",
     /// but not "nie czekam do piątku" or "that is due Monday".
     private static func isSaidAgain(_ words: [String], at day: Int, after previous: Int) -> Bool {

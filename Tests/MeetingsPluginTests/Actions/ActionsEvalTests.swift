@@ -84,7 +84,8 @@ import Testing
         #expect(report.recall == 1 && report.precision == 1 && report.everyFieldRight == 1, "\(report.summary)")
         #expect(report.trapCards == 0 && report.wrongReady.isEmpty && report.missed.isEmpty)
         #expect(report.withdrawalsReported == 1 && report.withdrawalsRefused == 0)
-        #expect(report.readyNowAsking == 0 && report.correctTakenBack == 0)
+        // The review says no length, so its card asks.
+        #expect(report.readyNowAsking == 0 && report.correctTakenBack == 0 && report.correctReady == 2)
         // A mail has no field for its day, so the gold's day is not scored.
         #expect(report.fields["due"] == nil)
         #expect(report.falseWarnings == nil && report.missedWarnings == nil)
@@ -144,6 +145,9 @@ import Testing
         #expect(right.falseWarnings == 0 && right.missedWarnings == 0, "\(right.summary)")
         let wrong = try grade([offer(), review(), second], asksForFile: { $0.names("to") == ["Ola"] })
         #expect(wrong.falseWarnings == 1 && wrong.missedWarnings == 1, "\(wrong.summary)")
+        // On a card no gold action stands behind, the warning is false too.
+        let trap = try grade([offer(), survey], withdrawals: [], asksForFile: { _ in true })
+        #expect(trap.falseWarnings == 1, "\(trap.summary)")
         let never = try grade([offer(), second], asksForFile: { _ in false })
         #expect(never.falseWarnings == 0 && never.missedWarnings == 1)
     }

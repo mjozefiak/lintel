@@ -481,7 +481,33 @@ Measurement checklist (copy into the PR that records the numbers):
 - [ ] Dictation tail with a notes job running.
 - [ ] If a figure differs from the table above by a large factor, change `notesChunkTokens` / `notesReduceInputTokens` here and in `MeetingsSettings`, and record why.
 
-## External AI providers (spec: Zewnętrzni dostawcy AI, steps 0.1 and 0.2; ADR 0011)
+## Post-meeting actions: the quality check (spec `2026-12-09-post-meeting-actions`, step 1.7; LIN-54)
+
+**No model has been measured with the app's prompt and guard yet.** The command, the files and what counts are in
+`docs/qa.md`, "Actions quality check".
+
+| What | Value | Source |
+|---|---|---|
+| Local model, minimum of each run | recall 0.82, precision 0.93, every field right 0.73, at most 2 trap cards | spec step 0.2; L0 decision 2026-12-18 |
+| Claude, minimum of each run | 0.90, 0.95, 0.90, 0 | spec D7 |
+| Cost of the withdrawal rule | at most 6 of 135 correct ready cards ask | L0, #418 |
+| Harness guard (Python) on holdout v2, dates of the app's guard put in | 26 of 36 = 0.722 with every field right | arithmetic, **not a measurement** (research file of 2026-12-13, section 10.4) |
+| Reference answers on the 16-meeting corpus | 30 of 40 = 0.750 with every field right | `ActionsRegressionTests`; gold answers, no model |
+| Everything but the model: 156 answers parsed, guarded and graded | about 22 s, debug build, no model | measured 2026-12-23 on an M4 Max |
+| Model time and the scores | not yet measured | the owner's run (LIN-55) |
+
+**What "every field right" counts.** The app's grader scores only the fields a card has: the day of a mail and the
+speaker are not scored, and only an event has a day and an hour. The 0.73 comes from the spike's scorer, which scored
+them. The same stored spike answers (Qwen3-30B-A3B, prompt v2, after the spike's guard, the three runs alike) give:
+
+| Stored spike run | Every gold field (the old measure) | Fields a card has (the app's measure) |
+|---|---|---|
+| Qwen3-30B-A3B, not padded | 27 of 37 = 0.730 | 29 of 37 = 0.784 |
+| Qwen3-30B-A3B, padded (one run) | 26 of 35 = 0.743 | 29 of 35 = 0.829 |
+
+So the same 0.73 asks less of the app's measure than it did of the spike's. The minimum is not changed here; that is the
+owner's decision.
+
 
 Measured by the manual canary `scripts/provider-canary/canary.py` on 2026-11-19: Claude Code 2.1.328, Sonnet,
 macOS 27.0.1, Apple M4 Max (128 GB), subscription login, synthetic text only, answers of 212 to 450 tokens, one run
