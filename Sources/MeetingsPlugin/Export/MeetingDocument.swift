@@ -162,7 +162,7 @@ extension MeetingsStore {
     /// (so a "Dokończ" that claimed it a moment ago wins and nothing is lost), the spool folder is removed
     /// next and the transaction commits only when the folder is really gone. If it cannot be removed the
     /// whole delete is rolled back (`spoolNotRemoved`): the meeting stays, with its audio, and the user can
-    /// try again. A spool folder without a row (a crash in between) is swept by `OrphanSpoolSweep`.
+    /// try again. A spool folder without a row (a crash in between) is set aside by `OrphanSpoolSweep`.
     /// Returns false when the meeting does not exist.
     @discardableResult
     func deleteMeeting(_ id: Int64, spool: any SpoolMaintenance) throws -> Bool {

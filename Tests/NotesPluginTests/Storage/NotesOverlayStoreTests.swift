@@ -52,25 +52,28 @@ import Testing
         _ = seeded
     }
 
-    @Test func anOpenCommentKeepsAnOverlayAndAResolvedOneDoesNot() throws {
+    @Test func theUsersCommentAndAnOpenOneKeepAnOverlayAResolvedOneOfTheAgentDoesNot() throws {
         let harness = try NotesHarness()
         defer { withExtendedLifetime(harness) {} }
         let store = try harness.openStore()
         let doc = try store.insertDocument(.overlay("m1", author: "agent"))
-        func comment(_ status: String) throws {
+        func comment(_ author: String, _ status: String) throws {
             try store.write { db in
+                try db.execute(sql: "DELETE FROM note_comment")
                 try db.execute(
                     sql: """
                         INSERT INTO note_comment(doc_id, thread_id, author, created_at, body, anchor_revision_id,
                             anchor_start, anchor_end, anchor_block_hash, anchor_quote, status)
-                        VALUES (?, 1, 'human', 0, 'c', ?, 0, 1, 'h', 'q', ?)
-                        """, arguments: [doc.docID, doc.revisionID, status])
+                        VALUES (?, 1, ?, 0, 'c', ?, 0, 1, 'h', 'q', ?)
+                        """, arguments: [doc.docID, author, doc.revisionID, status])
             }
         }
-        try comment("resolved")
+        try comment("agent", "resolved")
         #expect(try store.keptOverlays(excludingPlugins: []).isEmpty)
-        try comment("open")
-        #expect(try store.keptOverlays(excludingPlugins: []).count == 1)
+        for (author, status) in [("agent", "open"), ("human", "resolved"), ("human", "open")] {
+            try comment(author, status)
+            #expect(try store.keptOverlays(excludingPlugins: []).count == 1, "\(author) \(status)")
+        }
         #expect(try store.keptOverlays(excludingPlugins: ["meetings"]).isEmpty)
     }
 

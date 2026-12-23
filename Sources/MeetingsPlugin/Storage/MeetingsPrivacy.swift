@@ -60,7 +60,7 @@ struct MeetingsPrivacyActions {
 
     /// Every meeting except one being recorded, processed or finished goes, with its audio spool; spool folders
     /// that no meeting owns go too, unless a session is starting or running (its folder may exist before its
-    /// row). The key and the database stay.
+    /// row), and so do the folders set aside. The key and the database stay.
     ///
     /// Once the rows are deleted (a committed transaction) the library is cleared, whatever happens after: the count
     /// and `changed()` always run. When the rows left cannot be read afterwards, the orphan folders are not swept and
@@ -77,12 +77,13 @@ struct MeetingsPrivacyActions {
         spool.removeSpools(forMeetings: deleted)
         var failed = deleted.filter { remains(spoolOf: $0) }.count
         var unreadable: Error?
-        if activity?.isActive != true {
-            do {
-                failed += removeOrphanSpools(keeping: try knownMeetingUUIDs(store))
-            } catch {
-                unreadable = error
-            }
+        do {
+            let owned = try knownMeetingUUIDs(store)
+            if activity?.isActive != true { failed += removeOrphanSpools(keeping: owned) }
+            // A folder set aside was last written over an hour before, so it is no starting session's.
+            failed += removeSetAside(keeping: owned)
+        } catch {
+            unreadable = error
         }
         try? store.vacuum()
         if let unreadable { throw unreadable }
@@ -124,6 +125,14 @@ struct MeetingsPrivacyActions {
     private func remains(spoolOf uuid: String) -> Bool {
         guard let parsed = UUID(uuidString: uuid) else { return false }
         return (try? FileManager.default.attributesOfItem(atPath: spool.directory(for: parsed).path)) != nil
+    }
+
+    /// Deletes the folders set aside that no meeting row owns. Returns how many could not go.
+    @MainActor
+    private func removeSetAside(keeping owned: Set<String>) -> Int {
+        let aside = library.setAside
+        let owned = Set(owned.map { $0.lowercased() })
+        return aside.entries().filter { !owned.contains($0.uuid) && !aside.remove($0) }.count
     }
 
     /// Removes real directories named like a meeting's lower-case UUID that no meeting row owns. Anything else
