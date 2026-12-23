@@ -224,7 +224,8 @@ private func finished(_ handle: MeetingFinishHandle) async -> ResumeOutcome {
         #expect(old != .ready)
         #expect(await pollUntil { (try? store.status(of: meeting.id)) == .ready })
         #expect(try rig.rows(library, meeting.id).map(\.text) == [words[11]!, words[12]!])
-        #expect(!rig.spoolExists(meeting.uuid))
+        // `ready` is written first and the audio file goes after it, so the file can still be there for a moment.
+        #expect(await pollUntil { !rig.spoolExists(meeting.uuid) })
         #expect(rig.finalizations.calls.count == 1)
         library.close()
     }
