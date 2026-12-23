@@ -227,6 +227,46 @@ private final class Received: @unchecked Sendable {
         #expect(engines.all.dropFirst().allSatisfy { $0.stopped })
     }
 
+    @Test func aFailedFirstStartThrowsAndLeavesNothingBehind() async throws {
+        let engines = Engines { $0 == 0 ? FakeCaptureEngine(startFails: true) : FakeCaptureEngine() }
+        let center = NotificationCenter()
+        let capture = capture(devices: { [builtIn] }, engines: engines, center: center)
+        await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
+        #expect(!engines.all[0].hasTap)
+        center.post(name: .AVAudioEngineConfigurationChange, object: engines.all[0].source)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(engines.all.count == 1)
+        #expect(capture.fallback == nil)
+
+        // Meetings start the same object again: a failure does not poison it.
+        let stream = try await capture.start(onLevel: { _ in })
+        let received = Received()
+        received.consume(stream)
+        engines.all[1].deliver()
+        #expect(await wait { received.loud > 0 })
+        await capture.stop()
+    }
+
+    @Test func aStoppedCaptureStartsAgainWithAStreamOfItsOwn() async throws {
+        let engines = Engines()
+        let center = NotificationCenter()
+        let capture = capture(devices: { [builtIn] }, engines: engines, center: center)
+        let first = Received()
+        first.consume(try await capture.start(onLevel: { _ in }))
+        engines.all[0].deliver()
+        #expect(await wait { first.count > 0 })
+        await capture.stop()
+        await capture.stop()
+        #expect(await wait { first.finished })
+
+        let second = Received()
+        second.consume(try await capture.start(onLevel: { _ in }))
+        engines.all[1].deliver()
+        #expect(await wait { second.count > 0 })
+        #expect(!second.finished)
+        await capture.stop()
+    }
+
     @Test func aNotificationAfterStopStartsNothing() async throws {
         let engines = Engines()
         let center = NotificationCenter()
