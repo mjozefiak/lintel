@@ -8,10 +8,12 @@ import Testing
 /// BACKWARD_COMPATIBILITY.md §5): two defaults must never collide, and the shell's own must stay free.
 @MainActor
 @Suite struct DefaultShortcutTests {
-    private func registeredCommands() throws -> [(plugin: PluginID, command: PluginCommand)] {
+    private func registeredCommands(
+        _ plugins: [any LintelPlugin.Type] = PluginRegistry.all
+    ) throws -> [(plugin: PluginID, command: PluginCommand)] {
         let env = try TestEnvironment()
         defer { env.tearDown() }
-        let host = env.makeHost(PluginRegistry.all)
+        let host = env.makeHost(plugins)
         return host.entries.flatMap { entry in entry.plugin.commands.map { (entry.manifest.id, $0) } }
     }
 
@@ -33,12 +35,15 @@ import Testing
         #expect(try registeredCommands().contains { $0.command.id == "meetings.record" })
     }
 
-    @Test func everyDefaultShortcutIsUnique() throws {
+    /// With voice notes' release flag on too, so that ⌃⌥N is checked before the release.
+    @Test(arguments: [false, true]) func everyDefaultShortcutIsUnique(voiceNotes: Bool) throws {
         var owners: [HotkeyShortcut: String] = [
             .commandSpace: "shell main (preferred)",
             .controlOptionSpace: "shell main (fallback)",
         ]
-        let defaults = try registeredCommands().compactMap { entry -> (String, HotkeyShortcut)? in
+        let commands = try registeredCommands(PluginRegistry.plugins(voiceNotes: voiceNotes))
+        #expect(commands.contains { $0.command.id == "voicenotes.record" } == voiceNotes)
+        let defaults = commands.compactMap { entry -> (String, HotkeyShortcut)? in
             guard let shortcut = entry.command.defaultShortcut else { return nil }
             let mapped = HotkeyShortcut(shortcut)
             #expect(mapped != nil, "\(entry.command.id) uses a key Lintel cannot map")

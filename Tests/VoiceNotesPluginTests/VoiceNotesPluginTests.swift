@@ -47,7 +47,7 @@ private final class Settings: SettingsStore {
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct VoiceNotesPluginTests {
     private func plugin(_ h: VoiceHarness, clock: TestClock) -> VoiceNotesPlugin {
-        VoiceNotesPlugin(context: context(h, clock: clock))
+        VoiceNotesPlugin(context: context(h, clock: clock), runtime: VoiceFakes().runtime())
     }
 
     @Test func theManifest() {
@@ -126,11 +126,17 @@ private final class Settings: SettingsStore {
     }
 
     private func context(_ h: VoiceHarness, clock: TestClock) -> PluginContext {
-        PluginContext(
-            storageDirectory: h.directory,
-            settings: PluginSettings(pluginID: "voicenotes", store: Settings()),
-            usage: NoUsage(), logger: Logger(subsystem: "tests", category: "voicenotes"), keychain: h.keychain,
-            pasteboard: NoPasteboard(), events: NoEvents(), workspace: NoWorkspace(), permissions: NoPermissions(),
-            clock: clock)
+        voiceContext(h, clock: clock)
     }
+}
+
+/// The host's side of the plugin, with nothing real behind it.
+@MainActor
+func voiceContext(_ h: VoiceHarness, clock: TestClock) -> PluginContext {
+    PluginContext(
+        storageDirectory: h.directory,
+        settings: PluginSettings(pluginID: "voicenotes", store: Settings()),
+        usage: NoUsage(), logger: Logger(subsystem: "tests", category: "voicenotes"), keychain: h.keychain,
+        pasteboard: NoPasteboard(), events: NoEvents(), workspace: NoWorkspace(), permissions: NoPermissions(),
+        clock: clock)
 }

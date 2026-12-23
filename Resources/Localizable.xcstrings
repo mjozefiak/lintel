@@ -17299,6 +17299,24 @@
         }
       }
     },
+    "Record Voice Note" : {
+      "comment" : "Command: start or end a voice note",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record Voice Note"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagraj notatkę głosową"
+          }
+        }
+      }
+    },
     "Record meetings, keep notes." : {
       "comment" : "Settings → Features: what Meetings does",
       "extractionState" : "manual",
