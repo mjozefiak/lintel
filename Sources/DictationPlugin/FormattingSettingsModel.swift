@@ -87,6 +87,7 @@ final class FormattingSettingsModel {
     /// provider is the consent (no window): it writes `provider` + `providerModel` and the source.
     var source: DictationSettings.LLMSource {
         didSet {
+            guard !isReadingStoredSource else { return }
             if source == .provider, settings.providerSelection == nil, let descriptor = Self.descriptor {
                 settings.setProvider(
                     DictationSettings.ProviderSelection(provider: descriptor.id, model: descriptor.defaultModelID))
@@ -118,6 +119,8 @@ final class FormattingSettingsModel {
     private(set) var builtInModel: LLMModel
     private(set) var builtInLocation = ModelLocation.missing
 
+    /// Set while `source` follows the stored value: nothing is written and nothing is probed.
+    @ObservationIgnored private var isReadingStoredSource = false
     @ObservationIgnored private let settings: DictationSettings
     @ObservationIgnored private let probe: EndpointProbe
     @ObservationIgnored private let transport: any HTTPTransport
@@ -194,6 +197,18 @@ final class FormattingSettingsModel {
     /// Whether the provider is a source here at all (a status probe is wired in).
     var offersProvider: Bool { providerStatus != nil && Self.descriptor != nil }
     var isProvider: Bool { source == .provider && offersProvider }
+
+    /// The stored choice of the provider was taken back ("Erase Data"): the pane shows what is stored now.
+    func providerForgotten() {
+        providerModelID = Self.descriptor?.defaultModelID ?? ""
+        providerCheck = .unknown
+        providerVersion = nil
+        lastProviderProbe = nil
+        guard source == .provider else { return }
+        isReadingStoredSource = true
+        source = settings.llmSource
+        isReadingStoredSource = false
+    }
 
     /// The status of the provider once a check finished; `nil` while it is unknown or running.
     var providerReadiness: ProviderStatus? {

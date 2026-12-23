@@ -209,6 +209,12 @@ struct DictationSettings: Sendable {
         settings.removeValue(for: Key.providerModel)
     }
 
+    /// Takes the choice of the provider back: the selection goes, and a source that pointed at it is the default again.
+    func forgetProvider() {
+        if llmSource == .provider { settings.removeValue(for: Key.llmSource) }
+        clearProvider()
+    }
+
     /// Where `level` runs now (spec "Source × level"). `builtInInstalled` is the answer of a cached check, because the
     /// formatter is chosen synchronously when a dictation starts: the provider source serves only the levels in
     /// `offered`; any other level runs locally: the built-in model when it is installed, else the user's server when

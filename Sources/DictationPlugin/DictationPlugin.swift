@@ -457,7 +457,10 @@ public final class DictationPlugin: LintelPlugin {
     /// Keychain item; the folder (`dictation.sqlite`) is deleted by the host. Downloaded models live in the
     /// shared `Models/` folder (ADR 0006) and stay; "Remove model" in Settings deletes them.
     public func eraseData() async throws {
-        // The vocabulary first: a history that cannot be erased must not keep the user's terms alive.
+        // The choice of the provider first: a file that cannot be erased must not keep it.
+        settings.forgetProvider()
+        formattingModel.providerForgotten()
+        // The vocabulary next: a history that cannot be erased must not keep the user's terms alive.
         try vocabulary.erase()
         vocabularyModel.reload()
         try history.erase()
