@@ -58,6 +58,40 @@ private let words: [Int: String] = [11: "Pierwsza wypowiedź", 12: "Druga wypowi
 }
 
 @MainActor
+@Suite struct PrivacyClearLibraryReadFailureTests {
+    private struct ReadFailed: Error {}
+
+    /// The rows are deleted (committed) before the rows left are read. When that read throws, the count and the
+    /// refresh still happen, the error is thrown (not swallowed), and the orphan folder is left for the next try.
+    @Test func aFailedReadAfterTheDeletionStillRefreshesTheCountAndIsThrown() throws {
+        let rig = try SettingsRig()
+        rig.library.open()
+        let store = try #require(rig.library.store)
+        _ = try store.insertMeeting(uuid: Sample.ids[0], startedAt: Date(), speechModelID: "m", status: .ready)
+        try rig.makeSpool(Sample.ids[0])
+        try rig.makeSpool(Sample.ids[1])  // an orphan: no row
+        rig.library.refreshCount()
+        #expect(rig.library.meetingCount == 1)
+        let refreshed = Mutex(0)
+        let privacy = MeetingsPrivacyActions(
+            library: rig.library, spool: rig.spool, knownMeetingUUIDs: { _ in throw ReadFailed() },
+            changed: { refreshed.withLock { $0 += 1 } })
+
+        #expect(throws: ReadFailed.self) { try privacy.clearLibrary() }
+
+        #expect(try store.meetingCount() == 0)
+        #expect(rig.library.meetingCount == 0)
+        #expect(refreshed.withLock { $0 } == 1)
+        #expect(!rig.spoolExists(Sample.ids[0]))
+        #expect(rig.spoolExists(Sample.ids[1]))
+        // The next try reads again and sweeps what is left, and deletes nothing else.
+        let again = MeetingsPrivacyActions(library: rig.library, spool: rig.spool, changed: {})
+        #expect(try again.clearLibrary() == PrivacyReport(removed: 0, failed: 0))
+        #expect(!rig.spoolExists(Sample.ids[1]))
+    }
+}
+
+@MainActor
 @Suite struct PrivacyOrphanSweepTests {
     @Test func aStartingSessionsFolderSurvivesAndOnlyUUIDDirectoriesAreSwept() throws {
         let rig = try SettingsRig()
