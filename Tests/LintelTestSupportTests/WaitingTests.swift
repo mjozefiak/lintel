@@ -30,6 +30,34 @@ import Testing
         #expect(latch.pendingWaiters + latch.liveTimers == 0)
     }
 
+    // MARK: HangGuard
+
+    /// A starved runner: the work is queued behind other tests and needs more time than the limit, but only a few
+    /// turns. Seconds alone would call it hung.
+    @Test @MainActor func aWaitOutlastsItsLimitWhileTheWorkIsStillQueued() async {
+        let latch = Latch()
+        let work = Task { @MainActor in
+            for _ in 0..<10 {
+                let end = ContinuousClock.now + .milliseconds(5)
+                while ContinuousClock.now < end {}
+                await Task.yield()
+            }
+            latch.open()
+        }
+        let issues = await recordedIssues {
+            #expect(await latch.wait(guard: .milliseconds(1)))
+        }
+        #expect(issues.isEmpty)
+        await work.value
+    }
+
+    /// Work that never comes is still found.
+    @Test func aGuardStillEndsAWaitForNothing() async throws {
+        let start = ContinuousClock.now
+        try await HangGuard.expire(after: .milliseconds(100))
+        #expect(ContinuousClock.now - start >= .milliseconds(100))
+    }
+
     // MARK: Latch
 
     @Test func aLatchStaysOpenAndWakesEveryWaiter() async {
