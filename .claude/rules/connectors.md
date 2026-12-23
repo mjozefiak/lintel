@@ -16,11 +16,13 @@ Read first: `Sources/LintelConnectors/`, `Sources/LintelApp/Connectors/`, `.ai/s
 
 ## Scope
 
-`LintelConnectors` (spec `2026-12-09-post-meeting-actions`, "Connector model", step 2.3) holds the apps a post-meeting action goes to. The transport and the sign-in are there (step 3.1), but no app uses a network yet. Nothing in the UI calls it yet (step 2.4). In-tree, not a protected contract.
+`LintelConnectors` (spec `2026-12-09-post-meeting-actions`, "Connector model", step 2.3) holds the apps a post-meeting action goes to. The transport and the sign-in are there (step 3.1), but no app uses a network yet. Nothing in the UI calls it yet (step 2.4; `MeetingActionSource` does since LIN-59, behind the release gate). In-tree, not a protected contract.
 
 ## The hub
 
 `LintelApp` uses it behind the contract's port `ActionConnectors`: `ConnectorHub` (`Sources/LintelApp/Connectors/`) finds the connector of a draft, and no plugin sees a connector. The hub refuses a draft whose kind and native target differ, and `changes()` also yields for a change made outside Lintel: `AppCoordinator` has the hub read every status again on each app activation (`ConnectorHub.refreshConnections`).
+
+How long an approval waits is `ConnectorDescriptor.hold` and nothing else. An app that cannot invite guests sets `draftsInvitation`: after an event with guests is added, the hub opens the invitation as an email draft, and a draft that does not open leaves the event `done` (a retry would add it twice). `Connector.revert(remoteID:kind:)` removes what an action created; its default is `unsupported`, only an app that can remove overrides it (Apple Reminders, LIN-67), and `calendar.mac` cannot (write-only access reads and deletes nothing, Apple TN3153; never call a reading EventKit API).
 
 ## The apps
 
