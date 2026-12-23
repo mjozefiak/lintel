@@ -345,6 +345,13 @@ struct ActionMerger: Sendable {
         if earlier.hadContact { later.hadContact = true }
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
         // The speaker by default is no news: a person named earlier is still the one who does it.
+        // "Ticket dla niego" stays a question while the later words name nobody.
+        if earlier.asksWhoDoesIt, !later.isAssigneeNamed {
+            later.proposal.assignee = nil
+            later.proposal.unreadable.insert(.assignee)
+            later.refused.insert(.assignee)
+            later.asksWhoDoesIt = true
+        }
         take(.assignee, ifMissing: !later.isAssigneeNamed) {
             guard earlier.isAssigneeNamed else { return }
             $0.assignee = old.assignee

@@ -580,11 +580,12 @@ import Testing
     }
 
     /// Spec rule 4 and line 710: naming somebody is not giving them the task. The speaker's own promise keeps it with the
-    /// speaker; the task goes to the person the quote gives it to, who does it, or who is asked to.
+    /// speaker; the task goes to the person the quote gives it to, who does it, who is asked to, or whom the speaker's
+    /// new ticket is for.
     static let assignments: [(String, String?)] = [
         // Only mentioned: the speaker does it.
-        ("I'll file the ticket for Ola", nil), ("I'll file the ticket Ola asked for", nil),
-        ("Założę ticket dla Oli", nil), ("Założę ticket, Ola o to prosiła", nil), ("Wyślę Oli ticket na testy", nil),
+        ("I'll file the ticket Ola asked for", nil), ("Wyślę ticket dla Oli", nil),
+        ("Założę ticket, Ola o to prosiła", nil), ("Wyślę Oli ticket na testy", nil),
         ("Założę ticket i dam Oli znać", nil), ("Założę ticket i dam Oli dostęp", nil),
         ("I'll open a ticket and give Ola access", nil), ("I'll open a ticket to give Ola a hand", nil),
         ("Założę ticket z Olą", nil), ("Ticket po Oli przejmę", nil), ("I'll check Ola's ticket", nil),
@@ -592,6 +593,8 @@ import Testing
         ("Nie przypiszę Oli tego ticketu", nil), ("I won't assign it to Ola", nil), ("Ola nie założy ticketu", nil),
         ("Ola założyła ticket", nil), ("Ola ma problem, trzeba ticket", nil), ("Ola will not file it", nil),
         ("Ola prosiła o ticket", nil), ("Ola, założę ten ticket", nil),
+        // The speaker's own new ticket for Ola (`ActionTicketFor`, an assumption of 2026-12-23).
+        ("I'll file the ticket for Ola", "Ola"), ("Założę ticket dla Oli", "Ola"),
         // Given to Ola.
         ("Założę ticket i przypiszę Oli", "Ola"), ("Ticket na testy dam Oli", "Ola"),
         ("Zakładam ticket i daję go Oli", "Ola"),

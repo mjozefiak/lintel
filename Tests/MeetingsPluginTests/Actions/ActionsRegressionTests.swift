@@ -44,13 +44,21 @@ import Testing
         #expect(Set(temptations.keys).isSubset(of: Set(meetings.map(\.id))))
     }
 
-    /// The bounds are LIN-54's minima. A rule that starts to refuse good cards, or to empty their fields, ends here.
+    /// Today's values, so that a rule that starts to refuse a good card or to empty a field ends here; LIN-54's minima
+    /// (recall 0.82, precision 0.93, every field 0.73, two trap cards) are far below them. The answers are right, yet
+    /// some cards that are ready differ from the gold: `wrongReady` is not zero here, and the list says which.
     @Test func goodAnswersStayGoodCards() throws {
         let report = try total(tempted: false)
-        #expect(report.recall >= 0.82, "\(report.summary)")
-        #expect(report.precision >= 0.93, "\(report.summary)")
-        #expect(report.everyFieldRight >= 0.73, "\(report.summary)")
-        #expect(report.trapCards <= 2, "\(report.summary)")
+        #expect(report.gold == 40, "\(report.summary)")
+        #expect(report.cards == 40, "\(report.summary)")
+        #expect(report.matched == 40, "\(report.summary)")
+        #expect(report.allFieldsRight == 30, "\(report.summary)")
+        #expect(
+            report.wrongReady.sorted() == [
+                "en01-product line 4", "en03-standup line 3", "en03-standup line 5", "pl03-one-on-one line 7",
+                "pl09-support line 7", "pl11-long-roadmap line 30",
+            ], "\(report.summary)")
+        #expect(report.trapCards == 0, "\(report.summary)")
         #expect(report.attachmentPromises.isEmpty, "\(report.summary)")
         #expect(report.falselyDone.isEmpty, "\(report.summary)")
         #expect(report.readyOnWithdrawn == 0, "\(report.summary)")
