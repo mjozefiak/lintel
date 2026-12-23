@@ -26,9 +26,8 @@ struct ExportComment: Sendable, Equatable {
 }
 
 extension NotesStore {
-    /// Every document Export All may write, oldest first: a `detached` row without user writing and without an
-    /// open comment is leftover (deleted as soon as it is not open) and is skipped, and so is a document in Recently
-    /// deleted.
+    /// Every document Export All may write, oldest first: a `detached` row that is not kept is leftover (deleted as
+    /// soon as it is not open) and is skipped, and so is a document in Recently deleted.
     func exportRows() throws -> [ExportRow] {
         try read { db in
             try Row.fetchAll(
