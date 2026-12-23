@@ -153,6 +153,31 @@ import Testing
         #expect(try (await h.storeOf(library)).removed(among: [uuid]).isEmpty)
     }
 
+    /// The archive of a lost key goes after 30 days, its audio with it; audio that was set aside never does.
+    @Test func anArchiveOfALostKeyIsKeptForThirtyDays() async throws {
+        let h = try VoiceHarness()
+        let first = h.library()
+        _ = try await h.record(first)
+        await first.close()
+        h.keychain.loseItems()
+        let library = h.library()
+        _ = try await library.beginRecording(autoArrange: false)
+        let stamp = EncryptedDatabaseOpener.stamp(h.now)
+        let archived = ["voicenotes.sqlite.unreadable-\(stamp)", "Spool.unreadable-\(stamp)"]
+        let aside = "Spool.orphaned-\(stamp)"
+        try FileManager.default.createDirectory(
+            at: h.directory.appending(path: aside), withIntermediateDirectories: false)
+
+        h.advance(29 * 24 * 3600)
+        await library.purgeOldArchives()
+        #expect(h.files().isSuperset(of: archived + [aside]))
+
+        h.advance(2 * 24 * 3600)
+        await library.purgeOldArchives()
+        #expect(h.files().isDisjoint(with: archived))
+        #expect(h.files().contains(aside))
+    }
+
     @Test func audioWithoutADatabaseIsSetAsideNeverSwept() async throws {
         let h = try VoiceHarness()
         let first = h.library()
