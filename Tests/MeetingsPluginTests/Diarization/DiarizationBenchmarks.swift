@@ -1,4 +1,5 @@
 import Foundation
+import LintelAudio
 import Testing
 
 @testable import MeetingsPlugin

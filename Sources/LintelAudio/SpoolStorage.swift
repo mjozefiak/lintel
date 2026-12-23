@@ -1,42 +1,42 @@
 import Foundation
 
-/// The folders under `Plugins/meetings/Spool/`: one `<uuid>/` per meeting with `mic.spool`, `system.spool`
+/// The folders under `Plugins/<id>/Spool/`: one `<uuid>/` per recording with `mic.spool`, `system.spool`
 /// and a `.metadata_never_index` marker. The folder is 0700, the files 0600, and the folder is excluded from
-/// Time Machine backups and (best effort) Spotlight. Also the `SpoolMaintenance` the retention job uses.
+/// Time Machine backups and (best effort) Spotlight.
 ///
 /// Spotlight limit: `.metadata_never_index` is honoured for the folder it sits in, but it is a convention of
 /// `mds`, not a guarantee, and the folder cannot be renamed to `*.noindex` (the path is part of the format).
 /// The content is encrypted anyway, so an indexed file reveals nothing; the marker only saves work.
-struct SpoolStorage: SpoolMaintenance {
-    static let neverIndexMarker = ".metadata_never_index"
+public struct SpoolStorage: Sendable {
+    public static let neverIndexMarker = ".metadata_never_index"
 
-    /// `.../Plugins/meetings/Spool`
-    let root: URL
+    /// `.../Plugins/<id>/Spool`
+    public let root: URL
 
-    init(root: URL) {
+    public init(root: URL) {
         self.root = root
     }
 
-    /// The spool root inside the plugin's data folder (`Plugins/meetings`).
-    init(pluginDirectory: URL) {
+    /// The spool root inside the plugin's data folder (`Plugins/<id>`).
+    public init(pluginDirectory: URL) {
         self.init(root: pluginDirectory.appending(path: "Spool", directoryHint: .isDirectory))
     }
 
-    /// The folder and `info` name of a meeting: the lower-case canonical UUID.
-    static func name(of meeting: UUID) -> String { meeting.uuidString.lowercased() }
+    /// The folder and `info` name of a recording: the lower-case canonical UUID.
+    public static func name(of meeting: UUID) -> String { meeting.uuidString.lowercased() }
 
-    func directory(for meeting: UUID) -> URL {
+    public func directory(for meeting: UUID) -> URL {
         root.appending(path: Self.name(of: meeting), directoryHint: .isDirectory)
     }
 
-    func file(for meeting: UUID, track: SpoolTrack) -> URL {
+    public func file(for meeting: UUID, track: SpoolTrack) -> URL {
         directory(for: meeting).appending(path: "\(track.rawValue).spool", directoryHint: .notDirectory)
     }
 
-    /// Creates the meeting's folder (idempotent) with the privacy attributes. An existing root or folder gets
+    /// Creates the recording's folder (idempotent) with the privacy attributes. An existing root or folder gets
     /// mode 0700 too; a symbolic link in place of either is refused.
     @discardableResult
-    func prepare(meeting: UUID) throws -> URL {
+    public func prepare(meeting: UUID) throws -> URL {
         let fileManager = FileManager.default
         let directory = directory(for: meeting)
         try fileManager.createDirectory(
@@ -66,13 +66,13 @@ struct SpoolStorage: SpoolMaintenance {
 
     /// Flushes a file to the disk: `F_FULLFSYNC` (asks the drive to empty its cache too), `fsync` where the
     /// file system does not support it.
-    static func flush(_ descriptor: Int32) -> Bool {
+    public static func flush(_ descriptor: Int32) -> Bool {
         if fcntl(descriptor, F_FULLFSYNC) == 0 { return true }
         return fsync(descriptor) == 0
     }
 
     /// Makes a new directory entry durable: flushes the folder itself.
-    static func syncDirectory(_ url: URL) throws {
+    public static func syncDirectory(_ url: URL) throws {
         let descriptor = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard descriptor >= 0 else { throw SpoolError.ioFailure(errno: errno) }
         defer { Darwin.close(descriptor) }
@@ -80,7 +80,7 @@ struct SpoolStorage: SpoolMaintenance {
     }
 
     /// Free bytes on the volume of `url` (the nearest existing parent), for important usage.
-    static func systemFreeSpace(at url: URL) throws -> Int64 {
+    public static func systemFreeSpace(at url: URL) throws -> Int64 {
         var probe = url
         while !FileManager.default.fileExists(atPath: probe.path), probe.pathComponents.count > 1 {
             probe = probe.deletingLastPathComponent()
@@ -89,12 +89,10 @@ struct SpoolStorage: SpoolMaintenance {
         return values.volumeAvailableCapacityForImportantUsage ?? 0
     }
 
-    // MARK: SpoolMaintenance
-
     /// Removes the folders of `uuids` (as given; a string that is not a UUID or a folder that is a symbolic
     /// link is skipped). Returns the uuids whose folder was removed.
     @discardableResult
-    func removeSpools(forMeetings uuids: [String]) -> [String] {
+    public func removeSpools(forMeetings uuids: [String]) -> [String] {
         uuids.filter { uuid in
             guard let parsed = UUID(uuidString: uuid) else { return false }
             let directory = directory(for: parsed)
@@ -103,10 +101,10 @@ struct SpoolStorage: SpoolMaintenance {
         }
     }
 
-    /// Only the folders of `candidates` are looked at, so a meeting being recorded or processed is out of reach
+    /// Only the folders of `candidates` are looked at, so a recording being captured or processed is out of reach
     /// whatever its age. Returns the candidates whose folder was last written before `cutoff` and was removed.
     @discardableResult
-    func removeSpools(olderThan cutoff: Date, among candidates: Set<String>) -> [String] {
+    public func removeSpools(olderThan cutoff: Date, among candidates: Set<String>) -> [String] {
         candidates.sorted().filter { candidate in
             guard let parsed = UUID(uuidString: candidate) else { return false }
             let directory = directory(for: parsed)
@@ -117,12 +115,12 @@ struct SpoolStorage: SpoolMaintenance {
         }
     }
 
-    func hasSpool(forMeeting uuid: String) -> Bool {
+    public func hasSpool(forMeeting uuid: String) -> Bool {
         guard let parsed = UUID(uuidString: uuid) else { return false }
         return isRealDirectory(directory(for: parsed))
     }
 
-    func spoolFolderNames() -> [String] {
+    public func spoolFolderNames() -> [String] {
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         return entries.filter { name in
             UUID(uuidString: name) != nil && isRealDirectory(root.appending(path: name, directoryHint: .isDirectory))

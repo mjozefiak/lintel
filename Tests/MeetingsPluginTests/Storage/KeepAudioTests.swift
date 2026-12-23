@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import LintelAudio
 import Testing
 
 @testable import MeetingsPlugin
