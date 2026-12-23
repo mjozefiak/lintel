@@ -75,6 +75,7 @@ public enum LLMModelCatalog {
     /// Qwen3.6-35B-A3B, UD-Q4_K_M: the actions model (owner decision 2026-12-15; spec
     /// `2026-12-09-post-meeting-actions`, step 0.2). Downloaded on request only, like every model here; a Mac
     /// below the 48 GB memory floor is too weak for it (D8). Measured peak memory at 32k context: 23.4 GB.
+    /// It is not in `all`: it was measured for actions only, so notes and dictation never offer it or pick it.
     public static let actionsModel = LLMModel(
         package: ModelPackage(
             id: "llm-qwen3.6-35b-a3b-ud-q4km",
@@ -95,7 +96,8 @@ public enum LLMModelCatalog {
         residentBytes: 23_400_000_000,
         minimumMemoryBytes: 48 * gibibyte)
 
-    public static let all: [LLMModel] = [qwen3Small, qwen3Large, actionsModel]
+    /// The models for notes and dictation, in the order they are offered. The actions model is not one of them.
+    public static let all: [LLMModel] = [qwen3Small, qwen3Large]
 
     public static let defaultModel = qwen3Small
 

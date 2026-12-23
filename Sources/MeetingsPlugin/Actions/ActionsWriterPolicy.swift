@@ -60,8 +60,8 @@ enum ActionsWriterPolicy {
     struct Input: Equatable, Sendable {
         /// Where this meeting's notes were written.
         var notes: NotesSource
-        /// The local model resolved for actions (`plugins.meetings.actionsModel` in the catalog, the catalog's
-        /// actions model when unset); `nil` when no local model is present.
+        /// The local model resolved for actions (`LLMModelCatalog.actionsModel`, which no catalog list holds);
+        /// `nil` when no local model is present.
         var localModel: LLMModel?
         /// Whether `localModel` is downloaded on this Mac.
         var modelDownloaded: Bool
@@ -85,7 +85,7 @@ enum ActionsWriterPolicy {
             modelFitsMemory: Bool = true,
             macIsCapable: Bool = true,
             choice: UserChoice = .none,
-            consent: Bool = true,
+            consent: Bool,
             serverURL: URL? = nil,
             writerAsked: Bool = false
         ) {

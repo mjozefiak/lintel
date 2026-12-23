@@ -11,7 +11,7 @@ import Testing
 
     @Test(arguments: [
         "http://127.0.0.1:11434", "http://127.0.0.1", "http://127.1.2.3:80/v1", "http://[::1]:1234",
-        "http://localhost:1234", "http://localhost:11434/v1",
+        "http://localhost:1234", "http://localhost:11434/v1", "HTTP://LOCALHOST:1234",
     ])
     func acceptsALoopbackAddress(_ text: String) {
         #expect(ActionsServerAddress.validated(url(text)) != nil)
@@ -28,7 +28,8 @@ import Testing
         "http://127.0.0.256",
         // tricks around the host
         "http://127.0.0.1@evil.com", "http://user:pass@127.0.0.1", "http://localhost.evil.com",
-        "http://127.0.0.1.evil.com", "http://evil.example/127.0.0.1",
+        "http://127.0.0.1.evil.com", "http://evil.example/127.0.0.1", "http://localhost.:1234",
+        "http://127.0.0.1.:1234",
         // schemes other than plain http
         "https://127.0.0.1:11434", "ftp://127.0.0.1", "file:///tmp/x",
     ])

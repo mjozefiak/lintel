@@ -31,7 +31,7 @@ import Testing
 
     // MARK: No consent
 
-    /// Brak zgody → brak procesu: whatever the writer would be, nothing runs.
+    /// No consent, no process: whatever the writer would be, nothing runs.
     @Test func noConsentMeansNoProcessWhateverTheWriterWouldBe() {
         let cases: [ActionsWriterPolicy.Input] = [
             input(notes: .claude, consent: false),
@@ -52,8 +52,7 @@ import Testing
 
     // MARK: Notes written by Claude
 
-    /// Notatki od Claude → Claude; the local model, the memory, the user's choice and the server are
-    /// "nieważne" (do not care).
+    /// Notes by Claude → Claude, whatever the local model, the memory, the user's choice and the server are.
     @Test func notesWrittenByClaudeAlwaysUseClaude() {
         for model in [nil, Self.fourB, Self.thirtyB, Self.actions] as [LLMModel?] {
             for downloaded in [false, true] {
@@ -81,7 +80,7 @@ import Testing
 
     // MARK: Local model
 
-    /// Model lokalny obecny i mieści się w pamięci → model lokalny. The user's choice, server and
+    /// The local model is downloaded and fits the memory → the local model. The user's choice, server and
     /// "Not now" do not matter once the actions model is ready.
     @Test func aDownloadedActionsModelOnACapableMacRunsLocally() {
         let ready = input(capable: true, downloaded: true, fits: true)
@@ -125,7 +124,7 @@ import Testing
     }
 
     /// D8: the 4B is never chosen for actions, and neither is any model other than the actions model.
-    @Test func theFourByteModelIsNeverChosenForActions() {
+    @Test func the4BIsNeverChosenForActions() {
         #expect(Self.actions.id != Self.fourB.id)
         #expect(Self.actions.id != Self.thirtyB.id)
         let cases: [ActionsWriterPolicy.Input] = [
@@ -166,8 +165,8 @@ import Testing
 
     // MARK: Weak Mac and the user's choice
 
-    /// Mac za słaby → wybór użytkownika (`plugins.meetings.actionsWriter` = claude albo server); brak
-    /// wyboru → `needsWriter` (after "Not now") or the writer choice.
+    /// A weak Mac → the user's choice (`plugins.meetings.actionsWriter`: claude or server); no
+    /// choice → `needsWriter` (after "Not now") or the writer choice.
     @Test func aWeakMacUsesTheUsersChoice() {
         // A downloaded, fitting model does not run on a Mac below the memory floor.
         #expect(ActionsWriterPolicy.decide(input(capable: false, downloaded: true, fits: true)) == .chooseWriter)
