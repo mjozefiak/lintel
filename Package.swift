@@ -69,6 +69,11 @@ let package = Package(
             dependencies: ["LintelKit", "LintelPersistence"]
         ),
         .target(
+            name: "LintelNotes",
+            // Sentences and paragraphs of a voice note, later its templates, checks and merge (LIN-139). Pure: no I/O.
+            dependencies: ["LintelKit", "LintelCore"]
+        ),
+        .target(
             name: "AppsPlugin",
             // LintelPersistence only for AtomicFile (activity.json, app suggestions spec); no GRDB.
             dependencies: ["LintelKit", "LintelCore", "LintelPersistence", "LintelUI"]
@@ -308,6 +313,10 @@ let package = Package(
                 "LintelPersistence",
                 "LintelTestSupport",
             ]
+        ),
+        .testTarget(
+            name: "LintelNotesTests",
+            dependencies: ["LintelNotes"]
         ),
         .testTarget(
             name: "LintelAppTests",
