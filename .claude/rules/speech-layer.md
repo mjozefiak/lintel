@@ -18,7 +18,7 @@ An `AVAudioEngineConfigurationChange` (a new default output, a monitor hot-plugg
 
 ## Who is recording
 
-`RecordingClaim.shared` (spec `2026-12-23-voice-notes`, Recording) is the app's one answer to "who is recording", for plugins that never import each other. A voice note records alone; a meeting and a dictation do not exclude each other. `take(_:)` returns a `Token` that gives back its own place only (also when it is dropped), or throws a `Refusal` that names the holder (no user text); `holder` and `changes()` are the read side for a player. **Held:** a dictation from the key press until it is over (its pill is on screen until then); a meeting from its start, with or without a microphone, until the capture is over (`processing`), not until the meeting is saved. A new recorder takes it before it opens a microphone and releases it on every way out. Its tests run under TSan in CI.
+`RecordingClaim.shared` (spec `2026-12-23-voice-notes`, Recording) is the app's one answer to "who is recording", for plugins that never import each other. A voice note records alone; a meeting and a dictation do not exclude each other. `take(_:)` returns a `Token` that gives back its own place only (also when it is dropped), or throws a `Refusal` that names the holder (no user text); `holder` and `changes()` are the read side for a player. **Held:** a dictation from the key press until it is over and its microphone is closed (after Escape its pill goes at once, its place does not); a meeting from its start, with or without a microphone, until the capture is over (`processing`), not until the meeting is saved. A new recorder takes it before it opens a microphone and releases it on every way out. Its tests run under TSan in CI.
 
 ## Language building blocks
 
