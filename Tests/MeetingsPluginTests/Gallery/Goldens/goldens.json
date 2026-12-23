@@ -1870,6 +1870,126 @@
       "sha256" : "38cd1f4d2724e641e4142ddcd4c586c29ccfcc266f27adc2e7d5b347e3566388",
       "width" : 480
     },
+    "ui.hum\/done-without-check@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "c324692e6e8938a974d6363febdd38c395de20f07043fe6d228186a6d09ca830",
+      "width" : 840
+    },
+    "ui.hum\/done-without-check@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "d98dd35d6af84312585371b4b10f0a6320a8ba684497758e25646dab5e74b11e",
+      "width" : 840
+    },
+    "ui.hum\/done-without-check@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "cb70087c68c0b75117ff039a2d3f279f9b74917b9daf7e24828da1d923ef9947",
+      "width" : 840
+    },
+    "ui.hum\/done@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "d0f7dc6fcfaf8b752b04119ea378e55cd212f025c110155a69cc108fa7e333c3",
+      "width" : 840
+    },
+    "ui.hum\/done@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "dfaaf41bffb0cfec5eb47f34a1a6e6e7f279dcc5e3d62199a6aa88c6c15113f1",
+      "width" : 840
+    },
+    "ui.hum\/done@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "7078e4d6fbd6c26cd40c33376a1e48a0c16629deb10977b6e54c8dc217f9af14",
+      "width" : 840
+    },
+    "ui.hum\/error@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "7002670f104a2fda5b2415bd6ac290a3e3d4447f29a747f72dba1a924ad3c6c5",
+      "width" : 840
+    },
+    "ui.hum\/error@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "d369bbc09511330597b615817d84ee2d0681b6843a0e67f16161e60e0bffce3d",
+      "width" : 840
+    },
+    "ui.hum\/error@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "4619f49365ca3fc0e1104d4cfd26dbe2c498826087002504596af321ca715988",
+      "width" : 840
+    },
+    "ui.hum\/idle@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "62e58feb7e3bb64606ec1832ef27490ec6b667973558d9b2f4ffd7224acea12f",
+      "width" : 840
+    },
+    "ui.hum\/idle@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "d106c51e8ed9ffe6caf0671da862fbd20d43e5ebbbfda02bd71091697bff09b6",
+      "width" : 840
+    },
+    "ui.hum\/idle@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "807c4e515483e49307f5b876185f6a32aea9300305965a666a1f9169045c984c",
+      "width" : 840
+    },
+    "ui.hum\/listening@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "0faafa3fdec29c2212d403d98725c5e64f6bec24e1b9389e381dfc08f609ca6b",
+      "width" : 840
+    },
+    "ui.hum\/listening@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "fe22805f75493ea54fa5478d475a39816a745bb5805869e80aa3b70e6b182d0a",
+      "width" : 840
+    },
+    "ui.hum\/listening@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "c044eb0d40ce397d3436c9027ea75abd3a0ee9fcba5348377ee3a339225692ca",
+      "width" : 840
+    },
+    "ui.hum\/reduced-motion@dark-m-en.png" : {
+      "height" : 1826,
+      "sha256" : "ccb9c05c1a1b13d58dd51e72a66bf24ea9625fb5f83e2d9380ff6aa9bd38d330",
+      "width" : 840
+    },
+    "ui.hum\/reduced-motion@light-m-en.png" : {
+      "height" : 1826,
+      "sha256" : "d00d031d2a192a7b5608ac48bdb8d02bc4a4846e1097ddf8e6dac0bee64c6259",
+      "width" : 840
+    },
+    "ui.hum\/reduced-motion@light-xl-pl.png" : {
+      "height" : 1832,
+      "sha256" : "08bf19c0c438d303c3cf3f36eec94d14d96c5a3e1a0830113d5bb4912a3101e8",
+      "width" : 840
+    },
+    "ui.hum\/sleeping@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "eeb54465f6cf1fabac33e397020d624c7d64cf99f85c1c7ac236f94bb77c1c9e",
+      "width" : 840
+    },
+    "ui.hum\/sleeping@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "b02ad6e46a5c56a2e3b0f4c7e49507b5ee5138751c07f6cdf150e1066f2abb29",
+      "width" : 840
+    },
+    "ui.hum\/sleeping@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "bb5aac3dfd4ad00c6297099a8de34df56981cbac46c892fd31e4f80950620791",
+      "width" : 840
+    },
+    "ui.hum\/thinking@dark-m-en.png" : {
+      "height" : 338,
+      "sha256" : "cb35cb7f67baba503a8ee7333469b1c432ddd82f97e4bfb2e1df5f1c88d0872e",
+      "width" : 840
+    },
+    "ui.hum\/thinking@light-m-en.png" : {
+      "height" : 338,
+      "sha256" : "4e87f78902a573dda0f0014f9c799c291809d70511e3a660d5024b7831f6e8f2",
+      "width" : 840
+    },
+    "ui.hum\/thinking@light-xl-pl.png" : {
+      "height" : 344,
+      "sha256" : "4559a6900c5c0440f3f3ea38bbba211c8a944202e12c6f87049b7de884b8ea89",
+      "width" : 840
+    },
     "ui.pill\/increased-contrast-message@dark-m-en.png" : {
       "height" : 64,
       "sha256" : "9e8fcda0b94eb720cde163e7d26cb287d52ec2ecf2fa63c0cfccdf2c08fc55c6",
@@ -2402,7 +2522,7 @@
     "scale" : 2,
     "xcode" : "Xcode 27.3 Build version 27C47 "
   },
-  "recordRun" : "50301814287",
+  "recordRun" : "51406598911",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001
