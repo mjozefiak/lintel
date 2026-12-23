@@ -236,11 +236,14 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// The model reported that this promise was taken back (`ActionGuard.Question.withdrawalReported`), and the user has
     /// not answered yet. Such a card is never `ready`: `state(_:)`.
     var withdrawalReported = false
+    /// The card's day (`due`, or the day of `when`) is Lintel's suggestion and was not said: "do końca tygodnia"
+    /// (`ActionDateResolver.endOfWeek`). The card marks the field while the user has not changed it.
+    var suggestedDate = false
 
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
-        enabledInZapier: Bool = false, withdrawalReported: Bool = false
+        enabledInZapier: Bool = false, withdrawalReported: Bool = false, suggestedDate: Bool = false
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -250,6 +253,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.notYetEnabled = notYetEnabled
         self.enabledInZapier = enabledInZapier
         self.withdrawalReported = withdrawalReported
+        self.suggestedDate = suggestedDate
     }
 
     init(from decoder: any Decoder) throws {
@@ -263,6 +267,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         notYetEnabled = try flag(.notYetEnabled)
         enabledInZapier = try flag(.enabledInZapier)
         withdrawalReported = try flag(.withdrawalReported)
+        suggestedDate = try flag(.suggestedDate)
     }
 
     /// The state of a card with these flags, where `state` is what its fields or its row say.

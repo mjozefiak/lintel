@@ -109,6 +109,8 @@ struct ActionGuard: Sendable {
         var date: ActionDay?
         /// The words of the transcript that give the day.
         var datePhrase: String?
+        /// Set by the guard: `date` was not said, Lintel suggests it (`ActionDateResolver.endOfWeek`).
+        var isDateSuggested = false
         /// The model's `HH:MM`; it counts only as one of the readings of `timePhrase`.
         var time: String?
         /// The words of the transcript that give the time.
@@ -940,18 +942,28 @@ struct ActionGuard: Sendable {
             !ActionContacts.isPresent(in: said.text)
         {
             action.datePhrase = said.text
-            let readings = contexts(
+            let phrases = contexts(
                 of: said, belongs: ActionDateResolver.belongsToDate, isReading: ActionDateResolver.isDay,
                 takesNext: ActionDateResolver.isReadWithTheNextWord,
                 // "Wersję 2.1" is no date, and only the word before the number says it.
                 takesPrevious: { ActionRegex.fullMatch("\\d{1,2}\\.\\d{1,2}", $0) != nil }
-            ).map(resolver.resolve)
+            )
+            let readings = phrases.map(resolver.resolve)
             let days = readings.reduce(into: Set<ActionDay>()) { $0.formUnion($1) }
             // A place where the neighbours leave the day open ("nie w piątek") makes it open.
             if days.count == 1, !readings.contains([]), let day = days.first,
                 !sentences(of: said).contains(where: { resolver.isDoubted(day, by: $0) })
             {
                 action.date = day
+            } else if let end = endOfWeek(phrases, readAs: days),
+                !sentences(of: said).contains(where: {
+                    resolver.isDoubted(end.friday, by: $0)
+                        // "Do końca tygodnia, a właściwie do czwartku": no Friday is suggested beside another day.
+                        || end.isSuggestion && resolver.namesAnotherDay(than: end.friday, in: $0)
+                })
+            {
+                action.date = end.friday
+                action.isDateSuggested = end.isSuggestion
             }
         }
         if action.date == nil {
@@ -961,6 +973,17 @@ struct ActionGuard: Sendable {
         } else if action.date != proposal.date {
             findings.append(.dateFixed)
         }
+    }
+
+    /// The Friday of "do końca tygodnia" (`ActionDateResolver.endOfWeek`), when every place the phrase was said at
+    /// reads so and nothing else gives a day.
+    private func endOfWeek(_ phrases: Set<String>, readAs days: Set<ActionDay>) -> (
+        friday: ActionDay, isSuggestion: Bool
+    )? {
+        let ends = phrases.compactMap(resolver.endOfWeek)
+        guard let friday = ends.first?.friday, ends.count == phrases.count, days == [friday, friday.adding(days: 2)]
+        else { return nil }
+        return (friday, ends.allSatisfy(\.isSuggestion))
     }
 
     private func setTime(

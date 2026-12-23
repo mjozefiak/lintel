@@ -254,6 +254,8 @@ public struct ActionField: Sendable, Equatable, Identifiable {
     /// The line under the field, for example why it is empty.
     public var hint: LocalizedStringResource?
     public var constraints: ActionFieldConstraints
+    /// Lintel proposed the value and nobody said it, so the card marks the field.
+    public var isSuggested: Bool
 
     public init(
         id: ActionFieldID,
@@ -264,7 +266,8 @@ public struct ActionField: Sendable, Equatable, Identifiable {
         isEditable: Bool = true,
         isVendorAI: Bool = false,
         hint: LocalizedStringResource? = nil,
-        constraints: ActionFieldConstraints = ActionFieldConstraints()
+        constraints: ActionFieldConstraints = ActionFieldConstraints(),
+        isSuggested: Bool = false
     ) {
         self.id = id
         self.label = label
@@ -275,6 +278,7 @@ public struct ActionField: Sendable, Equatable, Identifiable {
         self.isVendorAI = isVendorAI
         self.hint = hint
         self.constraints = constraints
+        self.isSuggested = isSuggested
     }
 }
 

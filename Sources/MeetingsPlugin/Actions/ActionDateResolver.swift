@@ -347,13 +347,10 @@ struct ActionDateResolver: Sendable {
             out.insert(friday)
             out.insert(friday.adding(days: 2))
         }
-        if ActionRegex.contains(" (do )?konc\\w* (tego )?tygodnia | end of (the |this )?week ", in: text) {
+        if ActionRegex.contains(Self.endOfThisWeek, in: text) {
             endOfWeek(meetingDay.adding(days: ((4 - meetingDay.weekday) % 7 + 7) % 7))
         }
-        if ActionRegex.contains(
-            " konc\\w* (?:przyszlego|nastepnego|kolejnego) tygodnia | end of (?:the )?(?:next|following) week ",
-            in: text)
-        {
+        if ActionRegex.contains(Self.endOfNextWeek, in: text) {
             endOfWeek(meetingDay.adding(days: 7 + 4 - meetingDay.weekday))
         }
         if ActionRegex.contains(" (do )?konc\\w* (tego )?miesiaca | end of (the |this )?month ", in: text) {
@@ -443,6 +440,41 @@ struct ActionDateResolver: Sendable {
             }
         }
         return out
+    }
+
+    private static let endOfThisWeek = " (do )?konc\\w* (tego )?tygodnia | end of (the |this )?week "
+    private static let endOfNextWeek =
+        " konc\\w* (?:przyszlego|nastepnego|kolejnego) tygodnia | end of (?:the )?(?:next|following) week "
+    /// "Pod koniec tygodnia", "nie do końca tygodnia", "after the end of the week", "do końca tygodnia po świętach": not
+    /// by that week's Friday.
+    private static let notByTheEnd =
+        " (?:po|od|pod|kolo|okolo|blizej|okolicach|after|from|since|past|towards|around|about|near) (?:the )?"
+        + "(?:konc\\w*|end) | (?:tygodnia|week) (?:po|przed|kiedy|gdy|after|before|of|following|when) "
+        + "| (?:nie|not) (?:(?:do|przed|by|before|until|the) )*(?:konc\\w*|end) "
+
+    /// "Do końca (przyszłego) tygodnia" leaves the day open between a Friday and its Sunday, and Lintel suggests the
+    /// Friday (an assumption of 2026-12-23, spec "Detection guard", rule 6). `isSuggestion` is `false` when the phrase
+    /// names that Friday as well. `nil` for a phrase that says anything else, and for "this week" said on a weekend,
+    /// when its Friday is over.
+    func endOfWeek(_ phrase: String) -> (friday: ActionDay, isSuggestion: Bool)? {
+        let text = " " + Self.clauseWords(phrase).words.joined(separator: " ") + " "
+        let isThis = ActionRegex.contains(Self.endOfThisWeek, in: text)
+        let isNext = ActionRegex.contains(Self.endOfNextWeek, in: text)
+        guard isThis != isNext, !ActionRegex.contains(Self.notByTheEnd, in: text)
+        else { return nil }
+        let friday = meetingDay.adding(days: (isThis ? 4 : 11) - meetingDay.weekday)
+        // On a weekend "this week" is read as the next one, so this refuses it: its Friday is over.
+        guard resolve(phrase) == [friday, friday.adding(days: 2)] else { return nil }
+        // What the phrase says besides.
+        let rest = ActionRegex.replacing(isThis ? Self.endOfThisWeek : Self.endOfNextWeek, in: text, with: " _ ")
+        let said = resolve(rest)
+        if said == [friday] { return (friday, false) }
+        // A day that cannot be read ("trzydziestego lutego") is still a day that was said.
+        let saysADay = rest.split(separator: " ").map(String.init).contains { word in
+            Self.isDay(word) || Self.isMonthName(word) || ActionText.ordinalValue([word]) != nil
+                || word.contains(where: \.isNumber)
+        }
+        return said.isEmpty && !saysADay ? (friday, true) : nil
     }
 
     /// Words after which the next one says what "after" or "before" is about.

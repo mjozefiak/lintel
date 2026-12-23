@@ -815,7 +815,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid)["speaker_name"] == "Speaker 1".databaseValue)
         let flags =
             #"{"ambiguousDate":true,"conditional":false,"enabledInZapier":false,"fallbackLayout":false,"#
-            + #""notYetEnabled":false,"otherSpeakerAddress":false,"vendorAIFields":[],"withdrawalReported":false}"#
+            + #""notYetEnabled":false,"otherSpeakerAddress":false,"suggestedDate":false,"vendorAIFields":[],"#
+            + #""withdrawalReported":false}"#
         #expect(try library.row(uuid)["flags_json"] == flags.databaseValue)
         #expect(try library.row(uuid)["edited_json"] == .null)
         #expect(try library.store.editActionField(uuid, field: subject, value: .toggle(true)))

@@ -318,7 +318,15 @@ struct ActionMerger: Sendable {
         }
         let old = earlier.proposal
         if old.unreadable.contains(.title) { later.proposal.unreadable.insert(.title) }
+        // "W czwartek" and later "do końca tygodnia": the Friday Lintel would suggest does not replace a day that was
+        // said, and the user picks.
+        if later.proposal.isDateSuggested, !old.isDateSuggested, let said = old.date, said != later.proposal.date {
+            later.proposal.date = nil
+            later.proposal.isDateSuggested = false
+            later.refused.insert(.date)
+        }
         take(.date, ifMissing: later.proposal.date == nil) {
+            $0.isDateSuggested = old.isDateSuggested
             $0.date = old.date
             $0.datePhrase = old.datePhrase
         }

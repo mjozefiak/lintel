@@ -81,14 +81,19 @@ enum MeetingActionMapping {
             guard let spec else {
                 return ActionField(
                     id: field.id, label: .verbatim(field.id.rawValue), type: field.type, value: value,
-                    isEditable: isKnown)
+                    isEditable: isKnown, isSuggested: isSuggested(field.id, of: action))
             }
             return ActionField(
                 id: field.id, label: spec.label, type: spec.type, value: value, isRequired: spec.isRequired,
                 isEditable: spec.isEditable && spec.type.isKnown && isKnown, isVendorAI: spec.isVendorAI,
-                hint: spec.hint,
-                constraints: spec.constraints)
+                hint: spec.hint, constraints: spec.constraints, isSuggested: isSuggested(field.id, of: action))
         }
+    }
+
+    /// The day Lintel suggested, until the user changes that field.
+    private static func isSuggested(_ id: ActionFieldID, of action: StoredAction) -> Bool {
+        action.flags.suggestedDate && [ActionCardContent.due, ActionCardContent.when].contains(id)
+            && !action.edits.values.contains { $0.id == id }
     }
 
     /// A field this build does not know, by the type it was stored with, by the app's type or by its value, is reported
