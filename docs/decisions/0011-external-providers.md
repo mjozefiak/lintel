@@ -560,3 +560,20 @@ service" above stays accepted.
 5. Whether the "Never" list above is complete for these recipients. It was written for meeting notes; finding actions and
    dictation cleanup send other things. Until the owner decides, the list applies as it is, with dictation cleanup as
    described under it.
+
+## Amendment of 2026-12-23: what the process is told, and where it runs
+
+Measured with `scripts/provider-canary/request.py` (Claude Code 2.1.353 to 2.1.357, macOS 27, a made-up login, both
+kinds).
+
+- The process gets three fixed variables besides the allowlist: `CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO`,
+  `CLAUDE_CODE_DISABLE_CURRENT_DATE` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`. Without them a request also holds
+  the working directory, the platform, the shell, the system version and the date. 2.1.351 and 2.1.352 do not know
+  them and still add all of it (the folder's path then holds no account name); the consent texts say that versions
+  older than 2.1.353 do. The third one also stops, for these processes only, the CLI's auto-update, telemetry, error reports and
+  feature-flag fetching (Claude Code's documentation of environment variables).
+- The working directory is a new empty `0700` folder in the system's temporary directory, no longer in the caches
+  directory, so its path never holds the account name. It is removed after the process, and what a crash leaves is
+  swept at the next start.
+- No switch removes these: with an account login the account's email address and id, and always an installation id, a
+  session id, the CLI's version, the kind of system and the processor. A consent text has to name them.

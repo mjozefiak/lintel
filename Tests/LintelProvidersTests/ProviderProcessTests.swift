@@ -47,7 +47,8 @@ import Testing
         defer { temp.remove() }
         _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
         let names = Set(cli.lines("envnames"))
-        let allowedNames = Set(ProviderDescriptor.claudeCode.environmentAllowlist).union(["PATH"])
+        let allowedNames = Set(ProviderDescriptor.claudeCode.environmentAllowlist)
+            .union(ProviderDescriptor.claudeCode.fixedEnvironment.keys).union(["PATH"])
         // The shell adds a few of its own (`_`, `PWD`, `SHLVL`, `OLDPWD`).
         #expect(names.subtracting(allowedNames).subtracting(["_", "PWD", "SHLVL", "OLDPWD"]).isEmpty)
         for junk in [
@@ -61,6 +62,18 @@ import Testing
         #expect(names.contains("ANTHROPIC_API_KEY"))  // authentication variables pass unchanged
     }
 
+    /// Written out, not read from the descriptor: a switch that is dropped or renamed must fail here.
+    @Test func theCLIIsToldToAddNothingOfTheMac() async throws {
+        let (temp, cli, caches) = try setup()
+        defer { temp.remove() }
+        _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
+        #expect(
+            cli.lines("switches") == [
+                "CLAUDE_CODE_DISABLE_CURRENT_DATE=1", "CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO=1",
+                "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+            ])
+    }
+
     @Test func theWorkingDirectoryIsNewEmptyPrivateAndRemoved() async throws {
         let (temp, cli, caches) = try setup()
         defer { temp.remove() }
@@ -69,7 +82,33 @@ import Testing
         #expect(URL(filePath: cwd).lastPathComponent.hasPrefix(ProviderWorkspace.prefix))
         #expect(cli.read("cwdlist").isEmpty)  // no .claude/, .mcp.json, CLAUDE.md
         #expect(cli.read("cwdmode").trimmingCharacters(in: .whitespacesAndNewlines) == "700")
-        let left = try FileManager.default.contentsOfDirectory(atPath: caches.path)
+        let left = try FileManager.default.contentsOfDirectory(
+            atPath: ProviderWorkspace.root(for: caches).path)
+        #expect(left.isEmpty)
+    }
+
+    /// The path goes to the CLI, so it must not hold the account name, with links resolved or not.
+    @Test func theWorkingDirectoryIsOutsideTheHomeFolder() async throws {
+        let (temp, cli, caches) = try setup()
+        defer { temp.remove() }
+        _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
+        let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().lastPathComponent
+        for name in ["cwd", "cwdreal"] {
+            let path = cli.read(name).trimmingCharacters(in: .whitespacesAndNewlines)
+            let components = URL(filePath: path).pathComponents
+            #expect(!path.hasPrefix(NSHomeDirectory()), "\(name)")
+            #expect(!components.contains(NSUserName()), "\(name)")
+            #expect(components.contains(temporary), "\(name)")
+        }
+    }
+
+    @Test func theWorkingDirectoryIsRemovedAfterAFailureToo() async throws {
+        let (temp, cli, caches) = try setup(mode: "exit3")
+        defer { temp.remove() }
+        await #expect(throws: (any Error).self) {
+            _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
+        }
+        let left = try FileManager.default.contentsOfDirectory(atPath: ProviderWorkspace.root(for: caches).path)
         #expect(left.isEmpty)
     }
 
@@ -254,8 +293,19 @@ import Testing
         try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
         let other = temp.url.appending(path: "keep")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        // Where a crash of this version leaves one, and where another consumer's running one is.
+        let mine = ProviderWorkspace.root(for: temp.url).appending(path: "provider-old")
+        let theirs = ProviderWorkspace.root(for: other).appending(path: "provider-running")
+        for folder in [mine, theirs] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer {
+            for folder in [mine, theirs] { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+        }
         ProviderRunner(system: .quiet, cachesDirectory: temp.url).sweepStaleWorkspaces()
         #expect(!FileManager.default.fileExists(atPath: stale.path))
+        #expect(!FileManager.default.fileExists(atPath: mine.path))
+        #expect(FileManager.default.fileExists(atPath: theirs.path))
         #expect(FileManager.default.fileExists(atPath: other.path))
     }
 }
