@@ -157,8 +157,9 @@ private func during(_ work: @escaping @Sendable () async -> Void) {
             ended.open()
         }
         _ = try await capture.start(onLevel: { _ in })
-        #expect(!engines.all[0].running)
-        #expect(!engines.all[0].hasTap)
+        // Required: an engine that was not closed leaves the first stream open, and there is nothing to wait for.
+        try #require(!engines.all[0].running)
+        try #require(!engines.all[0].hasTap)
         await ended.wait()
         #expect(engines.all[1].running)
         #expect(center.observers == 1)
