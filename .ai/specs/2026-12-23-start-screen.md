@@ -23,8 +23,8 @@ Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rule
 | S3 | The calendar is optional: shown only after consent, and the screen is complete without it. |
 | S4 | From Start, one click runs **only safe actions**: those that stay on this Mac or open a draft (mail draft, event without guests, Reminders). Every other card has "Review…" / "Sprawdź…", which opens the full card. *Declined:* all actions from Start. |
 | S5 | Lintel opens on **Start the first time the window opens after Lintel starts**, then on the place where the user left it. *Declined:* always the last place, as before. |
-| C1 | Lintel may **read today's events** after the user clicks "Show…" and macOS consent, only on this Mac, and stores nothing of them. |
-| C2 | The macOS question asks for **full access**, as macOS has no read-only level. Accepted, with our explanation in that question and only after "Show…". |
+| C1 | Lintel may **read today's events** after the user asks for it (the two clicks in C2) and macOS consents, only on this Mac, and stores nothing of them. |
+| C2 | The macOS question asks for **full access**, as macOS has no read-only level. Accepted, with our explanation in that question and only after a click: "Show…" on Start, or turning on "Show today's meetings on Start" in Settings. |
 
 ## Scope
 
@@ -211,5 +211,6 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 
 - 2026-12-23: first draft.
 - 2026-12-23: the owner answered the two open questions (S4, S5) and accepted the full-access question of macOS (C2).
+- 2026-12-23: the owner confirmed the second place that may bring up the macOS question: the switch "Show today's meetings on Start" in Settings (C2).
 - 2026-12-23: independent review of `8b673666`: the cost of a refusal, `oneClick`, the button per state, the fill marker, missing contracts and documents.
 - 2026-12-23: the sentence before the system's window (owner), and what a refused upgrade from write-only does (TN3153).
