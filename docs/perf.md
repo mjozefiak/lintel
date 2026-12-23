@@ -746,7 +746,8 @@ Until 2026-12-23 one job ran everything in a row. Measured on run 51431612907 (a
 Since then the parts run side by side: "Build and test", "Gallery snapshots, script tests and lint", "Thread
 Sanitizer" (not for a docs-only pull request) and, after them, the required job "Build, test and lint" on a small Linux
 runner. The longest path is the longest of the three; the price is that the setup is done three times and the gallery
-job builds the app itself instead of reusing the build of the tests. The measured times of the split run are in the pull
+job builds the app itself instead of reusing the build of the tests. Only the gallery job fetches the golden pictures,
+so the Git LFS traffic is what it was. The measured times of the split run are in the pull
 request that introduced it.
 
 Caches: only a push to `main` saves `.build` and `.build-tsan` (about 1.4 and 1.5 GB). A pull request's copy was visible

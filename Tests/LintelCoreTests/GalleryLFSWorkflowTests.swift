@@ -64,7 +64,10 @@ import Testing
 
     @Test("both workflows fetch the pictures through one cache keyed by the objects the commit needs")
     func bothWorkflowsUseTheLFSCache() throws {
-        #expect(Set(try fetchingJobs("ci.yml").keys) == ["test", "gallery", "tsan"])
+        // Only the job that compares pictures downloads them: the tests read their names, sizes and stored pointers,
+        // so the other jobs cost no Git LFS bandwidth.
+        #expect(Set(try fetchingJobs("ci.yml").keys) == ["gallery"])
+        #expect(try settings("ci.yml").components(separatedBy: "git lfs pull").count == 2)
         #expect(Set(try fetchingJobs("gallery-goldens.yml").keys) == ["record"])
         for workflow in Self.workflows {
             let text = try settings(workflow)
@@ -101,7 +104,7 @@ import Testing
                 let order = try names.map { try index(of: $0, in: steps, label) }
                 #expect(order == order.sorted(), "\(label): the LFS steps are out of order")
             }
-            // One job saves: the others of the same run would ask for the same key.
+            // One save: a second job of the same run would ask for the same key.
             #expect(savingJobs == 1, "\(workflow): the save")
         }
     }

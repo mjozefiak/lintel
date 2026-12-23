@@ -98,7 +98,6 @@ import Testing
         #expect(!text.contains("\n    paths:"))
         // No job can turn its own failure into a success (the gallery step alone does, and reports it later).
         #expect(!text.contains("\n    continue-on-error"))
-        #expect(text.components(separatedBy: "continue-on-error: true").count == 2)
     }
 
     /// Runs the script of the gate job as the runner does (`bash -e`), with the results of the other jobs.
@@ -177,6 +176,8 @@ import Testing
         let tsan = try step("tsan", named: "Test under Thread Sanitizer")
         #expect(tsan.contains("        run: scripts/test-with-watchdog.sh --limit "), "under the watchdog")
         #expect(tsan.contains(" --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "))
+        // The filter is the end of the command: nothing may follow it (`|| true`, a second filter).
+        #expect(tsan.firstMatch(of: /--filter "[^"]+"$/) != nil)
         try expectRoomForTheWatchdog(tsan)
         let cache = try step("tsan", named: "Restore the Thread Sanitizer build cache")
         #expect(cache.contains("path: .build-tsan\n"))
@@ -216,16 +217,18 @@ import Testing
         #expect(try job("changes").contains("          fetch-depth: 2\n"))
     }
 
+    /// Every command is checked to its end: `--filter`, `|| true` or anything else after it would turn the step into
+    /// less than it says.
     @Test func thePlainTestsStillRunEverything() throws {
         let test = try step("test", named: "Test")
         #expect(
-            test.contains(
+            test.hasSuffix(
                 "        run: scripts/test-with-watchdog.sh --limit 700 --name test -- swift test --skip-build"))
         try expectRoomForTheWatchdog(test)
         // The test targets are compiled in their own step before the watchdog (the pattern of release.yml, issue
         // #263), so the limit above covers only running the tests and a slow compile fails with its own name.
         let buildTests = try step("test", named: "Build tests")
-        #expect(buildTests.contains("        run: swift build --build-tests"))
+        #expect(buildTests.hasSuffix("        run: swift build --build-tests"))
         #expect(buildTests.firstMatch(of: /timeout-minutes: \d+/) != nil, "its own step timeout")
         let names = try stepNames("test")
         let build = try #require(names.firstIndex(of: "name: Build"))
@@ -233,9 +236,9 @@ import Testing
         let testIndex = try #require(names.firstIndex(of: "name: Test"))
         #expect(build < buildTestsIndex && buildTestsIndex < testIndex)
         #expect(try step("test", named: "Build").hasSuffix("        run: swift build"))
-        #expect(try step("gallery", named: "Script tests").contains("        run: zsh scripts/tests/run.zsh"))
+        #expect(try step("gallery", named: "Script tests").hasSuffix("        run: zsh scripts/tests/run.zsh"))
         #expect(
-            try step("gallery", named: "Format lint").contains(
+            try step("gallery", named: "Format lint").hasSuffix(
                 "        run: swift format lint --strict -r Sources Tests"))
         // The signing tests among the script tests need what the app build of the gallery step resolves.
         let gallery = try stepNames("gallery")
@@ -244,12 +247,44 @@ import Testing
                 < (try #require(gallery.firstIndex(of: "name: Script tests"))))
     }
 
+    /// The gallery step alone may fail without failing its job; its result is turned into the job's at the end.
+    @Test func theGalleryComparesBothLanguagesAndItsFailureFailsTheJob() throws {
+        let gallery = try step("gallery", named: "Gallery snapshots")
+        #expect(gallery.contains("\n          for language in en pl; do\n"))
+        #expect(gallery.contains("-AppleLocale \"$language\" || status=1\n"))
+        #expect(gallery.hasSuffix("\n          exit \"$status\""))
+        let report = try step("gallery", named: "Fail on gallery differences")
+        #expect(
+            report.contains(
+                "\n        if: ${{ !cancelled() && steps.gallery.outcome != 'success' "
+                    + "&& steps.gallery.outcome != 'skipped' }}\n"))
+        #expect(report.hasSuffix("\n          exit 1"))
+        // Any spelling of it, an expression too.
+        let softened = try workflow().components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.hasPrefix("#") && $0.contains("continue-on-error") }
+        #expect(softened == ["continue-on-error: true"])
+        #expect(gallery.contains("\n        continue-on-error: true\n"))
+    }
+
+    /// The gallery step holds the app build and both language passes (about 10 minutes). Without a cache the build
+    /// alone may take as long as "Build" is allowed to.
+    @Test func theGalleryLimitsHoldAColdBuild() throws {
+        func minutes(_ text: String) throws -> Int {
+            let digits = try #require(text.firstMatch(of: /timeout-minutes: (\d+)/)).1
+            return try #require(Int(digits))
+        }
+        let gallery = try minutes(try step("gallery", named: "Gallery snapshots"))
+        #expect(gallery >= (try minutes(try step("test", named: "Build"))) + 15)
+        let others =
+            try minutes(try step("gallery", named: "Script tests"))
+            + (try minutes(try step("gallery", named: "Format lint")))
+        #expect(try minutes(try job("gallery")) >= gallery + others + 10)
+    }
+
     @Test func theMacJobsShareOneSetup() throws {
-        let shared = [
-            "Golden images (Git LFS) key", "Restore the golden images (Git LFS)", "Fetch the golden images (Git LFS)",
-            "Toolchain",
-        ]
-        /// A step without its comments (they are written once, in the first job that has the step).
+        let shared = ["Toolchain"]
+        /// A step without its comments (they are written once, in one of the jobs that have the step).
         func code(_ step: String) -> String {
             step.components(separatedBy: "\n")
                 .filter { !$0.isEmpty && !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
@@ -289,6 +324,10 @@ import Testing
                 restored.contains(
                     "key: \(prefix)-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-"
                         + "${{ hashFiles('Package.resolved') }}\n"))
+            // The fallback stays within one toolchain.
+            #expect(
+                restored.hasSuffix(
+                    "restore-keys: \(prefix)-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-"))
             let saved = try step(id, named: save)
             #expect(saved.contains("uses: actions/cache/save@"))
             #expect(

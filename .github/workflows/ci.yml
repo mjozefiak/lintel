@@ -14,7 +14,7 @@ concurrency:
 
 # The parts run side by side, one job each, so a run takes as long as its longest part: "Build and test", "Gallery
 # snapshots, script tests and lint" and "Thread Sanitizer" (each on a macOS runner; the three repeat the same setup
-# steps, CIWorkflowTests keeps them identical), after "Classify changes" for the last one, and before the small job
+# steps, CIWorkflowTests keeps them identical; the gallery job alone also fetches the golden pictures), after "Classify changes" for the last one, and before the small job
 # "Build, test and lint" that reports the result of all of them.
 jobs:
   # A pull request that changes only documentation (scripts/ci-docs-only.sh) skips the Thread Sanitizer job and
@@ -66,33 +66,6 @@ jobs:
         timeout-minutes: 5
         with:
           submodules: true
-
-      # The design gallery's golden PNGs are Git LFS objects (spec 2026-11-23-swiftui-design-gallery, Q5; owner decision
-      # 2026-11-27). NOT `lfs: true` on the checkout: that downloads every picture on every run, about 31 MiB times the
-      # roughly 130 runs a day that check out the goldens, far past the account's 10 GiB of Git LFS bandwidth a month.
-      # The key names the objects this commit needs, so a cache hit serves every run whose pictures did not change; only
-      # a branch that records new goldens downloads them (once per cache key), and the restore-key prefix reuses
-      # everything else. Restore and save are separate steps: the save runs at once after `git lfs pull`, so the objects
-      # stay in the cache even when a later step fails or `cancel-in-progress` cancels the run (the combined action saves
-      # only after a successful job). The cache grows with `restore-keys` and needs an occasional prune of old keys.
-      - name: Golden images (Git LFS) key
-        id: lfs
-        timeout-minutes: 1
-        run: |
-          echo "key=$(git lfs ls-files -l | cut -d' ' -f1 | sort | shasum -a 256 | cut -c1-40)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the golden images (Git LFS)
-        id: lfs-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 10
-        with:
-          path: .git/lfs/objects
-          key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.key }}
-          restore-keys: lfs-${{ runner.os }}-
-
-      - name: Fetch the golden images (Git LFS)
-        timeout-minutes: 5
-        run: git lfs pull
 
       # Pinned: the gallery goldens are recorded on this Xcode. To move: change it in ci.yml, gallery-goldens.yml and release.yml together and re-record the goldens (gallery-goldens.yml) in the same PR.
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
@@ -170,6 +143,15 @@ jobs:
         with:
           submodules: true
 
+      # The design gallery's golden PNGs are Git LFS objects (spec 2026-11-23-swiftui-design-gallery, Q5; owner decision
+      # 2026-11-27). NOT `lfs: true` on the checkout: that downloads every picture on every run, about 31 MiB times the
+      # roughly 130 runs a day that check out the goldens, far past the account's 10 GiB of Git LFS bandwidth a month.
+      # The key names the objects this commit needs, so a cache hit serves every run whose pictures did not change; only
+      # a branch that records new goldens downloads them (once per cache key), and the restore-key prefix reuses
+      # everything else. Only this job fetches them: the tests read the pictures' names, sizes and stored pointers, not
+      # their pixels. Restore and save are separate steps: the save runs at once after `git lfs pull`, so the objects
+      # stay in the cache even when a later step fails or `cancel-in-progress` cancels the run (the combined action saves
+      # only after a successful job). The cache grows with `restore-keys` and needs an occasional prune of old keys.
       - name: Golden images (Git LFS) key
         id: lfs
         timeout-minutes: 1
@@ -229,12 +211,14 @@ jobs:
       # string catalog that `swift test` lacks); the language is a property of the process (`-AppleLanguages`). A
       # change of the renderer fingerprint (macOS build, Xcode) fails here on every open PR until the goldens are
       # recorded again (gallery-goldens.yml). The two language passes render about 400 pictures now (the catalog grows
-      # with every screen), which takes close to 10 minutes, so the limit leaves room above that; a catalog that
-      # outgrows it needs sharding, a decision of its own (spec Q, docs/perf.md).
+      # with every screen), which takes close to 10 minutes. The app build comes on top: a few minutes from the cache,
+      # and up to the 12 minutes "Build" is allowed without one (a pull request that moves Xcode or a dependency starts
+      # cold on every run, because only main saves). The limit holds both; a catalog that outgrows it needs sharding, a
+      # decision of its own (spec Q, docs/perf.md).
       - name: Gallery snapshots
         id: gallery
         continue-on-error: true
-        timeout-minutes: 22
+        timeout-minutes: 30
         env:
           LINTEL_SNAPSHOT_ARTIFACTS: ${{ runner.temp }}/gallery-diffs
         run: |
@@ -293,25 +277,6 @@ jobs:
         timeout-minutes: 5
         with:
           submodules: true
-
-      - name: Golden images (Git LFS) key
-        id: lfs
-        timeout-minutes: 1
-        run: |
-          echo "key=$(git lfs ls-files -l | cut -d' ' -f1 | sort | shasum -a 256 | cut -c1-40)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the golden images (Git LFS)
-        id: lfs-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        timeout-minutes: 10
-        with:
-          path: .git/lfs/objects
-          key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.key }}
-          restore-keys: lfs-${{ runner.os }}-
-
-      - name: Fetch the golden images (Git LFS)
-        timeout-minutes: 5
-        run: git lfs pull
 
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         timeout-minutes: 5
