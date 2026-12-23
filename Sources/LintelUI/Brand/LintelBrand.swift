@@ -148,6 +148,10 @@ public enum LintelBrand {
     public static let fill = Color(nsColor: fillColor)
     public static let windowSelectionTint = Color(nsColor: windowSelectionTintColor)
 
+    /// The cream of Hum's highlight and inner light, the same in both themes: `BrandPalette.inkDark`.
+    public static let humLightColor = color(BrandPalette.inkDark)
+    public static let humLight = Color(nsColor: humLightColor)
+
     nonisolated private static func dynamic(_ name: String, _ light: UInt32, _ dark: UInt32) -> NSColor {
         NSColor(name: name) { appearance in color(isDark(appearance) ? dark : light) }
     }

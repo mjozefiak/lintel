@@ -1,6 +1,7 @@
 import AppKit
-import LintelUI
 import Testing
+
+@testable import LintelUI
 
 @Suite struct BrandContrastTests {
     // Worst-case backgrounds under the glass panel, from the brand design: light glass over a dark wallpaper and
@@ -33,6 +34,18 @@ import Testing
         // Primary buttons and the selected filter chip.
         #expect(BrandPalette.contrast(BrandPalette.onAccentLight, BrandPalette.accentLight) >= 4.5)
         #expect(BrandPalette.contrast(BrandPalette.onAccentDark, BrandPalette.accentDark) >= 4.5)
+    }
+
+    /// Hum is a graphic (spec `2026-12-23-hum-pills`, "Accessibility"): its body 3:1 against the pill's glass, its
+    /// eyes 3:1 against the body. The colours are read from the drawing, so another tone there is measured here.
+    @Test func humsBodyAndEyesHaveThreeToOne() throws {
+        let idle = try #require(HumSmallGeometry.elements(for: .idle))
+        let body = try #require(idle.first { $0.role == .still }).tone
+        let eyes = try #require(idle.first { $0.role == .eye }).tone
+        for (dark, glass) in [(false, lightGlass), (true, darkGlass)] {
+            #expect(BrandPalette.contrast(body.hex(dark: dark), glass) >= 3, "body, dark=\(dark)")
+            #expect(BrandPalette.contrast(eyes.hex(dark: dark), body.hex(dark: dark)) >= 3, "eyes, dark=\(dark)")
+        }
     }
 
     @Test func theBrandSurfacesKeepTheInkReadable() {
