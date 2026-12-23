@@ -9,21 +9,29 @@ import LintelSpeech
 ///
 /// - the three fixed tools become the targets the user can act on now (connected apps only, D16 = A): their native
 ///   kinds, listed from `connectors.targets()` through `ActionPromptTarget`. The tool section of a catalogue server
-///   arrives in Phase 5 (`actions3`), and a CRM "log the meeting" record is never offered (R2);
+///   arrives in Phase 5 (`actions4`), and a CRM "log the meeting" record is never offered (R2);
 /// - a source phrase per field (`date_phrase`, `time_phrase`, `people_phrase`), so the guard checks each phrase
 ///   instead of a window of lines (spike §5, last point);
 /// - the notes' Tasks lines, so a card can be linked to the task it belongs to;
 /// - no address is ever asked for (D1 = D): the model writes names, and an address comes only from the invite or
 ///   the user typing it;
 /// - since `actions2` (owner's decision of 2026-12-13) the model also says who promised (`promised_by`) and lists the
-///   promises that were taken back (`withdrawals`). Both are claims: `ActionGuard` holds them against the transcript.
+///   promises that were taken back (`withdrawals`). Both are claims: `ActionGuard` holds them against the transcript;
+/// - since `actions3` (L0, 2026-12-18) the model is told that Lintel adds no files and that the text says neither
+///   that a file is attached nor that an action is done (`ActionTextClaim` catches what it writes anyway). With
+///   `asksForFile` a mail or a message also names the file the user promised (`ActionAttachment`).
 ///
 /// The text is behaviour the user sees, so a change bumps `version` and adds a new golden file under
 /// `Tests/MeetingsPluginTests/Fixtures/`. The whole prompt is English; the model is told to write the card's text
 /// in the language of the meeting. Transcript, speaker labels and task lines are untrusted data: the transcript and
 /// the task lines sit in their own blocks, and the system text says so.
 enum ActionsPrompt {
-    static let version = "actions2"
+    /// Which of the two variants the app sends. LIN-54 measures both and this line takes the better one.
+    static let asksForFile = true
+
+    static var version: String { version(asksForFile: asksForFile) }
+
+    static func version(asksForFile: Bool) -> String { asksForFile ? "actions3-file" : "actions3" }
 
     /// The kinds this prompt can offer. `record` is absent on purpose: logging the meeting is the fixed
     /// "Save to <CRM>…" button, never a model proposal (R2). `tool` and the suggestions card arrive in Phase 5/6.
@@ -63,9 +71,11 @@ enum ActionsPrompt {
 
     // MARK: Messages
 
-    static func messages(_ meeting: Meeting) -> [ChatMessage] {
+    static func messages(_ meeting: Meeting, asksForFile: Bool = asksForFile) -> [ChatMessage] {
         return [
-            ChatMessage(role: "system", content: systemText(trackers: trackers(meeting.targets))),
+            ChatMessage(
+                role: "system",
+                content: systemText(trackers: trackers(meeting.targets), asksForFile: asksForFile)),
             ChatMessage(role: "user", content: userText(meeting)),
         ]
     }
@@ -282,7 +292,17 @@ enum ActionsPrompt {
     /// `trackers`: the listed task trackers. Only with one is another speaker's own promise of a ticket proposed,
     /// as that person's task in a tracker (spec, edge cases); the guard of step 1.3 sets the role `other` and the
     /// assignee.
-    static func systemText(trackers: [ConnectorID]) -> String {
+    static func systemText(trackers: [ConnectorID], asksForFile: Bool = asksForFile) -> String {
+        // Each ends the line before it, so without it the text has no empty line in its place.
+        let fileField =
+            asksForFile
+            ? """
+
+            - "file": (mail, message) the file or document the user promised to send, copied word for word from the \
+            sentence of the quote ("the price list"). "" when a file is to be sent and that sentence does not name it; \
+            null when no file is to be sent. Never a path or a link.
+            """ : ""
+        let exampleFile = asksForFile ? #""file": "", "# : ""
         let tracksTasks = !trackers.isEmpty
         let trackerChoice = trackers.map { "\"\($0.rawValue)\"" }.joined(separator: " or ")
         let others =
@@ -340,7 +360,7 @@ enum ActionsPrompt {
             said in the meeting. Empty when the action has no title, as a chat message usually has none.
             - "text": the e-mail body, event description, task notes or chat message, one to three sentences with the \
             details said in the meeting, in the language of the meeting; numbers exactly as said, written with digits. \
-            "" when nothing more was said.
+            "" when nothing more was said.\(fileField)
             - "to": (mail, message) a JSON list with the name of each recipient, or of the channel or person, as named in \
             the meeting; [] if none named. Names only: never an e-mail address, even when one was said.
             - "participants": (event) a JSON list with the name of each person to invite other than the user, as named in \
@@ -370,6 +390,14 @@ enum ActionsPrompt {
             ONE action with the final details, and quote the line with the final detail.
             - For a weekday ("w piątek", "on Monday") take the first such day AFTER the meeting day from the calendar; \
             a week later only when the speaker says so ("w przyszłym tygodniu", "next week", "za tydzień").
+            - "title" and "text" claim only what was said in the meeting.
+            - Lintel adds no files to anything it prepares. Never write that a file or a document is attached, enclosed \
+            or sent with the text ("attached", "please find attached", "here is the price list", "w załączeniu", \
+            "załączam", "przesyłam").
+            - The actions you list are only proposals: nothing has been sent, booked or filed. Never write that one of \
+            them is done ("I've also sent you an invite", "I filed the ticket", "wysłałam też zaproszenie", "założyłem \
+            ticket"). Write what will be done ("I'll also send an invite", "wyślę też zaproszenie") only when the user \
+            promised it in the meeting.
             - Before answering, go through the user's lines one by one and check every promise against these rules.
 
             After the actions, list in "withdrawals" every promise that the person who made it took back later in the \
@@ -415,7 +443,7 @@ enum ActionsPrompt {
             </transcript>
             {"actions": [{"type": "mail", "target": "google", "quote": "Sure, I'll send it to Mila by Wednesday", \
             "speaker": "Lea", "promised_by": "Lea", "title": "Price list", "text": "The price list for Corvo.", \
-            "to": ["Mila"], "due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": \
+            "to": ["Mila"], \(exampleFile)"due": "2030-03-06", "date_phrase": "by Wednesday", "time_phrase": null, "people_phrase": "Mila", "condition": \
             null, "task": null}, {"type": "event", "target": "google", "quote": "If the client approves the budget, \
             I'll set up the demo with Raj", "speaker": "Lea", "promised_by": "Lea", "title": "Demo", "text": "", \
             "participants": ["Raj"], "date": null, "date_phrase": null, "time": null, "time_phrase": null, "duration_min": null, \

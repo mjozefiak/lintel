@@ -127,8 +127,16 @@ public final class MeetingsPlugin: LintelPlugin {
             logger: context.logger)
         // The one runner: the notes jobs run content through it, the settings only probe and test through it.
         let providerRunner = system.makeProviderRunner(context.cachesDirectory) { settings.notesProviderBinary }
+        let llmFile: @Sendable (LLMModel) async -> URL? = { model in
+            await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
+        }
+        let connectors = context.connectors
         var actionsDependencies = ActionsService.Dependencies(
             library: library, settings: settings, changed: changed, logger: context.logger)
+        actionsDependencies.detector = ActionsDetector(
+            ActionsDetector.Dependencies(
+                targets: { await connectors.targets() }, runner: providerRunner, modelFile: llmFile))
+        actionsDependencies.modelFile = llmFile
         actionsDependencies.boardChanged = { actionChanges.notify() }
         adjustActionsDependencies?(&actionsDependencies)
         let actions = ActionsService(actionsDependencies)
@@ -138,9 +146,7 @@ public final class MeetingsPlugin: LintelPlugin {
         let notes = NotesService(
             NotesService.Dependencies(
                 library: library, settings: settings,
-                modelFile: { model in
-                    await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
-                },
+                modelFile: llmFile,
                 providerRunner: providerRunner,
                 openModels: context.openModels, changed: changed, logger: context.logger,
                 notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
@@ -335,9 +341,11 @@ public final class MeetingsPlugin: LintelPlugin {
     /// archives and the spool). Models live in the shared `Models/` folder and stay.
     public func eraseData() async throws {
         libraryActions.closeWindows()
-        // Erase Data also forgets the provider choice and the hand-picked CLI (spec: "Cykl życia wyboru").
+        // Erase Data also forgets the provider choice and the hand-picked CLI (spec: "Cykl życia wyboru"), and the
+        // writer of the actions: a new meeting sends nothing before a new choice.
         settings.clearNotesProvider()
         settings.setNotesProviderBinary(nil)
+        settings.clearActionsWriter()
         try await library.eraseAfterOpens()
     }
 

@@ -1,6 +1,7 @@
 import Foundation
 import LintelCore
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 import os
@@ -66,6 +67,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var inputFallback: InputFallback?
         /// The next recording's microphone, instead of the scripted one.
         var makeInput: (@MainActor () -> any AudioInput)?
+        /// Measures how long switching off waits for a microphone; by default it waits until the microphone answers.
+        var closeClock: any Clock<Duration> = NeverClock()
         /// Told when a recording reads its model package, right after the permission check.
         var onPackage: (@MainActor () -> Void)?
         /// How each recording's session tells the controller something, in the order they were made.
@@ -134,7 +137,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     clock: paste.clock, now: { rig.now },
                     recordHistory: { rig.recorded.append($0) },
                     frontmostBundleID: { "com.example.target" },
-                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName }))
+                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName },
+                    closeClock: rig.closeClock))
         }
 
         func tearDown() { paste.pasteboard.release() }

@@ -1,22 +1,23 @@
 import Foundation
 import LintelProviders
+import LintelSpeech
 
-/// Who looks for the actions of one meeting. Chosen when the job is queued and never changed for it: the job ends
-/// when the settings name another writer. The writers on this Mac and on the user's server come with step 1.6.
+/// Who looks for the actions of one meeting, as `ActionsWriterPolicy` named it when the job was queued. It never
+/// changes for the job: the job ends when the policy names another writer.
 enum ActionsWriter: Equatable, Sendable {
-    /// The provider that wrote the notes, with the model alias the user chose.
+    /// Claude through the provider runner, with the model alias the user chose.
     case provider(NotesProviderSelection)
+    /// The actions model on this Mac.
+    case localModel(LLMModel)
+    /// The user's own server on this Mac, at an address that passed the loopback check.
+    case server(URL)
 
-    /// `meeting.actions_writer`.
-    var mark: String {
+    /// `meeting.actions_writer`. `served` is the model the user's server answered with.
+    func mark(served: String? = nil) -> String {
         switch self {
         case .provider(let selection): "cli:\(selection.provider.rawValue)/\(selection.model)"
-        }
-    }
-
-    var selection: NotesProviderSelection {
-        switch self {
-        case .provider(let selection): selection
+        case .localModel(let model): "thisMac:\(model.id)"
+        case .server: "server:\(served ?? "")"
         }
     }
 }
@@ -35,6 +36,8 @@ struct ActionsDetection: Equatable, Sendable {
     /// The token limit cut an answer, so actions may be missing. The database and `ActionDetectionStatus` have no
     /// place for it: `ActionsService` logs it, and never stores "no actions" for an answer that was cut.
     var isPartial = false
+    /// The model the user's own server answered with, for `meeting.actions_writer`; `nil` for the other writers.
+    var servedModel: String?
 }
 
 /// Why a detection has no result. A closed set that is logged as its code: it never carries an answer, a title, a
@@ -48,6 +51,9 @@ enum ActionsDetectionFailure: String, Error, Sendable {
     case cancelled
     /// The authorization said no before a process started; treated like a cancellation.
     case notAuthorized
+    /// The writer is missing (the model is gone, the server lists no one model to use): the meeting goes to
+    /// `needsWriter`, and no other writer takes over.
+    case writerMissing
     /// The writer cannot work however often it is asked (no CLI, no isolation proof, a bad model id).
     case writerUnavailable
     case timedOut
@@ -57,11 +63,11 @@ enum ActionsDetectionFailure: String, Error, Sendable {
     case unusableAnswer
 }
 
-/// The detection itself: the prompt, the request, the parser, the guard and the merger. **No type of the app
-/// implements it yet** (part 2 of step 1.5 does), and `MeetingsPlugin` gives `ActionsService` none, so nothing can
-/// run even with `ActionsReleaseGate` on.
+/// The detection itself: the prompt, the request, the parser, the guard and the merger (`ActionsDetector` in the
+/// app). Nothing runs while `ActionsReleaseGate` is off.
 ///
-/// An implementation starts a process only through `ActionsProviderCall`, which asks `authorization` first.
+/// An implementation starts a process only through `ActionsProviderCall`, which asks `authorization` first, and
+/// asks `authorization.isAllowed()` directly before every request to a server or generation on this Mac.
 protocol ActionsDetecting: Sendable {
     func detect(
         _ material: ActionsMaterial, authorization: ActionsAuthorization

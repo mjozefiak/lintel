@@ -57,8 +57,13 @@ enum ActionCardContent {
             // A row of the list needs words; the field keeps what was found.
             title: action.shownTitle,
             fields: fields, flags: flags(of: action),
+            // A text that says a file is attached, or an action done, is for the user to read before anything.
             readiness: isComplete && proposal.unreadable.isEmpty && action.speaker.role != .unsure
-                ? .ready : .needsYou)
+                && claims(of: proposal).isEmpty ? .ready : .needsYou)
+    }
+
+    static func claims(of proposal: ActionGuard.Proposal) -> Set<ActionTextClaim> {
+        ActionTextClaim.found(in: [proposal.title, proposal.description], kind: proposal.kind)
     }
 
     private static func flags(of action: ActionGuard.Guarded) -> ActionFlags {
@@ -69,7 +74,8 @@ enum ActionCardContent {
             ambiguousDate: [.event, .task].contains(action.proposal.kind) && action.proposal.date == nil
                 && action.proposal.datePhrase != nil,
             conditional: action.isConditional,
-            withdrawalReported: action.proposal.question == .withdrawalReported)
+            withdrawalReported: action.proposal.question == .withdrawalReported,
+            needsFile: action.proposal.attachment != nil, fileName: action.proposal.attachment?.name)
     }
 
     // MARK: Values

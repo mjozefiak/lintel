@@ -16,22 +16,44 @@ struct ActionCardContext: Sendable {
 enum ActionAskReason: Sendable, Equatable {
     /// The promise was said to be taken back (`ActionFlags.withdrawalReported`) and the user has not answered yet.
     case withdrawalReported
+    /// The card needs a file Lintel cannot add (`ActionFlags.asksForFile`). Assumption of 2026-12-23.
+    case fileNeeded
+    /// The card's text claims a file or a done action (`ActionTextClaim`); only another text answers it. Assumption of
+    /// 2026-12-23.
+    case textClaim
 }
 
 /// Turns a stored action into the card the Notes section draws. Pure.
 enum MeetingActionMapping {
     /// The reason the card asks that its row names, from the flag and so the same after every read. `nil` for a card the
-    /// user has answered, and for one that is past asking (approved, running, finished, dismissed or failed).
+    /// user has answered, and for one that is past asking (approved, running, finished, dismissed or failed). One at a
+    /// time: a reported withdrawal first.
     static func askReason(of action: StoredAction) -> ActionAskReason? {
-        guard action.state == .ready || action.state == .needsYou, action.flags.withdrawalReported else { return nil }
-        return .withdrawalReported
+        guard action.state == .ready || action.state == .needsYou else { return nil }
+        if action.flags.withdrawalReported { return .withdrawalReported }
+        if action.flags.asksForFile { return .fileNeeded }
+        return claims(of: action).isEmpty ? nil : .textClaim
+    }
+
+    /// What the card's text, as it is now, says that is not so: the card asks as long as the text says it. A detected
+    /// card only: on a manual card the words are the user's own, and a record may well say what was done.
+    static func claims(of action: StoredAction) -> Set<ActionTextClaim> {
+        guard action.origin == .detected else { return [] }
+        let texts = action.fields.compactMap { field -> String? in
+            switch field.value {
+            case .text(let text), .longText(let text): text
+            default: nil
+            }
+        }
+        return ActionTextClaim.found(in: texts, kind: action.kind)
     }
 
     /// `changedByUser`: the card as it is right after the user's own change of it (`MeetingActionSource.change`), the
-    /// only moment a stored `needsYou` may become `ready`.
+    /// only moment a stored `needsYou` may become `ready`. `asksOnRead`: `false` gives the state the row keeps, without
+    /// the questions that are asked on every read and never written.
     static func item(
         _ action: StoredAction, speakers: [MeetingsStore.SpeakerRow], context: ActionCardContext, selfName: String?,
-        pluginID: PluginID, changedByUser: Bool = false
+        pluginID: PluginID, changedByUser: Bool = false, asksOnRead: Bool = true
     ) -> ActionItem {
         let fields = fields(action, speakers: speakers, specs: context.specs)
         let speaker = speaker(action, speakers: speakers, selfName: selfName)
@@ -39,7 +61,8 @@ enum MeetingActionMapping {
         // The user's choice, whatever the preference says by now; an account the apps do not name is never replaced.
         let account = action.edits.account
         var state = state(
-            action, fields: fields, speaker: speaker, specs: context.specs, changedByUser: changedByUser)
+            action, fields: fields, speaker: speaker, specs: context.specs, changedByUser: changedByUser,
+            asksOnRead: asksOnRead)
         if state == .ready, account != nil, context.accounts.isEmpty { state = .notConnected }
         let revision = revision(action, fields: fields, speaker: speaker, account: account)
         let key = ActionKey(pluginID: pluginID, id: action.uuid)
@@ -152,13 +175,14 @@ enum MeetingActionMapping {
 
     private static func state(
         _ action: StoredAction, fields: [ActionField], speaker: ActionSpeaker?, specs: [ActionFieldSpec],
-        changedByUser: Bool
+        changedByUser: Bool, asksOnRead: Bool
     ) -> ActionState {
         switch action.state {
         case .ready, .needsYou:
             // The flag decides, not the row: a card stored as `ready` with it asks, and so does one the user has
             // changed, until `answerReportedWithdrawal` has cleared it (`MeetingActionSource.change`).
             if action.flags.withdrawalReported { return .needsYou }
+            if asksOnRead, action.flags.asksForFile || !claims(of: action).isEmpty { return .needsYou }
             if needsUser(fields: fields, speaker: speaker, specs: specs) { return .needsYou }
             // The detection may have asked about something no field shows (a person or a day it could not read,
             // see `ActionCardContent`): reading the card again does not answer that, only the user's own change of it does. And

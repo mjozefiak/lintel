@@ -61,6 +61,11 @@ struct ActionsPipeline: Sendable {
         var idleWithdrawals = 0
         /// Actions without an app or of a kind no card has; the parser lets none through.
         var withoutCard = 0
+        /// Cards whose mail or message is to carry a file.
+        var attachments = 0
+        /// Cards whose text says a file is attached, and cards whose text says an action is done (`ActionTextClaim`).
+        var attachmentClaims = 0
+        var doneClaims = 0
     }
 
     private let material: Material
@@ -139,6 +144,7 @@ struct ActionsPipeline: Sendable {
         let proposed = proposals.map(adapter.proposal)
         var checked = checker.check(proposed, withdrawing: withdrawals)
         Self.markUnreadable(in: &checked.kept, from: proposed, findings: checked.findings)
+        confirmFileNames(in: &checked.kept)
         let trackers = Set(ActionsPrompt.trackers(material.targets))
         let kept = checked.kept.filter { Self.isAllowed($0, trackers: trackers) }
         // Both titles: the guard goes by the cut one, and that can be the whole title of another card.
@@ -150,6 +156,10 @@ struct ActionsPipeline: Sendable {
         for action in merged.actions {
             guard let record = record(action) else { continue }
             outcome.questions[outcome.actions.count] = action.proposal.question
+            let claims = ActionCardContent.claims(of: action.proposal)
+            if record.content.flags.needsFile { outcome.counts.attachments += 1 }
+            if claims.contains(.attachment) { outcome.counts.attachmentClaims += 1 }
+            if claims.contains(.done) { outcome.counts.doneClaims += 1 }
             outcome.actions.append(record)
         }
         outcome.counts.report = checked.report
@@ -180,6 +190,22 @@ struct ActionsPipeline: Sendable {
         let passed = zip(proposed, findings).filter { !$1.contains(where: \.dropsTheAction) }.map(\.0)
         for (index, proposal) in zip(kept.indices, passed) {
             kept[index].proposal.unreadable.formUnion(proposal.unreadable.intersection([.title, .to, .participants]))
+        }
+    }
+
+    /// A file's name is shown only as words of the sentence its promise was quoted from; otherwise the card says a
+    /// file is needed and names none. Before the merge, because each mention has its own sentence.
+    private func confirmFileNames(in kept: inout [ActionGuard.Guarded]) {
+        for index in kept.indices {
+            let action = kept[index]
+            guard let claimed = action.proposal.attachment?.name else { continue }
+            let name =
+                lines.indices.contains(action.utterance - 1)
+                ? ActionAttachment.confirmed(
+                    claimed, line: lines[action.utterance - 1].utterance.text, position: action.position,
+                    length: action.length)
+                : nil
+            kept[index].proposal.attachment?.name = name
         }
     }
 
