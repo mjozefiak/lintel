@@ -40,6 +40,8 @@ struct ActionFieldsForm: View {
     private var folds: Bool { isStandardForm && editable.count > 10 }
 
     private func stays(_ field: ActionField) -> Bool {
+        // It has no value, yet it holds the card back: folded away, nothing would say why.
+        if context.unreadableFields.contains(field.id) { return true }
         if field.isRequired || field.type == .unsupported || !field.isEditable { return true }
         if case .toggle(let isOn) = field.value { return isOn }
         return presentation.display(field.value) != nil

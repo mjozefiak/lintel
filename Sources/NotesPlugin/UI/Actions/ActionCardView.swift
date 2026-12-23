@@ -21,6 +21,7 @@ struct ActionCardView: View {
         VStack(alignment: .leading, spacing: 10 * textSize.scale) {
             if showsHeader { ActionCardHeader(presentation: presentation) }
             ActionCardBody(presentation: presentation, handlers: handlers)
+                .id(item.key)
         }
         .padding(showsBox ? 14 * textSize.scale : 0)
         .background(showsBox ? LintelBrand.card : .clear, in: RoundedRectangle(cornerRadius: 12))

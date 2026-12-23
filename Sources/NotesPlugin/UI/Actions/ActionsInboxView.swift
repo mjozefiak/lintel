@@ -135,7 +135,9 @@ struct ActionsInboxView: View {
                         .font(textSize.font(.footnote))
                         .foregroundStyle(LintelBrand.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
+                    // What is typed in one card's fields never shows up in the next one picked.
                     ActionCardBody(presentation: presentation, handlers: handlers(picked.item.key))
+                        .id(picked.item.key)
                 }
                 .padding(14 * textSize.scale)
                 .background(LintelBrand.card, in: RoundedRectangle(cornerRadius: 12))
