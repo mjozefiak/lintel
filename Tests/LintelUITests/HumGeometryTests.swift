@@ -163,6 +163,46 @@ import Testing
         #expect(sleeping.suffix(2).allSatisfy { $0.tone == .quiet && $0.transform == .identity })
     }
 
+    /// Every curve number for number: a box cannot see an arc bent the other way or a moved smile.
+    @Test func theFullOutlinesAreTheBrandSheetsNumbers() throws {
+        func stroke(_ steps: [HumStep], width: CGFloat = 5) -> HumElement {
+            HumElement(shape: .outline(steps), tone: .on, paint: .stroke(width: width))
+        }
+        let highlight = HumElement(
+            shape: .outline([
+                .move(32, 54), .arc(to: CGPoint(x: 53, y: 31), radius: 34, sweep: true),
+                .arc(to: CGPoint(x: 56, y: 38), radius: 4, sweep: true),
+                .arc(to: CGPoint(x: 40, y: 56), radius: 27, sweep: false),
+                .arc(to: CGPoint(x: 32, y: 54), radius: 4, sweep: true), .close,
+            ]), tone: .light, opacity: 0.55)
+        let happy = stroke([
+            .move(43, 65), .quad(control: CGPoint(x: 50, y: 56), to: CGPoint(x: 57, y: 65)),
+            .move(71, 65), .quad(control: CGPoint(x: 78, y: 56), to: CGPoint(x: 85, y: 65)),
+        ])
+        let smile = stroke([.move(58, 81), .quad(control: CGPoint(x: 64, y: 86), to: CGPoint(x: 70, y: 81))])
+        let sparkles = HumElement(
+            shape: .outline([
+                .move(18, 18), .line(20.2, 23.8), .line(26, 26), .line(20.2, 28.2), .line(18, 34),
+                .line(15.8, 28.2), .line(10, 26), .line(15.8, 23.8), .close,
+                .move(110, 12.5), .line(111.5, 16.5), .line(115.5, 18), .line(111.5, 19.5), .line(110, 23.5),
+                .line(108.5, 19.5), .line(104.5, 18), .line(108.5, 16.5), .close,
+                .move(10, 74.5), .line(11.5, 78.5), .line(15.5, 80), .line(11.5, 81.5), .line(10, 85.5),
+                .line(8.5, 81.5), .line(4.5, 80), .line(8.5, 78.5), .close,
+            ]), tone: .body)
+        var closed = stroke([
+            .move(43, 68), .quad(control: CGPoint(x: 50, y: 74), to: CGPoint(x: 57, y: 68)),
+            .move(71, 68), .quad(control: CGPoint(x: 78, y: 74), to: CGPoint(x: 85, y: 68)),
+        ])
+        closed.transform = CGAffineTransform(translationX: 0, y: 4)
+
+        #expect(try elements(.idle)[4] == highlight)
+        let done = try elements(.done(showsCheck: false))
+        #expect(done[5] == happy)
+        #expect(done[6] == smile)
+        #expect(done[7] == sparkles)
+        #expect(try elements(.sleeping)[5] == closed)
+    }
+
     @Test func thisGridDrawsOnlyIdleDoneAndSleeping() {
         for pose in [HumPose.listening, .thinking, .error] {
             #expect(HumFullGeometry.elements(for: pose) == nil, "\(pose)")

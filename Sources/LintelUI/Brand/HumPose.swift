@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// What Hum, Lintel's mascot, is doing (spec `2026-12-23-hum-pills`, "Hum in SwiftUI"). The drawing comes from the
-/// brand sheet of the website repository (`docs/brand/hum/HUM.md`). The small 32 grid draws `idle`, `listening`,
-/// `thinking`, `done` and `error`; the full 128 grid draws `idle`, `done` and `sleeping`.
+/// brand sheet of the website repository (`docs/brand/hum/HUM.md`). Of its drawings the app has, on the small 32
+/// grid, `idle`, `listening`, `thinking`, `done` and `error`, and on the full 128 grid `idle`, `done` and `sleeping`.
 public nonisolated enum HumPose: Equatable, Sendable {
     case idle
     case listening
@@ -187,8 +187,10 @@ nonisolated enum HumGrid: Equatable, Sendable {
     }
 }
 
-/// A pose at a size: the clamped size, the grid and its shapes. A pose that the grid of the size does not draw
-/// (`sleeping` below 48 pt; `listening`, `thinking` and `error` from 48 pt) is scaled from the grid that draws it.
+/// A pose at a size: the clamped size, the grid and its shapes. A pose that the app lacks on the grid of the size
+/// (`sleeping` below 48 pt; `listening`, `thinking` and `error` from 48 pt) is scaled from the other grid. The brand
+/// sheet does draw those (`geometry.mjs`); the spec leaves them out of this work. A screen that needs one of them
+/// adds the sheet's drawing instead of showing the scaled one.
 nonisolated struct HumDrawing: Equatable, Sendable {
     let pose: HumPose
     let size: CGFloat

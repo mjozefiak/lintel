@@ -33,11 +33,11 @@ import SwiftUI
                 [.idle]),
             state(
                 "listening",
-                "Listens: wider eyes and one ripple that breathes live (4 s). Only the small drawing has this face, so 84 and 112 pt are that drawing scaled up.",
+                "Listens: wider eyes and one ripple that breathes live (4 s). 84 and 112 pt are the small drawing scaled up. The brand sheet's full one is not in the app: a screen that needs it adds it.",
                 [.listening]),
             state(
                 "thinking",
-                "Works: looks up, one eye squints, half a ring that turns live (1.1 s a turn). Only the small drawing has this face; 84 and 112 pt are it scaled up.",
+                "Works: looks up, one eye squints, half a ring that turns live (1.1 s a turn). 84 and 112 pt are the small drawing scaled up. The brand sheet's full one is not in the app: a screen that needs it adds it.",
                 [.thinking]),
             state(
                 "done",
@@ -49,11 +49,11 @@ import SwiftUI
                 [.done(showsCheck: false)]),
             state(
                 "error",
-                "A failure: dazed and tilted, an open ring in the error colour. Only the small drawing has this face; 84 and 112 pt are it scaled up.",
+                "A failure: dazed and tilted, an open ring in the error colour. 84 and 112 pt are the small drawing scaled up. The brand sheet's full one is not in the app: a screen that needs it adds it.",
                 [.error]),
             state(
                 "sleeping",
-                "Nothing here yet: closed eyes and two z's. Only the full drawing has this face; 32 and 38 pt are it scaled down.",
+                "Nothing here yet: closed eyes and two z's. 32 and 38 pt are the full drawing scaled down. The brand sheet's small one is not in the app: a screen that needs it adds it.",
                 [.sleeping]),
             state(
                 "reduced-motion",

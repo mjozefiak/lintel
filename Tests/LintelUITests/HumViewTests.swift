@@ -53,11 +53,16 @@ import Testing
         let (thinking, window1) = hosted(.thinking)
         let turn = try #require(thinking.shapeLayers.compactMap { $0.animation(forKey: HumLayerView.turnKey) }.first)
         #expect(turn.duration == 1.1 && turn.repeatCount == .infinity)
+        // Layers are y-up, so one turn clockwise on screen is a negative angle.
+        let end = try #require((turn as? CABasicAnimation)?.toValue as? NSNumber)
+        #expect(end.doubleValue == -2 * .pi)
         let (listening, window2) = hosted(.listening)
         let breathe = try #require(
             listening.shapeLayers.compactMap { $0.animation(forKey: HumLayerView.breatheKey) as? CABasicAnimation }
                 .first)
         #expect(breathe.keyPath == "opacity" && breathe.duration == 2 && breathe.autoreverses, "4 s in and out")
+        let low = try #require(breathe.toValue as? NSNumber)
+        #expect(low.floatValue == 0.45, "the halo dims and stays visible")
         let (idle, window3) = hosted(.idle)
         let blinks = idle.shapeLayers.compactMap { $0.animation(forKey: HumLayerView.blinkKey) }
         #expect(blinks.count == 2 && blinks.allSatisfy { $0.duration == 5.5 }, "both eyes")
@@ -137,18 +142,29 @@ import Testing
         return (try #require(layerViews(in: host).first), window)
     }
 
+    /// `_accessibilityReduceMotion` is SwiftUI's settable twin of `accessibilityReduceMotion`, so these tests do not
+    /// depend on how this Mac is set.
+    private func thinking(motion: LintelRingMotion, systemReduces: Bool) -> some View {
+        HumView(.thinking, size: 38)
+            .environment(\.lintelRingMotion, motion)
+            .environment(\._accessibilityReduceMotion, systemReduces)
+    }
+
     /// `lintelRingMotion` reaches the layers: the same knob that stops the ring stops Hum.
     @Test func theMotionKnobOfTheRingStopsHum() async throws {
         for motion in [LintelRingMotion.reduced, .frozen] {
-            let (view, window) = try await hostedSwiftUI(
-                HumView(.thinking, size: 38).environment(\.lintelRingMotion, motion))
+            let (view, window) = try await hostedSwiftUI(thinking(motion: motion, systemReduces: false))
             #expect(view.runningAnimationKeys.isEmpty, "\(motion)")
             withExtendedLifetime(window) {}
         }
-        let (view, window) = try await hostedSwiftUI(HumView(.thinking, size: 38))
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        #expect(view.runningAnimationKeys == (reduced ? [] : [HumLayerView.turnKey]))
-        withExtendedLifetime(window) {}
+    }
+
+    @Test func theSystemsReduceMotionStopsHum() async throws {
+        let (moving, window1) = try await hostedSwiftUI(thinking(motion: .system, systemReduces: false))
+        #expect(moving.runningAnimationKeys == [HumLayerView.turnKey])
+        let (still, window2) = try await hostedSwiftUI(thinking(motion: .system, systemReduces: true))
+        #expect(still.runningAnimationKeys.isEmpty)
+        withExtendedLifetime((window1, window2)) {}
     }
 
     @Test func theViewIsASquareOfItsSizeAndNeverSmallerThan32() {
