@@ -46,7 +46,7 @@ private final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     }
     func removeTap() { state.withLock { $0.tap = nil } }
     func start() throws {
-        if startFails { throw CaptureError.engineFailed("fake") }
+        if startFails { throw CaptureError.engineFailed(-1) }
         onStart?(self)
         state.withLock {
             $0.started = true

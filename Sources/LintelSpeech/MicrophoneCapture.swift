@@ -25,14 +25,17 @@ public struct SystemMicrophoneAuthorizer: MicrophoneAuthorizer {
 public enum CaptureError: Error, CustomStringConvertible {
     case noInputDevice
     case converterUnavailable
-    case engineFailed(String)
+    /// The system's status code only: its error text can name the device.
+    case engineFailed(Int)
 
-    /// The case only (and the system's error text for `engineFailed`), for a log line: never audio.
+    static func engineFailure(_ error: any Error) -> CaptureError { .engineFailed((error as NSError).code) }
+
+    /// A closed code, safe for a public log line: never audio and never a device name.
     public var description: String {
         switch self {
         case .noInputDevice: "noInputDevice"
         case .converterUnavailable: "converterUnavailable"
-        case .engineFailed(let message): "engineFailed(\(message))"
+        case .engineFailed(let code): "engineFailed(\(code))"
         }
     }
 }
@@ -111,7 +114,7 @@ final class SystemCaptureEngine: CaptureEngine, @unchecked Sendable {
         do {
             try engine.start()
         } catch {
-            throw CaptureError.engineFailed(error.localizedDescription)
+            throw CaptureError.engineFailure(error)
         }
     }
 
@@ -402,9 +405,9 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
                 if changed { handler?(used) }
                 return
             } catch {
+                let code = (error as? CaptureError)?.description ?? "other"
                 logger.error(
-                    "Audio capture restart failed, attempt \(index + 1, privacy: .public): \(String(describing: error), privacy: .public)"
-                )
+                    "Audio capture restart failed, attempt \(index + 1, privacy: .public): \(code, privacy: .public)")
                 fresh.removeTap()
                 fresh.stop()
             }
