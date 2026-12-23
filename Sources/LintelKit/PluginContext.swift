@@ -177,6 +177,9 @@ public struct PluginContext: Sendable {
     /// Points the menu bar item at waiting actions, or stops it. Added with post-meeting actions; the default does
     /// nothing.
     public let setMenuBarAttention: @MainActor @Sendable (MenuBarAttention) -> Void
+    /// The features behind a release flag that are on in this build, by name (`voicenotes`). A plugin shows nothing
+    /// of a feature that is not here. Added with voice notes; the default has none.
+    public let releasedFeatures: Set<String>
 
     public init(
         storageDirectory: URL,
@@ -220,7 +223,8 @@ public struct PluginContext: Sendable {
         speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings(.automatic, ["en"]),
         actionSources: @escaping @MainActor @Sendable () -> [any ActionSource] = { [] },
         connectors: any ActionConnectors = NoConnectors(),
-        setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in }
+        setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
+        releasedFeatures: Set<String> = []
     ) {
         self.storageDirectory = storageDirectory
         self.settings = settings
@@ -258,5 +262,6 @@ public struct PluginContext: Sendable {
         self.actionSources = actionSources
         self.connectors = connectors
         self.setMenuBarAttention = setMenuBarAttention
+        self.releasedFeatures = releasedFeatures
     }
 }
