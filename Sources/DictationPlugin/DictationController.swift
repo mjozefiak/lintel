@@ -1,4 +1,5 @@
 import Foundation
+import LintelCore
 import LintelKit
 import LintelSpeech
 import os
@@ -371,7 +372,8 @@ final class DictationController {
     }
 
     /// The plugin is being switched off: drop everything. A microphone that does not answer holds this up for
-    /// `closeLimit` only; it goes on closing, and its place in the claim comes back when it has.
+    /// `closeLimit` only; it goes on closing, so one that opens later is closed again, and its place in the claim
+    /// comes back when it is.
     func shutDown() async {
         isShutDown = true
         finishTask?.cancel()
@@ -380,29 +382,14 @@ final class DictationController {
         let running = session
         let cancelling = dropSession()
         releaseClaim()
-        // The model first, whatever the microphone does.
+        // Given back before the wait: the microphone may never answer.
         await running?.giveBackModel()
+        // One limit for both: the running dictation and the dropped ones whose microphone is still closing.
         let closing = closing
-        await waitAtMost(Self.closeLimit) {
+        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) {
             await cancelling?.value
             await closing?.value
         }
         await deps.lease.evictIdle()
-    }
-
-    /// Returns when `work` is done or after `limit`, whichever is first; the work goes on either way.
-    private func waitAtMost(_ limit: Duration, for work: @escaping @Sendable () async -> Void) async {
-        let (over, signal) = AsyncStream<Void>.makeStream()
-        Task {
-            await work()
-            signal.yield()
-        }
-        let clock = deps.closeClock
-        let timer = Task {
-            try? await clock.sleep(for: limit)
-            signal.yield()
-        }
-        for await _ in over { break }
-        timer.cancel()
     }
 }

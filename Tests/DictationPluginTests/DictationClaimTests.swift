@@ -399,7 +399,8 @@ private final class SlowClosingInput: AudioInput {
             await controller.shutDown()
             done = true
         }
-        await clock.waitForSleepers(1)
+        await waitUntil { clock.sleeperCount == 1 }
+        #expect(clock.sleeperCount == 1, "shutDown() put no limit on its wait")
         // A dictation still running gave its model back before the wait for the microphone began.
         if !cancelledFirst {
             await rig.lease.evictIdle()
