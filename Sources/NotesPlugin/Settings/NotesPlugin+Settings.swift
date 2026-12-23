@@ -49,12 +49,12 @@ extension NotesPlugin {
         let clock = context.clock
         var exporter = NotesExporter(store: store)
         exporter.reconcile = { key in await environment.reconcile(key) }
-        exporter.title = { key in
+        exporter.source = { key in
             guard let source = await environment.library.source(for: key) else { return nil }
             let outcome = await SourceFanOut.call(budget: SourceFanOut.defaultBudget, clock: clock) {
-                try await source.content(for: key)?.summary.title
+                try await source.content(for: key)
             }
-            if case .value(let title) = outcome { return title }
+            if case .value(let content) = outcome { return content }
             return nil
         }
         return try await exporter.export(to: destination)

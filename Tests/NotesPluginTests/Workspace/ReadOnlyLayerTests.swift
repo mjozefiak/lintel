@@ -147,6 +147,58 @@ import Testing
         #expect(s.asked.value.isEmpty)
     }
 
+    /// The source's text may move: a layer nobody may change gets neither a version of it nor a proposal (a
+    /// proposal is what a stored version with the user's edit would get).
+    @Test(arguments: [false, true])
+    func aNewTextFromTheSourceWritesNoVersion(edited: Bool) async throws {
+        let r = try ReconRig()
+        let first = layer(editable: true)
+        let document =
+            edited ? try await r.editedOverlay(first, text: "Edited.") : try r.rig.seededDocument(first)
+        let before = try r.store.revisions(of: document.id).count
+        r.publish([NoteLayer(id: "words", author: .stt, markdown: "New words.", version: "w2", isEditable: false)])
+
+        let result = await r.reconciler.reconcile(r.key)
+
+        #expect(result == .reconciled([:]))
+        #expect(try r.store.revisions(of: document.id).count == before)
+    }
+
+    /// Export All writes what saving the one note writes: the source's text. A source that does not answer cannot
+    /// say the layer is fixed, and the note is still there, with what the store has. A layer that can be edited is
+    /// exported from the store whatever the source says.
+    @Test(arguments: [(true, false), (false, false), (true, true)])
+    func exportAllWritesTheSourcesText(sourceAnswers: Bool, editable: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(
+            path: "lintel-notes-fixed-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = ScriptedNoteSource("meetings")
+        let key = NoteKey(pluginID: "meetings", id: "m1")
+        let summary = NoteSummary(
+            id: key, kind: .meeting, title: "Sync", startedAt: Date(timeIntervalSince1970: 1), state: .ready)
+        source.contents[key] = NoteContent(
+            summary: summary,
+            layers: [NoteLayer(id: "notes", author: .stt, markdown: words, version: "v1", isEditable: editable)])
+        source.items = [summary]
+        if !sourceAnswers { source.contentBehavior = .throwsError }
+        let plugin = NotesPlugin(
+            context: makeContext(
+                storage: root.appending(path: "notes", directoryHint: .isDirectory), keychain: MemoryKeychain(),
+                noteSources: { [source] }))
+        plugin.library.open()
+        try #require(plugin.library.store).insertDocument(.overlay("m1", body: "Another text."))
+
+        let outcome = try await plugin.exportAllNotes(to: root.appending(path: "Export", directoryHint: .isDirectory))
+
+        #expect(outcome.noteCount == 1)
+        let files = try FileManager.default.contentsOfDirectory(atPath: outcome.folder.path)
+            .filter { $0.hasSuffix(".md") }
+        #expect(files.count == 1)
+        let file = outcome.folder.appending(path: try #require(files.first))
+        let expected = sourceAnswers && !editable ? words : "Another text."
+        #expect(try String(contentsOf: file, encoding: .utf8) == expected)
+    }
+
     /// A version in the store is never shown in place of the words.
     @Test(arguments: [false, true])
     func readingAndCopyingShowTheSourcesText(stored: Bool) async throws {

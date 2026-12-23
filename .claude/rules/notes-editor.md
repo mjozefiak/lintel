@@ -30,7 +30,7 @@ paths:
 
 ## Read-only layers (LIN-139)
 
-A layer with `NoteLayer.isEditable == false` (the words of a voice note) never gets a version in `notes.sqlite`, and every way of writing one checks it itself: `OverlaySeeder.canSeed`, `NoteEditingSession.make` (also when a version exists), `canEdit`, `canWriteCommentsIgnoringLock` (comment, reply, resolve, re-anchor, "Ask agent", Revise) and `canRestore` (Restore, Apply, Discard). `NoteOverlayContent.usable` keeps a stored head from being shown over the source's text. A new way of writing a layer checks it too and gets a test in `ReadOnlyLayerTests`.
+A layer with `NoteLayer.isEditable == false` (the words of a voice note) never gets a version in `notes.sqlite`, and every way of writing one checks it itself: `OverlaySeeder.canSeed`, `NoteEditingSession.make` (also when a version exists), `canEdit`, `canWriteCommentsIgnoringLock` (comment, reply, resolve, re-anchor, "Ask agent", Revise), `canRestore` (Restore, Apply, Discard) and `SourceReconciler.reconcile` (no version and no proposal when the source's text moves). `NoteOverlayContent.usable` keeps a stored head from being shown over the source's text, and `NotesExporter` writes the source's text in its place. A new way of writing a layer checks it too and gets a test in `ReadOnlyLayerTests`.
 
 ## My notes (phase 3b, step 3.5)
 

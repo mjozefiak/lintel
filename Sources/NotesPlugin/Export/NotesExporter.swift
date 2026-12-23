@@ -4,7 +4,8 @@ import LintelKit
 
 /// "Export All Notes…" (spec "NotesPlugin"): a folder with one `.md` per document head (manual notes and overlaid
 /// layers; a recorded layer without an overlay stays in its source) and `manifest.json` (schema version 1). It is
-/// the rollback path of the feature, so it reads only what `notes.sqlite` holds.
+/// the rollback path of the feature, so it writes what `notes.sqlite` holds, with one exception: for a layer nobody
+/// may change (`NoteLayer.isEditable`) the text is the source's, while the source answers.
 ///
 /// Every overlay is reconciled with its source first (so a regenerate is not exported over). A `detached` row
 /// without user writing and without an open comment is leftover and skipped (`NotesStore.exportRows`). Every head
@@ -31,8 +32,8 @@ struct NotesExporter {
     let store: NotesStore
     /// Reconciles the overlays of one recorded note with its source (`SourceReconciler.reconcile`).
     var reconcile: @MainActor (NoteKey) async -> Void = { _ in }
-    /// The title the source gives a recorded note, if it answers.
-    var title: @MainActor (NoteKey) async -> String? = { _ in nil }
+    /// A recorded note as its source has it now, if it answers: its title and its layers.
+    var source: @MainActor (NoteKey) async -> NoteContent? = { _ in nil }
     var now: @Sendable () -> Date = { Date() }
 
     func export(to destination: URL) async throws -> Outcome {
@@ -105,7 +106,8 @@ struct NotesExporter {
         let rows: [ExportRow]
         do { rows = try store.exportRows() } catch { throw Failure.storeUnavailable }
         let stamp = ISO8601DateFormatter()
-        var sourceTitles: [NoteKey: String?] = [:]
+        // Only what is used of each source's note, not its whole text.
+        var sources: [NoteKey: (title: String?, fixed: [NoteLayer])] = [:]
         var names = FileNames()
         var files: [(name: String, markdown: String)] = []
         var entries: [Entry] = []
@@ -113,13 +115,19 @@ struct NotesExporter {
             guard let head = try? store.headRevision(of: row.docID) else { continue }
             let isManual = row.sourcePluginID == NotesStore.manualPluginID
             var title = row.titleOverride
+            var fixed: NoteLayer?
             if !isManual, !row.isDetached {
-                if sourceTitles[row.key] == nil { sourceTitles[row.key] = .some(await self.title(row.key)) }
-                title = sourceTitles[row.key].flatMap { $0 }
+                if sources[row.key] == nil {
+                    let content = await source(row.key)
+                    sources[row.key] = (content?.summary.title, content?.layers.filter { !$0.isEditable } ?? [])
+                }
+                title = sources[row.key]?.title
+                fixed = sources[row.key]?.fixed.first { $0.id == row.layer }
             }
             let name = names.claim(stem: Self.stem(title: title, layer: isManual ? nil : row.layer))
             let chain = (try? store.revisions(of: row.docID)) ?? []
-            let blocks = MarkdownBlocks.split(head.body)
+            let body = fixed?.markdown ?? head.body
+            let blocks = MarkdownBlocks.split(body)
             let attribution = LayerAttribution.overlay(
                 layerAuthor: NoteAuthor(rawValue: chain.first?.author ?? NoteAuthor.human.rawValue), chain: chain,
                 head: StoredBlocks.decode(head.blocksJSON))
@@ -130,14 +138,16 @@ struct NotesExporter {
                     body: MarkdownText.strippingBidiAndControls(comment.body),
                     quote: MarkdownText.strippingBidiAndControls(comment.quote))
             }
-            files.append((name, MarkdownText.strippingBidiAndControls(head.body)))
+            files.append((name, MarkdownText.strippingBidiAndControls(body)))
             entries.append(
                 Entry(
                     file: name, docID: row.docID, key: row.key.rawValue, kind: row.kind.rawValue, layer: row.layer,
                     title: title.map(MarkdownText.strippingBidiAndControls),
                     createdAt: stamp.string(from: row.createdAt),
                     updatedAt: stamp.string(from: row.updatedAt), recordingRemoved: row.isDetached,
-                    authors: attribution.infos(blocks: blocks).map(\.author.rawValue), openComments: comments))
+                    authors: fixed.map { layer in blocks.map { _ in layer.author.rawValue } }
+                        ?? attribution.infos(blocks: blocks).map(\.author.rawValue),
+                    openComments: comments))
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
