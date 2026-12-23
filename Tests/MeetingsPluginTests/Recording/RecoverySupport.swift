@@ -6,6 +6,7 @@ import LintelSpeech
 import Synchronization
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 final class RecoveryClock: Sendable {

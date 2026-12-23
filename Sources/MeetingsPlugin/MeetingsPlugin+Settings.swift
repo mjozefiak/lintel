@@ -1,4 +1,5 @@
 import AppKit
+import LintelAudio
 import LintelKit
 import LintelProviders
 import LintelSpeech
