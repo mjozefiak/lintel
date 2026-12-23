@@ -164,6 +164,12 @@ struct GalleryRendererTests {
         }
     }
 
+    @Test("a state still settles when the time was used up by other work on the main actor")
+    func aStateSettlesAfterTheTimeIsUsedUp() async throws {
+        let bitmap = try await GalleryRenderer.render(state(), lightM, wallClockLimit: .zero)
+        #expect(bitmap.pixelsWide > 0)
+    }
+
     @Test("renders started together run one after the other and all come out the same")
     func rendersStartedTogetherAreSerialized() async throws {
         // Three main-actor tasks started together: the gate lets them in one at a time.

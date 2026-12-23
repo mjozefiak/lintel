@@ -1,3 +1,5 @@
+import Foundation
+
 /// When a guard may call a wait hung: the time is up **and** work queued since then had its turns.
 ///
 /// Seconds alone say nothing on a loaded runner. Thousands of tests share the main actor and a pool of three
@@ -19,6 +21,22 @@ public enum HangGuard {
             await MainActor.run {}
             made += 1
         }
+    }
+
+    /// The same for a wait that blocks its own thread. The main actor is not asked for turns, because the blocked thread
+    /// may be the main one. A pool that gives no turn at all ends the wait after five more minutes.
+    public static func blockingWait(_ semaphore: DispatchSemaphore, limit: TimeInterval) -> Bool {
+        if semaphore.wait(timeout: .now() + limit) == .success { return true }
+        let turned = DispatchSemaphore(value: 0)
+        Task.detached {
+            for _ in 0..<turns { await Task.yield() }
+            turned.signal()
+        }
+        let stuck = DispatchTime.now() + 300
+        while turned.wait(timeout: .now()) == .timedOut, DispatchTime.now() < stuck {
+            if semaphore.wait(timeout: .now() + 0.1) == .success { return true }
+        }
+        return semaphore.wait(timeout: .now()) == .success
     }
 
     @concurrent private static func poolTurn() async {}

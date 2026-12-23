@@ -126,7 +126,7 @@ import Testing
         }
         // Every detection ends while the main thread waits here, so no job reaches its result before all of them can.
         release.open()
-        for _ in 0..<count { #expect(Self.blockingWait(detected, seconds: 30)) }
+        for _ in 0..<count { #expect(HangGuard.blockingWait(detected, limit: 30)) }
         for entry in rigs {
             await entry.rig.settle()
             #expect(try entry.rig.status(entry.id) == .ok)

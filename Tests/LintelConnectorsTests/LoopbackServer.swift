@@ -99,19 +99,29 @@ final class LoopbackServer: Sendable {
 final class LoopbackClient: Sendable {
     private let connection: NWConnection
 
-    /// `nil` when nobody listens there.
+    /// `nil` when nobody listens there. Any other reason to wait is the system's (`NWConnection` goes on by itself), and
+    /// the limit only turns a hang into a failure. The reason is printed: a refusal nobody expected must say why.
     init?(port: UInt16, at host: NWEndpoint.Host = .ipv4(.loopback)) async {
         guard let port = NWEndpoint.Port(rawValue: port) else { return nil }
         connection = NWConnection(host: host, port: port, using: .tcp)
         let (states, continuation) = AsyncStream<NWConnection.State>.makeStream()
         connection.stateUpdateHandler = { continuation.yield($0) }
         connection.start(queue: DispatchQueue(label: "lintel.tests.client"))
+        let limit = Task { [connection] in
+            try await Task.sleep(for: .seconds(20))
+            connection.cancel()
+        }
+        defer { limit.cancel() }
         for await state in states {
             switch state {
             case .ready: return
-            case .waiting, .failed, .cancelled:
+            case .waiting(let error) where error != .posix(.ECONNREFUSED):
+                print("LoopbackClient: port \(port) waits: \(error)")
+            case .waiting(let error), .failed(let error):
+                print("LoopbackClient: port \(port) gave up: \(error)")
                 connection.cancel()
                 return nil
+            case .cancelled: return nil
             default: continue
             }
         }

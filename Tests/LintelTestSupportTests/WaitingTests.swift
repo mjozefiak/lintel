@@ -1,3 +1,4 @@
+import Dispatch
 import Observation
 import Testing
 
@@ -218,6 +219,21 @@ import Testing
             #expect(await poll.value == false)
         }
         #expect(issues.isEmpty)
+    }
+
+    // MARK: A wait that blocks its thread
+
+    @Test func aBlockingWaitWhoseTimeIsUpStillGivesQueuedWorkItsTurns() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for _ in 0..<5 { await Task.yield() }
+            done.signal()
+        }
+        #expect(HangGuard.blockingWait(done, limit: 0))
+    }
+
+    @Test func aBlockingWaitForASignalThatNeverComesEnds() {
+        #expect(!HangGuard.blockingWait(DispatchSemaphore(value: 0), limit: 0))
     }
 
     // MARK: ImmediateClock and NeverClock
