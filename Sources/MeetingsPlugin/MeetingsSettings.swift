@@ -42,6 +42,10 @@ struct MeetingsSettings: Sendable {
         static let selfName = "selfName"
         static let namesFromConversation = "namesFromConversation"
         static let actionsEnabled = "actionsEnabled"
+        static let actionsWriter = "actionsWriter"
+        static let actionsServerURL = "actionsServerURL"
+        static let actionsModel = "actionsModel"
+        static let actionsWriterAsked = "actionsWriterAsked"
     }
 
     static let defaultSpeechModel = "parakeet-ultra"
@@ -114,6 +118,63 @@ struct MeetingsSettings: Sendable {
     static let actionsEnabledByDefault = true
 
     var actionsEnabled: Bool { settings.bool(Key.actionsEnabled, default: Self.actionsEnabledByDefault) }
+
+    /// `plugins.meetings.actionsWriter` (`notes`, the default, `claude` or `server`; D8): who looks for the actions of
+    /// notes written on this Mac. Anything else reads as no choice, so a hand-edited value never picks a writer.
+    var actionsWriterChoice: ActionsWriterPolicy.UserChoice {
+        ActionsWriterPolicy.UserChoice(stored: settings.string(Key.actionsWriter))
+    }
+
+    /// The choice of the writer card (D8). For `claude` it is the consent for actions only (D11).
+    func setActionsWriterChoice(_ choice: ActionsWriterPolicy.UserChoice) {
+        switch choice {
+        case .claude: settings.set("claude", for: Key.actionsWriter)
+        case .server: settings.set("server", for: Key.actionsWriter)
+        case .none: settings.removeValue(for: Key.actionsWriter)
+        }
+    }
+
+    /// "My server" for actions, on this Mac only (D22 = A): `nil` when unset or when the stored text is anything else.
+    var actionsServerURL: URL? {
+        settings.string(Key.actionsServerURL).flatMap(ActionsServerAddress.parse)
+    }
+
+    /// Saves the address when it is on this Mac; empty text removes it. `false`, and nothing changes, otherwise.
+    @discardableResult
+    func setActionsServerURL(_ text: String) -> Bool {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            settings.removeValue(for: Key.actionsServerURL)
+            return true
+        }
+        guard let url = ActionsServerAddress.parse(text) else { return false }
+        settings.set(url.absoluteString, for: Key.actionsServerURL)
+        return true
+    }
+
+    /// `plugins.meetings.actionsModel`, the local actions model. There is one (D8), so any other stored id reads as it.
+    var actionsModel: LLMModel {
+        let model = LLMModelCatalog.actionsModel
+        return settings.string(Key.actionsModel).flatMap { $0 == model.id ? model : nil } ?? model
+    }
+
+    /// Whether this Mac has the memory the actions model needs.
+    var canRunActionsModel: Bool { physicalMemory >= UInt64(actionsModel.minimumMemoryBytes) }
+
+    /// The user answered "Not now" to the writer choice (I7): it is not asked again.
+    var actionsWriterAsked: Bool { settings.bool(Key.actionsWriterAsked, default: false) }
+
+    func setActionsWriterAsked() { settings.set(true, for: Key.actionsWriterAsked) }
+
+    /// The Claude model a job of the actions uses when the notes did not name one (notes written on this Mac, "Use
+    /// Claude" chosen for actions): the one stored for notes if it is still offered, else the provider's default.
+    var actionsClaudeSelection: NotesProviderSelection {
+        let descriptor = ProviderDescriptor.claudeCode
+        if let chosen = notesProviderSelection, chosen.provider == descriptor.id { return chosen }
+        let stored = settings.string(Key.notesProviderModel)
+        let model =
+            stored.flatMap { id in descriptor.models.contains { $0.id == id } ? id : nil } ?? descriptor.defaultModelID
+        return NotesProviderSelection(provider: descriptor.id, model: model)
+    }
 
     /// The built-in notes model; the default one (the smallest) when none is chosen, the stored id left the
     /// catalog or the model no longer fits this Mac's memory.

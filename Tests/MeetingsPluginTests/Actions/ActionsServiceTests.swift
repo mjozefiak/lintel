@@ -80,17 +80,18 @@ import Testing
         #expect(try ActionsRig.dump(rig.store) == before)
     }
 
-    @Test func notesWrittenOnThisMacQueueNothing() async throws {
+    @Test func notesWrittenOnThisMacAreNeverSentToTheNotesProvider() async throws {
         let rig = try ActionsRig()
         await rig.service.start()
         let id = try await rig.meeting(provider: nil)
-        rig.service.notesStored(id, origin: .builtIn)
-        #expect(!rig.service.isBusy)
-        // Also when the origin and the row disagree.
+        // The origin and the row disagree: the job of the other notes does not take the meeting.
         rig.notesStored(id)
         await rig.settle()
-        #expect(rig.detector.started.count == 0)
         #expect(try rig.status(id) == ActionsStatus.none)
+        rig.service.notesStored(id, origin: .builtIn)
+        await rig.settle()
+        #expect(try rig.status(id) == .needsWriter)
+        #expect(rig.detector.started.count == 0)
     }
 
     enum Unfit: CaseIterable {
@@ -518,10 +519,12 @@ import Testing
     @Test func aRetryNeedsTheProviderThatWroteTheNotes() async throws {
         let rig = try ActionsRig()
         await rig.service.start()
-        let id = try await rig.meeting(provider: nil)
+        let id = try await rig.meeting()
         _ = try rig.store.beginDetection(id)
         try rig.store.settleDetection(id, as: .failed)
+        rig.settings.clearNotesProvider()
         #expect(await rig.service.retry(id) == false)
+        #expect(try rig.status(id) == .failed)
         #expect(rig.detector.started.count == 0)
     }
 
@@ -777,7 +780,7 @@ import Testing
         let request = ActionsProviderCall(
             runner: ProviderFixtures.runner(CountingProviderProcess(), gate: ProviderGate()),
             authorization: authorization
-        ).request([ChatMessage(role: "user", content: "x")])
+        ).request([ChatMessage(role: "user", content: "x")])!
         #expect(request.feature == .meetingsActions)
         #expect(request.lane == .background)
         #expect(request.provider == .claudeCode && request.model == "sonnet")
@@ -893,7 +896,7 @@ import Testing
         #expect(joined.origins.get() == [.builtIn])
         #expect(joined.process.contentRuns == 0 && joined.process.probeRuns == 0)
         #expect(joined.detector.started.count == 0)
-        #expect(try joined.notes.store.actionsStatus(of: id) == ActionsStatus.none)
+        #expect(try joined.notes.store.actionsStatus(of: id) == .needsWriter)
     }
 
     @Test func failedNotesTellNobody() async throws {
@@ -983,8 +986,12 @@ import Testing
             return
         }
         #expect(try store.actions(meetingID: id).isEmpty)
-        #expect(try store.actionsStatus(of: id) == ActionsStatus.none)
-        #expect(joined.actions.board.status(of: try #require(try store.meetingUUID(id: id))) == .none)
+        // The notes written on this Mac have no writer for their actions.
+        let local = change == .writtenOnThisMac
+        #expect(try store.actionsStatus(of: id) == (local ? .needsWriter : ActionsStatus.none))
+        #expect(
+            joined.actions.board.status(of: try #require(try store.meetingUUID(id: id)))
+                == (local ? .needsWriter(asked: false) : .none))
         // New notes by the chosen provider are looked at as if nothing had run.
         joined.notes.service.regenerate(id)
         await joined.settle()
@@ -1185,15 +1192,12 @@ import Testing
         await plugin.deactivate()
     }
 
-    /// The second lock: whatever the gate says, no type of the app finds actions and the plugin names none.
-    @Test func noDetectorExistsInTheApp() throws {
-        for file in TestPaths.meetingsSourceFiles() {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            #expect(text.firstMatch(of: /:[^\n{]*\bActionsDetecting\b[^\n{]*\{/) == nil, "\(file.lastPathComponent)")
-        }
+    /// The one lock left: the plugin wires the detector and never names the gate's value.
+    @Test func thePluginLeavesTheGateToTheService() throws {
         let facade = try String(contentsOf: TestPaths.meetingsSource(named: "MeetingsPlugin.swift"), encoding: .utf8)
-        #expect(facade.contains("ActionsService.Dependencies("))
-        #expect(!facade.contains("detector: any") && !facade.contains("isReleased:"))
+        #expect(facade.contains("ActionsService.Dependencies(") && facade.contains("ActionsDetector("))
+        #expect(!facade.contains("isReleased:"))
+        #expect(!ActionsReleaseGate.enabled)
     }
 
     /// Counts and closed codes only: every value a log line of the actions takes is on this list.
@@ -1208,7 +1212,8 @@ import Testing
         }
         for name in [
             "MeetingActionSource.swift", "MeetingActionMapping.swift", "ActionsAuthorization.swift",
-            "ActionsDetecting.swift", "MeetingsStore+Detection.swift",
+            "ActionsDetecting.swift", "MeetingsStore+Detection.swift", "ActionsDetector.swift",
+            "ActionsServerClient.swift", "ActionsWriterResolver.swift",
         ] {
             let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)
             #expect(!text.contains("logger") && !text.contains("print(") && !text.contains("Logger("), "\(name)")

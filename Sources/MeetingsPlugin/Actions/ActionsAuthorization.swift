@@ -2,49 +2,62 @@ import Foundation
 import LintelProviders
 import LintelSpeech
 
-/// Whether the job of one meeting may start a process now, for `ProviderFeatureID.meetingsActions`. Like the notes'
-/// authorization (`ProviderNotesGenerator`) it keeps no answer: the settings and the meeting are read again at every
-/// question of `ProviderRunner.run`, the last one directly before the process. Choosing the provider is the consent, so
-/// without a chosen provider, or with another one or another model than the job was made for, the answer is no.
+/// Whether the job of one meeting may start a process or send a request now. Like the notes' authorization
+/// (`ProviderNotesGenerator`) it keeps no answer: the policy, the settings and the meeting are read again at every
+/// question (of `ProviderRunner.run`, and before every request to a server or generation on this Mac), the last one
+/// directly before. It allows only the writer the policy gives now, so a job never goes on with another writer,
+/// another model or another address than the one it was made for.
 struct ActionsAuthorization: Sendable {
     let writer: ActionsWriter
     /// The release gate and `plugins.meetings.actionsEnabled`.
     let isOn: @Sendable () -> Bool
-    let currentSelection: @Sendable () -> NotesProviderSelection?
+    /// The writer `ActionsWriterPolicy` gives for this meeting's notes now; `nil` when it names none.
+    let currentWriter: @Sendable () async -> ActionsWriter?
     /// The meeting exists and is not in Recently deleted; `false` also when the library cannot say. It may wait for
     /// the database.
     let isMeetingLive: @Sendable () async -> Bool
 
-    /// The meeting is asked first, because the database may be busy: the consent is read after that wait, so it is
+    /// The meeting is asked first, because the database may be busy: the choice is read after that wait, so it is
     /// the user's answer at the moment the decision returns.
     func decision() async -> ProviderDecision {
         let isLive = await isMeetingLive()
+        let chosen = await currentWriter()
         guard isOn() else { return .denied(.featureOff) }
-        guard let chosen = currentSelection() else { return .denied(.noConsent) }
-        guard chosen.provider == writer.selection.provider else { return .denied(.otherProvider) }
-        guard chosen.model == writer.selection.model else { return .denied(.otherModel) }
+        guard let chosen else { return .denied(.noConsent) }
+        guard chosen == writer else {
+            guard case .provider(let now) = chosen, case .provider(let then) = writer, now.provider == then.provider
+            else { return .denied(.otherProvider) }
+            return .denied(.otherModel)
+        }
         return isLive ? .allowed : .denied(.withdrawn)
+    }
+
+    /// Asked by the writers on this Mac directly before a request or a generation.
+    func isAllowed() async -> Bool {
+        if case .allowed = await decision() { true } else { false }
     }
 }
 
-/// The only way an actions job sends anything: one request through `ProviderRunner.run` with the job's own
-/// authorization, in the `background` lane.
+/// The only way an actions job sends anything off this Mac: one request through `ProviderRunner.run` with the job's
+/// own authorization, in the `background` lane.
 struct ActionsProviderCall: Sendable {
     let runner: ProviderRunner
     let authorization: ActionsAuthorization
     var timeout: Duration = .seconds(600)
 
     func run(_ messages: [ChatMessage]) async throws(ActionsDetectionFailure) -> GenerationResult {
+        guard let request = request(messages) else { throw .writerUnavailable }
         let authorization = authorization
         do {
-            return try await runner.run(request(messages), authorization: { await authorization.decision() })
+            return try await runner.run(request, authorization: { await authorization.decision() })
         } catch {
             throw Self.failure(of: error)
         }
     }
 
-    func request(_ messages: [ChatMessage]) -> ProviderRequest {
-        let selection = authorization.writer.selection
+    /// `nil` for a job whose writer is on this Mac: it never reaches a provider.
+    func request(_ messages: [ChatMessage]) -> ProviderRequest? {
+        guard case .provider(let selection) = authorization.writer else { return nil }
         return ProviderRequest(
             provider: selection.provider, feature: .meetingsActions, model: selection.model, messages: messages,
             timeout: timeout, lane: .background)

@@ -127,8 +127,16 @@ public final class MeetingsPlugin: LintelPlugin {
             logger: context.logger)
         // The one runner: the notes jobs run content through it, the settings only probe and test through it.
         let providerRunner = system.makeProviderRunner(context.cachesDirectory) { settings.notesProviderBinary }
+        let llmFile: @Sendable (LLMModel) async -> URL? = { model in
+            await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
+        }
+        let connectors = context.connectors
         var actionsDependencies = ActionsService.Dependencies(
             library: library, settings: settings, changed: changed, logger: context.logger)
+        actionsDependencies.detector = ActionsDetector(
+            ActionsDetector.Dependencies(
+                targets: { await connectors.targets() }, runner: providerRunner, modelFile: llmFile))
+        actionsDependencies.modelFile = llmFile
         actionsDependencies.boardChanged = { actionChanges.notify() }
         adjustActionsDependencies?(&actionsDependencies)
         let actions = ActionsService(actionsDependencies)
@@ -138,9 +146,7 @@ public final class MeetingsPlugin: LintelPlugin {
         let notes = NotesService(
             NotesService.Dependencies(
                 library: library, settings: settings,
-                modelFile: { model in
-                    await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
-                },
+                modelFile: llmFile,
                 providerRunner: providerRunner,
                 openModels: context.openModels, changed: changed, logger: context.logger,
                 notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
