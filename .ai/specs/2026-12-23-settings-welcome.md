@@ -60,14 +60,14 @@ The sidebar dot is the worst of the page's panes, with error above attention. Fo
 
 ### Texts that name a page
 
-All of them change in step 2, in both languages, together with the pages:
+The texts of the app change in step 2, in both languages, together with the pages. The two documents for users change later, in a small PR of their own:
 
 | Where | Today | After |
 |---|---|---|
 | Texts with an arrow: six after #539 (five today) | "Settings → Window Management", "Settings → Meetings" (two after #539) | "Settings → Add-ons → Window Management" / „Ustawieniach → Dodatki → Zarządzanie oknami”, "Settings → Meetings & notes" / „Ustawieniach → Spotkania i notatki”. General, Dictation and Privacy & data are right already |
-| `ShellPaneBanners` | "… in Features to use the shortcut", "Open … in the sidebar to finish setting up" | names Add-ons; the second one gives the path with arrows, because add-ons are no longer in the sidebar |
-| Buttons "Get It in Models", "Manage in Models", "Open Models" (`ModelChoiceRow`, `MeetingsPlugin+Status`, `DictationPlugin`, `SpeechLanguagesSheet`, the two states in Notes) | the page is called Models | "Get It in AI Assistant", "Manage in AI Assistant", "Open AI Assistant" |
-| `README.md`, `docs/index.html` | Features, Models, General → Updates, Permissions, Files | the new names, **in the release that has the pages**, because both describe the released version |
+| `ShellPaneBanners` | "… in Features to use the shortcut", "Open … in the sidebar to finish setting up" | "… in Add-ons to use the shortcut" / „… w Dodatkach, aby używać skrótu”; "Finish setting up in Settings → <path>." / „Dokończ konfigurację w Ustawieniach → <ścieżka>.”, because add-ons are no longer in the sidebar |
+| Buttons "Get It in Models", "Manage in Models", "Open Models" (`ModelChoiceRow`, `MeetingsPlugin+Status`, `DictationPlugin`, `SpeechLanguagesSheet`, the two states in Notes) | the page is called Models | "Get It in AI Assistant" / „Pobierz w Asystencie AI”, "Manage in AI Assistant" / „Zarządzaj w Asystencie AI”, "Open AI Assistant" / „Otwórz Asystenta AI” |
+| `README.md`, `docs/index.html` | Features, Models, General → Updates, Permissions, Files | the new names, in a PR that is merged **with the release that has the pages**: both describe the released version, and the website is published from `main` |
 
 A test reads the catalog in both languages: every "Settings → X" that is not about System Settings names an existing page or sub-page, and the old page names stand in no text that sends the user somewhere. The list of keys it checks is written in the test.
 
@@ -91,7 +91,7 @@ Every pane goes through `SettingsPane` (`Sources/LintelUI/Components/SettingsPan
 
 **A control that does not fit goes under the label.** A button's text never breaks into lines. This is a view of its own, `SettingsRowLayout` in LintelUI: it first tries label and control side by side, with the control at its one-line width and at least 200 pt (times the text scale) for the label; otherwise the control stands under the label, aligned left. The row styles use it, and so do rows built by hand.
 
-It removes a known defect: at 880×560, text size XL and Polish, the three buttons in Permissions break into three lines each. `PermissionRow` is a hand-made `HStack`, which no style reaches, so step 1 moves it to `SettingsRowLayout`, together with the other hand-made rows that end in buttons: Clipboard (`ClipboardSettingsPane`), Files (the exclusion field), Windows (`+Advanced`, three rows) and the rows of Connected apps.
+It removes a known defect: at 880×560, text size XL and Polish, the three buttons in Permissions break into three lines each. `PermissionRow` is a hand-made `HStack`, which no style reaches, so step 1 moves it to `SettingsRowLayout`, together with the other hand-made rows that end in buttons: Clipboard (`ClipboardSettingsPane`), Files (the exclusion field), Windows (`+Advanced`, three rows), `signInCard` and `confirmCard` in `ProviderChoiceViews`, the paused and downloading states of `MeetingActionsBanner` (#539) and the rows of Connected apps. A row of buttons without a label (Add App… beside Restore Defaults or Reset List) puts them one under the other when they do not fit.
 
 **What leans on the system form today.** `LabeledContent`, `Toggle` and our `MenuPicker` get their look from the row styles. The rest is changed by hand in step 1:
 
@@ -99,10 +99,11 @@ It removes a known defect: at 880×560, text size XL and Polish, the three butto
 |---|---|
 | Label on the left only thanks to the system form: wrap in `LabeledContent` | `Picker` in General (1) and Clipboard (2), the address `TextField` in Dictation |
 | `.toggleStyle(.switch)`, which wins over the container's style: remove; a source test keeps it out of panes and allows `.checkbox` in sheets | 24 places in 12 files, 2 more with #539 |
-| Negative margins that undo the system card's insets: remove | `VocabularyListView.cardInset` and `cardVerticalTrim`, also in `VocabularyFormView`; `headerlessLift` in Advanced |
+| Negative margins that let a selected row and the form's background reach the edges of the card: replace by the mark "to the edges" (below); the content keeps an inset of 16 pt of its own | `VocabularyListView.cardInset` and `cardVerticalTrim`, also in `VocabularyFormView` |
+| A negative margin that only undoes the system form's top gap: remove | `headerlessLift` in Advanced |
 | Gap tuned to the system form's sections: replace by the 24 pt rule | `SettingsDisclosureSection.collapsedGap` |
 
-A row that is none of these (a list entry, a model's row) is drawn as it is, at the full width of the card.
+A row that is none of these (a list entry, a model's row) is drawn as it is, at the full width of the card inside the 16 pt insets. A row can mark itself **"to the edges"** with a container value; the style then gives it no inset and no minimum height. The dictionary's list and form use it.
 
 **Accessibility stays at least as good as the system form.** A row reads as its label, then its control with that label as its name; section titles are headings; Tab visits the controls from top to bottom; a disabled part is said to be dimmed. Step 1 records the accessibility tree of three panes before and after and puts the difference in the PR.
 
@@ -113,11 +114,11 @@ A row that is none of these (a list entry, a model's row) is drawn as it is, at 
 | Custom views with several rows, or with a whole `Section` inside (`UpdatesSection`), are still seen as rows and sections; `.disabled` and `.opacity` on a `Section` still work | explicit `SettingsCard { }` and `SettingsRow { }` in place of `Section` and `LabeledContent`, pane by pane, the same look |
 | A pane keeps its state when a section appears or goes | the same |
 | Focus, the shortcut recorders and dragging in Result Order work outside the system form | the same, only for the pane that fails |
-| A note's container value reaches the form style from inside a view with several rows | the note becomes a parameter of the row above it (`SettingsRow(note:)`) |
+| The container values (note, "to the edges") reach the form style from inside a view with several rows | they become parameters of an explicit row (`SettingsRow(note:)`, `SettingsRow(toEdges:)`) |
 | `ScrollViewReader` inside `ModelsPane` still scrolls the host's `ScrollView` to a model's row | the reader moves to the host, which gets the row's id from the router |
-| The row styles do not leak into sheets, popovers and menus | the host resets them there |
+| The row styles do not leak into sheets, popovers and menus | one modifier, `lintelPlainRows()`, on the content of each sheet and popover that a pane opens |
 
-If the first answer is no, every pane changes and step 1 is split: the container with the shell's panes first, then the plugins' panes.
+If the first or the second answer is no, every pane changes and step 1 is split: the container with the shell's panes first, then the plugins' panes.
 
 ## Architecture
 
@@ -176,15 +177,15 @@ No new key, no migration, no change of a default. `app.mainWindow.settingsPane` 
 |---|---|
 | A setting is lost in the move | A test lists every row title and accessibility identifier of all panes in a fixed set of states (features on and off, each notes provider, permissions granted and not, Advanced open) before and after step 2; the two lists are equal |
 | The own container loses what macOS gives for free (focus, VoiceOver, right-to-left) | The spike, the accessibility tree in the PR, QA by keyboard and VoiceOver |
-| Two sessions change the same panes (actions settings, Connected apps) | Step 1 touches 12 pane files, `MeetingsSettingsPane` among them. So steps 1 and 2 both start after #539 is merged and after the session that owns those files agrees |
-| A long page opens slowly | Meetings & notes builds two panes at once. `docs/perf.md` already has the budget "Settings pane switch in the main window < 100 ms", not measured yet. Step 2 adds a signpost from the choice to the first drawn frame and measures it there: release build with QA, median of 10 switches, before and after |
+| Two sessions change the same panes (actions settings, Connected apps) | Step 1 touches at least 12 pane files, `MeetingsSettingsPane` among them. So steps 1 and 2 both start after #539 is merged and after the session that owns those files agrees |
+| A long page opens slowly | Meetings & notes builds two panes at once. `docs/perf.md` already has the budget "Settings pane switch in the main window < 100 ms", not measured yet. Step 2 adds a signpost from the choice to the first drawn frame and measures it there: release build with QA, median of 10 switches, before and after. Over 100 ms is fixed before merge |
 | A user looks for the old name | Order and page names follow what people do, and every text that sends the user somewhere uses the new name |
 
 ## Implementation plan
 
 Each step is one PR on its own `feat/` branch with gallery scenes in light and dark, M and XL, English and Polish. Reference pictures change only through the CI workflow, listed under "Golden changes".
 
-1. **The container.** The spike, `LintelFormStyle`, the row and toggle styles, notes, `SettingsRowLayout` with the hand-made rows, everything in the table "What leans on the system form today", Connected apps on `SettingsPane`. After LIN-144 and #539. The panes keep their settings and the sidebar stays. Tests: column and banner share their edges, no button text on two lines in any pane at 880×560, XL, Polish; no pane sets its own toggle style; `.formStyle(` stands only in `SettingsPane`; a collapsed section draws no card.
+1. **The container.** The spike, `LintelFormStyle`, the row and toggle styles, notes, `SettingsRowLayout` with the hand-made rows, everything in the table "What leans on the system form today", Connected apps on `SettingsPane`. After LIN-144 and #539. The panes keep their settings and the sidebar stays. Tests: column and banner share their edges, no button text on two lines in any pane at 880×560, XL, Polish, with the sign-in, confirm, paused and downloading states among the cases; a selected dictionary row reaches both edges of its card; no pane sets its own toggle style; `.formStyle(` stands only in `SettingsPane`; a collapsed section draws no card.
 2. **Eight pages.** `SettingsPlacement`, `SettingsPages`, the sidebar, two-part pages, sub-pages, updates on About & help, the state per part, the texts that name a page. After step 1. Tests: page of every known pane id, an unknown id, an unknown page value; links from the launcher, the status item, Dictation, Meetings and Models; the list of all settings before and after; the test of page names; dots and dimming; the button in the banner of Notes does nothing to Meetings and the other way round, and both refresh after a permission is granted. Documents: `docs/qa.md`, the rules `app-shell-windows`, `plugin-contracts` and `ui-layer`, the comment on `SettingsGroup`, and D3 and D7 of the main window spec, marked as superseded.
 3. **Welcome, About, empty places, the two windows.** After LIN-145 step 2b, and only when all three pills report to `HumStage`: the old suggestion and the old meeting pill do so after LIN-145 steps 3 and 4, or by the one line each that LIN-145 allows earlier. Tests: one Hum on every screen, none in a window while a pill has it, no Hum beside an error; every welcome step at XL in Polish.
 
