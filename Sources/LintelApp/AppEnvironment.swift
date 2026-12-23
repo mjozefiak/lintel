@@ -157,7 +157,7 @@ struct AppEnvironment {
             liveRecorder: liveRecorder,
             speechLanguages: speechLanguages,
             connectors: connectors,
-            releasedFeatures: VoiceNotesFlag.releasedFeatures()
+            releasedFeatures: VoiceNotesFlag.releasedFeatures().union(StartScreenFlag.releasedFeatures())
         )
     }
 

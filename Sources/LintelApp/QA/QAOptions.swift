@@ -314,8 +314,8 @@ struct QAOptions: Equatable {
                 options.appActivity.append(value)
             case "--qa-activity-live":
                 options.liveAppActivity = true
-            case VoiceNotesFlag.qaArgument:
-                // `VoiceNotesFlag` reads it itself; here it only turns QA mode on.
+            case VoiceNotesFlag.qaArgument, StartScreenFlag.qaArgument:
+                // The flags read it themselves; here it only turns QA mode on.
                 break
             case "--qa-notes":
                 options.notesFixtures = true
