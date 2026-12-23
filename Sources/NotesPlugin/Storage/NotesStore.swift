@@ -28,7 +28,8 @@ enum NoteSourceState: String, Sendable {
 final class NotesStore: Sendable {
     static let fileName = "notes.sqlite"
     /// The full-text index (`FullTextErasure`).
-    static let search = FullTextErasure(indexes: ["note_fts"], secureDelete: true)
+    static let search = FullTextErasure(
+        indexes: ["note_fts": ["note_revision"]], secureDelete: true)
 
     /// The rebuild of the search index that follows deletes (`queueSearchCleanup`).
     let searchCleanup: DeferredRebuild

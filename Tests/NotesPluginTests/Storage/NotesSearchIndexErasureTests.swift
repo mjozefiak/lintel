@@ -383,6 +383,44 @@ private func expectGone(
 /// A database a released build wrote: what earlier deletes left is cleaned by the next open, once.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct NotesSearchIndexCleanupTests {
+    /// Going back to an older build and forward again: that build deletes without clearing the mark, so the database
+    /// does it, and this build still rebuilds.
+    @Test(arguments: ["note_doc", "note_revision"])
+    func aDeleteByAnEarlierBuildIsRebuiltAway(table: String) throws {
+        let harness = try heldHarness()
+        let keys = try keys(of: harness)
+        func current() throws -> NotesStore {
+            try NotesStore.open(
+                in: harness.directory, keys: keys,
+                searchCleanup: DeferredRebuild(isBusy: { true }, sleep: { try await NeverClock().sleep(for: $0) }))
+        }
+        try FileManager.default.createDirectory(at: harness.directory, withIntermediateDirectories: true)
+        let store = try current()
+        try seedPlain(store)
+        let saved = try store.insertDocument(.manual("s", body: "Zdanie \(secret)", title: "Temat"))
+        _ = try store.appendRevision(
+            NewNoteRevision(
+                docID: saved.docID, author: "human", state: .applied, body: "Zdanie bez niego", now: start,
+                expectedHeadID: saved.revisionID))
+        #expect(store.finishSearchCleanup() == nil)
+        try store.close()
+
+        let earlier = try openAsReleased(harness)
+        // A note deleted for good, or an old version that build pruned.
+        try earlier.write { db in
+            let id = table == "note_doc" ? saved.docID : saved.revisionID
+            try db.execute(sql: "DELETE FROM \(table) WHERE id = ?", arguments: [id])
+        }
+        #expect(try earlier.read { try !NotesStore.search.isClean($0) })
+        try earlier.close()
+
+        let back = try current()
+        #expect(back.finishSearchCleanup() == nil)
+        #expect(try back.read { try NotesStore.search.isClean($0) })
+        #expect(try back.read { try tablesHoldingSecret($0, indexOnly: true) } == [])
+        try back.close()
+    }
+
     private static let queries = [
         "budzecie", "budżecie", "lodz", "Łódź", "zolc", "żółć", "dorde", "Đorđe", "bjorn", "numer7",
         "spotkanie zespolu", "tytul", "nic",

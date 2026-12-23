@@ -10,8 +10,8 @@ private let secret = "Zqkwarantannax"
 /// As the index may store it: lower case, possibly without a shared prefix.
 private let needle = Data("kwarantannax".utf8)
 /// As for an index whose text is edited, and for one whose text never is.
-private let search = FullTextErasure(indexes: ["t_fts"], secureDelete: true)
-private let unedited = FullTextErasure(indexes: ["t_fts"], secureDelete: false)
+private let search = FullTextErasure(indexes: ["t_fts": ["t"]], secureDelete: true)
+private let unedited = FullTextErasure(indexes: ["t_fts": ["t"]], secureDelete: false)
 
 private func option(_ db: Database) throws -> Int? {
     try Int.fetchOne(db, sql: "SELECT v FROM t_fts_config WHERE k = 'secure-delete'")
@@ -193,6 +193,20 @@ private struct Stop: Error {}
         #expect(try fixture.queue.read { try search.isClean($0) })
     }
 
+    @Test func aDeleteThatMarksNothingItselfIsMarkedByTheDatabase() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        #expect(search.prepare(fixture.queue) == nil)
+        try fixture.queue.write { try $0.execute(sql: "DELETE FROM t WHERE id = 1") }
+        #expect(try fixture.queue.read { try !search.isClean($0) })
+        // The option is still on; a delete that follows turns it off all the same.
+        #expect(try fixture.queue.read(option) == 1)
+        try fixture.delete([2])
+        #expect(try fixture.queue.read(option) == 0)
+        #expect(search.prepare(fixture.queue) == nil)
+        #expect(try fixture.fileHoldsSecret() == false)
+    }
+
     @Test func nothingIsRewrittenForAnUnpreparedOrAnUntouchedIndex() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -202,7 +216,7 @@ private struct Stop: Error {}
         #expect(try fixture.queue.write { try search.markStale($0) } == false)
         #expect(try fixture.queue.read(option) == nil)
         #expect(search.prepare(fixture.queue) == nil)
-        try fixture.queue.write { try $0.execute(sql: "DELETE FROM t WHERE id = 2") }
+        try fixture.queue.write { try $0.execute(sql: "INSERT INTO t (id, body) VALUES (500, 'nowy wiersz')") }
         let before = try dump()
         try fixture.rebuild()
         #expect(search.prepare(fixture.queue) == nil)

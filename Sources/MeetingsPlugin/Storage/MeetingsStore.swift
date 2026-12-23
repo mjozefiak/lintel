@@ -66,7 +66,8 @@ enum AudioChannel: String, Sendable, CaseIterable {
 final class MeetingsStore: Sendable {
     static let fileName = "meetings.sqlite"
     /// The two full-text indexes (`FullTextErasure`).
-    static let search = FullTextErasure(indexes: ["meeting_fts", "meeting_notes_fts"], secureDelete: true)
+    static let search = FullTextErasure(
+        indexes: ["meeting_fts": ["meeting_segment"], "meeting_notes_fts": ["meeting"]], secureDelete: true)
 
     /// The rebuild of the search indexes that follows deletes (`queueSearchCleanup`).
     private let searchCleanup: DeferredRebuild

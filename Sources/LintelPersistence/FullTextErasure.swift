@@ -6,18 +6,22 @@ import Synchronization
 /// A permanent delete is followed by a `rebuild` of the index from the rows that are left (`optimize` is not
 /// enough, and neither is FTS5's `secure-delete` alone). A mark of our own in `<index>_config`, which FTS5 and older
 /// builds ignore, says whether the index waits for one: it is cleared in the transaction that deletes and set in the
-/// one that rebuilds, so a rebuild that never ran is done at the next open. The stores also set SQLite's
-/// `PRAGMA secure_delete`.
+/// one that rebuilds, so a rebuild that never ran is done at the next open. The first rebuild also leaves a trigger
+/// in the database that clears the mark on a delete, so it is cleared when an older build deletes too. The stores
+/// also set SQLite's `PRAGMA secure_delete`.
 ///
-/// Index names are code constants, never user data.
+/// Index and table names are code constants, never user data.
 public struct FullTextErasure: Sendable {
     public let indexes: [String]
+    /// The tables each index takes its rows from.
+    private let tables: [String: [String]]
     /// Keeps the FTS5 option `secure-delete` on between rebuilds, for text that is edited. It makes every update of
     /// a row far slower, so indexes whose text is never edited do without.
     private let secureDelete: Bool
 
-    public init(indexes: [String], secureDelete: Bool) {
-        self.indexes = indexes
+    public init(indexes: KeyValuePairs<String, [String]>, secureDelete: Bool) {
+        self.indexes = indexes.map(\.key)
+        tables = Dictionary(uniqueKeysWithValues: indexes.map { ($0.key, $0.value) })
         self.secureDelete = secureDelete
     }
 
@@ -32,11 +36,10 @@ public struct FullTextErasure: Sendable {
         var waiting = false
         for index in indexes {
             guard let value = try mark(db, index: index) else { continue }
-            if value == 1 {
-                try setMark(db, index: index, clean: false)
-                // Without the option a delete of many rows is fast; the rebuild turns it on again.
-                if secureDelete { try setSecureDelete(db, index: index, on: false) }
-            }
+            if value == 1 { try setMark(db, index: index, clean: false) }
+            // Without the option a delete of many rows is fast; the rebuild turns it on again. Also when the mark
+            // was already cleared, which the trigger does without touching the option.
+            if secureDelete { try setSecureDelete(db, index: index, on: false) }
             waiting = true
         }
         return waiting
@@ -85,6 +88,17 @@ public struct FullTextErasure: Sendable {
         try db.execute(sql: "INSERT INTO \(index)(\(index)) VALUES ('rebuild')")
         if secureDelete { try setSecureDelete(db, index: index, on: true) }
         try setMark(db, index: index, clean: true)
+        for table in tables[index] ?? [] { try markOnDelete(db, index: index, table: table) }
+    }
+
+    /// An older build deletes without clearing the mark; the database does it for that build.
+    private func markOnDelete(_ db: Database, index: String, table: String) throws {
+        try db.execute(
+            sql: """
+                CREATE TRIGGER IF NOT EXISTS lintel_\(index)_\(table)_waits AFTER DELETE ON \(table) BEGIN
+                    UPDATE \(index)_config SET v = 0 WHERE k = 'lintel-rebuilt' AND v != 0;
+                END
+                """)
     }
 
     private func mark(_ db: Database, index: String) throws -> Int? {

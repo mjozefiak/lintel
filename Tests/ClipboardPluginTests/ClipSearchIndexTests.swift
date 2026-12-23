@@ -145,6 +145,27 @@ private func expectGone(
         #expect(try store.search("budz", limit: 50).count == 10)
     }
 
+    /// Going back to an older build and forward again: that build deletes without clearing the mark, so the database
+    /// does it, and this build still rebuilds.
+    @Test func aDeleteByAnEarlierBuildIsRebuiltAway() throws {
+        let directory = try TemporaryDirectory()
+        let store = try openPrepared(directory)
+        try seed(store)
+        let id = try add(store, "hasło \(secret)", at: 1)
+        #expect(store.finishSearchCleanup() == nil)
+        try store.close()
+
+        let earlier = try openAsReleased(directory)
+        try earlier.queue.write { try $0.execute(sql: "DELETE FROM clip_item WHERE id = ?", arguments: [id]) }
+        try earlier.close()
+        #expect(wordsFound([secret.lowercased()], in: try pages(directory)) != [], "precondition")
+
+        let back = try open(directory)
+        #expect(try back.queue.read { try !ClipStore.search.isClean($0) })
+        #expect(back.finishSearchCleanup() == nil)
+        try expectGone(back, directory)
+    }
+
     @Test func clearHistoryRebuildsAtOnce() async throws {
         let directory = try TemporaryDirectory()
         let store = try open(directory)

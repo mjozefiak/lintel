@@ -222,6 +222,32 @@ private func retention() async -> RetentionJob {
         try expectRebuilt(store)
     }
 
+    /// Going back to an older build and forward again: that build deletes without clearing the mark, so the database
+    /// does it, and this build still rebuilds.
+    @Test(arguments: [("meeting_segment", "meeting_fts"), ("meeting", "meeting_notes_fts")])
+    func aDeleteByAnEarlierBuildIsRebuiltAway(table: String, index: String) throws {
+        let directory = try TemporaryDirectory()
+        let store = try openStore(directory)
+        let (seeded, plain) = try seed(store)
+        #expect(store.finishSearchCleanup() == nil)
+        try store.close()
+
+        let earlier = try openAsReleased(directory)
+        let column = table == "meeting" ? "id" : "meeting_id"
+        try earlier.write { db in
+            try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [seeded.meeting])
+        }
+        #expect(
+            try earlier.read {
+                try Int.fetchOne($0, sql: "SELECT v FROM \(index)_config WHERE k = 'lintel-rebuilt'")
+            } == 0)
+        // The rest of that meeting, so the check below is for both indexes.
+        try earlier.write { try $0.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [seeded.meeting]) }
+        try earlier.close()
+
+        try expectGoneAndPlainFound(try openStore(directory), plain: plain)
+    }
+
     @Test func deletingMeetingsByID() async throws {
         let directory = try TemporaryDirectory()
         let store = try openStore(directory)

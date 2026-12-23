@@ -60,7 +60,8 @@ enum DictationStoreError: Error {
 final class DictationStore: Sendable {
     static let fileName = "dictation.sqlite"
     /// Dictated text is never edited, so the index does without `secure-delete`.
-    static let search = FullTextErasure(indexes: ["dictation_fts"], secureDelete: false)
+    static let search = FullTextErasure(
+        indexes: ["dictation_fts": ["dictation_entry"]], secureDelete: false)
 
     private let database: DatabaseQueue
     private let lock = NSLock()

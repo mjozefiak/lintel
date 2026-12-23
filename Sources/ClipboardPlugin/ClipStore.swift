@@ -28,7 +28,7 @@ final class ClipStore: Sendable {
     /// List rows carry only the start of the preview text.
     static let summaryPreviewLength = 300
     /// The preview text of an entry is never edited, so the index does without `secure-delete`.
-    static let search = FullTextErasure(indexes: ["clip_fts"], secureDelete: false)
+    static let search = FullTextErasure(indexes: ["clip_fts": ["clip_item"]], secureDelete: false)
 
     /// Every database access goes through this guard, so work still running in the background when the
     /// plugin deactivates fails with `ClipStoreError.closed` instead of using a closed connection.

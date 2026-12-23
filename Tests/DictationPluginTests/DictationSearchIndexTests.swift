@@ -214,6 +214,27 @@ private func expectGone(
         try expectGone(store, directory)
     }
 
+    /// Going back to an older build and forward again: that build deletes without clearing the mark, so the database
+    /// does it, and this build still rebuilds.
+    @Test func aDeleteByAnEarlierBuildIsRebuiltAway() throws {
+        let directory = try TemporaryDirectory()
+        let store = try openPrepared(directory)
+        try seed(store)
+        let id = try store.insert(entry("hasło \(secret)", formatted: "Hasło \(secret).", at: 1))
+        #expect(store.finishSearchCleanup() == nil)
+        try store.close()
+
+        let earlier = try openAsReleased(directory)
+        try earlier.write { try $0.execute(sql: "DELETE FROM dictation_entry WHERE id = ?", arguments: [id]) }
+        try earlier.close()
+        #expect(wordsFound([secret.lowercased()], in: try pages(directory)) != [], "precondition")
+
+        let back = try open(directory)
+        #expect(try back.read { try !DictationStore.search.isClean($0) })
+        #expect(back.finishSearchCleanup() == nil)
+        try expectGone(back, directory)
+    }
+
     @Test func aRebuildThatNeverRanIsDoneByTheNextOpen() throws {
         let directory = try TemporaryDirectory()
         let store = try openPrepared(directory)
