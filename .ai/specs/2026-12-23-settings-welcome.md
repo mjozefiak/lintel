@@ -4,7 +4,7 @@ Extends: `.ai/specs/2026-11-04-lintel-main-window.md` (Settings mode, D3 and D7:
 Extends: `.ai/specs/2026-11-24-first-run-onboarding.md` (the look only; its flow and wiring stay there)
 Takes one idea from: `.ai/specs/2026-11-24-settings-ia-v2.md` (draft): today's panes shown on new pages
 
-> Status: **design. No open questions.** Nothing is implemented.
+> Status: **design. One assumption waits for the owner: row A below.** Nothing is implemented.
 > Tracking: LIN-147. Look: owner-approved mockup 2 (2026-12-23), Figma "Lintel Design System". Needs LIN-144 (buttons, type, layout tokens, sidebar) and #539 (Connected apps, actions settings); step 3 also needs `HumStage` from LIN-145.
 
 ## TLDR
@@ -14,11 +14,11 @@ Takes one idea from: `.ai/specs/2026-11-24-settings-ia-v2.md` (draft): today's p
 **Proposed (future behaviour):** eight pages in one list. Every page is drawn by one container: a title, cards with hairlines, one kind of row. Welcome, About and empty places use the same buttons and cards, with Hum where nothing else is happening.
 **What does not change:** no setting disappears, is renamed or changes its value, and every link that opens a pane still opens it.
 
-## Owner decisions (2026-12-23)
+## Decisions and one assumption (2026-12-23)
 
 | # | Decision |
 |---|---|
-| A | The new look **and** eight pages now, with today's settings only moved. *Declined:* the new look on today's 12 panes; the full rebuild of the draft of 2026-11-24. |
+| A | **Assumption, not yet confirmed by the owner; to be answered before step 1:** the new look **and** eight pages now, with today's settings only moved. *The other option:* the new look on today's 12 panes. The full rebuild of the draft of 2026-11-24 is not proposed. |
 | B | Settings is one column, 660 pt wide, inside the main window. |
 | C | One Hum on a screen at most. While something records, Hum is only in the pill. |
 
