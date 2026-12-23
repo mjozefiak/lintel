@@ -57,7 +57,7 @@ struct OnboardingFlow {
         enum Kind {
             /// "What would you like Lintel to do?".
             case goal
-            /// "Your words stay on this Mac".
+            /// "Your words stay on this Mac by default".
             case privacy
             /// "Lintel needs your OK for a few things".
             case access

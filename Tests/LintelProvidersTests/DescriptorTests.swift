@@ -168,8 +168,11 @@ import Testing
             "HOME": "/h", "USER": "u", "CLAUDE_CODE_X": "1", "CLAUDECODE": "1", "ANTHROPIC_MODEL": "m",
             "OTHER": "o", "ANTHROPIC_API_KEY": "k", "HTTPS_PROXY": "p", "PATH": "/evil",
         ]
-        let env = ProviderEnvironment.make(from: source, allowlist: descriptor.environmentAllowlist)
-        #expect(Set(env.keys) == ["HOME", "USER", "ANTHROPIC_API_KEY", "HTTPS_PROXY", "PATH"])
+        let env = ProviderEnvironment.make(
+            from: source, allowlist: descriptor.environmentAllowlist, fixed: ["FIXED": "1", "USER": "set"])
+        #expect(Set(env.keys) == ["HOME", "USER", "ANTHROPIC_API_KEY", "HTTPS_PROXY", "PATH", "FIXED"])
         #expect(env["PATH"] == ProviderEnvironment.fixedPath)
+        // A fixed variable wins over what the app's own environment holds.
+        #expect(env["USER"] == "set")
     }
 }

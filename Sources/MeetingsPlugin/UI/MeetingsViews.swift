@@ -265,7 +265,7 @@ struct MeetingsSetupView: View {
     @Bindable var model: MeetingsSettingsModel
 
     static let text = LocalizedStringResource(
-        "Record meetings and get a transcript with the speakers told apart. Everything runs on this Mac and nothing is uploaded.",
+        "Record meetings and get a transcript with the speakers told apart. By default everything runs on this Mac and nothing is uploaded.",
         comment: "Meetings onboarding text")
 
     var body: some View {

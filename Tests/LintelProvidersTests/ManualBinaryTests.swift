@@ -129,9 +129,10 @@ import Testing
         await #expect(throws: ProviderError.notAuthorized(.withdrawn)) { try await run.value }
         #expect(process.probes == 1)
         #expect(process.content == 0)
-        #expect(
-            try FileManager.default.contentsOfDirectory(atPath: dir.url.appending(path: "caches").path).isEmpty,
-            "the workspace of the run that did not start is gone")
+        let prefix = ProviderWorkspace.prefix(for: dir.url.appending(path: "caches"))
+        let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
+            .filter { $0.hasPrefix(prefix) }
+        #expect(left == [], "the workspace of the run that did not start is gone")
     }
 
     @Test func noManualPathNeedsNoProbe() async throws {

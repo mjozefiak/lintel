@@ -589,7 +589,7 @@ struct NotesWrittenByNotices: View {
             String(
                 localized: "providerChoice.dataLeavesComputer",
                 defaultValue:
-                    "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **\(recipient)**. Choosing this provider is your consent.",
+                    "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **\(recipient)**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent.",
                 comment: "Settings → Meetings: the short notice next to an external provider"))
     }
 }
@@ -609,6 +609,7 @@ struct ProviderDetailsList: View {
             bullet(
                 "Your **whole dictation vocabulary** of approved terms: correct spelling only, not the forms as heard, not unapproved suggestions. Only while Dictation is on."
             )
+            programBullet
             heading("Not sent")
             plain(
                 "Audio, meeting titles, the app a meeting came from, your own notes, the meetings vocabulary, dictated text."
@@ -643,6 +644,14 @@ struct ProviderDetailsList: View {
             Text(verbatim: "•").accessibilityHidden(true)
             Text(key, comment: "Settings → Meetings, Details of the provider notice: one point")
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(textSize.font(.callout))
+    }
+
+    private var programBullet: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: "•").accessibilityHidden(true)
+            Text(ClaudeProgramDisclosure.text).fixedSize(horizontal: false, vertical: true)
         }
         .font(textSize.font(.callout))
     }
