@@ -3079,6 +3079,23 @@
         }
       }
     },
+    "Added by the Claude program, and it can’t be turned off: your Claude account’s email and ID, installation and session IDs, its version, your system and processor. Versions older than 2.1.353 also add the system version, your shell, the date and the path of an empty temporary folder." : {
+      "comment" : "Claude consent: what the Claude program adds to a request by itself",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added by the Claude program, and it can’t be turned off: your Claude account’s email and ID, installation and session IDs, its version, your system and processor. Versions older than 2.1.353 also add the system version, your shell, the date and the path of an empty temporary folder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Program Claude dodaje, i nie da się tego wyłączyć: e-mail i numer Twojego konta Claude, numer instalacji i sesji, swoją wersję, system i procesor. Wersje starsze niż 2.1.353 dodają też wersję systemu, powłokę, datę i ścieżkę pustego folderu tymczasowego."
+          }
+        }
+      }
+    },
     "Added: %@" : {
       "comment" : "Accessibility: a block the newer version has",
       "extractionState" : "manual",
@@ -17263,20 +17280,20 @@
         }
       }
     },
-    "Record meetings and get a transcript with the speakers told apart. Everything runs on this Mac and nothing is uploaded." : {
+    "Record meetings and get a transcript with the speakers told apart. By default everything runs on this Mac and nothing is uploaded." : {
       "comment" : "Meetings onboarding text",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Record meetings and get a transcript with the speakers told apart. Everything runs on this Mac and nothing is uploaded."
+            "value" : "Record meetings and get a transcript with the speakers told apart. By default everything runs on this Mac and nothing is uploaded."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nagrywaj spotkania i dostawaj transkrypt z rozróżnionymi mówcami. Wszystko działa na tym Macu i nic nie jest wysyłane."
+            "value" : "Nagrywaj spotkania i dostawaj transkrypt z rozróżnionymi mówcami. Domyślnie wszystko działa na tym Macu i nic nie jest wysyłane."
           }
         }
       }
@@ -28052,13 +28069,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **%@**. Choosing this provider is your consent."
+            "value" : "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **%@**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transkrypty spotkań, imiona mówców i zatwierdzone terminy ze słownika opuszczają tego Maca i trafiają do **%@**. Wybór tego dostawcy oznacza Twoją zgodę."
+            "value" : "Transkrypty spotkań, imiona mówców i zatwierdzone terminy ze słownika opuszczają tego Maca i trafiają do **%@**. Program, który je wysyła, dodaje dane Twojego konta i systemu (patrz Szczegóły). Wybór tego dostawcy oznacza Twoją zgodę."
           }
         }
       }

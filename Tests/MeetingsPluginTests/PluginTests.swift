@@ -24,7 +24,7 @@ import Testing
         let step = try #require(plugin.onboardingSteps.first)
         #expect(
             step.text.map { String(localized: $0) }
-                == "Record meetings and get a transcript with the speakers told apart. Everything runs on this Mac and nothing is uploaded."
+                == "Record meetings and get a transcript with the speakers told apart. By default everything runs on this Mac and nothing is uploaded."
         )
         #expect(plugin.searchSources.isEmpty)
         #expect(plugin.settingsPane() != nil)

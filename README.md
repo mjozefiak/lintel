@@ -1,7 +1,9 @@
 # Lintel
 
 A fast, native macOS launcher that also keeps your clipboard history, dictates, records meeting notes and
-keeps your notes in one place. Everything runs on your Mac.
+keeps your notes in one place. By default everything runs on your Mac. If you choose Claude for meeting notes or
+dictation, that text goes to Anthropic through your own Claude Code, which adds details of your account and
+system to the request. Audio never leaves your Mac.
 
 Website: [lintelapp.com](https://lintelapp.com)
 

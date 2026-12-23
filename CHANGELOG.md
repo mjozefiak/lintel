@@ -6,6 +6,10 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Changed
+
+- Claude for meeting notes and dictation: Lintel tells Claude Code to leave your system version, shell and the date out of its requests (Claude Code 2.1.353 or newer) and runs it from a temporary folder, so the folder's path does not hold your Mac account name. The Claude program still adds your Claude account's email and ID, installation and session IDs, its version, your system and processor, and the consent texts now say so.
+
 ### Fixed
 
 - Notes: the Comments and History tabs of a meeting that was interrupted no longer stay on their loading text.
