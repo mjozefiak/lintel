@@ -4,8 +4,8 @@ import LintelAudio
 
 /// What happens to audio folders no meeting row owns (a crash between the row and the folder, a failed removal, a
 /// database that was lost or restored from an older copy). The one place that says it: they are set aside,
-/// encrypted as they are, for thirty days (`SetAsideAudio`), come back when their row is back and are deleted
-/// afterwards. The retention job runs it on every pass, the first one right after recovery.
+/// encrypted as they are, for at least thirty days (`SetAsideAudio`), come back when their row is back and are
+/// deleted afterwards. The retention job runs it on every pass, the first one right after recovery.
 ///
 /// The library also calls `restore` before recovery, which judges a meeting by its folder.
 ///
@@ -34,7 +34,13 @@ struct OrphanSpoolSweep: Sendable {
         let entries = aside.entries()
         guard !entries.isEmpty else { return 0 }
         let known = Set(try knownMeetingUUIDs(store).map { $0.lowercased() })
-        return entries.filter { known.contains($0.uuid) && aside.putBack($0, now: now) }.count
+        return entries.filter { known.contains($0.uuid) && bringBack($0, store: store, now: now) }.count
+    }
+
+    /// The row before the folder: when either step fails the folder is still aside, and a later pass does both again.
+    private func bringBack(_ entry: SetAsideAudio.Entry, store: MeetingsStore, now: Date) -> Bool {
+        guard (try? store.audioComesBack(uuid: entry.uuid)) != nil else { return false }
+        return aside.putBack(entry, now: now)
     }
 
     @discardableResult
@@ -57,7 +63,7 @@ struct OrphanSpoolSweep: Sendable {
         }
         for entry in entries {
             if known.contains(entry.uuid) {
-                if aside.putBack(entry, now: now) { report.restored += 1 }
+                if bringBack(entry, store: store, now: now) { report.restored += 1 }
             } else {
                 let entry = aside.looked(at: entry, now: now)
                 if entry.isExpired(at: now), aside.remove(entry) { report.deleted += 1 }

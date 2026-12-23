@@ -265,8 +265,8 @@ actor VoiceNotesLibrary {
     }
 
     /// Deletes the audio folders that belong to a removed note or to deleted audio. A folder the database has never
-    /// heard of is set aside after an hour without writes, and deleted thirty days after that. Nothing is moved or
-    /// deleted unless the database can be read and is of this build.
+    /// heard of is set aside after an hour without writes, and deleted at least thirty days after that. Nothing is
+    /// moved or deleted unless the database can be read and is of this build.
     func sweepFiles() throws {
         guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
         try finishDiscards(opened.store)
@@ -296,7 +296,7 @@ actor VoiceNotesLibrary {
     }
 
     /// The folders set aside: one with a tombstone goes now, one the database knows again goes back, and one it
-    /// still does not know goes after thirty days. Returns how many were deleted.
+    /// still does not know goes after at least thirty days. Returns how many were deleted.
     private func sweep(_ aside: SetAsideAudio, with store: VoiceNotesStore) throws -> Int {
         let entries = aside.entries()
         let known = try store.folders(entries.map(\.uuid))

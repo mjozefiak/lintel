@@ -147,6 +147,21 @@ extension MeetingsStore {
         }
     }
 
+    /// The set-aside folder of this recording is coming back. An interrupted meeting whose audio a pass wrote off
+    /// meanwhile (the way back failed, or an older build ran) has it again, so "Dokończ" and the ageing of
+    /// temporary recordings see it; one that had nothing else to go on was `failed` and is `incomplete` again.
+    /// Ready meetings and those in Recently deleted are left as they are.
+    func audioComesBack(uuid: String) throws {
+        try write { db in
+            try db.execute(
+                sql: """
+                    UPDATE meeting SET status = 'incomplete', audio_state = 'spool'
+                    WHERE lower(uuid) = ? AND status IN ('incomplete', 'failed') AND audio_state = 'deleted'
+                        AND deleted_at IS NULL
+                    """, arguments: [uuid.lowercased()])
+        }
+    }
+
     /// `true` when part of the meeting's audio is known to be missing from the transcript (the user chose to
     /// finish anyway, or the audio could not be checked).
     func hasAudioGap(_ id: Int64) throws -> Bool {

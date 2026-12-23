@@ -1,7 +1,7 @@
 import Foundation
 
-/// Audio folders whose recording nothing knows, kept aside for thirty days before they are deleted (owner decision
-/// 2026-12-23). One rule for meetings and voice notes. The folders stay encrypted, as they were written.
+/// Audio folders whose recording nothing knows, kept aside for at least thirty days before they are deleted (owner
+/// decision 2026-12-23), longer when the app is rarely open. One rule for meetings and voice notes. The folders stay encrypted, as they were written.
 ///
 /// A folder is moved from `Spool/<uuid>` to `SetAside/<uuid>~<set aside>~<last look>~<kept>` (seconds): the record
 /// is part of the name, so every change of it is one atomic rename, and file dates are never read here.
@@ -9,8 +9,9 @@ import Foundation
 /// One reading of the clock never decides the deadline: `kept` grows only when a pass looks at the folder, by the
 /// time since the last look and by `step` at most, and the folder goes when both `kept` and the time since it was
 /// set aside have reached `retention`. A look that finds the clock more than `slip` before the last look, or before
-/// the day the folder was set aside, starts the thirty days again. So one move back that no look can tell from a long
-/// break can still cost up to a week (`step`), and a clock that jumps there and back after that costs nothing more.
+/// the day the folder was set aside, starts the thirty days again. A move of the clock forwards that no look can
+/// tell from a long break (it was behind when the folder was set aside, and is right again) can still cost up to a
+/// week (`step`); jumps back of more than `slip` cost nothing on top of that.
 public struct SetAsideAudio: Sendable {
     public static let folderName = "SetAside"
     public static let retention: TimeInterval = 30 * 24 * 60 * 60

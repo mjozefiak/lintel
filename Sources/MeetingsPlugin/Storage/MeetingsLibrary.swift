@@ -179,6 +179,15 @@ final class MeetingsLibrary {
         }
     }
 
+    /// The Keychain key was definitely missing and has been recreated: no audio on the disk can be read with it,
+    /// in the spool or set aside.
+    private func deleteUnreadableAudio() {
+        let removed = spoolStorage.removeAll() + setAside.entries().filter { setAside.remove($0) }.count
+        if removed > 0 {
+            logger.notice("The Keychain key was recreated; the unreadable audio spools were deleted")
+        }
+    }
+
     /// Publishes the opened state on the main actor, recovers interrupted meetings and only then starts the
     /// retention job.
     private func apply(_ result: OpenResult) {
@@ -190,10 +199,7 @@ final class MeetingsLibrary {
             resetArchive = archive ?? carriedResetArchive
             carriedResetArchive = nil
             status = .ready
-            // The key was definitely missing and has been recreated: nothing in the spool can be read with it.
-            if keyWasMissing, spoolStorage.removeAll() > 0 {
-                logger.notice("The Keychain key was recreated; the unreadable audio spools were deleted")
-            }
+            if keyWasMissing { deleteUnreadableAudio() }
             NotesRecovery.run(store: opened, logger: logger)
             // Before recovery, which would mark a meeting whose folder is still set aside as having no audio.
             // A failure leaves the folder where it is; the retention pass tries again.
@@ -249,9 +255,7 @@ final class MeetingsLibrary {
                 // makes every old spool unreadable, and a reset archive is reported by the next applied open.
                 if case .opened(let opened, _, let archive, let keyWasMissing) = result {
                     try? opened.close()
-                    if keyWasMissing, self.spoolStorage.removeAll() > 0 {
-                        logger.notice("The Keychain key was recreated; the unreadable audio spools were deleted")
-                    }
+                    if keyWasMissing { self.deleteUnreadableAudio() }
                     if let archive { self.carriedResetArchive = archive }
                 }
                 return

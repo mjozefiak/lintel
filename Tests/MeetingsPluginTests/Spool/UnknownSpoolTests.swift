@@ -393,6 +393,156 @@ import Testing
         try expectBack(rig, library, meeting)
     }
 
+    // MARK: A return that failed at open
+
+    /// An interrupted meeting whose folder is set aside, and whose first way back fails: recovery finds no audio
+    /// and writes it off. `seeded` is the status the newer database has.
+    private func writtenOff(_ rig: RecoveryRig, _ seeded: MeetingStatus) async throws -> (
+        library: MeetingsLibrary, id: Int64, meeting: UUID, stamp: @Sendable (URL, Date) throws -> Void
+    ) {
+        let meeting = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, meeting).count == 1)
+        let id = try row(library, meeting, seeded)
+        let stamp = try #require(library.retention.orphans).aside.stamp
+        library.retention.orphans?.aside.stamp = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        library.close()
+        library.open()
+        #expect(setAside(rig, meeting).count == 1)
+        return (library, id, meeting, stamp)
+    }
+
+    @Test(arguments: [MeetingStatus.recording, .processing])
+    func audioBackAfterRecoveryWroteItOffCanBeFinishedFrom(seeded: MeetingStatus) async throws {
+        let rig = try RecoveryRig()
+        let (library, id, meeting, stamp) = try await writtenOff(rig, seeded)
+        let store = try #require(library.store)
+        // No segments and no folder: recovery had nothing to build on.
+        #expect(try store.status(of: id) == .failed)
+        #expect(try store.audioState(of: id) == .deleted)
+
+        library.retention.orphans?.aside.stamp = stamp
+        await pass(library)
+
+        try expectBack(rig, library, meeting)
+        #expect(try store.status(of: id) == .incomplete)
+        #expect(try store.claimForFinishing(id))
+        try store.releaseFinishing(id)
+
+        // And the usual rule deletes it after its week.
+        rig.clock.set(now.addingTimeInterval(8 * day))
+        await pass(library)
+        #expect(!rig.spoolExists(meeting))
+        #expect(try store.audioState(of: id) == .deleted)
+    }
+
+    @Test func anInterruptedMeetingWhoseAudioWasWrittenOffGetsItBackToo() async throws {
+        let rig = try RecoveryRig()
+        let (library, id, meeting, stamp) = try await writtenOff(rig, .incomplete)
+        let store = try #require(library.store)
+        try store.setAudioState(id, state: .deleted)
+
+        library.retention.orphans?.aside.stamp = stamp
+        await pass(library)
+
+        try expectBack(rig, library, meeting)
+        #expect(try store.audioState(of: id) == .spool)
+    }
+
+    @Test func audioBackAtTheNextOpenIsAudioAgain() async throws {
+        let rig = try RecoveryRig()
+        let (library, id, meeting, _) = try await writtenOff(rig, .recording)
+        library.close()
+
+        // A new library stamps with the real function.
+        let next = opened(rig)
+
+        try expectBack(rig, next, meeting)
+        #expect(try #require(next.store).audioState(of: id) == .spool)
+        #expect(try #require(next.store).status(of: id) == .incomplete)
+    }
+
+    /// Only an interrupted meeting that is not in Recently deleted gets its audio state back.
+    @Test(arguments: [
+        (MeetingStatus.ready, AudioState.deleted, false), (.ready, .kept, false), (.incomplete, .kept, false),
+        (.incomplete, .deleted, true), (.failed, .deleted, true),
+    ])
+    func otherMeetingsKeepTheirStateWhenAFolderComesBack(
+        status: MeetingStatus, audio: AudioState, trashed: Bool
+    ) async throws {
+        let rig = try RecoveryRig()
+        let meeting = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        let id = try row(library, meeting, status)
+        let store = try #require(library.store)
+        try store.setAudioState(id, state: audio)
+        if trashed { _ = try store.trash(uuid: SpoolStorage.name(of: meeting), at: now) }
+
+        await pass(library)
+
+        #expect(setAside(rig, meeting).isEmpty)
+        #expect(try store.status(of: id) == status)
+        #expect(try store.audioState(of: id) == audio)
+    }
+
+    // MARK: A key that is gone
+
+    private func forgetKey(_ rig: RecoveryRig) throws {
+        try rig.harness.keychain.deleteGenericPassword(service: "com.lintelapp.meetings", account: "master-key")
+    }
+
+    /// A library with one folder set aside, then closed.
+    private func leftAside(_ rig: RecoveryRig) async throws -> (MeetingsLibrary, UUID) {
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, old).count == 1)
+        library.close()
+        return (library, old)
+    }
+
+    @Test func aKeyThatIsGoneDeletesWhatWasSetAsideToo() async throws {
+        let rig = try RecoveryRig()
+        let (library, old) = try await leftAside(rig)
+        try forgetKey(rig)
+
+        library.open()
+
+        #expect(library.status == .ready)
+        #expect(setAside(rig, old).isEmpty)
+    }
+
+    /// The other way the key can be found missing: an open in the background that a `close()` discards.
+    @Test func aKeyThatIsGoneDeletesWhatWasSetAsideAlsoWhenTheOpenIsDiscarded() async throws {
+        let rig = try RecoveryRig()
+        let (_, old) = try await leftAside(rig)
+        try forgetKey(rig)
+        let library = rig.library()
+
+        let open = Task { await library.openInBackground() }
+        while library.openLaunches == 0 { await Task.yield() }
+        library.close()
+        await open.value
+        await library.settleOpens()
+
+        // Discarded: the opened state was never applied, so no recovery ran.
+        #expect(library.lastRecovery == nil)
+        #expect(setAside(rig, old).isEmpty)
+    }
+
+    @Test func anyOtherKeychainErrorLeavesWhatWasSetAside() async throws {
+        let rig = try RecoveryRig()
+        let (library, old) = try await leftAside(rig)
+        rig.harness.keychain.failReads(with: .accessDenied)
+
+        library.open()
+
+        #expect(library.status != .ready)
+        #expect(setAside(rig, old).count == 1)
+    }
+
     // MARK: A clock that moved
 
     private func setAsideAt(_ library: MeetingsLibrary) -> Date? { library.setAside.entries().first?.setAsideAt }
