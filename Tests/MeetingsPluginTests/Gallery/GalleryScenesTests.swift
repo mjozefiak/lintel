@@ -338,7 +338,8 @@ struct GoldenBudgetTests {
     }
 
     private func expectNoOrphans(prefix: String, scenes: [GalleryScene]) throws {
-        let expected = GalleryGoldens.expectedFiles(scenes)
+        // Only this prefix's files: a scene with another id (`actions.pill`) has no golden until the owner accepts it.
+        let expected = GalleryGoldens.expectedFiles(scenes).filter { $0.hasPrefix(prefix) }
         let root = GalleryTestSupport.goldens.standardizedFileURL.path + "/"
         let orphans = try files().map { String($0.standardizedFileURL.path.dropFirst(root.count)) }
             .filter { $0.hasPrefix(prefix) && !expected.contains($0) }

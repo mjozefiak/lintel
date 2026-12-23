@@ -11,7 +11,10 @@ import SwiftUI
 /// reaches the Keychain, a model, the network or a file outside a temporary folder. The data is invented.
 extension MeetingsPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
-        [NotesProviderGallery.scene, SpeakersListGallery.scene, SpeakerNamesSettingsGallery.scene]
+        [
+            NotesProviderGallery.scene, SpeakersListGallery.scene, SpeakerNamesSettingsGallery.scene,
+            MeetingPillGallery.scene, MeetingActionsSettingsGallery.scene,
+        ]
     }
 }
 

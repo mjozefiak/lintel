@@ -14,9 +14,12 @@ struct MeetingsSettingsPane: View {
     var isActive = true
     /// `PluginContext.openModels`: the Models pane on the package's row.
     var openModels: (String?) -> Void = { _ in }
+    /// The actions rows (post-meeting actions, step 2.9); `nil` hides them, which is what the app passes today.
+    var actions: MeetingActionsSettings?
 
     var body: some View {
-        MeetingsPaneContent(model: model, recorder: recorder, isActive: isActive, openModels: openModels)
+        MeetingsPaneContent(
+            model: model, recorder: recorder, isActive: isActive, openModels: openModels, actions: actions)
     }
 
     static func retentionTitle(_ days: Int) -> String {
@@ -36,6 +39,7 @@ struct MeetingsPaneContent: View {
     let recorder: AnyView?
     var isActive = true
     var openModels: (String?) -> Void = { _ in }
+    var actions: MeetingActionsSettings?
 
     @Environment(\.lintelTextSize) private var textSize
     @State private var confirmation: PrivacyConfirmation?
@@ -53,6 +57,7 @@ struct MeetingsPaneContent: View {
             dataTitle: LocalizedStringResource(
                 "Privacy and data", comment: "Settings → Meetings section title: the reminder and the library")
         ) {
+            if let actions { MeetingActionsBanner(actions: actions) }
             Section {
                 basics
             } header: {
@@ -60,6 +65,7 @@ struct MeetingsPaneContent: View {
                     .settingsSectionHeader()
             }
             NotesWrittenBySections(provider: model.provider, notes: model.notes, openModels: openModels)
+            if let actions { MeetingActionsSection(actions: actions) }
             Section {
                 recordingRows
             }
