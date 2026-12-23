@@ -3055,20 +3055,20 @@
         }
       }
     },
-    "Actions are found by the assistant that writes your notes: %@. Change it in AI assistant." : {
+    "Actions are found by: %@. Change it in Settings → Meetings." : {
       "comment" : "Settings → Connected apps: footer; the writer's name",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Actions are found by the assistant that writes your notes: %@. Change it in AI assistant."
+            "value" : "Actions are found by: %@. Change it in Settings → Meetings."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Akcje znajduje ten sam asystent, który pisze notatki: %@. Zmienisz to w Asystencie AI."
+            "value" : "Akcje znajduje: %@. Zmienisz to w Ustawieniach → Spotkania."
           }
         }
       }
@@ -30495,6 +30495,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Twój folder"
+          }
+        }
+      }
+    },
+    "“%@”" : {
+      "comment" : "Settings → Connected apps: the name of a tool as Zapier gives it, in quotation marks",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@”"
           }
         }
       }

@@ -95,7 +95,7 @@ import SwiftUI
                     ZapierTokenSheet(phase: .failed, token: token)
                 },
                 wide("connected", "Connected: how many tools are offered and how many are over the cap of 40.") {
-                    ZapierTokenSheet(phase: .connected(offered: 12, hidden: 6))
+                    ZapierTokenSheet(phase: .connected(offered: 40, hidden: 6))
                 },
             ])
     }

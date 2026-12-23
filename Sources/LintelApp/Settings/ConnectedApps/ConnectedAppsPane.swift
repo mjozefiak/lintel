@@ -250,10 +250,13 @@ struct ConnectedAppsPane: View {
             if showsTools {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(zapier.tools, id: \.self) { tool in
-                        // The vendor's title is server text: quoted and drawn verbatim.
-                        Text(verbatim: "“\(tool)”")
-                            .font(textSize.font(.callout))
-                            .fixedSize(horizontal: false, vertical: true)
+                        // The vendor's title is server text: quoted as the language does it and drawn verbatim.
+                        Text(
+                            verbatim: String(
+                                localized: "“\(tool)”", comment: "Connected apps: a Zapier tool's name, quoted")
+                        )
+                        .font(textSize.font(.callout))
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                     if zapier.total > zapier.offered {
                         let hidden = zapier.total - zapier.offered
@@ -318,7 +321,7 @@ struct ConnectedAppsPane: View {
                 LintelMark(ring: LintelBrand.secondaryText, small: true)
                     .frame(width: 13 * textSize.scale, height: 13 * textSize.scale)
                 Text(
-                    "Actions are found by the assistant that writes your notes: \(state.writer). Change it in AI assistant.",
+                    "Actions are found by: \(state.writer). Change it in Settings → Meetings.",
                     comment: "Connected apps: footer; the writer's name, such as This Mac"
                 )
                 .fixedSize(horizontal: false, vertical: true)
