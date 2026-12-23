@@ -6,7 +6,7 @@ Extends: `.ai/specs/2026-11-10-external-ai-providers.md`
 Extends: `.ai/specs/2026-11-25-minimal-hud.md`
 
 > Ticket: LIN-139 (one ticket, the build steps are here). It blocks LIN-141 (playback in meetings), LIN-142 (templates in meetings) and LIN-143 (Gemma trial).
-> Status: **design**. The product decisions are made (owner, 2026-12-22: `pilot-decisions.md`, items 1–32) and are not reopened. Technical choices below are this spec's. Five open questions for the owner are at the end; none blocks Phase 1.
+> Status: **design**. The product decisions are made (owner, 2026-12-22: `pilot-decisions.md`, items 1–37) and are not reopened. Technical choices below are this spec's. The owner answered the open questions on 2026-12-23 (at the end).
 > Evidence (outside the repository, `~/.lintel-agents/reports/2026-12-22/`): `bench2-methods.md`, `bench4-templates.md`, `bench6-order.md`, `templates-research.md`, `pilot-voice-notes-research.md`. **All of it was measured on synthetic voices.** No real recording has been tested yet (Phase 0).
 
 ## 📝 TLDR
@@ -86,7 +86,10 @@ The system SHALL carry the user's corrections into a new version, show it as a p
 The system SHALL show dictations on their own "Dictation history" page and not in the lists of notes.
 ##### Scenario: All notes
 - WHEN All notes is open
-- THEN it lists no plain dictation (edited and commented ones: Q5)
+- THEN it lists no dictation, edited and commented ones included
+##### Scenario: Edited dictation
+- WHEN a dictation was edited or commented before the update
+- THEN Dictation history shows its edited text and comments, and both can still be changed there
 
 Frozen by: `Tests/NotesPluginTests/DictationCollectionTests.swift` (new, step 10.1)
 
@@ -113,7 +116,7 @@ Notes sees voice notes only as a `NoteSource`; meetings later adopt the same two
 | Button | "Record" in the header of All notes and Voice notes. The shell hands Notes only the first `LiveRecorder` (`AppCoordinator.swift:191`), which must stay Meetings', so the plugin contributes a separate `voiceNoteRecorder`. |
 | Pill | The existing pill family (`Sources/LintelUI/Components/LintelPill.swift`), dictation's position, content as in mockup 1. |
 | Escape | `claimEscapeKey`: one claim in the whole app (`Sources/LintelApp/Hotkeys/HotkeyService.swift:246`). ≤ 30.0 s of recorded audio: discard, "Recording discarded" for 2.2 s, no undo. Longer: the question, recording continues; Escape again closes the question. Without a claim ✕ is always visible. |
-| Length | Ends by itself at 60 min (Q3) and **saves**; amber countdown in the last 2 min. A long recording is cheap on disk: 16 kHz mono PCM16 is 1.92 MB per minute, 19 MB per 10 min, 115 MB per hour. |
+| Length | Ends by itself at 20 min (Q3) and **saves**; amber countdown in the last 2 min. 16 kHz mono PCM16 is 1.92 MB per minute, 38 MB for the longest note. |
 | Crash safety | Samples go to the encrypted file while recording, in 2 s frames (`Sources/MeetingsPlugin/Spool/SpoolFormat.swift:57`), and the row exists before the first frame. `recoverAtLaunch` closes the file at its last whole frame and transcribes it. At most 2 s are lost. |
 | Start conditions | Microphone permission, speech model present, 200 MB free. A missing model says "No speech model · Download" and does not record. A model that fails or is busy after the start does **not** stop the recording: the note is saved as "Waiting for words" and transcribed later. |
 | Lost microphone | `MicrophoneCapture` already moves to another input and fills the gap with silence (`Sources/LintelSpeech/MicrophoneCapture.swift:129`). If none is left, the recording ends and is saved, and the pill says so. |
@@ -224,7 +227,7 @@ If the user types while Claude works, the merge uses the text at the moment the 
 ### Notes window
 
 - `NoteCollection` gets `voice` and loses its `dictations` row (`Sources/NotesPlugin/UI/Explorer/NotesSidebarBlock.swift:14`). A stored `dictations` opens All notes.
-- Dictation history is a second `WorkspaceSection`, contributed by `DictationPlugin`. Search, copy and grouping by day read the existing store; the quick panel does not change. "Create note" needs a new `PluginContext.createNote(text:)`, because today the function lives inside Notes (`Sources/NotesPlugin/UI/NotesWorkspaceModel.swift:829`).
+- Dictation history is a second `WorkspaceSection`, contributed by `DictationPlugin`. Search, copy and grouping by day read the existing store; the quick panel does not change. **Every** dictation is here and none in All notes (Q5), so a dictation with an overlay in Notes shows its edited text with an "Edited" mark and opens in the same editor with its comments and history. An edited dictation whose original has already expired from the dictation store (kept today as a copy in Notes) must appear here too; it may not disappear from both places. "Create note" needs a new `PluginContext.createNote(text:)`, because today the function lives inside Notes (`Sources/NotesPlugin/UI/NotesWorkspaceModel.swift:829`).
 - The Voice notes settings are a block inside the Notes pane. Panes are per plugin (`Sources/LintelApp/Settings/PluginSettingsPanes.swift:7`), so `embeddedSettings` is added and the shell passes it on.
 - **No MCP server and no assistant reads notes today.** MCP occurs in the code only for the connectors of meeting actions. The one agent on notes, "Ask agent", runs a local model on commented blocks. This spec opens no new access.
 - Search: words, note text and title through the source's `list(matching:)`, edited text through the existing overlay index. The launcher does not search notes, as today.
@@ -357,9 +360,9 @@ Key texts; the rest is taken from the mockups, and every key needs `en` and `pl`
 | **Moving the audio format out of Meetings** | Unfinished meeting recordings could become unreadable | Move without a change of content, golden file from today's code; `risk-high`, second review |
 | **The merge is new and has no measurement** | A correction lands in the wrong place | Always a proposal first, conflicts keep both texts, property tests, 40 hand-made cases |
 | **Contract, settings and stored data are hard to take back** | Migration for everyone | Additive only; behind the feature flag until Phase 11; no user data before that |
-| **All notes loses its dictations** | People look for them there | Own row directly below, release note, Q5 |
+| **All notes loses its dictations** | People look for them there | Own row directly below, release note, edited ones keep their editor, comments and history there |
 | Whisper has only approximate times | Playback starts a few seconds off | 300 ms lead, measured in Phase 0 |
-| Long notes: topics are weaker at 20 min (F1 0.60, against 0.76 at 10 min) and unmeasured beyond | Weaker headings, more mistakes | Checks 1–4 do not depend on length; Q3 |
+| Long notes: topics are weaker at 20 min (F1 0.60, against 0.76 at 10 min) | Weaker headings, more mistakes | The limit is 20 min (Q3); checks 1–4 do not depend on length |
 
 **Rollback:** before Phase 11 the flag stays off. After it, a build with the flag off hides the feature and leaves all data on disk.
 
@@ -389,7 +392,7 @@ One phase = one branch and one PR. **Flag:** one constant in the shell, `false` 
 | 10 | Dictation history page, All notes without dictations | Tidy sidebar |
 | 11 | Gallery, accessibility pass, docs, flag on | The owner's single package |
 
-**Phase 0 needs a recording from the owner (Q1) and blocks only step 6.5 and the flag.**
+**Phase 0 needs the owner's recordings (Q1, promised) and blocks only step 6.5 and the flag.**
 
 - *It can change:* the prompt text and whether the context is sent; the numbers 330 characters, 2 s and 32 words; whether the join table for split numbers is needed; whether Whisper needs true word times; whether Topics or a template with hints is the better first default.
 - *It cannot change:* recording, data model, contracts, player, retention, the merge, or any decided product behaviour.
@@ -428,7 +431,7 @@ Every step ends with the full gate (`swift build`, `swift test`, `swift format l
 *Tests:* 40 cases (number, name, word, added, deleted, moved, renamed heading, split and joined points, the same number twice, two rounds in a row, a new version after "Go back"); property tests: every changed run of words is in the result or in the list of conflicts, no sentence is lost, no change gives N; typing while Claude works.
 
 **Phase 10: dictation history.** 10.1 Characterization test of today's lists, alone in its commit. 10.2 Page as a `WorkspaceSection`. 10.3 `NoteCollection` without the row; stored value.
-*Tests:* counts, search, "Create note"; edits and comments of old dictations are still there; the quick panel is unchanged.
+*Tests:* counts, search, "Create note"; edits and comments of old dictations are shown and editable on the page, also when the original has expired; no dictation in All notes; the quick panel is unchanged.
 
 **Phase 11: finish.** 11.1 Gallery scenes for every state, light and dark, S and XL. 11.2 VoiceOver and keyboard pass. 11.3 `AGENTS.md`, a rule file, `docs/qa.md`, `docs/perf.md`. 11.4 Flag on. 11.5 Archive the Delta in `.ai/specs/capabilities/`.
 
@@ -462,12 +465,12 @@ Counted by hand by someone who did not write the prompt, with the fact list fixe
 8. Quit the app by force during a recording and start it again. *The recording is there.*
 9. Look at Dictation history, and at the two "Keep … for" settings.
 
-## ❓ Open questions for the owner
+## ✅ Questions answered by the owner (2026-12-23)
 
-| # | Question | Recommendation |
+| # | Question | Answer |
 |---|---|---|
-| Q1 | Phase 0 needs real speech. Can you record about 2 × 10 minutes of thinking aloud, once with the Mac's microphone and once with headphones, and may the words go to Claude for the test? | **Yes, about made-up matters and without real people.** The recording stays on your Mac outside the repository and is deleted after the test. Building starts without it; switching the feature on does not. |
-| Q2 | What happens on ⌃⌥N during a meeting or a dictation? | **It does not start, and the pill says why.** Otherwise your private note would also be in the meeting's recording. |
-| Q3 | The longest note? | **60 minutes, then it ends and saves itself.** Quality is measured only up to 20 minutes; longer notes may get weaker headings, but keep every word. |
-| Q4 | Do current users get voice notes switched on after the update? | **Yes, recording only.** ⌃⌥N is taken only if it is free, and Claude stays off until chosen. |
-| Q5 | Dictations you have already edited or commented on: do they leave All notes too? | **They stay there**, because they hold your work. All others are only in Dictation history. |
+| Q1 | Real speech for Phase 0 | **Yes**, about 2 × 10 minutes, about real matters; the words may go to Claude for this test and to no one else. The recordings stay on the owner's Mac outside the repository and are deleted after the test. No word of them in reports, logs, tickets or the repository. |
+| Q2 | ⌃⌥N during a meeting or a dictation | It does not start, and the pill says why. (Recommendation taken as the default.) |
+| Q3 | The longest note | **20 minutes**, then it ends and saves itself. |
+| Q4 | Current users after the update | Switched on, recording only. ⌃⌥N is taken only if it is free, and Claude stays off until chosen. |
+| Q5 | Edited and commented dictations | **All move to Dictation history**; none stay in All notes. |
