@@ -116,12 +116,28 @@ What "Show…" does depends on what macOS already knows:
 | Status | Row on Start | "Show…" | Adding approved events |
 |---|---|---|---|
 | `notDetermined` | shown | macOS asks for full access | allowed after a yes; **refused after a no** |
-| `writeOnly` | shown | macOS asks for full access | works now; after a no, to be measured (step 3) |
+| `writeOnly` | shown | macOS asks for full access | works now, and **still works after a no** (see below) |
 | `fullAccess` | shown while the switch is off | turns the switch on, no question | works |
 | `denied` | shown until used once | macOS does not ask again: opens System Settings and says so | refused |
 | `restricted` | not shown | | refused |
 
-**The cost of a no.** Someone who refuses full access on Start can no longer add approved events to Calendar on this Mac either, although nobody asked about that. macOS has one status for both, so Lintel cannot prevent it; it must not hide it. The connector then answers `notConnected` or `forbidden`, as after any refusal today, and the card's sentence has to lead to System Settings.
+**The cost of a no** depends on whether macOS has asked before:
+
+- **Never asked (`notDetermined`).** One status covers reading and adding, so a no also stops Lintel from adding approved events to Calendar on this Mac. The connector then answers `notConnected` or `forbidden`, as after any refusal today, and the card's sentence leads to System Settings.
+- **Adding already allowed (`writeOnly`).** Nothing is lost. Apple's [TN3153](https://developer.apple.com/documentation/technotes/tn3153-adopting-api-changes-for-eventkit-in-ios-macos-and-watchos) says about a refused upgrade: "Your app still has write-only calendar access." and that further calls do not ask again. That section describes the question macOS shows by itself to apps built with an older SDK; Lintel asks with `requestFullAccessToEvents`, for which no page states the result, so step 3 confirms it by hand before release.
+
+**What the row says before the system's window.** The text under "Show today's meetings" is chosen by the status, so the user reads it before the click:
+
+| Status | English | Polish |
+|---|---|---|
+| all | Lintel reads the calendar on this Mac. Nothing leaves your computer. | Lintel odczyta kalendarz tego Maca. Nic nie opuści komputera. |
+| + `notDetermined` | If you say no when macOS asks, Lintel can't add events to Calendar either. To turn it back on: System Settings → Privacy & Security → Calendars. | Jeśli odmówisz, gdy macOS zapyta, Lintel nie będzie też mógł dodawać wydarzeń do Kalendarza. Włączysz to z powrotem tutaj: Ustawienia systemowe → Prywatność i ochrona → Kalendarze. |
+| + `writeOnly` | If you say no, Lintel can still add events you approve. | Jeśli odmówisz, Lintel nadal będzie mógł dodawać zatwierdzone wydarzenia. |
+| `denied`, instead of both | macOS doesn't let Lintel use your calendar. Turn it on in System Settings → Privacy & Security → Calendars. | macOS nie pozwala Lintelowi korzystać z kalendarza. Włącz to tutaj: Ustawienia systemowe → Prywatność i ochrona → Kalendarze. |
+
+The same sentence stands under the switch in Settings → Notes. In `denied` the button reads "Open System Settings" / "Otwórz Ustawienia systemowe". The `writeOnly` sentence ships only after the check in step 3 confirms it.
+
+*Considered, not chosen:* on a fresh install asking for adding first and for full access right after, so that a no to the second keeps adding. It shows two system windows in a row and asks for something the user did not request.
 
 Apple's documentation says that an app with write-only access must ask for full access separately, and that a store which was asked for events before the consent must be `reset()`. The question is a method of `EKEventStore`, so the reader makes its store on "Show…", asks with it, and resets it before the first read. `EventKitCalendarStore` keeps its own store and already treats `.fullAccess` as `allowed`.
 
@@ -174,8 +190,8 @@ Each is one PR on a `feat/` branch. They depend on LIN-144 (buttons, titles) and
 2. **Numbers.** The store, counting, one-time fill, formulas, the row on Start, switch and Clear.
    Tests: history off still counts; text never reaches the file (the bytes of the file and its `-wal` are searched for a short sentinel and for the app's bundle id); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; a day that is still "tomorrow"; the fill with the history open, off and locked, with counting off, with trashed entries, and with a dictation right after it; no fill after Clear; Clear, Erase Data, retention; file mode 0600.
 3. **Calendar.** Port, reader, consent, dashed events, "in 25 minutes", settings row, every place listed above.
-   Tests: no EventKit call before the click (counting fake); every row of the status table; refusal hides the row for good; consent withdrawn; no observer while the switch is off; the port is "unavailable" for every plugin but `notes`; no banner after a refusal; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
-   Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install; a refusal there followed by approving an event; an install that already allowed adding events, with a yes and with a no (which status is left is not documented); withdrawal in System Settings while the window is open. With screenshots. If a no takes away an existing write-only access, the owner is told before the step is merged.
+   Tests: no EventKit call before the click (counting fake); every row of the status table and the sentence shown for it, in both languages; refusal hides the row for good; consent withdrawn; no observer while the switch is off; the port is "unavailable" for every plugin but `notes`; no banner after a refusal; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
+   Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install; a refusal there followed by approving an event; an install that already allowed adding events, with a yes and with a no (expected: `writeOnly` stays and an approved event is still added); withdrawal in System Settings while the window is open. With screenshots. If a no does take away an existing write-only access, the `writeOnly` sentence is wrong: it is changed and the owner is told before the step is merged.
 
 Every step: light and dark, English and Polish, text sizes M and XL, keyboard and VoiceOver, golden pictures recorded by CI and looked at before they are committed.
 
@@ -184,7 +200,7 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 | Risk | Answer |
 |---|---|
 | macOS asks for "full access" although Lintel only reads today | The usage text says what is read; the reader cannot write (source scan); the screen is complete without it. |
-| A refusal on Start also stops adding events | Said in the table above; the card leads to System Settings; the question comes only after "Show…". |
+| On a Mac that was never asked, a refusal on Start also stops adding events | The row says so before the system's window, with the place to turn it back on; the card leads there too. |
 | Start becomes a dashboard nobody reads | Fixed content from the mockup; no settings for its layout; anything new needs an owner decision. |
 | Two places can approve one action | Already solved in the contract: a stale revision starts nothing. |
 | The numbers feel like tracking | Numbers only, on this Mac, a switch and Clear in one place, and the texts say it. |
@@ -195,3 +211,4 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 - 2026-12-23: first draft.
 - 2026-12-23: the owner answered the two open questions (S4, S5) and accepted the full-access question of macOS (C2).
 - 2026-12-23: independent review of `8b673666`: the cost of a refusal, `oneClick`, the button per state, the fill marker, missing contracts and documents.
+- 2026-12-23: the sentence before the system's window (owner), and what a refused upgrade from write-only does (TN3153).
