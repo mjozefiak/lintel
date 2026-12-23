@@ -175,6 +175,26 @@ final class NoteDocumentRegistry {
         if !items.isEmpty { onDiscard(items) }
     }
 
+    /// The notes that have a writer now, with a row or without one yet.
+    var openKeys: Set<NoteKey> { Set(entries.values.map(\.item.key)) }
+
+    /// These notes were removed by their source: every writer of them, with a row or without, live or detached, is
+    /// stopped WITHOUT writing and forgotten, and their views are told through `onDiscard`. Returns once a write
+    /// that was already running has ended, so nothing is written after the caller deletes the rows.
+    func discard(removed keys: Set<NoteKey>) async {
+        var items = Set<NoteItemID>()
+        var writers: [RevisionWriter] = []
+        for (id, entry) in entries where keys.contains(entry.item.key) {
+            entry.writer.discardPending()
+            entries[id] = nil
+            items.insert(entry.item)
+            writers.append(entry.writer)
+        }
+        // With nothing buffered a flush writes nothing: it only waits for the write in flight.
+        for writer in writers { _ = try? await writer.flush() }
+        if !items.isEmpty { onDiscard(items) }
+    }
+
     /// The same for documents named by row (the kept copies of one owner); their tabs are told through `onDiscard`.
     func discard(docIDs: Set<Int64>) async {
         var items = Set<NoteItemID>()

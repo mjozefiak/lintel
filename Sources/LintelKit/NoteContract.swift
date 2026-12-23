@@ -66,6 +66,8 @@ public struct NoteKind: RawRepresentable, Hashable, Sendable, Codable {
     public static let meeting = NoteKind(rawValue: "meeting")
     public static let dictation = NoteKind(rawValue: "dictation")
     public static let manual = NoteKind(rawValue: "manual")
+    /// A voice note. Added with voice notes (LIN-139).
+    public static let voice = NoteKind(rawValue: "voice")
 
     public init(from decoder: any Decoder) throws {
         self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
@@ -625,6 +627,28 @@ public protocol NoteSourceTrash: NoteSource {
     /// call, without loading the rows). The trash sweep uses it to mark the overlays of a note deleted elsewhere
     /// (the launcher's panel, a bulk delete) with the owner's time.
     func trashedKeys(_ keys: [NoteKey]) async throws -> [NoteKey: Date]
+}
+
+// MARK: - Removed notes (voice notes, LIN-139)
+
+/// Optional capability, found with `as?`: a source that remembers which of its notes were removed for good. A removed
+/// note is not a recording that went away: Notes deletes the edits, revisions and comments of it, detached ones too,
+/// instead of keeping them as a copy.
+///
+/// The rules every conformer follows:
+///
+/// - `removedKeys(_:)` answers only from what it recorded when it removed a note. Any thrown error means "unknown"
+///   (store not open) and nothing is deleted. A key that is merely absent is not removed: a store that was reset or
+///   replaced answers with the empty set.
+/// - A key it has reported once stays removed for good and is never used for another note.
+/// - At most 500 keys per call.
+public protocol NoteSourceRemovals: NoteSource {
+    /// The subset of `keys` that this source removed.
+    func removedKeys(_ keys: [NoteKey]) async throws -> Set<NoteKey>
+}
+
+extension NoteSourceRemovals {
+    public func removedKeys(_ keys: [NoteKey]) async throws -> Set<NoteKey> { [] }
 }
 
 // MARK: - Live recording (notes explorer, phase 1.1)
