@@ -42,12 +42,17 @@ public final class MeetingsPlugin: LintelPlugin {
     let notes: NotesService
     /// The recorded meetings as a Notes source (`noteSources`); its change streams end on `deactivate()`.
     let noteSource: MeetingNoteSource
+    /// Looks for the follow-ups of a meeting after its notes (`Actions/`). It can run nothing yet: the release gate is
+    /// off and it has no detector.
+    let actions: ActionsService
+    let actionSource: MeetingActionSource
     /// The Notes window's live recording (`LintelPlugin.liveRecorder`, notes explorer step 2.3): an adapter over
     /// the controller that follows it between `activate()` and `deactivate()`.
     let liveRecorderAdapter: MeetingsLiveRecorder
     private let noteChanges = NoteChangeHub()
-    /// `resultsChanged` plus a signal for the Notes source's change streams.
-    private let changed: @Sendable () -> Void
+    private let actionChanges = NoteChangeHub()
+    /// `resultsChanged` plus a signal for the Notes source's change streams (and, once released, the actions).
+    let changed: @Sendable () -> Void
     private let relay = MeetingControllerRelay()
     private let hud: any HUDPresenter
     /// The HUDs, Core Audio, the tone, the microphone permission and the sessions (`MeetingsSystem`).
@@ -81,8 +86,12 @@ public final class MeetingsPlugin: LintelPlugin {
 
     /// `authorizer` replaces the system's microphone permission in the settings and the banner (tests); `nil`
     /// takes the one of `system`. `system` holds everything that reaches the screen, the speakers, the
-    /// microphone or Core Audio (tests pass fakes).
-    init(context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard) {
+    /// microphone or Core Audio (tests pass fakes). `adjustActionsDependencies` changes the actions dependencies
+    /// before the service is built (tests turn the release gate on); `nil` in the app.
+    init(
+        context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard,
+        adjustActionsDependencies: ((inout ActionsService.Dependencies) -> Void)? = nil
+    ) {
         self.context = context
         let settings = MeetingsSettings(context.settings)
         self.settings = settings
@@ -95,11 +104,15 @@ public final class MeetingsPlugin: LintelPlugin {
         self.runtime = runtime
         let resultsChanged = context.resultsChanged
         let noteChanges = noteChanges
+        let actionChanges = actionChanges
         let providerRelay = ProviderBoardRelay()
+        let actionsRelay = ActionsServiceRelay()
         let changed: @Sendable () -> Void = {
             resultsChanged()
             noteChanges.notify()
+            actionChanges.notify()
             providerRelay.notify()
+            actionsRelay.notify()
         }
         self.changed = changed
         library = MeetingsLibrary(
@@ -113,6 +126,14 @@ public final class MeetingsPlugin: LintelPlugin {
             logger: context.logger)
         // The one runner: the notes jobs run content through it, the settings only probe and test through it.
         let providerRunner = system.makeProviderRunner(context.cachesDirectory) { settings.notesProviderBinary }
+        var actionsDependencies = ActionsService.Dependencies(
+            library: library, settings: settings, changed: changed, logger: context.logger)
+        actionsDependencies.boardChanged = { actionChanges.notify() }
+        adjustActionsDependencies?(&actionsDependencies)
+        let actions = ActionsService(actionsDependencies)
+        self.actions = actions
+        // With the gate off there is never a job, so a change of the library has nothing to tell the service.
+        if actions.isReleased { actionsRelay.connect { [weak actions] in actions?.libraryChanged() } }
         let notes = NotesService(
             NotesService.Dependencies(
                 library: library, settings: settings,
@@ -120,7 +141,9 @@ public final class MeetingsPlugin: LintelPlugin {
                     await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
                 },
                 providerRunner: providerRunner,
-                openModels: context.openModels, changed: changed, logger: context.logger))
+                openModels: context.openModels, changed: changed, logger: context.logger,
+                notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
+                selectionChanged: { [weak actions] in actions?.selectionChanged() }))
         self.notes = notes
         // The live recorder reads the meeting's Notes key and asks the notes pipeline; `weak` so the library
         // and the service keep none of it.
@@ -148,7 +171,10 @@ public final class MeetingsPlugin: LintelPlugin {
             guard !liveRecorder.suppressesNotes(id) else { return }
             notes?.meetingBecameReady(id)
         }
-        library.onWillClose = { [weak notes] in notes?.cancelJobs() }
+        library.onWillClose = { [weak notes, weak actions] in
+            notes?.cancelJobs()
+            actions?.cancelJobs()
+        }
         libraryActions = MeetingsLibraryActions(
             library: library, pasteboard: context.pasteboard, regenerate: { notes.regenerate($0) },
             changed: changed, notes: notes.board,
@@ -159,10 +185,13 @@ public final class MeetingsPlugin: LintelPlugin {
             regenerate: { [weak notes] id in notes?.regenerate(id) },
             openNotesModel: { [openModels = context.openModels] in openModels(settings.builtInLLMModel.id) },
             changed: changed, retentionDays: { settings.retentionDays })
+        actionSource = MeetingActionSource(
+            library: library, settings: settings, connectors: context.connectors, board: actions.board,
+            hub: actionChanges, retry: { [weak actions] id in await actions?.retry(id) ?? false }, changed: changed)
         ui = MeetingsUI(
             context: context, settings: settings, library: library, activity: activity,
             authorizer: authorizer ?? system.microphoneAuthorizer(), makeSelfTest: system.makeSelfTest, notes: notes,
-            providerRunner: providerRunner)
+            providerRunner: providerRunner, changed: changed)
         providerRelay.target = ui.model.provider
         // The banner reads the speech model's place and the microphone; a change makes the shell read it again.
         ui.model.onStatusChange = { resultsChanged() }
@@ -207,6 +236,7 @@ public final class MeetingsPlugin: LintelPlugin {
             }
         }
         #endif
+        await actions.start()
         await notes.start()
         let detector = makeDetector()
         let workspace = context.workspace
@@ -258,7 +288,10 @@ public final class MeetingsPlugin: LintelPlugin {
     public func deactivate() async {
         // The streams end when this method returns (the `defer` runs last), after the library is closed or
         // handed to a lingering session; a read that starts before that may still answer, a later one throws.
-        defer { noteChanges.finishAll() }
+        defer {
+            noteChanges.finishAll()
+            actionChanges.finishAll()
+        }
         #if DEBUG
         qaSpeakers?.close()
         qaSpeakers = nil
@@ -272,7 +305,9 @@ public final class MeetingsPlugin: LintelPlugin {
         languageChanges?.cancel()
         languageChanges = nil
         stopDetector()
-        // A running notes job is cancelled and puts its status back before the library can close.
+        // A running job is cancelled and puts its status back before the library can close. The actions go first:
+        // notes stored while the notes job stops must not queue another one.
+        await actions.shutDown()
         await notes.shutDown()
         guard let controller else {
             library.close()
@@ -323,6 +358,9 @@ public final class MeetingsPlugin: LintelPlugin {
     }
 
     public var noteSources: [any NoteSource] { [noteSource] }
+
+    /// None while `ActionsReleaseGate` is off, so nothing reads or changes an action either.
+    public var actionSources: [any ActionSource] { actions.isReleased ? [actionSource] : [] }
 
     /// The Notes window's Record button drives the same recording as the shortcut. Only while the plugin is
     /// active: asking the getter does no work.

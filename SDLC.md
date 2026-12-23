@@ -2,15 +2,19 @@
 
 ## Purpose
 
-This file documents how work flows from ticket to merged PR in this repository. The agent skills configured in `.ai/agentic.config.json` enforce the process; humans read it here. PRs target `main`; PRs live in GitHub (tracker `github`) and so do the issues the pipeline works on, with every tracker operation the skills run defined in `.ai/trackers/github.md` (edit that file to extend or override tracker behavior).
+This file documents how work flows from ticket to merged PR in this repository. The agent skills configured in `.ai/agentic.config.json` enforce the process; humans read it here. PRs target `main`; tickets live in Linear (tracker `linear`, workspace `lintelapp`, team `LIN`) and PRs, reviews and CI live in GitHub, with every tracker operation the skills run defined in `.ai/trackers/linear.md` (tickets) and its companion `.ai/trackers/github.md` (PRs, reviews, CI and PR labels); edit those files to extend or override tracker behavior.
 
-**Linear is the source of truth for ticket status (owner decision of 2026-12-15).** Tickets are created and managed in Linear (workspace `lintelapp`, team `LIN`). The GitHub issues are their two-way copy (native Linear sync), and the pipeline keeps working on the GitHub `#` numbers: the tracker stays `github` and nothing in `.ai/agentic.config.json` changes for it. A ticket moves through the Linear statuses Backlog → Needs decision → Todo → In Progress → In Review → Done, or Canceled. A PR with `LIN-n` in its title or branch name, or `Fixes LIN-n` in its body, moves the ticket by itself (Linear GitHub app).
+**Linear is the source of truth for ticket status (owner decision of 2026-12-15).** Tickets are created and managed in Linear (workspace `lintelapp`, team `LIN`). The GitHub issues are their two-way copy (native Linear sync). Since the owner decision of 2026-12-21 the pipeline works on the Linear identifiers (`LIN-n`) and the tracker is `linear` in `.ai/agentic.config.json`; the existing GitHub mirror issues are left as they are, and skills are given a `LIN-n`, not a GitHub `#` number, for a ticket. Pull requests, reviews, CI runs and PR labels stay on GitHub, through the companion `github.md`. A ticket moves through the Linear statuses Backlog → Needs decision → Todo → In Progress → In Review → Done, or Canceled. A PR with `LIN-n` in its title or branch name, or `Fixes LIN-n` in its body, moves the ticket by itself (Linear GitHub app).
 
-The skills themselves are Open Mercato's `open-mercato/skills`, installed unmodified in `.agents/skills/` (with relative symlinks in `.claude/skills/`) and pinned by `skills-lock.json`. This repository does not override them: there are no files under `.ai/skills/` and no edits to a skill. Repository rules live in `.ai/agentic.config.json`, in the Conventions of the tracker descriptor `.ai/trackers/github.md` and in this document. To update the skills run `npx skills update -p`, then `/om-apply-upgrade-notes`, and commit both.
+The skills themselves are Open Mercato's `open-mercato/skills`, installed unmodified in `.agents/skills/` (with relative symlinks in `.claude/skills/`) and pinned by `skills-lock.json`. This repository does not override them: there are no files under `.ai/skills/` and no edits to a skill. Repository rules live in `.ai/agentic.config.json`, in the Conventions of the tracker descriptors `.ai/trackers/linear.md` and `.ai/trackers/github.md` and in this document. To update the skills run `npx skills update -p`, then `/om-apply-upgrade-notes`, and commit both.
 
 Work enters through two paths: a free-form task brief handed to an agent, or a filed ticket. Both converge on the same review loop, the same validation gate, and the same merge gates.
 
 Before intake, the work is shaped: `om-brainstorm` turns a single idea or question into a routing decision and a brief, and the spec skills (`om-spec-writing`, `om-auto-write-spec`) turn a feature into a design document before anything is built. Those steps feed the table below; they are not the ticket flow itself.
+
+<!-- discovery:start -->
+Before any of that, `om-discover` establishes the product context every later decision reads: `.ai/specs/product-brief.md` — who the users are, what hurts, what the product is not, which rules and decisions bind the work. The Definition of Ready below is the contract between that context and Intake.
+<!-- discovery:end -->
 
 ## Roles
 
@@ -20,13 +24,14 @@ Lintel is built by one owner with agents. Four roles, no more:
 - **Reviewer agent** — reads the diff with `om-auto-review-pr` / `om-code-review`, preferably on a different model than the author. A `risk-high` change also gets a second review by Codex, and the reviewer agent checks its findings (see "Second review by Codex"; the evidence table below still applies).
 - **QA agent** — neither wrote nor reviewed the change. It exercises the change itself, or confirms the `skip-qa` lane, and approves or fails it on the final head. A merge by an agent and the `automerge` queue both need its approval (owner decision of 2026-12-13).
 - **Owner** — may queue PRs for `automerge` (approving the triage list in one move; agents may also merge without the queue, see "Merging by an agent"), tests each beta as a whole instead of signing off individual PRs, decides open questions (`state:needs-decision`) and design decisions, and maintains the label taxonomy, the config, this document and the tracker descriptor (owner decision of 2026-12-09). Referenced by role, never by handle.
+- **Product owner** — owns the why and the value: the product brief, the scope split (now, later, not doing), the success criteria, and the ticket-level tier of the Definition of Ready. Confirms the brief before it is written and the backlog tree before it is filed; owns every product decision in the brief that names no other owner. In Lintel the owner plays this role; there is no separate domain expert and no separate designer. Referenced by role, never by name. <!-- discovery -->
 
 ## Ticket lifecycle
 
 | Stage | What happens | Driven by | Done when |
 |---|---|---|---|
-| Discovery | An idea, question, or itch is talked through before any artifact exists: the problem is questioned, alternatives (including building nothing) are weighed, and the conversation ends in a routing decision — an answer, a filed ticket, a brief for a spec, or a direct change. | `om-brainstorm` or a human | Conversation routed; a brief written when the work continues |
-| Intake | A ticket (in Linear, see "Tickets: Linear status and format") or task brief is filed with enough detail to act on: what is wrong or wanted, for whom, and what done looks like. `om-prepare-issue` files it with one `type:*`, one `area:*` and, once triaged, a milestone (see "Issues: labels and milestones"). | Anyone, `om-prepare-issue` | Ticket exists |
+| Discovery | The product context is established before any idea is weighed — problem and who has it, stakeholders, rules, flows, success criteria, scope — from material that exists, with every claim tagged by its evidence and every decision owned by a person; the product owner confirms the brief before it is written. Then an idea, question, or itch is talked through: the problem is questioned, alternatives (including building nothing) are weighed, and the conversation ends in a routing decision. | `om-discover` (product level, with the product owner), `om-synthetic-users` (first panel), `om-mockup-prototype` (optional low-fi flow), `om-discover --refresh`, `om-backlog --dry-run`, and `om-brainstorm` (one idea), or a human | A product brief, or a routed conversation with a brief when the work continues <!-- discovery -->
+| Intake | A ticket or task brief is filed in Linear (see "Tickets: Linear status and format") and meets the Definition of Ready below. `om-prepare-issue` and `om-backlog` file it with SDLC labels and the ready sections (one `type:*`, one `area:*` and, once triaged, a milestone, see "Issues: labels and milestones"); `om-auto-manage-issues` reports what an existing ticket still lacks. | Anyone, `om-prepare-issue`, `om-backlog`, `om-auto-manage-issues` | Ticket exists and is ready, or its gaps are named on the ticket <!-- discovery -->
 | Triage | Confirm the issue is real, still unfixed on `main`, and not already claimed or covered by an open PR. Read-only; stops the chain cleanly when there is nothing to do. | `om-verify-in-repo` or a human | Confirmed actionable, or closed as no-action |
 | Claim | The author claims the ticket so concurrent agents back off. See the claim protocol below. | `om-fix` / `om-auto-create-pr`, or a human | Claim visible on the ticket |
 | Design | For a user-facing change, the flow and its states are settled before the code exists: what the screen does when empty, loading, in error, and without permission, and what the change deliberately does not do. Detailed screens may be designed from the specification with repository components; only an accepted version becomes its `Prototype:` reference. A ticket that touches no UI skips this stage. | `om-ux-shape`, optionally `om-ux-design` when chosen, or a human designer | The flow and its states are decided, or the ticket is not user-facing |
@@ -39,9 +44,43 @@ Lintel is built by one owner with agents. Four roles, no more:
 
 After merge, this process stops. Deployment, smoke tests, monitoring, and rollback belong to the repository's release process, not to this document: the owner drafts the changelog with `om-auto-update-changelog` and reconciles the tracker with `om-close-fixed-issues`, and `om-pipeline-retro` reads finished runs to rank what second passes cost. Merge is where this document ends; delivering the change to users is a separate process the team owns (for releases, the owner's runbook is `docs/releasing.md`).
 
+<!-- discovery:start -->
+## Definition of Ready
+
+A ticket is ready for implementation when the answers below are on the ticket or in a spec it links. They come in two tiers, because a spec can supply the second but never the first.
+
+**Ticket-level — only a human can supply these:**
+
+- the problem or need, and who has it (a user or a role);
+- the expected outcome, and how it will be checked;
+- what is out of scope;
+- open questions, each marked blocking or non-blocking — no blocking question left unanswered;
+- any autonomous assumption confirmed by a human (the resolved-assumptions comment on a spec PR).
+
+**Spec-level — a covering spec supplies these, and `om-auto-write-spec` writes them when they are missing:**
+
+- acceptance criteria;
+- business rules;
+- the happy path and the main unhappy paths;
+- impact on data and permissions;
+- dependencies;
+- a link to the prototype or mockups when the change is user-facing.
+
+For a bug, ready means reproducible: `om-verify-in-repo` is that gate, and the list above applies only to its ticket-level items. Enforcement: `om-prepare-issue` files tickets with these sections; `om-auto-manage-issues` records `READY_STATUS` per issue and posts a not-ready comment naming what is missing; `om-auto-fix-issue`'s feature route stops on a ticket that fails the ticket-level tier instead of speccing around the gap, the way `om-verify-in-repo` stops on a bug that is not real. Spec-level gaps are not a stop — the spec is authored. A maintainer may waive an item by saying so on the ticket. This section is what those skills read: a repository whose `SDLC.md` has no Definition of Ready gets no readiness check.
+
+## Product decisions as a protected contract
+
+When `om-discover` has written `.ai/specs/product-brief.md`, its **Non-goals**, **Business rules**, and **Decisions** tables are protected the way `BACKWARD_COMPATIBILITY.md` protects contract surfaces. Each entry carries a stable id (`N01`, `R03`, `D07`), an owner, a status (`active` or `superseded`), a review-by date, and a required path for changing it. The rules:
+
+- A PR that builds something a non-goal excludes, or contradicts a business rule or a decision, without a superseding entry in the same PR is a **blocker** in review, quoting the entry and its id. The way out is never "delete the code": it is "change the decision explicitly" — a superseding row approved by the entry's owner, with the maintainer arbitrating a dispute, as in Roles.
+- The decisions in play are surfaced where people work, not remembered: `om-auto-manage-issues` lists them in its implementation-notes comment, `om-spec-writing` carries a *Decisions in play* section, and every PR body carries *Decisions touched*. A newcomer or a new agent reads them at the issue, the spec, or the PR, not in a chat history.
+- An autonomous assumption a human confirmed on a spec PR (the resolved-assumptions comment) is recorded as a decision on the next `om-discover --refresh`, with the confirmer as owner, so the reason a thing is the way it is survives the people who decided it.
+- Decisions age: an entry past its review-by date is flagged in review as due for a look, not enforced blindly. Which entries block more than they protect is a retro question.
+<!-- discovery:end -->
+
 ## Labels
 
-The taxonomy follows the Open Mercato pipeline (owner decision of 2026-11-26, which returned to the upstream pipeline labels that the 2026-11-23 migration had retired). The repository's own `type:*` and `area:*` labels stay on issues and PRs: they carry what the work is and where it lives, and PRs also carry what a gate reads. Where an issue stands is its Linear status, not a label (see "Tickets: Linear status and format"). The repository config (`.ai/agentic.config.json`, `labels`) holds the same lists; the tracker descriptor (`.ai/trackers/github.md`, `ensure-label-taxonomy`) creates every label with its colour and description.
+The taxonomy follows the Open Mercato pipeline (owner decision of 2026-11-26, which returned to the upstream pipeline labels that the 2026-11-23 migration had retired). The repository's own `type:*` and `area:*` labels stay on issues and PRs: they carry what the work is and where it lives, and PRs also carry what a gate reads. Where an issue stands is its Linear status, not a label (see "Tickets: Linear status and format"). The repository config (`.ai/agentic.config.json`, `labels`) holds the same lists; the tracker descriptor (`.ai/trackers/github.md`, `ensure-label-taxonomy`) creates every PR label with its colour and description. Issue labels live in Linear and are created there by hand (`linear label create`); `.ai/trackers/linear.md` skips an issue label that does not exist in the workspace instead of creating it.
 
 | Group | Labels | On | Exclusivity | Meaning |
 |---|---|---|---|---|
@@ -55,13 +94,20 @@ The taxonomy follows the Open Mercato pipeline (owner decision of 2026-11-26, wh
 | Merge queue | `automerge`, `automerge-now`, `automerge-force`, `automerge-prepare`, `automerge-blocked`, `automerge-signal-1-cr`, `automerge-signal-2-qa`, `automerge-signal-3-ci`, `automerge-signal-3-passes-local-ci-checks` | PRs | — | `automerge` is the owner's queue label for `om-auto-merge-buddy`; the signal labels are the buddy's record of review, QA and CI on the current head; `automerge-blocked` parks a PR the buddy cannot finish until a human clears it; `automerge-now` + `automerge-force` and `automerge-prepare` are the owner's per-PR overrides (see `om-auto-merge-buddy`). |
 | Exceptions | `security`, `do-not-close`, `cez-autofix` | issues and PRs | additive | `security` feeds `CODE_REVIEW.md` and automerge eligibility; `do-not-close` (humans only) keeps housekeeping skills from closing an issue; `cez-autofix` (the upstream default `autofix.label`) marks an issue the owner confirmed for `om-auto-issue-triage`. |
 
-Priority is the milestone, not a label: `priority-*` labels are never applied (the tracker guards turn them into a no-op) and the old `priority-low` and `priority-high` labels stay in the repository untouched. The old `state:in-progress` label is no longer a claim: it stays in the repository and means nothing; the owner removes it from open items that still carry it.
+Priority is Linear's native priority field, not a label (owner decision of 2026-12-21, the same in `lintel-web`): `priority-*` labels are never applied (the tracker guards turn them into a no-op) and the old `priority-low` and `priority-high` labels stay in the repository untouched. The old `state:in-progress` label is no longer a claim: it stays in the repository and means nothing; the owner removes it from open items that still carry it.
+
+When no priority is set, infer one (Linear's field; the skills' `extreme` is Linear's Urgent):
+
+- Urgent (`extreme`) — production outage, data loss, or an active security incident.
+- High — security hardening or a release-blocking regression.
+- Medium — ordinary bug fixes and net-new features (also the default reading of unset).
+- Low — cosmetic, docs-only, dependency bumps, follow-up cleanup.
 
 **No label-rationale prose.** Agents apply and change labels without a comment explaining why (the one exception is the machine-readable `<!-- qa-triage v1 -->` block of `om-auto-review-pr`, which the human QA lane reads); the run's summary comment may name the labels in one line. When risk signals conflict, pick the higher label and say why in the PR body.
 
 ### Issues: labels and milestones
 
-- Every open issue has one `type:*` and one `area:*`. A triaged issue has a milestone: `beta.2` (needed for the next beta) or `later`. The milestone is the priority; there are no priority labels.
+- Every open issue has one `type:*` and one `area:*`. A triaged issue has a milestone: `beta.2` (needed for the next beta) or `later`. The milestone says when it is needed; priority is Linear's native field and there are no priority labels.
 - Where an issue stands is its Linear status: Backlog (not decided whether to build it), Needs decision (waits for the owner, with the options and a recommendation in the ticket), Todo (specified enough for an agent to pick up), In Progress, In Review, Done, Canceled. These replace `state:idea`, `state:needs-decision` and `state:agent-ready` on issues; on a PR `state:needs-decision` stays (see "Labels").
 - Umbrella issues collect small related work as a checklist instead of one issue each. A flaky test is a new line in the open "Flaky tests" umbrella issue (#240), not a new issue, unless it already has a known cause and a fix plan.
 
@@ -69,6 +115,7 @@ Priority is the milestone, not a label: `priority-*` labels are never applied (t
 
 - **Status.** The Linear status is the source of truth; the GitHub issue mirrors it (closing it moves the ticket to Done, a Canceled ticket closes it as not planned). `in-progress` stays the claim label (protocol below). Linear labels and states sync back to GitHub; plain Linear comments do not.
 - **Format.** A ticket is written in Polish: a short title, a "Problem" section, a "Kryteria akceptacji" section and a collapsible section `+++ Dla agenta` … `+++` for the agent (paths and symbols, no line numbers, sources, decisions). The Linear sync shows it on GitHub as `<details>`; a comment written directly on GitHub uses `<details>`.
+- **Ticket reference in a PR.** The title ends with the ticket key in parentheses, `feat(area): summary (LIN-123)`, as in the existing history (`prTitleTemplate` `{prefix}({area}): {summary} ({issue})`; `{issue}` is the id the run passes to `om-open-pr`, so it is upper case whatever the branch name says, and the branch name needs no key). Every pipeline run has a ticket; a run without one gets `feat(area): summary` with a trailing space, because `render_pr_title` removes only the space *after* an empty `({issue})`. The body names the ticket on its own line: `Part of LIN-123` for one step of a larger ticket, `Refs LIN-123` for related work, `Fixes LIN-123` only when the merge completes it.
 - **Public.** The repository is public and the sync copies the ticket, so a ticket holds no secrets, personal data or content of real meetings.
 
 ### Risk
@@ -148,7 +195,7 @@ The `multi` and `multi-optimized` profiles of `om-harness` do not replace this r
 
 ## The claim protocol
 
-Before mutating an issue or PR, an agent claims it. GitHub ownership is the create-only ref `refs/om-locks/{kind}-{number}` (tracker operations **get-lock**, **acquire-lock**, **release-lock**): the run that creates it proceeds, the others back off, and a run releases it last, after the guarded `in-progress` label and the `🤖` claim comment are cleaned up. The `in-progress` label is the mandatory second check; the claim comment carries `Claim-Run`, `Claim-Actor`, `Claim-State`, `Claim-Lock` and `Claim-Lock-SHA`. Lintel has one GitHub account for the owner and the agents, so the claim tells runs apart by run id and lock, never by login. Any agent that finds a live claim backs off instead of colliding, and the merge tooling skips an item that carries `in-progress`.
+Before mutating an issue or PR, an agent claims it. GitHub ownership is the create-only ref `refs/om-locks/{kind}-{number}` (tracker operations **get-lock**, **acquire-lock**, **release-lock**): the run that creates it proceeds, the others back off, and a run releases it last, after the guarded `in-progress` label and the `🤖` claim comment are cleaned up. The `in-progress` label is the mandatory second check; the claim comment carries `Claim-Run`, `Claim-Actor`, `Claim-State`, `Claim-Lock` and `Claim-Lock-SHA`. Lintel has one GitHub account for the owner and the agents, so the claim tells runs apart by run id and lock, never by login. Any agent that finds a live claim backs off instead of colliding, and the merge tooling skips an item that carries `in-progress`. A Linear ticket has no lock ref (those three operations are `UNSUPPORTED` for issues in `.ai/trackers/linear.md`): its claim is the assignee, the `in-progress` label and the `🤖` claim comment, and a contested claim is decided by the oldest live claim comment (**claim-winner**).
 
 `in-progress` means **actively working**. A run that finished its work and reported it, but still owes the CI-result follow-up, swaps `in-progress` for `ci-monitoring`; that label is not a claim and blocks nobody. Both are released when the work ends, on success and on failure alike.
 
@@ -173,7 +220,7 @@ None of this touches the merge gates. Reporting early is safe; merging early is 
 
 ## The automation contract
 
-The `om-auto-*` skills run this process unattended and are chainable: each accepts the artifact the previous one produced (an issue id, a spec path, or a PR number from the `PR: #<number> (link: <url>)` reference line every PR-producing skill emits), and each detects work already started — an open PR referencing the issue or plan — and continues on it rather than opening a duplicate. A completed autonomous run leaves a **ready** (non-draft) PR labeled with the `review` pipeline label, one `type:*`, its `area:*`, one risk label and the QA label of its lane when user-facing — no priority label (the issue's milestone is the priority) and no label-rationale prose — with one run-summary comment and, for user-facing changes, the single QA comment with screenshots from the working app. Draft PRs are reserved for explicitly incomplete states: spec-only design PRs, interrupted hand-offs, or autonomous defaults flagged for human confirmation. `qa-approved` follows the rules of the QA gate: no authoring skill applies it on its own.
+The `om-auto-*` skills run this process unattended and are chainable: each accepts the artifact the previous one produced (an issue id, a spec path, or a PR number from the `PR: #<number> (link: <url>)` reference line every PR-producing skill emits), and each detects work already started — an open PR referencing the issue or plan — and continues on it rather than opening a duplicate. A completed autonomous run leaves a **ready** (non-draft) PR labeled with the `review` pipeline label, one `type:*`, its `area:*`, one risk label and the QA label of its lane when user-facing — no priority label (priority is Linear's field) and no label-rationale prose — with one run-summary comment and, for user-facing changes, the single QA comment with screenshots from the working app. Draft PRs are reserved for explicitly incomplete states: spec-only design PRs, interrupted hand-offs, or autonomous defaults flagged for human confirmation. `qa-approved` follows the rules of the QA gate: no authoring skill applies it on its own.
 
 ## Validation gate
 
@@ -193,6 +240,10 @@ Any non-zero exit fails the gate and blocks the PR. The implementing skills run 
 
 This document and `.ai/agentic.config.json` describe the same process: change them together, and re-run the `om-setup-agent-pipeline` skill when the toolchain or label taxonomy changes.
 
+<!-- discovery:start -->
+The product-layer blocks between `<!-- discovery:start -->` and `<!-- discovery:end -->` are owned by `om-setup-discovery-pipeline`: re-run it to add or refresh them, and edit everything else by hand.
+<!-- discovery:end -->
+
 The design contract the Design and Review stages read is set up once: `om-ux-setup` extracts it from the repository and is re-run when the design system changes.
 
-Per-skill deviations are **not** made in this repository: the skills stay as installed (see Purpose), so an upstream update never has to be merged into a local copy. A rule the installed skills must follow goes into the configuration (`.ai/agentic.config.json`), into the Conventions of `.ai/trackers/github.md` or into this document. The repository's `main` is protected by the ruleset "main" (a PR is required, squash only, the check "Build, test and lint" must pass, no approving review is required and nobody can bypass it), not by classic branch protection.
+Per-skill deviations are **not** made in this repository: the skills stay as installed (see Purpose), so an upstream update never has to be merged into a local copy. A rule the installed skills must follow goes into the configuration (`.ai/agentic.config.json`), into the Conventions of `.ai/trackers/linear.md` (tickets) or `.ai/trackers/github.md` (PRs) or into this document. The repository's `main` is protected by the ruleset "main" (a PR is required, squash only, the check "Build, test and lint" must pass, no approving review is required and nobody can bypass it), not by classic branch protection.

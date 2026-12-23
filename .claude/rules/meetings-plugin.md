@@ -10,7 +10,7 @@ Read first: `Sources/MeetingsPlugin/`, `Tests/MeetingsPluginTests/`, `.ai/specs/
 
 ## Layout
 
-Both targets are split by domain into `Recording/`, `Capture/`, `Spool/`, `Diarization/`, `Names/` (speaker names, spec `2026-11-25-meeting-speaker-names`), `Storage/`, `Notes/`, `Actions/` (post-meeting actions, spec `2026-12-09-post-meeting-actions`), `Suggestions/`, `Export/` and `UI/` (tests also `Support/`); the plugin facade (`MeetingsPlugin*.swift`, `MeetingsRuntime`, `MeetingsSettings`) stays at the root. File names are unique across folders; source-scanning tests find files through `TestPaths`.
+Both targets are split by domain into `Recording/`, `Capture/`, `Spool/`, `Diarization/`, `Names/` (speaker names, spec `2026-11-25-meeting-speaker-names`), `Storage/`, `Notes/`, `Actions/` (post-meeting actions, spec `2026-12-09-post-meeting-actions`, steps 1.3 to 1.5: the prompt and parser, the guard, date resolver and merger, the service behind `ActionsReleaseGate`, the card source; rules in [meetings-actions](meetings-actions.md)), `Suggestions/`, `Export/` and `UI/` (tests also `Support/`); the plugin facade (`MeetingsPlugin*.swift`, `MeetingsRuntime`, `MeetingsSettings`) stays at the root. File names are unique across folders; source-scanning tests find files through `TestPaths`.
 
 ## Detecting actions (`Actions/ActionsPipeline`)
 

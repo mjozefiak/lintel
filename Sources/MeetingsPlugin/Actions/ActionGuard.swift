@@ -262,7 +262,7 @@ struct ActionGuard: Sendable {
 
         private func isOfTheSameTitle(as action: Guarded) -> Bool {
             kind == action.proposal.kind && ownerID == action.ownerID
-                && ActionText.fold(title) == ActionText.fold(action.proposal.title)
+                && ActionText.title(title) == ActionText.title(action.proposal.title)
         }
 
         /// The words are about this promise: they name what its title names, or they deny its own verb and say nothing
@@ -657,7 +657,8 @@ struct ActionGuard: Sendable {
     func withdrawal(kind: ActionKind, title: String, quote: String, people: [String] = []) -> Withdrawal? {
         var findings: [Finding] = []
         let title = clean(title, cap: Caps.title, findings: &findings)
-        guard !ActionText.fold(title).isEmpty, let match = matchQuote(quote) else { return nil }
+        // A title without a word names no promise: "___" is refused like an empty one.
+        guard !ActionText.title(title).isEmpty, let match = matchQuote(quote) else { return nil }
         guard isOneVoice(match), let speaker = material.lines[match.line].speaker else { return nil }
         let names = people.prefix(Caps.people).map { ActionText.fullName(Self.stripped($0, cap: Caps.name)) }
             .filter { !$0.isEmpty }
@@ -1190,22 +1191,42 @@ struct ActionGuard: Sendable {
         meeting.speakerMode != .diarized || meeting.speakers.count { $0.channel == channel } > 1
     }
 
-    /// "Who will do it?": always the user, then at most two named speakers of that channel, the one who said it first.
     private func candidates(channel: AudioChannel?, first: Speaker? = nil) -> [ActionSpeaker.Candidate] {
-        let user = meeting.speakers.first(where: \.isSelf)
-        let userName = user.map { Self.displayName($0.label) } ?? ""
+        Self.owners(among: meeting.speakers, channel: channel, first: first)
+    }
+
+    /// "Who will do it?": always the user, then at most two named speakers of that channel, the one who said it first.
+    /// The one rule: a stored card (`MeetingActionMapping`) asks here too, with the speakers as they are called by
+    /// then. `userName` is for a meeting in which no speaker is marked as the user. `chosen`, the answer a card has,
+    /// stays one more entry after the two while that speaker has a name and is of that channel: naming somebody else
+    /// must not take the user's answer away.
+    static func owners(
+        among speakers: [Speaker], channel: AudioChannel?, userName: String? = nil, first: Speaker? = nil,
+        keeping chosen: String? = nil
+    ) -> [ActionSpeaker.Candidate] {
+        let user = speakers.first(where: \.isSelf)
+        let name = user.map { displayName($0.label) } ?? userName ?? ""
         var result = [
             ActionSpeaker.Candidate(
-                id: user?.id ?? Self.userCandidateID, name: userName.isEmpty ? SpeakerLabels.me : userName, isSelf: true
-            )
+                id: user?.id ?? userCandidateID, name: name.isEmpty ? SpeakerLabels.me : name, isSelf: true)
         ]
         guard let channel else { return result }
-        let named = material.namedSpeakers.filter { !$0.isSelf && $0.channel == channel }
-        for speaker in named.filter({ $0.id == first?.id }) + named.filter({ $0.id != first?.id }) {
-            let name = Self.displayName(speaker.label)
+        func candidate(_ speaker: Speaker) -> ActionSpeaker.Candidate? {
+            guard !speaker.isSelf, speaker.channel == channel, !NotesGuard.isGenericLabel(speaker.label) else {
+                return nil
+            }
+            let name = displayName(speaker.label)
             // A label that is nothing but an address is no name to choose.
-            if !name.isEmpty { result.append(ActionSpeaker.Candidate(id: speaker.id, name: name)) }
-            if result.count == 3 { break }
+            return name.isEmpty ? nil : ActionSpeaker.Candidate(id: speaker.id, name: name)
+        }
+        for speaker in speakers.filter({ $0.id == first?.id }) + speakers.filter({ $0.id != first?.id }) {
+            guard result.count < 3 else { break }
+            if let candidate = candidate(speaker) { result.append(candidate) }
+        }
+        if let chosen, !result.contains(where: { $0.id == chosen }),
+            let kept = speakers.first(where: { $0.id == chosen }).flatMap(candidate)
+        {
+            result.append(kept)
         }
         return result
     }
@@ -2069,7 +2090,8 @@ struct ActionAssignment {
     /// The words that take a promise back are about this one: they share a word of its title that tells it from others;
     /// or they say only "it" and deny the verb of its own quote.
     static func refers(_ evidence: [String], toTitle title: String, quote: String) -> Bool {
-        let subjects = ActionText.tokens(title).filter {
+        // The title as promises are compared (`isOfTheSameTitle`), so signs around it do not hide its words.
+        let subjects = ActionText.tokens(ActionText.title(title)).filter {
             $0.count > 2 && !ActionText.stopWords.contains($0) && !isTaskNoun($0) && !isTaskVerb($0)
                 && !generalWords.contains($0) && !englishVerbs.contains($0)
         }

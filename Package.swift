@@ -210,7 +210,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AppsPluginTests",
-            dependencies: ["AppsPlugin", "LintelKit", "LintelCore", "LintelPersistence"]
+            dependencies: ["AppsPlugin", "LintelKit", "LintelCore", "LintelPersistence", "LintelTestSupport"]
         ),
         .testTarget(
             name: "FilesPluginTests",
