@@ -223,8 +223,8 @@ struct ActionEdits: VersionedActionJSON, Equatable, Sendable {
     var account: String?
 }
 
-/// `flags_json`: what the guard and the connector noted about the card, never words of the meeting. A missing key is
-/// `false`, a key this build does not know is ignored.
+/// `flags_json`: what the guard and the connector noted about the card. `fileName` is the one value with words of the
+/// meeting. A missing key is `false` or `nil`, a key this build does not know is ignored.
 struct ActionFlags: Codable, Equatable, Sendable {
     var otherSpeakerAddress = false
     var ambiguousDate = false
@@ -236,11 +236,16 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// The model reported that this promise was taken back (`ActionGuard.Question.withdrawalReported`), and the user has
     /// not answered yet. Such a card is never `ready`: `state(_:)`.
     var withdrawalReported = false
+    /// The mail or message is to carry a file, which Lintel cannot add (L0, 2026-12-18); the card says so (LIN-58).
+    var needsFile = false
+    /// The file as the sentence of the promise names it; `nil` when it does not.
+    var fileName: String?
 
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
-        enabledInZapier: Bool = false, withdrawalReported: Bool = false
+        enabledInZapier: Bool = false, withdrawalReported: Bool = false, needsFile: Bool = false,
+        fileName: String? = nil
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -250,6 +255,8 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.notYetEnabled = notYetEnabled
         self.enabledInZapier = enabledInZapier
         self.withdrawalReported = withdrawalReported
+        self.needsFile = needsFile
+        self.fileName = fileName
     }
 
     init(from decoder: any Decoder) throws {
@@ -263,6 +270,8 @@ struct ActionFlags: Codable, Equatable, Sendable {
         notYetEnabled = try flag(.notYetEnabled)
         enabledInZapier = try flag(.enabledInZapier)
         withdrawalReported = try flag(.withdrawalReported)
+        needsFile = try flag(.needsFile)
+        fileName = try values.decodeIfPresent(String.self, forKey: .fileName)
     }
 
     /// The state of a card with these flags, where `state` is what its fields or its row say.

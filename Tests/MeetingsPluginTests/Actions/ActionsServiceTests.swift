@@ -1213,7 +1213,7 @@ import Testing
         for name in [
             "MeetingActionSource.swift", "MeetingActionMapping.swift", "ActionsAuthorization.swift",
             "ActionsDetecting.swift", "MeetingsStore+Detection.swift", "ActionsDetector.swift",
-            "ActionsServerClient.swift", "ActionsWriterResolver.swift",
+            "ActionsServerClient.swift", "ActionsWriterResolver.swift", "ActionTextClaims.swift",
         ] {
             let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)
             #expect(!text.contains("logger") && !text.contains("print(") && !text.contains("Logger("), "\(name)")

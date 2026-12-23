@@ -60,6 +60,8 @@ enum ActionsParser {
         var givenTitle = ""
         /// The body of a mail, the description of an event or task, or the text of a message.
         var text: String?
+        /// The file a mail or a message is to carry, as the model named it; empty when it is needed and not named.
+        var file: String?
         /// Mail recipients, or the channel or person of a message.
         var to: [String]
         var participants: [String]
@@ -202,6 +204,7 @@ enum ActionsParser {
         switch kind {
         case .mail:
             proposal.to = names("to", .to)
+            proposal.file = file(object["file"], limit: limits.maxTitleLength)
             proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .event:
             proposal.participants = names("participants", .participants)
@@ -220,6 +223,7 @@ enum ActionsParser {
             proposal.due = day(object["due"], limit: limits.maxPhraseLength)
         case .message:
             proposal.to = names("to", .to)
+            proposal.file = file(object["file"], limit: limits.maxTitleLength)
         default:
             return nil
         }
@@ -261,6 +265,12 @@ enum ActionsParser {
         let folded = MarkdownText.strippingBidiAndControls(text).split(whereSeparator: \.isWhitespace)
         let cleaned = NotesText.truncated(folded.joined(separator: " "), limit: limit)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// A file the model says is needed: its name, or empty for a file it did not name. Anything but a string says none.
+    private static func file(_ value: ActionsValue?, limit: Int) -> String? {
+        guard case .string? = value else { return nil }
+        return nonEmpty(value, limit: limit) ?? ""
     }
 
     /// The words of a title before it is cut: of two equal titles the cut can shorten one. An answer has a limit of its

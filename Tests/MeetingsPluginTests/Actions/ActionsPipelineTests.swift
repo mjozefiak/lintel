@@ -40,7 +40,7 @@ import Testing
             Fixture.action(
                 "mail", "google", "wyślę Tomkowi ofertę do piątku", title: "Oferta",
                 [
-                    "text": "Przesyłam ofertę dla Wrocławia.", "to": ["Tomek"], "due": "2026-12-11",
+                    "text": "Oferta dla Wrocławia.", "to": ["Tomek"], "due": "2026-12-11",
                     "date_phrase": "do piątku", "task": 1,
                 ]),
             Fixture.action(
@@ -75,7 +75,7 @@ import Testing
         #expect(mail.content.fields.map(\.id.rawValue) == ["to", "subject", "body"])
         #expect(mail.value("to") == .people([ActionPerson(name: "Tomek", speakerID: "2")]))
         #expect(mail.value("subject") == .text("Oferta"))
-        #expect(mail.value("body") == .longText("Przesyłam ofertę dla Wrocławia."))
+        #expect(mail.value("body") == .longText("Oferta dla Wrocławia."))
         #expect(mail.evidence.quote == "wyślę Tomkowi ofertę do piątku")
         #expect(mail.taskRef == ActionTaskRef(ordinal: 1, textHash: ActionTaskLines.hash(of: "Wysłać ofertę")))
 

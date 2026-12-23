@@ -329,6 +329,10 @@ struct ActionMerger: Sendable {
         // A promise that depended on something still does, whether its words could be kept or not.
         if earlier.isConditional { later.isConditional = true }
         if earlier.hadContact { later.hadContact = true }
+        // A file the promise needs is needed whichever mention is quoted, and a name beats none.
+        if later.proposal.attachment?.name == nil, let file = earlier.proposal.attachment {
+            later.proposal.attachment = file
+        }
         take(.description, ifMissing: later.proposal.description.isEmpty) { $0.description = old.description }
         // The speaker by default is no news: a person named earlier is still the one who does it.
         take(.assignee, ifMissing: !later.isAssigneeNamed) {
