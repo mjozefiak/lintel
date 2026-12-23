@@ -1,0 +1,31 @@
+---
+paths:
+  - "Sources/VoiceNotesPlugin/**"
+  - "Sources/LintelNotes/**"
+  - "Sources/NotesPlugin/Document/NoteRemovalSweep.swift"
+  - "Sources/LintelApp/VoiceNotesFlag.swift"
+  - "Tests/VoiceNotesPluginTests/**"
+  - "Tests/LintelNotesTests/**"
+---
+
+# Voice notes (LIN-139)
+
+Read first: `.ai/specs/2026-12-23-voice-notes.md`, `Sources/VoiceNotesPlugin/`, `Sources/LintelNotes/`, the `voicenotes` row of `BACKWARD_COMPATIBILITY.md`.
+
+**Release flag.** `VoiceNotesFlag.isReleased` (`LintelApp`) stays `false` until the spec's phase 12; off means not registered, `PluginContext.releasedFeatures` empty and no new file. DEBUG `--qa-voice-notes` turns it on.
+
+**Never log** words, titles, device names or waveform values; codes, counts and durations only.
+
+**Words (`LintelNotes`, pure).** `SpokenText.sentences` joins all segments before it splits them; every word of the recognition is in exactly one sentence, in order (property test). Nothing is cleaned.
+
+**Store.** `voicenotes.sqlite`, `v1-voicenotes`; only `VoiceNotesLibrary.storeForRecording()` makes a key or a database, and only there does a missing key archive the old one with its audio. Activation touches no file and no Keychain.
+
+**What deletes data** (keep this list complete):
+
+- `VoiceNotesStore.remove`: one transaction deletes the note, words, versions, jobs, waveform and search row and leaves a tombstone. The audio folder goes afterwards, and again at every sweep.
+- `VoiceNotesStore.removeAudio` (by hand, later by retention): one transaction marks kept audio `deleted`; the waveform goes with it. The note and its words stay.
+- `VoiceNotesLibrary.sweepFiles()`: folders of a tombstone or of deleted audio; a folder with neither row nor tombstone only after an hour without writes; never a running recording, never with a database it cannot read or of a newer build.
+- Recovery (`recover()`) deletes nothing, ever: what it finds stays until the user removes it.
+- `NoteRemovalSweep` (`NotesPlugin`): deletes what Notes holds of a removed note (all overlays, detached too, revisions, comments, folder entry) on the source's recorded answer only (`NoteSourceRemovals.removedKeys`); it runs before the trash sweep and before anything detaches, and both paths that detach a gone note ask first. An error decides nothing.
+
+A recorder (step 3) starts with `beginRecording` (the row before the first frame), writes with `SpoolWriter` to `library.spool`, ends with `endRecording` or `discard`; recovery, the sweeps and Delete leave a running recording alone.
