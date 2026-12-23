@@ -99,7 +99,9 @@ enum ActionsFixtures {
 
     // MARK: - Mail
 
-    @MainActor static func mail(state: ActionState = .ready, isEdited: Bool = false) -> ActionItem {
+    @MainActor static func mail(
+        state: ActionState = .ready, isEdited: Bool = false, subject: String? = nil
+    ) -> ActionItem {
         item(
             "recap", kind: .mail, connector: "google",
             title: text("Email Ingrid a recap", "Mail do Ingrid z podsumowaniem"),
@@ -110,7 +112,7 @@ enum ActionsFixtures {
                 field("to", "To", "Do", .people, .people([ingrid]), required: true),
                 field(
                     "subject", "Subject", "Temat", .text,
-                    .text(text("Recap: we start on 12 January", "Podsumowanie: startujemy 12 stycznia")),
+                    .text(subject ?? text("Recap: we start on 12 January", "Podsumowanie: startujemy 12 stycznia")),
                     required: true),
                 field(
                     "body", "Message", "Treść", .longText,

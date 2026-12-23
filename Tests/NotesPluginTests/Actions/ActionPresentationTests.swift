@@ -1,4 +1,5 @@
 #if DEBUG
+import AppKit
 import Foundation
 import LintelKit
 import Testing
@@ -123,7 +124,6 @@ struct ActionPresentationTests {
         let held = ActionState.holding(until: ActionsFixtures.now.addingTimeInterval(8))
         #expect(presentation(ActionsFixtures.mail(state: held)).status.text == ActionStrings.statusWaitingSend)
         #expect(presentation(ActionsFixtures.eventGuests(state: held)).status.text == ActionStrings.statusWaitingAdd)
-        #expect(presentation(ActionsFixtures.reminder(state: held)).status.text == ActionStrings.statusWaitingAdd)
         #expect(presentation(ActionsFixtures.jira(state: held)).status.text == ActionStrings.statusWaitingCreate)
         #expect(presentation(ActionsFixtures.sheetLead(state: held)).status.text == ActionStrings.statusWaitingRun)
         var webhook = ActionsFixtures.context("Jira")
@@ -153,6 +153,39 @@ struct ActionPresentationTests {
         let card = presentation(ActionsFixtures.assumedSpeaker(confirmed: false), context)
         #expect(card.ownerQuestion == nil)
         #expect(card.evidenceLabel == ActionStrings.evidenceYouOr("Marek Lis"))
+    }
+
+    @Test("while a field holds text that is not its value, nothing sends the card")
+    func unreadableFieldBlocksSending() {
+        var context = ActionsFixtures.context("Jira")
+        context.unreadableFields = [ActionFieldID(rawValue: "value")]
+        let ready = presentation(ActionsFixtures.jira(), context)
+        #expect(ready.blocksSending)
+        #expect(ready.buttons.filter(\.isEnabled).map(\.id) == [.dismiss])
+        let failed = presentation(ActionsFixtures.failed(ActionsFixtures.jira(), .offline), context)
+        #expect(failed.buttons.filter(\.isEnabled).map(\.id) == [.dismiss])
+        var mail = ActionsFixtures.mailContext()
+        mail.unreadableFields = context.unreadableFields
+        #expect(presentation(ActionsFixtures.mail(), mail).buttons.filter(\.isEnabled).map(\.id) == [.dismiss])
+        #expect(!presentation(ActionsFixtures.jira()).blocksSending)
+    }
+
+    @Test("an edited card says so in its row for VoiceOver")
+    func editedRow() {
+        #expect(presentation(ActionsFixtures.mail(isEdited: true)).accessibilityRow.hasSuffix(ActionStrings.edited))
+        #expect(!presentation(ActionsFixtures.mail()).accessibilityRow.hasSuffix(ActionStrings.edited))
+    }
+
+    @Test("a long title is as tall as the lines it wraps to, so it shows whole")
+    func textHeight() {
+        let font = NSFont.systemFont(ofSize: 17)
+        let title = "Podsumowanie: startujemy 12 stycznia, cena zostaje jak w ofercie, a Marek prześle poziomy usług"
+        let one = ActionTextView.height(of: "Krótko", font: font, width: 340, minimumLines: 1)
+        let wrapped = ActionTextView.height(of: title, font: font, width: 340, minimumLines: 1)
+        #expect(wrapped >= one * 3 - 3)
+        #expect(ActionTextView.height(of: title, font: font, width: 2000, minimumLines: 1) == one)
+        #expect(ActionTextView.height(of: "", font: font, width: 340, minimumLines: 2) >= one * 2 - 2)
+        #expect(ActionTextView.height(of: "a\n", font: font, width: 340, minimumLines: 1) >= one * 2 - 2)
     }
 
     @Test("the card under a task lists the few fields of its kind")

@@ -116,12 +116,25 @@ struct ActionCardHeader: View {
 
 /// What is under the header: the whole form while the card waits, one line once it left the user's hands.
 struct ActionCardBody: View {
-    let presentation: ActionCardPresentation
+    private let given: ActionCardPresentation
     var handlers: ActionCardHandlers
+    /// What the form holds and cannot read: it lives as long as the fields that show it.
+    @State private var unreadable: Set<ActionFieldID> = []
     @Environment(\.lintelTextSize) private var textSize
 
-    private var item: ActionItem { presentation.item }
-    private var context: ActionCardContext { presentation.context }
+    init(presentation: ActionCardPresentation, handlers: ActionCardHandlers) {
+        self.given = presentation
+        self.handlers = handlers
+    }
+
+    private var presentation: ActionCardPresentation {
+        var context = given.context
+        context.unreadableFields.formUnion(unreadable)
+        return ActionCardPresentation(given.item, context)
+    }
+
+    private var item: ActionItem { given.item }
+    private var context: ActionCardContext { given.context }
 
     var body: some View {
         switch item.state {
@@ -129,7 +142,9 @@ struct ActionCardBody: View {
             ActionHoldLine(presentation: presentation, handlers: handlers)
         case .running:
             HStack(spacing: 8) {
-                LintelRing(.processing(progress: 0.7), mark: .meeting, baseSize: 16 * textSize.scale)
+                // The words beside the ring say it; the ring alone knows no progress.
+                LintelRing(.processing(progress: nil), mark: .meeting, baseSize: 16 * textSize.scale)
+                    .accessibilityHidden(true)
                 Text(verbatim: presentation.status.text).font(textSize.font(.callout))
             }
         case .done(let receipt):
@@ -168,7 +183,9 @@ struct ActionCardBody: View {
                     symbol: "checkmark",
                     text: ActionStrings.whichChosen(name: person.name, address: person.address ?? ""))
             }
-            ActionFieldsForm(presentation: presentation, handlers: handlers)
+            ActionFieldsForm(presentation: presentation, handlers: handlers) { field, isUnreadable in
+                if isUnreadable { unreadable.insert(field) } else { unreadable.remove(field) }
+            }
             via
             ActionButtonsRow(presentation: presentation, handlers: handlers)
         }
@@ -431,6 +448,7 @@ struct ActionButtonsRow: View {
             }
             .buttonStyle(LintelSecondaryButtonStyle())
             .help(ActionStrings.webhookNote)
+            .disabled(presentation.blocksSending)
         } else if automations.count > 1 {
             Menu {
                 Section(ActionStrings.webhookNote) {
@@ -448,6 +466,7 @@ struct ActionButtonsRow: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .disabled(presentation.blocksSending)
         }
     }
 
@@ -505,7 +524,8 @@ struct ActionHoldLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            LintelRing(.processing(progress: 0.7), mark: .meeting, baseSize: 16 * textSize.scale)
+            LintelRing(.processing(progress: nil), mark: .meeting, baseSize: 16 * textSize.scale)
+                .accessibilityHidden(true)
             Text(verbatim: presentation.holdText)
                 .font(textSize.font(.callout))
                 .monospacedDigit()
@@ -515,6 +535,9 @@ struct ActionHoldLine: View {
                 Text(verbatim: ActionStrings.buttonUndo).frame(minHeight: 18 * textSize.scale)
             }
             .buttonStyle(LintelSecondaryButtonStyle())
+        }
+        .onAppear {
+            AccessibilityNotification.Announcement(ActionStrings.holdAnnounce(presentation.holdText)).post()
         }
     }
 }

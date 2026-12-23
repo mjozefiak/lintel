@@ -33,7 +33,8 @@ struct ActionFormatting: Sendable, Equatable {
     }
 
     func number(_ number: Decimal) -> String {
-        number.formatted(Decimal.FormatStyle(locale: locale))
+        // Every digit the value has: a rounded one would show something other than what is sent.
+        number.formatted(Decimal.FormatStyle(locale: locale).precision(.fractionLength(0...38)))
     }
 }
 
@@ -68,6 +69,8 @@ struct ActionCardContext: Sendable, Equatable {
     var choices: [ActionFieldID: [ActionChoice]] = [:]
     /// Fields an approval found empty.
     var invalidFields: Set<ActionFieldID> = []
+    /// Fields that hold text Lintel cannot read as their value. While there is one, nothing is sent.
+    var unreadableFields: Set<ActionFieldID> = []
     /// An approval found "Who will do it?" unanswered.
     var needsOwnerAnswer = false
     /// Values Lintel proposed, not heard in the meeting.

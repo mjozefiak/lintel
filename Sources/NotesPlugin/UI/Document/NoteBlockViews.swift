@@ -2,9 +2,6 @@ import LintelKit
 import LintelUI
 import SwiftUI
 
-/// One block of a note (prototype `.blk`): the Markdown drawn as text. The notes are a summary, so a block shows
-/// no author bar, no mark and no time: who wrote what is in the History tab, and the times stay in the transcript.
-/// The attribution is still stored with every revision (`BlockAttribution`); it is only not drawn here.
 /// What follows the text of a task that has a prepared action (the Actions mark). `nil` for every other task,
 /// and no accessory at all while there are no actions to offer (today: always).
 struct NoteTaskAccessory {
@@ -15,6 +12,9 @@ extension EnvironmentValues {
     @Entry var noteTaskAccessory: NoteTaskAccessory?
 }
 
+/// One block of a note (prototype `.blk`): the Markdown drawn as text. The notes are a summary, so a block shows
+/// no author bar, no mark and no time: who wrote what is in the History tab, and the times stay in the transcript.
+/// The attribution is still stored with every revision (`BlockAttribution`); it is only not drawn here.
 struct NoteBlockRow: View {
     let document: NoteDocumentModel
     let block: NoteBlock

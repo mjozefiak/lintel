@@ -158,6 +158,16 @@ import SwiftUI
                 card("nomail", "No mail account is connected: the email opens as a draft in the mail app.") {
                     (ActionsFixtures.mail(), ActionsFixtures.noMailContext())
                 },
+                card("long-subject", "A subject longer than the field: it wraps and shows whole.") {
+                    (
+                        ActionsFixtures.mail(
+                            subject: ActionsFixtures.text(
+                                "Recap: we start on 12 January, the price stays as quoted, and Marek sends the service levels by Wednesday",
+                                "Podsumowanie: startujemy 12 stycznia, cena zostaje jak w ofercie, a Marek prześle poziomy usług do środy"
+                            )),
+                        ActionsFixtures.mailContext()
+                    )
+                },
                 card("holding", "Approved: ten seconds to take it back before it is sent.") {
                     (
                         ActionsFixtures.mail(state: .holding(until: ActionsFixtures.now.addingTimeInterval(8))),

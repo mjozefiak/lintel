@@ -7,6 +7,8 @@ import SwiftUI
 struct ActionFieldsForm: View {
     let presentation: ActionCardPresentation
     var handlers: ActionCardHandlers
+    /// A field began or stopped holding text that is not its value.
+    var reportUnreadable: @MainActor (ActionFieldID, Bool) -> Void = { _, _ in }
     @Environment(\.lintelTextSize) private var textSize
 
     private var item: ActionItem { presentation.item }
@@ -65,7 +67,8 @@ struct ActionFieldsForm: View {
             ForEach(shown) { field in
                 ActionFieldRow(
                     field: field, presentation: presentation, handlers: handlers, labelWidth: labelWidth,
-                    marksRequired: isStandardForm, isBlocked: blockedField == ActionCardPresentation.label(field))
+                    marksRequired: isStandardForm, isBlocked: blockedField == ActionCardPresentation.label(field),
+                    reportUnreadable: reportUnreadable)
             }
             if folds {
                 let hidden = editable.count - shown.count
@@ -105,13 +108,15 @@ struct ActionFieldRow: View {
     let labelWidth: CGFloat
     var marksRequired = false
     var isBlocked = false
+    var reportUnreadable: @MainActor (ActionFieldID, Bool) -> Void = { _, _ in }
     @Environment(\.lintelTextSize) private var textSize
 
     private var context: ActionCardContext { presentation.context }
     private var label: String { ActionCardPresentation.label(field) }
+    private var isUnreadable: Bool { context.unreadableFields.contains(field.id) }
 
     private var isInvalid: Bool {
-        if context.invalidFields.contains(field.id) { return true }
+        if isUnreadable || context.invalidFields.contains(field.id) { return true }
         if case .failed(.needsField(let id)) = presentation.item.state { return id == field.id }
         return false
     }
@@ -141,7 +146,9 @@ struct ActionFieldRow: View {
                 if let hint = field.hint {
                     hintText(String(localized: hint))
                 }
-                if isInvalid {
+                if isUnreadable {
+                    ActionWarning(ActionStrings.fieldNotANumber)
+                } else if isInvalid {
                     ActionWarning(
                         presentation.item.kind == .mail && field.type == .people
                             ? ActionStrings.fieldNeedTo : ActionStrings.fieldFillIn(label))
@@ -170,7 +177,9 @@ struct ActionFieldRow: View {
         } else {
             switch field.type {
             case .text, .longText, .number:
-                ActionTextEditor(field: field, presentation: presentation, handlers: handlers, isInvalid: isInvalid)
+                ActionTextEditor(
+                    field: field, presentation: presentation, handlers: handlers, isInvalid: isInvalid,
+                    reportUnreadable: reportUnreadable)
             case .people, .choices, .textList:
                 ActionChipsEditor(field: field, presentation: presentation, handlers: handlers, isInvalid: isInvalid)
             case .choice:
@@ -249,35 +258,48 @@ struct ActionBox: ViewModifier {
     }
 }
 
-/// A text, a long text or a number. What is typed is kept here and handed over as it changes.
+/// A text, a long text or a number. What is typed is kept here and handed over as it changes; a number is
+/// rewritten in the card's format only once the typing is over.
 private struct ActionTextEditor: View {
     let field: ActionField
     let presentation: ActionCardPresentation
     var handlers: ActionCardHandlers
     var isInvalid: Bool
+    var reportUnreadable: @MainActor (ActionFieldID, Bool) -> Void
     @State private var draft: String
+    @State private var isEditing = false
     @Environment(\.lintelTextSize) private var textSize
 
     init(
-        field: ActionField, presentation: ActionCardPresentation, handlers: ActionCardHandlers, isInvalid: Bool
+        field: ActionField, presentation: ActionCardPresentation, handlers: ActionCardHandlers, isInvalid: Bool,
+        reportUnreadable: @escaping @MainActor (ActionFieldID, Bool) -> Void
     ) {
         self.field = field
         self.presentation = presentation
         self.handlers = handlers
         self.isInvalid = isInvalid
+        self.reportUnreadable = reportUnreadable
         _draft = State(initialValue: presentation.display(field.value) ?? "")
     }
 
+    private var isUnreadable: Bool { presentation.context.unreadableFields.contains(field.id) }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            TextField(
-                ActionCardPresentation.label(field), text: $draft,
-                axis: field.type == .longText ? .vertical : .horizontal
+            ActionTextView(
+                text: draft, font: textSize.nsFont(.body), isSingleLine: field.type != .longText,
+                minimumLines: field.type == .longText ? 2 : 1, label: ActionCardPresentation.label(field),
+                typed: typed, editingChanged: editingChanged
             )
-            .labelsHidden()
-            .textFieldStyle(.plain)
-            .font(textSize.font(.body))
-            .lineLimit(field.type == .longText ? 2...14 : 1...4)
+            .overlay(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text(verbatim: ActionCardPresentation.label(field))
+                        .font(textSize.font(.body))
+                        .foregroundStyle(LintelBrand.secondaryText)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .modifier(ActionBox(isInvalid: isInvalid))
             .frame(maxWidth: field.type == .number ? 140 * textSize.scale : .infinity)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -297,18 +319,36 @@ private struct ActionTextEditor: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .onChange(of: draft) { _, text in
-            guard text != presentation.display(field.value) ?? "" else { return }
-            if text.isEmpty {
-                handlers.edit(field.id, .empty)
-            } else if field.type == .number {
-                let locale = presentation.context.format.locale
-                if let number = Decimal(string: text, locale: locale) { handlers.edit(field.id, .number(number)) }
-            } else {
-                handlers.edit(field.id, field.type == .longText ? .longText(text) : .text(text))
-            }
+        .onChange(of: field.value) { _, value in
+            // Never under the user's hands, and unreadable text stays to be corrected (its value is empty).
+            guard !isEditing, !(isUnreadable && value == .empty) else { return }
+            draft = presentation.display(value) ?? ""
+            reportUnreadable(field.id, false)
         }
-        .onChange(of: field.value) { _, value in draft = presentation.display(value) ?? "" }
+    }
+
+    private func typed(_ text: String) {
+        draft = text
+        switch field.type {
+        case .number:
+            let input = ActionNumberInput(text, locale: presentation.context.format.locale)
+            reportUnreadable(field.id, input == .unreadable)
+            handlers.edit(field.id, input.value)
+        case .longText:
+            handlers.edit(field.id, text.isEmpty ? .empty : .longText(text))
+        default:
+            handlers.edit(field.id, text.isEmpty ? .empty : .text(text))
+        }
+    }
+
+    private func editingChanged(_ editing: Bool) {
+        isEditing = editing
+        let format = presentation.context.format
+        if !editing, field.type == .number,
+            case .number(let number) = ActionNumberInput(draft, locale: format.locale)
+        {
+            draft = format.number(number)
+        }
     }
 }
 
@@ -408,6 +448,7 @@ private struct ActionChipsEditor: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel(Text(verbatim: addLabel))
         } else {
             TextField(placeholder, text: $draft)
                 .labelsHidden()
@@ -416,7 +457,13 @@ private struct ActionChipsEditor: View {
                 .frame(width: 150 * textSize.scale)
                 .frame(minHeight: 24)
                 .onSubmit(submit)
+                .accessibilityLabel(Text(verbatim: addLabel))
         }
+    }
+
+    /// "Add" alone does not say to which field.
+    private var addLabel: String {
+        ActionStrings.a11yAddTo(placeholder: placeholder, field: ActionCardPresentation.label(field))
     }
 
     private func submit() {
@@ -522,26 +569,34 @@ private struct ActionDateEditor: View {
         switch field.value {
         case .timeRange(let range):
             WrappingRow(spacing: 6, lineSpacing: 6) {
-                button(format.day(range.start), date: range.start, components: .date) { day in
+                button(
+                    format.day(range.start), part: ActionStrings.a11yDate, date: range.start, components: .date
+                ) { day in
                     handlers.edit(field.id, .timeRange(moved(range, to: day)))
                 }
-                button(format.time(range.start), date: range.start, components: .hourAndMinute) { start in
+                button(
+                    format.time(range.start), part: ActionStrings.a11yStartTime, date: range.start,
+                    components: .hourAndMinute
+                ) { start in
                     let length = range.end.timeIntervalSince(range.start)
                     handlers.edit(
                         field.id,
                         .timeRange(ActionTimeRange(start: start, end: start.addingTimeInterval(length))))
                 }
                 Text(verbatim: "–").frame(minHeight: 24)
-                button(format.time(range.end), date: range.end, components: .hourAndMinute) { end in
+                button(
+                    format.time(range.end), part: ActionStrings.a11yEndTime, date: range.end,
+                    components: .hourAndMinute
+                ) { end in
                     handlers.edit(field.id, .timeRange(ActionTimeRange(start: range.start, end: end)))
                 }
             }
         case .date(.dateTime(let date)):
             WrappingRow(spacing: 6, lineSpacing: 6) {
-                button(format.day(date), date: date, components: .date) {
+                button(format.day(date), part: ActionStrings.a11yDate, date: date, components: .date) {
                     handlers.edit(field.id, .date(.dateTime($0)))
                 }
-                button(format.time(date), date: date, components: .hourAndMinute) {
+                button(format.time(date), part: ActionStrings.a11yTime, date: date, components: .hourAndMinute) {
                     handlers.edit(field.id, .date(.dateTime($0)))
                 }
             }
@@ -570,11 +625,14 @@ private struct ActionDateEditor: View {
         return ActionTimeRange(start: start, end: start.addingTimeInterval(range.end.timeIntervalSince(range.start)))
     }
 
+    /// `part` names one of several buttons of a field for VoiceOver ("When, end time").
     private func button(
-        _ text: String, date: Date, components: DatePicker.Components = .date, set: @escaping @MainActor (Date) -> Void
+        _ text: String, part: ((String) -> String)? = nil, date: Date, components: DatePicker.Components = .date,
+        set: @escaping @MainActor (Date) -> Void
     ) -> some View {
-        ActionDateButton(
-            text: text, label: ActionCardPresentation.label(field), date: date, components: components,
+        let label = ActionCardPresentation.label(field)
+        return ActionDateButton(
+            text: text, label: part?(label) ?? label, date: date, components: components,
             format: format, isInvalid: isInvalid, set: set)
     }
 }

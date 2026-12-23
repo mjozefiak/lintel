@@ -130,7 +130,7 @@ struct ActionsTabView: View {
     private var finding: some View {
         VStack(spacing: 10 * textSize.scale) {
             ActionsMessage(
-                ring: .processing(progress: 0.7), title: ActionStrings.findingTitle, text: ActionStrings.findingText
+                ring: .processing(progress: nil), title: ActionStrings.findingTitle, text: ActionStrings.findingText
             ) {}
             ForEach(0..<3, id: \.self) { _ in
                 HStack(spacing: 10) {
@@ -231,14 +231,20 @@ struct ActionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10 * textSize.scale) {
-            Button(action: toggle) {
+            // A row that cannot open is not a disabled button: its title and state stay as readable as any other.
+            if canOpen {
+                Button(action: toggle) {
+                    ActionCardHeader(presentation: presentation)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: presentation.accessibilityRow))
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+            } else {
                 ActionCardHeader(presentation: presentation)
-                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: presentation.accessibilityRow))
             }
-            .buttonStyle(.plain)
-            .disabled(!canOpen)
-            .accessibilityLabel(Text(verbatim: presentation.accessibilityRow))
-            .accessibilityAddTraits(isOpen ? .isSelected : [])
             if isOpen || !canOpen {
                 ActionCardBody(presentation: presentation, handlers: handlers)
             }
@@ -259,7 +265,9 @@ struct ActionsMessage<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 8 * textSize.scale) {
+            // The title under it says what the ring means.
             LintelRing(ring, mark: .meeting, baseSize: 40 * textSize.scale)
+                .accessibilityHidden(true)
             Text(verbatim: title)
                 .font(textSize.font(.headline))
                 .multilineTextAlignment(.center)

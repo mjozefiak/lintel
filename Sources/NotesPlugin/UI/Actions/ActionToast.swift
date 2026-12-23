@@ -40,5 +40,10 @@ struct ActionToast: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(LintelBrand.hairline, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .onExitCommand(perform: close)
+        // Said once, as it appears: it is gone before VoiceOver would reach it.
+        .onAppear {
+            let spoken = content.canUndo ? ActionStrings.holdAnnounce(content.text) : content.text
+            AccessibilityNotification.Announcement(spoken).post()
+        }
     }
 }

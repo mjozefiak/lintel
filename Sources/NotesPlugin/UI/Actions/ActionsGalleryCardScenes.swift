@@ -67,8 +67,8 @@ extension ActionsGallery {
                 card("ready", "An event with two guests from your Google account.") {
                     (ActionsFixtures.eventGuests(), ActionsFixtures.eventContext())
                 },
-                card("holding", "Approved: ten seconds before the invitations go out.") {
-                    (ActionsFixtures.eventGuests(state: holding(8)), ActionsFixtures.eventContext())
+                card("holding", "Approved: six seconds before the invitations go out.") {
+                    (ActionsFixtures.eventGuests(state: holding(6)), ActionsFixtures.eventContext())
                 },
                 card("no-account", "No account for invitations: it opens as a mail draft with the event attached.") {
                     var context = ActionsFixtures.context("Calendar")

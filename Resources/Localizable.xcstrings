@@ -2863,6 +2863,96 @@
         }
       }
     },
+    "actions.a11y.addTo" : {
+      "comment" : "Actions: VoiceOver, what one control of a field is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "actions.a11y.date" : {
+      "comment" : "Actions: VoiceOver, what one control of a field is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, date"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, data"
+          }
+        }
+      }
+    },
+    "actions.a11y.endTime" : {
+      "comment" : "Actions: VoiceOver, what one control of a field is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, end time"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, godzina zakończenia"
+          }
+        }
+      }
+    },
+    "actions.a11y.startTime" : {
+      "comment" : "Actions: VoiceOver, what one control of a field is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, start time"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, godzina rozpoczęcia"
+          }
+        }
+      }
+    },
+    "actions.a11y.time" : {
+      "comment" : "Actions: VoiceOver, what one control of a field is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, time"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, godzina"
+          }
+        }
+      }
+    },
     "actions.allDone.sub" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
@@ -4555,6 +4645,24 @@
         }
       }
     },
+    "actions.field.notANumber" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This isn’t a number."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To nie jest liczba."
+          }
+        }
+      }
+    },
     "actions.field.off" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
@@ -5131,24 +5239,6 @@
         }
       }
     },
-    "actions.hold.reminders" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adding to Reminders in %lld s"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dodanie do Przypomnień za %lld s"
-          }
-        }
-      }
-    },
     "actions.hold.running" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
@@ -5649,24 +5739,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dostęp do Przypomnień jest wyłączony"
-          }
-        }
-      }
-    },
-    "actions.reminders.noDay" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No due day. The reminder is added without one."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bez terminu. Przypomnienie zostanie dodane bez dnia."
           }
         }
       }
@@ -6261,24 +6333,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Założono w Jirze"
-          }
-        }
-      }
-    },
-    "actions.toast.createdLinear" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Created in Linear"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Założono w Linear"
           }
         }
       }
@@ -7071,24 +7125,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ten Mac nie uruchomi modelu akcji"
-          }
-        }
-      }
-    },
-    "actions.zapier.actionIn" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ in %2$@"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ w %2$@"
           }
         }
       }

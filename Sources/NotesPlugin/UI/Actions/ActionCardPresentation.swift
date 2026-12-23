@@ -256,7 +256,8 @@ struct ActionCardPresentation: Sendable {
 
     /// "Email, Email Ingrid a recap, ready": one row of the list for VoiceOver.
     var accessibilityRow: String {
-        "\(typeName), \(item.title), \(status.text)"
+        let edited = item.isEdited ? ", \(ActionStrings.edited)" : ""
+        return "\(typeName), \(item.title), \(status.text)\(edited)"
     }
 
     // MARK: - Evidence
@@ -443,7 +444,19 @@ struct ActionCardPresentation: Sendable {
 
     var offersGoogle: Bool { isDraftOnly && context.missingFile == nil && context.canConnectGoogle }
 
+    /// A field shows text that is not its value: no button may send the card.
+    var blocksSending: Bool { !context.unreadableFields.isEmpty }
+
     var buttons: [ActionButton] {
+        guard blocksSending else { return offeredButtons }
+        return offeredButtons.map { button in
+            var button = button
+            if [.approve, .openAsDraft, .tryAgain].contains(button.id) { button.isEnabled = false }
+            return button
+        }
+    }
+
+    private var offeredButtons: [ActionButton] {
         let dismiss = ActionButton(id: .dismiss, title: ActionStrings.buttonDismiss)
         let draft = ActionButton(
             id: .openAsDraft, title: ActionStrings.buttonOpenAsDraft, symbol: "arrow.up.right.square")
@@ -551,7 +564,6 @@ struct ActionCardPresentation: Sendable {
         case .task:
             if isJira { return ActionStrings.holdJira(seconds) }
             if isLinear { return ActionStrings.holdLinear(seconds) }
-            if isReminders { return ActionStrings.holdReminders(seconds) }
             return ActionStrings.holdCreating(app: context.appName, seconds: seconds)
         default: return ActionStrings.holdRunning(app: ActionAppName(name: context.appName).within, seconds: seconds)
         }

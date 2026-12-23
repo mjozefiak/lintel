@@ -46,7 +46,9 @@ extension ActionsGallery {
                 ) {
                     ActionStrings.toastAddedToCalendar
                 },
-                toast("added-reminders", "A reminder added.", symbol: "checkmark.circle", canUndo: false) {
+                toast(
+                    "added-reminders", "A reminder added at once: six seconds to remove it.", symbol: "checkmark.circle"
+                ) {
                     ActionStrings.toastAddedReminders
                 },
                 toast("dismissed", "Dismissed, with Undo.", symbol: "minus.circle") { ActionStrings.toastDismissed },
@@ -101,7 +103,10 @@ extension ActionsGallery {
         _ id: String, _ summary: String, includesLarge: Bool = true,
         _ content: @escaping @MainActor @Sendable () -> ActionsInboxContent
     ) -> GalleryState {
-        GalleryState(id: id, summary: summary, presentation: .window(width: 900, height: 760)) {
+        GalleryState(
+            id: id, summary: summary, presentation: .window(width: 900, height: 760),
+            includesLargeInSheet: includesLarge
+        ) {
             AnyView(ActionsInboxView(content: content()))
         }
     }

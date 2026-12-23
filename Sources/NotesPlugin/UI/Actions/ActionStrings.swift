@@ -510,12 +510,6 @@ enum ActionStrings {
             defaultValue: "Opens as a draft in your mail app. Nothing is sent.",
             comment: "Post-meeting actions")
     }
-    static var remindersNoDay: String {
-        String(
-            localized: "actions.reminders.noDay",
-            defaultValue: "No due day. The reminder is added without one.",
-            comment: "Post-meeting actions")
-    }
     static var remindersDeniedTitle: String {
         String(
             localized: "actions.reminders.deniedTitle",
@@ -637,6 +631,42 @@ enum ActionStrings {
             localized: "actions.field.fillIn",
             defaultValue: "Fill in: \(fields).",
             comment: "Post-meeting actions")
+    }
+    static var fieldNotANumber: String {
+        String(
+            localized: "actions.field.notANumber",
+            defaultValue: "This isn’t a number.",
+            comment: "Post-meeting actions")
+    }
+    static func a11yAddTo(placeholder: String, field: String) -> String {
+        String(
+            localized: "actions.a11y.addTo",
+            defaultValue: "\(placeholder), \(field)",
+            comment: "Actions: VoiceOver, what one control of a field is")
+    }
+    static func a11yDate(_ field: String) -> String {
+        String(
+            localized: "actions.a11y.date",
+            defaultValue: "\(field), date",
+            comment: "Actions: VoiceOver, what one control of a field is")
+    }
+    static func a11yTime(_ field: String) -> String {
+        String(
+            localized: "actions.a11y.time",
+            defaultValue: "\(field), time",
+            comment: "Actions: VoiceOver, what one control of a field is")
+    }
+    static func a11yStartTime(_ field: String) -> String {
+        String(
+            localized: "actions.a11y.startTime",
+            defaultValue: "\(field), start time",
+            comment: "Actions: VoiceOver, what one control of a field is")
+    }
+    static func a11yEndTime(_ field: String) -> String {
+        String(
+            localized: "actions.a11y.endTime",
+            defaultValue: "\(field), end time",
+            comment: "Actions: VoiceOver, what one control of a field is")
     }
     static func fieldShowMore(_ count: Int) -> String {
         String(
@@ -1072,12 +1102,6 @@ enum ActionStrings {
             defaultValue: "Zapier’s suggestions · fields checked in Zapier just now",
             comment: "Post-meeting actions")
     }
-    static func zapierActionIn(action: String, app: String) -> String {
-        String(
-            localized: "actions.zapier.actionIn",
-            defaultValue: "\(action) in \(app)",
-            comment: "Post-meeting actions")
-    }
     static var zapierNotOnTitle: String {
         String(
             localized: "actions.zapier.notOnTitle",
@@ -1133,12 +1157,6 @@ enum ActionStrings {
             defaultValue: "Creating in \(app) in \(seconds) s",
             comment: "Post-meeting actions")
     }
-    static func holdReminders(_ seconds: Int) -> String {
-        String(
-            localized: "actions.hold.reminders",
-            defaultValue: "Adding to Reminders in \(seconds) s",
-            comment: "Post-meeting actions")
-    }
     static func holdRunning(app: String, seconds: Int) -> String {
         String(
             localized: "actions.hold.running",
@@ -1173,12 +1191,6 @@ enum ActionStrings {
         String(
             localized: "actions.toast.createdJira",
             defaultValue: "Created in Jira",
-            comment: "Post-meeting actions")
-    }
-    static var toastCreatedLinear: String {
-        String(
-            localized: "actions.toast.createdLinear",
-            defaultValue: "Created in Linear",
             comment: "Post-meeting actions")
     }
     static var toastAddedReminders: String {
