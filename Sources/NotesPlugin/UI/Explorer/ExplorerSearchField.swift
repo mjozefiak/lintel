@@ -21,6 +21,9 @@ struct ExplorerSearchField: View {
                 "Search dictations", comment: "Explorer: placeholder of the search field in the Dictations list")
         case .meetings:
             return Text("Search meetings", comment: "Explorer: placeholder of the search field in the Meetings list")
+        case .voice:
+            return Text(
+                "Search voice notes", comment: "Explorer: placeholder of the search field in the Voice Notes list")
         case .all: return Text("Search notes", comment: "Explorer: placeholder of the search field")
         }
     }

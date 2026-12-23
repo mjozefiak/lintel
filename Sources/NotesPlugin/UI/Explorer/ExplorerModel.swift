@@ -14,7 +14,7 @@ final class ExplorerModel {
     private(set) var collection: NoteCollection
     /// The numbers beside the sidebar rows: browse counts, kept while a search is on (a search's totals are hit
     /// counts, never these).
-    private(set) var counts = NoteCollectionCounts()
+    private(set) var counts = NoteCollectionCounts(voice: nil)
     /// The row the preview shows; `nil` when there is none (an empty list, nothing chosen yet).
     private(set) var selection: NoteItemID?
 

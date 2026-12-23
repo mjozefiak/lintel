@@ -236,6 +236,12 @@ final class NotesWorkspaceModel {
             matching: query, after: nil, limit: environment.pageSize, collection: shown)
         let plugins = Set(await environment.library.activePluginIDs)
         guard epoch == listEpoch, query == searchQuery, shown == collection else { return }
+        // The voice list without its source (the feature is off) has no sidebar row: All notes, the choice kept.
+        if shown == .voice, !plugins.contains(NoteCollection.voicePlugin), prepareCollection(.all) {
+            activePlugins = plugins
+            await refresh()
+            return
+        }
         rows = listing.rows
         cursor = listing.next
         total = listing.total
@@ -954,6 +960,10 @@ final class NotesWorkspaceModel {
                 String(localized: "\(total) meetings", comment: "Notes status bar: how many meetings the list holds")
             case .all:
                 String(localized: "\(total) notes", comment: "Notes status bar: how many notes the list holds")
+            case .voice:
+                String(
+                    localized: "\(total) voice notes",
+                    comment: "Notes status bar: how many voice notes the list holds")
             }
         let writing = writingCount
         guard writing > 0 else { return notes }

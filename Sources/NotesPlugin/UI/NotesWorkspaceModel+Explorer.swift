@@ -29,6 +29,11 @@ extension NotesWorkspaceModel {
         await setCollection(next)
     }
 
+    /// The sidebar's rows as things are now.
+    var sidebarRows: [(collection: NoteCollection, symbol: String)] {
+        NotesSidebarBlock.rows(activePlugins: activePlugins)
+    }
+
     /// A sidebar row's number: the collection's count, or none while content is hidden, because how many notes
     /// there are is the user's too (QA of #348, minor 6).
     func sidebarCount(of collection: NoteCollection) -> Int? {

@@ -46,6 +46,7 @@ struct NoteListView: View {
         switch collection {
         case .all: String(localized: "All notes", comment: "Sidebar and list heading: every note")
         case .meetings: String(localized: "Meetings", comment: "Explorer: group of meeting notes")
+        case .voice: String(localized: "Voice Notes", comment: "Plugin name of voice notes")
         case .dictations:
             String(localized: "Dictations", comment: "Explorer: the switch and the label above the list of dictations")
         }
