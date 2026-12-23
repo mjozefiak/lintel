@@ -4,7 +4,7 @@ Extends: `.ai/specs/2026-11-24-notes-explorer-main-window.md` (one more section 
 Extends: `.ai/specs/2026-12-09-post-meeting-actions.md` (a second place that shows waiting actions)
 Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rules/connectors.md`) for one reader, by the owner decision C1 below
 
-> Status: **draft, design only. S1–S3 and C1 are decided by the owner (2026-12-23); Q1 and Q2 are open.**
+> Status: **design. All owner questions are decided (2026-12-23): S1–S5, C1 and C2.** Nothing is implemented.
 > Tracking: LIN-146. Look: owner-approved mockup 2 (2026-12-23), Figma "Lintel Design System".
 
 ## TLDR
@@ -21,16 +21,10 @@ Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rule
 | S1 | The top of the screen is what waits for the user. |
 | S2 | The numbers are: words this week, pace, days in a row, and a 30-day wave. |
 | S3 | The calendar is optional: shown only after consent, and the screen is complete without it. |
+| S4 | From Start, one click runs **only safe actions**: those that stay on this Mac or open a draft (mail draft, event without guests, Reminders). Every other card has "Review…" / "Sprawdź…", which opens the full card. *Declined:* all actions from Start. |
+| S5 | Lintel opens on **Start the first time the window opens after Lintel starts**, then on the place where the user left it. *Declined:* always the last place, as before. |
 | C1 | Lintel may **read today's events** after the user clicks "Show…" and macOS consent, only on this Mac, and stores nothing of them. |
-
-## Open owner questions
-
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| Q1 | The card on Start is short: it shows the title and the quote, not every field that will be sent. Which actions may run from Start with one click? | **A:** only those that stay on this Mac or open a draft (mail draft, event without guests, Reminders); every other card has "Review…", which opens the full card. **B:** all actions, as on the full card. | **A.** The actions spec promises that the user sees the exact fields before anything is sent. The mockup only shows cards that fit A. |
-| Q2 | What does Lintel open on? | **A:** Start the first time the window opens after Lintel starts, then the place where the user left it. **B:** always where the user left it, as today. | **A.** A person who last read a note would otherwise not see what waits. |
-
-Until they are answered, phase 1 is built with A in both; each is one tested function, so the other answer is a small change.
+| C2 | The macOS question asks for **full access**, as macOS has no read-only level. Accepted, with our explanation in that question and only after "Show…". |
 
 ## Scope
 
@@ -43,7 +37,7 @@ Everything is drawn from the approved mockup; this section only settles behaviou
 
 1. **Heading.** "3 actions to review" / "3 akcje do sprawdzenia", with Hum at 84 pt. The number is the sum of `ActionSource.waitingCount()`, the same as the Actions row in the sidebar. With none: "All reviewed" / "Wszystko sprawdzone". Second line: the next event of today that has not started ("Pipeline review in 25 minutes"; from 60 minutes on "at 14:30"), else today's date.
 2. **Line of the day.** Recorded meetings of today (solid) and calendar events that have not ended (dashed), with a mark for now. The range is 8:00–16:00 and grows by whole hours to hold everything shown. Items that overlap use a second lane; a third becomes "+N". A click on a recorded meeting with waiting actions filters the list below to that meeting ("From the meeting: …", "Show all"); without waiting actions it opens the note. A calendar event is not a button.
-3. **Waiting for you.** The first three items of `ActionSource.inbox` that wait (no manual cards), then "Show all" → `WorkspaceRoute.showActions(nil)`. A click on a card opens it: `showActions(key)`. The button on the card follows Q1 and calls `approve(_:revision:shownAccountID:)` with the revision that is drawn; holds, Undo and errors are those of the source, and Start draws the state it is told. `needsYou` with an unsure speaker shows "Who said it?", which opens the card.
+3. **Waiting for you.** The first three items of `ActionSource.inbox` that wait (no manual cards), then "Show all" → `WorkspaceRoute.showActions(nil)`. A click on a card opens it: `showActions(key)`. The button on the card follows S4 (an unknown kind or connector counts as not safe) and calls `approve(_:revision:shownAccountID:)` with the revision that is drawn; holds, Undo and errors are those of the source, and Start draws the state it is told. `needsYou` with an unsure speaker shows "Who said it?", which opens the card.
 4. **Last notes.** Three newest notes and meetings that have no waiting action. Dictations are not notes here. A click opens the note.
 5. **Numbers.** See below. Pointing at a bar shows that day; the wave has one VoiceOver summary.
 
@@ -134,14 +128,14 @@ macOS calls this "full access" in its own question. Our text there must say what
   - port `TodayEvents` (`access`, `requestAccess()`, `events(on:)`, `changes()`), default "unavailable". The EventKit implementation is in `LintelApp/Ports/`, so no plugin imports EventKit for it.
   - `Permission.calendars` (from the speaker-names spec). Every `switch` over `Permission` and the row in Settings → Permissions follow.
 - **Settings keys** (protected): `plugins.notes.showsCalendar`, `plugins.notes.calendarAsked` (Bool: the row on Start was answered), `plugins.dictation.countsWords`. `app.mainWindow.section` can hold `start`; its meaning does not change.
-- **Order of the first section:** with nothing stored the window opens on the first section, so new users get Start without new code. Q2 = A adds one check at the first opening after launch; a route (open this note, show actions) always wins.
+- **Order of the first section:** with nothing stored the window opens on the first section, so new users get Start without new code. S5 adds one check at the first opening after launch; a route (open this note, show actions) always wins.
 
 ## Steps
 
 Each is one PR on a `feat/` branch. They depend on LIN-144 (buttons, titles) and Hum's drawing (LIN-145).
 
 1. **Screen with actions and notes.** The section, heading, line of the day with recorded meetings, waiting actions, last notes, all states without the numbers and the calendar, narrow window, Hide content, gallery scenes. *Entry condition:* the actions are released in the app and their card is merged.
-   Tests: which three actions and notes are shown; routes of every click; the revision passed to `approve`; Q1 per action kind; Q2 with and without a route; Meetings off; a failing source leaves the others; overlapping meetings.
+   Tests: which three actions and notes are shown; routes of every click; the revision passed to `approve`; S4 per action kind and connector, an unknown one included; S5 with and without a route; Meetings off; a failing source leaves the others; overlapping meetings.
 2. **Numbers.** The store, counting, one-time fill, formulas, the row on Start, switch and Clear.
    Tests: history off still counts; text never reaches the file (its bytes are searched for a sentinel); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; the fill runs once and does not double; Clear, Erase Data, retention; file mode 0600.
 3. **Calendar.** Port, reader, consent, dashed events, "in 25 minutes", settings row, every place listed above.
@@ -163,3 +157,4 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 ## Changelog
 
 - 2026-12-23: first draft.
+- 2026-12-23: the owner answered the two open questions (S4, S5) and accepted the full-access question of macOS (C2).
