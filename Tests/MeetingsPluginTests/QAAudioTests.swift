@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import LintelAudio
 import LintelSpeech
 import Testing
 

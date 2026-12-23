@@ -1,15 +1,19 @@
 import CryptoKit
 import Foundation
+import LintelPersistence
 import Synchronization
 
 /// Writes one encrypted spool track (`mic.spool` or `system.spool`). Created with `O_EXCL` and never
 /// reopened: the API has no way to append to an existing file, because the frame counter would restart and
-/// repeat a (key, nonce) pair. After a crash the meeting is `incomplete` and recording does not resume.
-final class SpoolWriter: Sendable {
-    typealias FreeSpaceProvider = @Sendable (URL) throws -> Int64
-    /// `write(2)`; a seam so tests can make a write fail or stop half way.
+/// repeat a (key, nonce) pair. After a crash the recording is `incomplete` and recording does not resume.
+public final class SpoolWriter: Sendable {
+    public typealias FreeSpaceProvider = @Sendable (URL) throws -> Int64
+    /// `write(2)`; an internal seam so tests can make a write fail or stop half way.
     typealias WriteFunction = @Sendable (Int32, UnsafeRawPointer, Int) -> Int
     static let systemWrite: WriteFunction = { Darwin.write($0, $1, $2) }
+    /// `SpoolStorage.flush`; an internal seam so tests can verify every header and frame is synced.
+    typealias SyncFunction = @Sendable (Int32) -> Bool
+    static let systemSync: SyncFunction = { SpoolStorage.flush($0) }
 
     private struct State {
         var descriptor: Int32
@@ -24,39 +28,56 @@ final class SpoolWriter: Sendable {
     private let key: SymmetricKey
     private let state: Mutex<State>
     private let rawWrite: WriteFunction
+    private let rawSync: SyncFunction
 
-    private init(url: URL, descriptor: Int32, header: Data, key: SymmetricKey, write: @escaping WriteFunction) {
+    private init(
+        url: URL, descriptor: Int32, header: Data, key: SymmetricKey,
+        write: @escaping WriteFunction, sync: @escaping SyncFunction
+    ) {
         self.url = url
         self.header = header
         self.key = key
         rawWrite = write
+        rawSync = sync
         state = Mutex(State(descriptor: descriptor))
     }
 
     /// Creates the file. Refuses (`insufficientDiskSpace`) when the volume has less than `minimumFreeBytes`
     /// free, and with `alreadyExists` when the track was ever started.
-    static func create(
-        in storage: SpoolStorage, meeting: UUID, track: SpoolTrack, keys: MeetingKeys,
+    public static func create(
+        in storage: SpoolStorage, meeting: UUID, track: SpoolTrack, keys: MasterKeys,
         minimumFreeBytes: Int64 = SpoolFormat.minimumFreeBytes,
-        freeSpace: FreeSpaceProvider = { try SpoolStorage.systemFreeSpace(at: $0) },
-        write: @escaping WriteFunction = SpoolWriter.systemWrite
+        freeSpace: FreeSpaceProvider = { try SpoolStorage.systemFreeSpace(at: $0) }
     ) throws -> SpoolWriter {
-        try checkFreeSpace(in: storage, required: minimumFreeBytes, freeSpace: freeSpace)
-        return try createFile(in: storage, meeting: meeting, track: track, keys: keys, write: write)
+        try create(
+            in: storage, meeting: meeting, track: track, keys: keys, minimumFreeBytes: minimumFreeBytes,
+            freeSpace: freeSpace, write: systemWrite, sync: systemSync)
     }
 
-    /// Creates the microphone and the system track of one meeting after one free-space check that counts both
-    /// (twice `minimumFreeBytes`). If the second file cannot be created, the first is removed again.
-    static func createPair(
-        in storage: SpoolStorage, meeting: UUID, keys: MeetingKeys,
+    static func create(
+        in storage: SpoolStorage, meeting: UUID, track: SpoolTrack, keys: MasterKeys,
         minimumFreeBytes: Int64 = SpoolFormat.minimumFreeBytes,
         freeSpace: FreeSpaceProvider = { try SpoolStorage.systemFreeSpace(at: $0) },
-        write: @escaping WriteFunction = SpoolWriter.systemWrite
+        write: @escaping WriteFunction = SpoolWriter.systemWrite,
+        sync: @escaping SyncFunction = SpoolWriter.systemSync
+    ) throws -> SpoolWriter {
+        try checkFreeSpace(in: storage, required: minimumFreeBytes, freeSpace: freeSpace)
+        return try createFile(in: storage, meeting: meeting, track: track, keys: keys, write: write, sync: sync)
+    }
+
+    /// Creates the microphone and the system track of one recording after one free-space check that counts both
+    /// (twice `minimumFreeBytes`). If the second file cannot be created, the first is removed again.
+    public static func createPair(
+        in storage: SpoolStorage, meeting: UUID, keys: MasterKeys,
+        minimumFreeBytes: Int64 = SpoolFormat.minimumFreeBytes,
+        freeSpace: FreeSpaceProvider = { try SpoolStorage.systemFreeSpace(at: $0) }
     ) throws -> (mic: SpoolWriter, system: SpoolWriter) {
         try checkFreeSpace(in: storage, required: minimumFreeBytes * 2, freeSpace: freeSpace)
-        let mic = try createFile(in: storage, meeting: meeting, track: .mic, keys: keys, write: write)
+        let mic = try createFile(
+            in: storage, meeting: meeting, track: .mic, keys: keys, write: systemWrite, sync: systemSync)
         do {
-            let system = try createFile(in: storage, meeting: meeting, track: .system, keys: keys, write: write)
+            let system = try createFile(
+                in: storage, meeting: meeting, track: .system, keys: keys, write: systemWrite, sync: systemSync)
             return (mic, system)
         } catch {
             try? mic.abandon()
@@ -72,8 +93,8 @@ final class SpoolWriter: Sendable {
     }
 
     private static func createFile(
-        in storage: SpoolStorage, meeting: UUID, track: SpoolTrack, keys: MeetingKeys,
-        write: @escaping WriteFunction
+        in storage: SpoolStorage, meeting: UUID, track: SpoolTrack, keys: MasterKeys,
+        write: @escaping WriteFunction, sync: @escaping SyncFunction
     ) throws -> SpoolWriter {
         try storage.prepare(meeting: meeting)
         let url = storage.file(for: meeting, track: track)
@@ -84,7 +105,7 @@ final class SpoolWriter: Sendable {
         let salt = SpoolFormat.randomSalt()
         let writer = SpoolWriter(
             url: url, descriptor: descriptor, header: SpoolFormat.header(meeting: meeting, track: track, salt: salt),
-            key: keys.spoolKey(meeting: meeting, track: track, salt: salt), write: write)
+            key: keys.spoolKey(meeting: meeting, track: track, salt: salt), write: write, sync: sync)
         do {
             fchmod(descriptor, 0o600)
             try writer.state.withLock { state in
@@ -101,7 +122,7 @@ final class SpoolWriter: Sendable {
     }
 
     /// Adds 16 kHz mono samples. Every full 2 s of audio is sealed, written and synced before this returns.
-    func append(_ samples: [Int16]) throws {
+    public func append(_ samples: [Int16]) throws {
         try state.withLock { state in
             try ensureWritable(state)
             state.pending.append(contentsOf: samples)
@@ -114,7 +135,7 @@ final class SpoolWriter: Sendable {
     }
 
     /// Writes the rest as the final ("end") frame and closes the file. A second call does nothing.
-    func close() throws {
+    public func close() throws {
         try state.withLock { state in
             if state.closed { return }
             try ensureWritable(state)
@@ -134,7 +155,7 @@ final class SpoolWriter: Sendable {
         }
     }
 
-    func abandon() throws {
+    public func abandon() throws {
         state.withLock { state in
             if state.descriptor >= 0 { Darwin.close(state.descriptor) }
             state.descriptor = -1
@@ -192,7 +213,7 @@ final class SpoolWriter: Sendable {
     }
 
     private func sync(_ state: inout State) throws {
-        if !SpoolStorage.flush(state.descriptor) {
+        if !rawSync(state.descriptor) {
             state.failed = true
             throw SpoolError.ioFailure(errno: errno)
         }
