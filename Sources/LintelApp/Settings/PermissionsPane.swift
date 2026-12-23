@@ -124,7 +124,7 @@ extension Permission {
         case .accessibility:
             String(
                 localized:
-                    "Lets Lintel paste into the app you were using. If you turn on Window Management, Lintel also reads window titles and moves windows. Without it, Lintel only copies.",
+                    "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles and move windows.",
                 comment: "Explanation of the Accessibility permission")
         case .fullDiskAccess:
             String(

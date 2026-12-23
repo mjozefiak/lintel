@@ -11574,20 +11574,20 @@
         }
       }
     },
-    "Lets Lintel paste into the app you were using. If you turn on Window Management, Lintel also reads window titles and moves windows. Without it, Lintel only copies." : {
+    "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles and move windows." : {
       "comment" : "Explanation of the Accessibility permission",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets Lintel paste into the app you were using. If you turn on Window Management, Lintel also reads window titles and moves windows. Without it, Lintel only copies."
+            "value" : "Lets Lintel paste into the app you were using; without it, Lintel only copies. If you turn on Window Management, it also lets Lintel read window titles and move windows."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pozwala aplikacji Lintel wklejać tam, gdzie pracujesz. Gdy włączysz Zarządzanie oknami, Lintel czyta też tytuły okien i je przesuwa. Bez tego Lintel tylko kopiuje."
+            "value" : "Pozwala aplikacji Lintel wklejać tam, gdzie pracujesz; bez tego Lintel tylko kopiuje. Gdy włączysz Zarządzanie oknami, pozwala też czytać tytuły okien i przesuwać okna."
           }
         }
       }
