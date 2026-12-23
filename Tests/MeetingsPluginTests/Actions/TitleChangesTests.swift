@@ -242,6 +242,68 @@ import Testing
         #expect(left.map(\.content.readiness) == [.needsYou, .ready])
     }
 
+    private func shown(_ lines: [String], _ actions: [[String: Any]], _ back: [[String: Any]] = []) throws -> [String] {
+        let pipeline = PipelineFixtures.pipeline(lines.map { (PipelineFixtures.marta, $0) })
+        return try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+            .map { "\($0.content.title)|\($0.content.readiness)" }
+    }
+
+    /// Asking goes by the words alone: the guard takes the link out of the title, and the withdrawal has what is left
+    /// without the symbol, while another card has exactly that title.
+    @Test func aWithdrawalWithoutTheSymbolStillAsks() throws {
+        let left = try shown(
+            ["Wyślę Tomkowi to na jutro.", "Wyślę Oli coś innego."],
+            [
+                Self.mail("Wyślę Tomkowi to na jutro", "Raport™ Firma.pl", ["Tomek"]),
+                Self.mail("Wyślę Oli coś innego", "Raport", ["Ola"]),
+            ], [Self.withdrawal("mail", "Raport", Self.nobodySaid)])
+        #expect(left == ["Raport™|needsYou", "Raport|needsYou"])
+    }
+
+    /// A symbol only in the withdrawal does not make it a title nobody has: the card of another title stays ready.
+    @Test(arguments: ["`Raport`", "Raport+", "|Raport|", "Raport 🙂"])
+    func aSymbolOnlyInTheWithdrawalAsksOnlyItsOwnCard(_ title: String) throws {
+        let left = try shown(
+            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."],
+            [Self.mail("Wyślę raport Tomkowi", "Raport", ["Tomek"]), Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"])],
+            [Self.withdrawal("mail", title, Self.nobodySaid)])
+        #expect(left == ["Raport|needsYou", "Oferta|ready"])
+    }
+
+    /// A withdrawal whose title is not text says that something was taken back, and nobody can read what.
+    @Test func aWithdrawalWithATitleThatIsNotTextAsksAboutItsKind() throws {
+        let left = try shown(
+            ["Wyślę Tomkowi wersję 2.0.", "Nie wyślę wersji 2.0."],
+            [Self.mail("Wyślę Tomkowi wersję 2.0", "2.0", ["Tomek"])],
+            [Self.withdrawal("mail", "", "Nie wyślę wersji 2.0").merging(["title": 2.5]) { $1 }])
+        #expect(left == ["2.0|needsYou"])
+    }
+
+    /// A title that is given and is not text is no title: the card asks, with or without a withdrawal.
+    @Test func aTitleThatIsNotTextAlwaysAsks() throws {
+        let lines = ["Wyślę Tomkowi wersję nową.", "Wyślę Oli ofertę."]
+        for title in [["Wersja"], 77, ["x": "Wersja"]] as [Any] {
+            let left = try shown(
+                lines,
+                [
+                    Self.mail("Wyślę Tomkowi wersję nową", "", ["Tomek"]).merging(["title": title]) { $1 },
+                    Self.mail("Wyślę Oli ofertę", "Oferta", ["Ola"]),
+                ])
+            #expect(left == ["Wyślę Tomkowi wersję nową|needsYou", "Oferta|ready"], "\(title)")
+        }
+    }
+
+    /// `ActionMerger.withWholeLists`: of one sentence the longer list is taken over, and the title that could not be read
+    /// stays marked.
+    @Test func aWholeListDoesNotHideATitleThatIsNotText() throws {
+        let quote = "Wyślę to Tomkowi i Oli"
+        let whole = Self.mail(quote, "", ["Tomek", "Ola"])
+        let part = Self.mail(quote, "", ["Tomek"]).merging(["title": 77]) { $1 }
+        for actions in [[whole, part], [part, whole]] {
+            #expect(try shown(["Wyślę to Tomkowi i Oli."], actions) == ["\(quote)|needsYou"])
+        }
+    }
+
     /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
     @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
         let pipeline = PipelineFixtures.pipeline(

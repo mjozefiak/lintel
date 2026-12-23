@@ -167,6 +167,7 @@ struct ActionGuard: Sendable {
 
     /// A field the guard looked at and left empty, as opposed to one the model did not mention.
     enum Field: Sendable, Hashable {
+        case title
         case description
         case assignee
         case to

@@ -102,7 +102,7 @@ import Testing
         #expect(proposal.to.isEmpty)
         #expect(proposal.due == nil)
         #expect(proposal.task == nil)
-        #expect(proposal.unreadable == [.to, .date])
+        #expect(proposal.unreadable == [.title, .to, .date])
     }
 
     /// One name is a list of one; any other shape was given and says that an older value no longer holds.
@@ -537,7 +537,7 @@ import Testing
             "0.\(zeros.dropLast(81))1e-80", "0.\(zeros.dropLast())1e80", "-0", "-0.0e-80", "0e80", "0e-80",
         ] {
             let value = try #require(try JSONDecoder().decode([Decimal].self, from: Data("[\(literal)]".utf8)).first)
-            #expect(try numbers(literal) == .array([.number(value, literal)]), "\(literal)")
+            #expect(try numbers(literal) == .array([.number(value)]), "\(literal)")
         }
     }
 

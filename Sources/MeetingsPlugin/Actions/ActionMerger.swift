@@ -37,7 +37,9 @@ struct ActionMerger: Sendable {
         var idleWithdrawals = 0
     }
 
-    /// What the model says was taken back, whether the guard believes it or not.
+    /// What the model says was taken back, whether the guard believes it or not. Its title is compared by the words
+    /// alone (`ActionText.title`): cards are joined and taken back strictly (`titleKey`), and asking is wide, so a
+    /// withdrawal of "Raport" also asks about "Raport™".
     struct Reported: Hashable {
         var kind: String
         var title: String
@@ -45,12 +47,12 @@ struct ActionMerger: Sendable {
         fileprivate init(kind: String, title: String) { (self.kind, self.title) = (kind, title) }
 
         init(_ kind: ActionKind, _ title: String) {
-            self.init(kind: kind.rawValue, title: ActionText.titleKey(title))
+            self.init(kind: kind.rawValue, title: ActionText.title(title))
         }
 
         /// The title before the parser cut it (`ActionsParser.Withdrawal.givenTitle`).
         init(_ kind: ActionKind, given title: String) {
-            self.init(kind: kind.rawValue, title: ActionText.titleKey(title))
+            self.init(kind: kind.rawValue, title: ActionText.title(title))
         }
     }
 
@@ -73,11 +75,11 @@ struct ActionMerger: Sendable {
         var groups: [Card] = []
         let titles = Set(
             all.flatMap { key, mentions in
-                [Reported(kind: key.kind, title: key.title)]
+                [Reported(kind: key.kind, title: ActionText.title(key.title))]
                     + mentions.flatMap {
                         [
-                            Reported(kind: key.kind, title: ActionText.titleKey($0.action.givenTitle)),
-                            Reported(kind: key.kind, title: ActionText.titleKey($0.action.shownTitle)),
+                            Reported(kind: key.kind, title: ActionText.title($0.action.givenTitle)),
+                            Reported(kind: key.kind, title: ActionText.title($0.action.shownTitle)),
                         ]
                     }
             })
@@ -87,10 +89,10 @@ struct ActionMerger: Sendable {
             // for no title.
             let own = Set(
                 mentions.flatMap {
-                    [ActionText.titleKey($0.action.givenTitle), ActionText.titleKey($0.action.shownTitle)]
+                    [ActionText.title($0.action.givenTitle), ActionText.title($0.action.shownTitle)]
                 }
             )
-            .union([key.title])
+            .union([ActionText.title(key.title)])
             // A title without a word says nothing about which card is meant.
             let isOpen = reported.contains {
                 $0.kind == key.kind && ($0.title.isEmpty || own.contains($0.title) || !titles.contains($0))
@@ -272,7 +274,9 @@ struct ActionMerger: Sendable {
             var mention = mention
             mention.action.proposal.to = whole.action.proposal.to
             mention.action.proposal.toEmails = whole.action.proposal.toEmails
-            mention.action.proposal.unreadable = whole.action.proposal.unreadable
+            // The title is the mention's own; only the list comes from the other one.
+            let ownTitle = mention.action.proposal.unreadable.intersection([.title])
+            mention.action.proposal.unreadable = whole.action.proposal.unreadable.subtracting([.title]).union(ownTitle)
             mention.to = whole.to
             return mention
         }
@@ -313,6 +317,7 @@ struct ActionMerger: Sendable {
             if earlier.refused.contains(field) { later.refused.insert(field) }
         }
         let old = earlier.proposal
+        if old.unreadable.contains(.title) { later.proposal.unreadable.insert(.title) }
         take(.date, ifMissing: later.proposal.date == nil) {
             $0.date = old.date
             $0.datePhrase = old.datePhrase
