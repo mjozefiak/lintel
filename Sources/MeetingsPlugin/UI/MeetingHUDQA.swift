@@ -55,6 +55,7 @@ final class MeetingHUDQA {
         ("processing-closing", .processing(.closing)),
         ("saved", .saved),
         ("saved-incomplete", .savedIncomplete),
+        ("ready", .ready(actions: 5)),
         ("model-missing", .problem(.modelMissing)),
         ("model-unavailable", .problem(.modelUnavailable)),
         ("library-unavailable", .problem(.libraryUnavailable)),

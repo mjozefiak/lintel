@@ -102,6 +102,7 @@ final class MeetingHUDPanel: HUDPresenter {
         case .processing: "processing"
         case .saved: "saved"
         case .savedIncomplete: "savedIncomplete"
+        case .ready: "ready"
         case .problem(let problem): "problem.\(problem)"
         }
     }
@@ -233,6 +234,16 @@ struct MeetingHUDView: View {
     private func actionButton(_ action: MeetingHUDState.Action, in state: MeetingHUDState) -> some View {
         let title = state.title(for: action)
         switch action {
+        case .close:
+            Button { model.onAction(action) } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
         case .stop:
             Button(title) { model.onAction(action) }
                 .buttonStyle(.borderedProminent)
@@ -261,7 +272,7 @@ struct MeetingHUDView: View {
                 .accessibilityHidden(true)
         case .finishing, .processing:
             ProgressView().controlSize(.small)
-        case .saved:
+        case .saved, .ready:
             Image(systemName: state.symbolName).foregroundStyle(.green)
                 .font(.title3).accessibilityHidden(true)
         case .savedIncomplete, .allowMicrophone:

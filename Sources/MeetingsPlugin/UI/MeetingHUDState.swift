@@ -15,6 +15,9 @@ enum MeetingHUDState: Equatable, Sendable {
     case saved
     /// The meeting is in the library but the transcript or the audio could not be finished; "Dokończ" can.
     case savedIncomplete
+    /// Notes and actions are done and at least one action was found (actions step 2.8, Stage 1: on this pill).
+    /// Nothing shows it yet; the step that runs detection does.
+    case ready(actions: Int)
     case problem(Problem)
 
     /// What the recording pill knows. The first line is always the red dot, the time and the two meters.
@@ -139,6 +142,10 @@ enum MeetingHUDState: Equatable, Sendable {
         case copyConsentText
         case recordSystemAudioOnly
         case dismiss
+        /// Opens the meeting whose actions are ready.
+        case openMeeting
+        /// The ✕ of the "Ready" pill: closes it before its time.
+        case close
     }
 }
 
@@ -167,6 +174,10 @@ extension MeetingHUDState {
             String(
                 localized: "Meeting saved – not complete",
                 comment: "Meeting HUD when the transcript could not be finished")
+        case .ready(let actions):
+            String(
+                localized: "Ready · \(actions) actions",
+                comment: "Meeting HUD after the notes and the actions are done; the number of actions found")
         case .problem(let problem):
             Self.problemTitle(problem)
         }
@@ -301,6 +312,8 @@ extension MeetingHUDState {
             [.dismiss]
         case .problem(.modelMissing), .problem(.modelUnavailable):
             [.openModels]
+        case .ready:
+            [.openMeeting, .close]
         case .problem(.libraryUnavailable):
             [.openSettings]
         case .problem(.microphoneDenied(let offersSystemOnly)):
@@ -332,6 +345,10 @@ extension MeetingHUDState {
                 comment: "Meeting HUD button that records without the microphone")
         case .dismiss:
             String(localized: "Cancel", comment: "Meeting HUD button that dismisses the message")
+        case .openMeeting:
+            String(localized: "Open", comment: "Meeting HUD button that opens the meeting whose actions are ready")
+        case .close:
+            String(localized: "Close", comment: "Meeting HUD button that closes the pill (read by VoiceOver)")
         }
     }
 
@@ -340,7 +357,7 @@ extension MeetingHUDState {
         case .allowMicrophone, .problem(.microphoneDenied), .problem(.noAudioInput): "mic.slash"
         case .recording: "record.circle.fill"
         case .finishing, .processing: "ellipsis"
-        case .saved: "checkmark.circle.fill"
+        case .saved, .ready: "checkmark.circle.fill"
         case .savedIncomplete: "exclamationmark.circle"
         case .problem(.nothingHeard): "waveform.slash"
         case .problem: "exclamationmark.triangle"
@@ -367,6 +384,7 @@ extension MeetingHUDState {
         switch self {
         case .saved: .seconds(3)
         case .savedIncomplete: .seconds(6)
+        case .ready: .seconds(8)
         case .problem(.microphoneDenied(offersSystemOnly: true)): .seconds(20)
         case .problem: .seconds(5)
         default: nil
@@ -389,7 +407,7 @@ extension MeetingHUDState {
             return String(
                 localized: "Meeting recording stopped",
                 comment: "VoiceOver announcement when a meeting recording stops")
-        case .saved, .savedIncomplete, .problem:
+        case .saved, .savedIncomplete, .ready, .problem:
             return title
         default:
             return nil
