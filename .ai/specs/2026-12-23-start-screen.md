@@ -47,7 +47,7 @@ Everything is drawn from the approved mockup; this section only settles behaviou
    | `needsYou`, only the speaker is unsure | the question the full card asks (one shared string); opens the card |
    | everything else: `ready` without `oneClick`, any other `needsYou` (a mail without an address is common), `failed`, `unknownOutcome`, `notConnected`, `signInExpired` | "Review…"; opens the card |
 
-   Trying again after an unknown result could add an event twice, so it is never one click from Start. A card that was started from Start stays in its place, with Undo, while it is held or running and until its Undo ends; only then does the next one move up. Holds, Undo and errors are those of the source.
+   Trying again after an unknown result could add an event twice, so it is never one click from Start. A card that was started from Start stays in its place, with Undo, while it is held or running and until its Undo ends; only then does the next one move up. Holds, Undo and errors are those of the source; when Undo ends comes from the same place as on the full card (`ActionToast`, step 2.4 of the actions spec), never from a time of its own.
 4. **Last notes.** Three newest notes and meetings that have no waiting action. Dictations are not notes here. A click opens the note.
 5. **Numbers.** See below. Pointing at a bar shows that day; the wave has one VoiceOver summary.
 
@@ -111,14 +111,14 @@ Until now Lintel could only add events. After C1 there is **one** reader, for **
 | Reads | nothing | title, start, end of today's events |
 | Switch | approving | `plugins.notes.showsCalendar` (Bool, default `false`) |
 
-What "Show…" does depends on what macOS already knows:
+The row is shown only until it is answered once (`calendarAsked`), whatever the table says; turning the switch off later does not bring it back. What "Show…" does depends on what macOS already knows:
 
 | Status | Row on Start | "Show…" | Adding approved events |
 |---|---|---|---|
 | `notDetermined` | shown | macOS asks for full access | allowed after a yes; **refused after a no** |
 | `writeOnly` | shown | macOS asks for full access | works now, and **still works after a no** (see below) |
 | `fullAccess` | shown while the switch is off | turns the switch on, no question | works |
-| `denied` | shown until used once | macOS does not ask again: opens System Settings and says so | refused |
+| `denied` | shown until used once | macOS does not ask again: opens System Settings and turns the switch on, so events appear when the user allows access there and comes back | refused until then |
 | `restricted` | not shown | | refused |
 
 **The cost of a no** depends on whether macOS has asked before:
@@ -151,7 +151,7 @@ macOS calls this "full access" in its own question. Our text there must say what
 4. Values live in memory while the window is open. They are never written to a file, setting, `ranking.sqlite` or log, never searched, and never given to a model, a provider, a connector or another plugin.
 5. It reads again when the window opens or Lintel becomes active, on `EKEventStoreChanged`, and at midnight. It observes only while the switch is on and the window is open. No polling.
 6. Lintel never changes or deletes an event through the reader. The only delete will be the Undo of an event Lintel just added (planned in the actions spec, not built yet).
-7. **After a refusal** the row on Start goes away and does not return. Settings → Notes has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. If consent is taken away later, the events disappear and the switch turns off.
+7. **After a refusal** the row on Start goes away and does not return. Settings → Notes has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. A no in the system question leaves the switch off. If consent is taken away later, the events disappear, the switch stays on and Settings says what is missing, so they come back with the consent.
 8. A QA run (`--qa…`) uses a fake reader and never EventKit.
 
 ### Beside the planned meeting switch
@@ -176,7 +176,7 @@ macOS calls this "full access" in its own question. Our text there must say what
   - **`PluginContext.openRoute: (WorkspaceRoute) -> Bool`** (default `false`). Today a plugin can only ask for `openNote`, and `NotesWorkspaceModel.handle` refuses every other route. The actions spec needs `showActions` too (steps 2.7 and 2.8); whichever lands first adds it.
   - **`ActivitySource`**: `days(from:to:) async throws -> [ActivityDay]` (day, words, milliseconds) and `changes() -> AsyncStream<Void>`, offered through `LintelPlugin.activitySource` (default `nil`) and read through `PluginContext.activitySources` (active plugins only, default none).
   - **port `TodayEvents`** (`access()`, `requestAccess()`, `events()`, `changes()`), default "unavailable". The EventKit implementation is in `LintelApp/Ports/`. **The shell hands the real one only to the plugin `notes`**; every other plugin gets the default, tested for each registered plugin.
-  - **`Permission.calendars`** (from the speaker-names spec). Notes lists it in `requiredPermissions` only while `showsCalendar` is on, and always in `acknowledgedPermissions`, so a refusal of an optional calendar is no warning banner. `PermissionStatus` has no write-only: with that access the row in Settings → Permissions reads "not asked", with the line "Lintel can add events, not read them".
+  - **`Permission.calendars`** (from the speaker-names spec). Notes lists it in `requiredPermissions` only while `showsCalendar` is on, and always in `acknowledgedPermissions`, so a refusal of an optional calendar is no warning banner. That field belongs to `SettingsStatus`, which Notes does not offer today: step 3 adds it, and makes the calendar optional in `PermissionRowState.isOptional`, where only Full Disk Access is now. `PermissionStatus` has no write-only: with that access the row in Settings → Permissions reads "not asked", with the line "Lintel can add events, not read them".
 - **Settings keys** (protected): `plugins.notes.showsCalendar`, `plugins.notes.calendarAsked` (Bool: the row on Start was answered), `plugins.dictation.countsWords`. `app.mainWindow.section` can hold `start`; an older build falls back to the first section.
 - **Documents that change with the code:** `BACKWARD_COMPATIBILITY.md` sections 1 (contracts), 2 (`activity.sqlite`), 3 (keys and `start`), 4 (calendar) and 5 (what the window opens on; today "restores its mode, section and pane"); `SECURITY.md`, which says the dictation store is encrypted: the new file is not, and holds only numbers; `.claude/rules/dictation-history.md` and `notes-plugin.md`.
 - **Order of the first section:** with nothing stored the window opens on the first section, so new users get Start without new code. S5 adds one check at the first opening after launch.
