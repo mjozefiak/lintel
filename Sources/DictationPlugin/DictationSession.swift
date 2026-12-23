@@ -343,6 +343,17 @@ actor DictationSession {
 
     /// Drops the recording: nothing is transcribed or kept.
     func cancel() async {
+        await closeMicrophone()
+        store = SampleStore()
+        segments = []
+        chunks = []
+        speechStart = nil
+        await releaseLease()
+    }
+
+    /// The first part of `cancel()`: returns once nothing is captured, also when a `start()` is still opening the
+    /// microphone, and does not wait for the model.
+    func closeMicrophone() async {
         cancelled = true
         deadlineTimer?.cancel()
         consumeTask?.cancel()
@@ -356,11 +367,6 @@ actor DictationSession {
             _ = await opening.result
             await audio.stop()
         }
-        store = SampleStore()
-        segments = []
-        chunks = []
-        speechStart = nil
-        await releaseLease()
     }
 
     // MARK: Audio

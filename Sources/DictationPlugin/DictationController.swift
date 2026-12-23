@@ -38,10 +38,13 @@ final class DictationController {
 
     private let deps: Dependencies
     private var gesture: RecordingGesture {
-        didSet { if gesture.state == .idle { releaseClaim() } }
+        // With a session the microphone may still be open: `dropSession` gives the claim back once it is closed.
+        didSet { if gesture.state == .idle, session == nil { releaseClaim() } }
     }
     /// This dictation's place in the recording claim, from the key press until it is over.
     private var claimToken: RecordingClaim.Token?
+    /// The microphones of dropped dictations that are still closing.
+    private var closing: Task<Void, Never>?
     /// Set by `shutDown()`: a start still running its checks must not open the microphone any more.
     private var isShutDown = false
     private var session: DictationSession?
@@ -182,10 +185,7 @@ final class DictationController {
             recordingState.fallback = fallback
         case .loadFailed(let busy):
             // No point in recording for a model that will not come: tell the user now.
-            let session = session
-            releaseEscape()
-            end(with: busy ? .speechModelBusy : .modelFailedToLoad)
-            Task { await session?.cancel() }
+            fail(busy ? .speechModelBusy : .modelFailedToLoad)
             return
         case .limitReached, .audioLost:
             // What was said so far is still finished and pasted. The capture restarts itself after an audio
@@ -317,23 +317,37 @@ final class DictationController {
     // MARK: Cancel and errors
 
     private func abort() {
-        let session = session
-        self.session = nil
         finishTask?.cancel()
         finishTask = nil
         releaseEscape()
         deps.hud.hide()
-        Task { await session?.cancel() }
+        dropSession()
     }
 
     private func fail(_ problem: HUDState.Problem) {
         releaseEscape()
         deps.hud.show(.problem(problem))
-        if let session {
-            self.session = nil
-            Task { await session.cancel() }
-        }
+        dropSession()
         gesture.finished()
+    }
+
+    /// Cancels the session, if there is one. Its place in the claim is given back only when its microphone is closed.
+    private func dropSession() {
+        guard let session else { return }
+        self.session = nil
+        let token = claimToken
+        claimToken = nil
+        let previous = closing
+        let closed = Task {
+            await previous?.value
+            await session.closeMicrophone()
+            token?.release()
+        }
+        closing = closed
+        Task {
+            await closed.value
+            await session.cancel()
+        }
     }
 
     private func end(with problem: HUDState.Problem) {
@@ -361,6 +375,7 @@ final class DictationController {
         await session?.cancel()
         session = nil
         releaseClaim()
+        await closing?.value
         await deps.lease.evictIdle()
     }
 }

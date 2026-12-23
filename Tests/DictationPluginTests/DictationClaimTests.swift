@@ -43,6 +43,8 @@ import Testing
         defer { rig.tearDown() }
         let controller = rig.controller()
         try await DictationRestartTests().end(ending, rig, controller)
+        // A dropped recording gives the claim back once its microphone is closed.
+        await waitUntil { rig.claim.holder == nil }
         #expect(rig.claim.holder == nil)
     }
 
@@ -71,6 +73,7 @@ import Testing
         await waitUntil { isRecording(rig) }
         #expect(rig.audioStarted == 1)
         controller.cancel()
+        await waitUntil { rig.claim.holder == nil }
         #expect(rig.claim.holder == nil)
     }
 
@@ -170,7 +173,7 @@ import Testing
                 try? await Task.sleep(for: .milliseconds(2))
                 controller.cancel()
             }
-            await waitUntil { !controller.isBusy }
+            await waitUntil { !controller.isBusy && rig.claim.holder == nil }
             #expect(rig.claim.holder == nil, "round \(round)")
         }
     }

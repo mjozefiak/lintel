@@ -60,11 +60,14 @@ final class SlowOpeningInput: AudioInput {
         await waitUntil { input.isStarting }
         controller.cancel()
         #expect(!controller.isBusy)
+        // Not given back while the microphone may still open.
+        #expect(rig.claim.holder == .dictation)
         // The cancel reaches the microphone while its start is still busy.
         try? await Task.sleep(for: .milliseconds(100))
         input.gate.open()
         try? await Task.sleep(for: .milliseconds(100))
         #expect(!input.isOpen)
+        #expect(rig.claim.holder == nil)
         #expect(!rig.hud.milestones.contains("problem:noMicrophone"))
     }
 

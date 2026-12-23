@@ -1,5 +1,6 @@
 import Foundation
 import LintelSpeech
+import Synchronization
 import Testing
 
 @testable import MeetingsPlugin
@@ -231,6 +232,27 @@ import Testing
         _ = await session.finish()
     }
 
+    /// The controller gives the recording claim back when the session says `processing`: not while a late start of
+    /// the microphone can still open it.
+    @Test func theCaptureIsNotOverWhileAMicrophoneRetryIsStillOpeningIt() async throws {
+        let rig = try SessionRig(texts: [:])
+        let device = OpeningOnRetryInput()
+        let clock = TestClock()
+        let session = rig.session(
+            mic: TrackScript(), system: systemScript(), limits: limits(rig), clock: clock, micAudio: device)
+        let log = SessionEventLog(session)
+        _ = try await session.start()
+        #expect(await drive(clock) { device.isOpening })
+        let finishing = Task { await session.finish() }
+        #expect(await log.wait { $0 == .stateChanged(.finishing) })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!log.contains { $0 == .stateChanged(.processing) })
+        device.gate.open()
+        _ = await finishing.value
+        #expect(!device.isOpen)
+        #expect(await log.wait { $0 == .stateChanged(.processing) })
+    }
+
     @Test func finishingWhileTheMicrophoneIsStillMissingLeavesNoMicrophoneSpool() async throws {
         let rig = try SessionRig(texts: [:])
         let broken = ControlledInput(failStart: true)
@@ -246,5 +268,44 @@ import Testing
         #expect(outcome.result == .ready)
         #expect(FileManager.default.fileExists(atPath: rig.spool.file(for: uuid, track: .system).path))
         #expect(!FileManager.default.fileExists(atPath: rig.spool.file(for: uuid, track: .mic).path))
+    }
+}
+
+/// Fails the first start; the second one waits at a gate, and opens even when `stop` came meanwhile.
+private final class OpeningOnRetryInput: AudioInput {
+    private struct State {
+        var starts = 0
+        var open = false
+        var continuation: AsyncStream<[Float]>.Continuation?
+    }
+
+    let gate = Gate()
+    private let state = Mutex(State())
+
+    init() { gate.close() }
+
+    var isOpening: Bool { state.withLock { $0.starts > 1 } }
+    var isOpen: Bool { state.withLock { $0.open } }
+
+    func start(onLevel: @escaping @Sendable (Float) -> Void) async throws -> AsyncStream<[Float]> {
+        let first = state.withLock { state in
+            state.starts += 1
+            return state.starts == 1
+        }
+        if first { throw ControlledInput.StartFailure() }
+        await gate.pass()
+        let (stream, continuation) = AsyncStream<[Float]>.makeStream()
+        state.withLock {
+            $0.open = true
+            $0.continuation = continuation
+        }
+        return stream
+    }
+
+    func stop() async {
+        state.withLock {
+            $0.open = false
+            $0.continuation?.finish()
+        }
     }
 }
