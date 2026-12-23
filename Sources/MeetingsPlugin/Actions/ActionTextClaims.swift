@@ -3,7 +3,8 @@ import LintelKit
 
 /// What the text of an action says that is not so: Lintel adds no file to anything it prepares, and the actions of an
 /// answer are proposals, so none of them is done. The prompt says both; this is the second safeguard, for Polish and
-/// English words. A card with one asks (`ActionCardContent`), and nothing is cut out of its text.
+/// English words. A card with one asks, when it is made (`ActionCardContent`) and on every read as long as its text
+/// says it (`MeetingActionMapping.claims`), and nothing is cut out of its text.
 enum ActionTextClaim: String, CaseIterable, Sendable {
     /// A file is said to be attached, enclosed or sent with it.
     case attachment

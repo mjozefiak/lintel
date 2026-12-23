@@ -18,6 +18,9 @@ enum ActionAskReason: Sendable, Equatable {
     case withdrawalReported
     /// The card needs a file Lintel cannot add (`ActionFlags.asksForFile`). Assumption of 2026-12-23.
     case fileNeeded
+    /// The card's text claims a file or a done action (`ActionTextClaim`); only another text answers it. Assumption of
+    /// 2026-12-23.
+    case textClaim
 }
 
 /// Turns a stored action into the card the Notes section draws. Pure.
@@ -28,7 +31,21 @@ enum MeetingActionMapping {
     static func askReason(of action: StoredAction) -> ActionAskReason? {
         guard action.state == .ready || action.state == .needsYou else { return nil }
         if action.flags.withdrawalReported { return .withdrawalReported }
-        return action.flags.asksForFile ? .fileNeeded : nil
+        if action.flags.asksForFile { return .fileNeeded }
+        return claims(of: action).isEmpty ? nil : .textClaim
+    }
+
+    /// What the card's text, as it is now, says that is not so: the card asks as long as the text says it. A detected
+    /// card only: on a manual card the words are the user's own, and a record may well say what was done.
+    static func claims(of action: StoredAction) -> Set<ActionTextClaim> {
+        guard action.origin == .detected else { return [] }
+        let texts = action.fields.compactMap { field -> String? in
+            switch field.value {
+            case .text(let text), .longText(let text): text
+            default: nil
+            }
+        }
+        return ActionTextClaim.found(in: texts, kind: action.kind)
     }
 
     /// `changedByUser`: the card as it is right after the user's own change of it (`MeetingActionSource.change`), the
@@ -165,7 +182,7 @@ enum MeetingActionMapping {
             // The flag decides, not the row: a card stored as `ready` with it asks, and so does one the user has
             // changed, until `answerReportedWithdrawal` has cleared it (`MeetingActionSource.change`).
             if action.flags.withdrawalReported { return .needsYou }
-            if asksOnRead, action.flags.asksForFile { return .needsYou }
+            if asksOnRead, action.flags.asksForFile || !claims(of: action).isEmpty { return .needsYou }
             if needsUser(fields: fields, speaker: speaker, specs: specs) { return .needsYou }
             // The detection may have asked about something no field shows (a person or a day it could not read,
             // see `ActionCardContent`): reading the card again does not answer that, only the user's own change of it does. And

@@ -1102,6 +1102,62 @@ extension MeetingActionSourceTests {
     }
 }
 
+// MARK: A text that claims a file or a done action (`ActionTextClaim`; assumption of 2026-12-23)
+
+extension MeetingActionSourceTests {
+    private static let editable = [
+        ActionFieldSpec(id: subject, label: .verbatim("Subject"), type: .text),
+        ActionFieldSpec(id: body, label: .verbatim("Message"), type: .longText),
+    ]
+
+    private static func mail(_ text: String) -> [StoredActionField] {
+        [
+            StoredActionField(id: subject, type: .text, value: .text("Offer")),
+            StoredActionField(id: body, type: .longText, value: .longText(text)),
+        ]
+    }
+
+    @Test func aCardAsksAsLongAsItsTextClaimsSomething() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.editable))
+        let claiming = rig.detected(readiness: .needsYou, fields: Self.mail("See the attachment."))
+        let key = try #require(try rig.detect([claiming]).first)
+        #expect(try await rig.card(key).state == .needsYou)
+        // A change of another field does not take the claim out of the text.
+        let renamed = try await rig.source.edit(key, field: subject, value: .text("New"))
+        #expect(renamed.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == .textClaim)
+        #expect(try await rig.source.approve(key, revision: renamed.revision, shownAccountID: nil) == .needsYou)
+        let corrected = try await rig.source.edit(key, field: body, value: .longText("The list follows."))
+        #expect(corrected.state == .ready)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        #expect(try rig.store.action(uuid: key.id)?.state == .ready)
+        // Also a claim the user types.
+        let typed = try await rig.source.edit(key, field: body, value: .longText("I sent the invite."))
+        #expect(typed.state == .needsYou)
+    }
+
+    /// Whatever the row says, and in every list.
+    @Test func aStoredReadyCardWithAClaimAsks() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.editable))
+        let key = try #require(try rig.detect([rig.detected(fields: Self.mail("Oferta jest już wysłana."))]).first)
+        #expect(try await rig.card(key).state == .needsYou)
+        #expect(try await rig.source.inbox(after: nil, limit: 10).map(\.state) == [.needsYou])
+    }
+
+    /// A manual card holds the user's own words ("sent the offer on Monday" in a record).
+    @Test func aManualCardIsNotReadForClaims() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.editable))
+        let uuid = try #require(
+            try rig.store.insertManualAction(
+                rig.meeting,
+                content: NewActionContent(
+                    kind: .record, connector: ConnectorID(rawValue: "hubspot"), title: "Save",
+                    fields: Self.mail("I sent the offer.")),
+                at: .now))
+        #expect(try await rig.card(ActionKey(pluginID: "meetings", id: uuid)).state == .ready)
+    }
+}
+
 extension ActionValue {
     fileprivate var isUnsupported: Bool {
         if case .unsupported = self { return true }
