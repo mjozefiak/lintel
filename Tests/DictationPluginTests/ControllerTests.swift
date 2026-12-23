@@ -64,6 +64,9 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var ranges = [(1 * AudioFormat.sampleRate)..<(2 * AudioFormat.sampleRate)]
         var audioStarted = 0
         var inputFallback: InputFallback?
+        /// The next recordings' microphone does not start, or goes away right after the audio.
+        var microphoneFails = false
+        var microphoneEndsEarly = false
         var formatter: (any TextFormatter)?
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
@@ -106,7 +109,9 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     makeSession: { folder, onEvent in
                         rig.audioStarted += 1
                         return DictationSession(
-                            audio: ScriptedAudioInput(seconds: rig.audioSeconds, fallback: rig.inputFallback),
+                            audio: ScriptedAudioInput(
+                                seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
+                                endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
                             vad: RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.formatter, replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,
