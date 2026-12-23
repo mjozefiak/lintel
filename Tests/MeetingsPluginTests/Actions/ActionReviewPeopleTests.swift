@@ -162,8 +162,12 @@ import Testing
         var kept = meeting(["Wyślę raport."]).check([proposal("Wyślę raport.", title: "Raport")]).kept
         try #require(kept.count == 1)
         kept[0].proposal.unreadable = [.date]
+        kept[0].proposal.target = ConnectorID(rawValue: "google")
         let actions = ActionMerger.outcome(of: kept, withdrawing: [], reported: [.init(.task, "raport")]).actions
         #expect(actions.map(\.asksBesides) == [true])
+        // And it reaches what is stored for the card.
+        let stored = try actions.map { try #require(ActionCardContent.content(of: $0, timeZone: .gmt)) }
+        #expect(stored.map(\.flags.asksBesides) == [true])
     }
 
     @Test func theQuestionIsAboutThePeopleOfItsKind() {

@@ -426,13 +426,15 @@ extension MeetingsStore {
             StoredActionReceipt(
                 remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
                 invitationMissing: receipt.invitationMissing ? true : nil))
+        let failure: String? = earlierTry ? ActionFailure.unknownOutcome.storedCode : nil
+        let flag = earlierTry ? "true" : "false"
         return try transition(
             uuid, from: [.unknownOutcome, .dismissed, .holding],
             set: """
-                state = 'done', failure = NULL, receipt_json = ?, done_at = ?, hold_until = NULL, hold_token = NULL,
+                state = 'done', failure = ?, receipt_json = ?, done_at = ?, hold_until = NULL, hold_token = NULL,
                 flags_json = json_set(flags_json, '$.unconfirmedTry', json(?))
                 """,
-            [stored, receipt.completedAt.timeIntervalSince1970, earlierTry ? "true" : "false"],
+            [failure, stored, receipt.completedAt.timeIntervalSince1970, flag],
             and: "failure = 'unknownOutcome' AND started_at = ?", [startedAt.timeIntervalSince1970], liveOnly: false)
     }
 

@@ -233,8 +233,8 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// The model reported that this promise was taken back (`ActionGuard.Question.withdrawalReported`), and the user has
     /// not answered yet. Such a card is never `ready`: `state(_:)`.
     var withdrawalReported = false
-    /// A call of this card ended without an answer at some time (`ActionItem.unconfirmedEarlierTry`, C12). Set once,
-    /// never taken off.
+    /// A call of this card ended without an answer at some time (`ActionItem.unconfirmedEarlierTry`, C12). Only a late
+    /// success of that very call takes it off, when no earlier try was unconfirmed (`completeLateAction`).
     var unconfirmedTry = false
     /// Beside a reported withdrawal the card asks about something else as well, so confirming the promise does not make
     /// it `ready`.

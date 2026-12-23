@@ -24,6 +24,10 @@ private final class ActingConnectors: ActionConnectors {
     let checkpoints = Shared<[Bool]>([])
     let reports = Shared<ActionCheckpoint?>(nil)
 
+    /// While set, the app does not say where it stands before it opens.
+    let statusGate = Shared<Latch?>(nil)
+    let statusEntered = CountLatch()
+
     let drafts = Shared<[ActionDraft]>([])
     let draftEntered = CountLatch()
     let draftGate = Shared<Latch?>(nil)
@@ -40,7 +44,11 @@ private final class ActingConnectors: ActionConnectors {
         ]
     }
     func status(of connector: ConnectorID) async -> ConnectionStatusSummary {
-        ConnectionStatusSummary(state: connection.get(), appName: "Google", account: accounts.get().first)
+        if let gate = statusGate.get() {
+            statusEntered.increment()
+            await gate.wait()
+        }
+        return ConnectionStatusSummary(state: connection.get(), appName: "Google", account: accounts.get().first)
     }
     func preferredMailAccount() async -> ActionAccount? { accounts.get().last }
     func hold(for draft: ActionDraft, automation: String?) async -> Duration? {
@@ -655,6 +663,49 @@ private final class RunRig {
         #expect(rig.calls.isEmpty && rig.connectors.drafts.get().isEmpty)
     }
 
+    /// A draft asked for just before "Quit" does not open after it.
+    @Test func aDraftStillBeingPreparedDoesNotOpenAfterQuit() async throws {
+        let rig = try RunRig()
+        let key = try rig.detect()
+        let revision = try await rig.card(key).revision
+        let gate = Latch()
+        rig.connectors.statusGate.update { $0 = gate }
+        let source = rig.source
+        let draft = Task { try await source.openAsDraft(key, revision: revision, shownAccountID: nil) }
+        await rig.connectors.statusEntered.wait(atLeast: 1)
+        rig.source.prepareForQuit()
+        rig.connectors.statusGate.update { $0 = nil }
+        gate.open()
+        #expect(try await draft.value == .ready)
+        #expect(rig.connectors.drafts.get().isEmpty)
+    }
+
+    /// The shell tells the plugin, not its source.
+    @Test func quittingThroughThePluginStartsNothing() async throws {
+        let connectors = ActingConnectors()
+        connectors.holdLength.update { $0 = nil }
+        let harness = try MeetingsHarness(connectors: connectors)
+        let plugin = MeetingsPlugin(context: harness.context)
+        try await plugin.activate()
+        let store = try #require(plugin.library.store)
+        let meeting = try store.insertMeeting(uuid: "m-1", startedAt: .now, speechModelID: "m", status: .ready)
+        let uuid = try #require(
+            try store.insertManualAction(
+                meeting,
+                content: NewActionContent(
+                    kind: .task, connector: ConnectorID(rawValue: "google"), title: "Send",
+                    fields: [StoredActionField(id: subject, type: .text, value: .text("Offer"))]),
+                at: .now))
+        let note = NoteKey(pluginID: "meetings", id: "m-1")
+        let revision = try #require(try await plugin.actionSource.actions(for: note).first).revision
+
+        plugin.prepareForQuit()
+        let key = ActionKey(pluginID: "meetings", id: uuid)
+        #expect(try await plugin.actionSource.approve(key, revision: revision, shownAccountID: nil) == .ready)
+        await plugin.deactivate()
+        #expect(connectors.calls.get().isEmpty)
+    }
+
     // MARK: Undo that cannot be written
 
     /// Whatever the database does, nothing is sent after Undo.
@@ -719,6 +770,10 @@ private final class RunRig {
         rig.rig.library.close()
         rig.rig.library.open()
         #expect(try await rig.card(key).state == .unknownOutcome)
+        // What is out stays as it left: the card cannot be changed under it.
+        await #expect(throws: MeetingActionSourceError.notEditable) {
+            try await rig.source.edit(key, field: subject, value: .text("Another"))
+        }
         // Meanwhile Try Again does nothing: the call is still out.
         _ = try await rig.approve(key)
         if dismissed { try await rig.source.dismiss(key) }
@@ -747,6 +802,9 @@ private final class RunRig {
         // Waits for the call, which now finds no library.
         await source.shutDown()
         rig.rig.library.open()
+        await #expect(throws: MeetingActionSourceError.notEditable) {
+            try await source.edit(key, field: subject, value: .text("Another"))
+        }
         await source.start()
         #expect(try rig.store.action(uuid: key.id)?.state == .done)
     }
@@ -769,6 +827,66 @@ private final class RunRig {
         gate.open()
         await rig.wait(key, .done)
         #expect(try await rig.card(key).unconfirmedEarlierTry)
+        // The first try may still have made one of its own, so Undo does not call the card ready.
+        try await rig.source.undo(key)
+        #expect(try await rig.card(key).state == .unknownOutcome)
+    }
+
+    /// The same after a countdown, which starts the call by another path.
+    @Test func aLateSuccessAfterACountdownKeepsTheWarningOfAnEarlierTry() async throws {
+        let rig = try RunRig()
+        rig.connectors.ends.update { $0 = [.failed(.unknownOutcome)] }
+        let key = try rig.detect(kind: .task)
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        rig.clock.advance(by: .seconds(6))
+        await rig.wait(key, .unknownOutcome)
+        let gate = Latch()
+        rig.connectors.gate.update { $0 = gate }
+        try await rig.approve(key)
+        await rig.clock.waitForSleepers(1)
+        rig.clock.advance(by: .seconds(6))
+        await rig.connectors.entered.wait(atLeast: 2)
+        rig.rig.library.close()
+        rig.rig.library.open()
+        gate.open()
+        await rig.wait(key, .done)
+        #expect(try await rig.card(key).unconfirmedEarlierTry)
+        try await rig.source.undo(key)
+        #expect(try await rig.card(key).state == .unknownOutcome)
+    }
+
+    /// Two writes of a success fail in a row: the answer is still not asked for a second time.
+    @Test func aSuccessThatCannotBeWrittenIsNotSentAgain() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        let gate = Latch()
+        rig.connectors.gate.update { $0 = gate }
+        let key = try rig.detect(kind: .task)
+        try await rig.approve(key)
+        await rig.connectors.entered.wait(atLeast: 1)
+        try rig.store.write {
+            try $0.execute(
+                sql: """
+                    CREATE TRIGGER no_done BEFORE UPDATE ON meeting_action WHEN NEW.state = 'done'
+                    BEGIN SELECT RAISE(ABORT, 'synthetic'); END
+                    """)
+        }
+        gate.open()
+        await rig.source.shutDown()
+        rig.rig.library.close()
+        rig.rig.library.open()
+        await rig.source.start()
+        #expect(try await rig.card(key).state == .unknownOutcome)
+        #expect(try await rig.approve(key) == .unknownOutcome)
+        await #expect(throws: MeetingActionSourceError.notEditable) {
+            try await rig.source.edit(key, field: subject, value: .text("Another"))
+        }
+        #expect(rig.calls.count == 1)
+        try rig.store.write { try $0.execute(sql: "DROP TRIGGER no_done") }
+        await rig.source.shutDown()
+        await rig.source.start()
+        #expect(try rig.store.action(uuid: key.id)?.state == .done)
     }
 
     // MARK: A draft under way, and an account that is gone
@@ -859,6 +977,29 @@ private final class RunRig {
         }
         await #expect(throws: MeetingActionSourceError.readOnly) { try await rig.source.undo(key) }
         #expect(rig.connectors.removals.get().isEmpty)
+    }
+
+    /// A draft that could not be recorded would leave the card open, and every click would open one more.
+    @Test(arguments: [false, true])
+    func aDraftIsNotOpenedOnANewerLibrary(invitation: Bool) async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        rig.connectors.ends.update {
+            $0 = [.done(ActionReceipt(remoteID: "evt", completedAt: origin, invitationMissing: true))]
+        }
+        let key = try rig.detect(kind: invitation ? .event : .mail)
+        if invitation {
+            try await rig.approve(key)
+            await rig.wait(key, .done)
+        }
+        let revision = try await rig.card(key).revision
+        try rig.store.write {
+            try $0.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v99-synthetic-later')")
+        }
+        await #expect(throws: MeetingActionSourceError.readOnly) {
+            try await rig.source.openAsDraft(key, revision: revision, shownAccountID: nil)
+        }
+        #expect(rig.connectors.drafts.get().isEmpty)
     }
 
     /// The card of an app that is not connected lacks nothing any more, and its row says so.
@@ -955,7 +1096,7 @@ private final class RunRig {
             return summary
         }
         let missing = try #require(try await summary())
-        #expect(String(localized: missing.line) == "Added to Calendar, but the invitation draft didn't open")
+        #expect(String(localized: missing.line) == "Added to Calendar, but the invitation draft didn’t open")
         #expect(missing.draftButton.map { String(localized: $0) } == "Open Draft")
         #expect(try rig.store.action(uuid: key.id)?.receipt?.invitationMissing == true)
 

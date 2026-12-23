@@ -220,7 +220,7 @@ enum MeetingActionMapping {
             if isUninvited {
                 LocalizedStringResource(
                     "actions.done.invitationMissing",
-                    defaultValue: "Added to Calendar, but the invitation draft didn't open",
+                    defaultValue: "Added to Calendar, but the invitation draft didn’t open",
                     comment: "Actions: the result line of an event that was added while its invitation draft was not")
             } else if receipt?.openedAsDraft == true || action.connector.rawValue == "mail.draft" {
                 LocalizedStringResource(

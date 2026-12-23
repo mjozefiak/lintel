@@ -22,7 +22,8 @@ final class AppCoordinator {
     private(set) var onboarding: OnboardingController?
     private(set) var about: AboutWindowController?
     /// The main window (ADR 0008; enabled in every build since step 6.3a): built on first use.
-    private(set) var mainWindow: MainWindowController?
+    /// Built on the first show. Tests put their own, off screen, here.
+    var mainWindow: MainWindowController?
     private var mainMenu: MainMenuController?
     /// The one banner of the main window's Settings mode (spec step 2.2); built with the Settings mode.
     private var settingsHost: SettingsHostModel?

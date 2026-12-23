@@ -1231,6 +1231,23 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
 }
 
 @Suite struct ActionLifecycleTests {
+    /// A late success answers its own call and no other: `started_at` names it.
+    @Test func aLateSuccessAnswersOnlyTheCallThatMadeIt() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.store.startAction(uuid, at: at(3000)))
+        #expect(try library.store.recoverInterruptedActions().unknown == 1)
+        let receipt = ActionReceipt(remoteID: "made", completedAt: at(3001))
+        func complete(startedAt: TimeInterval) throws -> Bool {
+            try library.store.completeLateAction(
+                uuid, receipt: receipt, startedAt: at(startedAt), earlierTry: false)
+        }
+        #expect(try complete(startedAt: 2999) == false)
+        #expect(try library.row(uuid)["state"] == "unknownOutcome".databaseValue)
+        #expect(try complete(startedAt: 3000))
+        #expect(try library.row(uuid)["state"] == "done".databaseValue)
+    }
+
     @Test(arguments: [false, true])
     func trashHidesTheActionsAndCancelsHoldsAndRestoreShowsThem(all: Bool) throws {
         let library = try Library()

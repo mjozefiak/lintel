@@ -41,6 +41,9 @@ actor ActionRuns {
     /// Cards whose draft is on its way to the mail app, or whose Undo is asking the app. Behind a lock rather than the
     /// actor, so a change of a card can ask inside its own transaction (`isClaimed`).
     private nonisolated let claimed = Mutex<Set<String>>([])
+    /// Cards with a call whose end is not on the row yet: the call is out (also while the plugin is off), or its
+    /// success waits in `late`. A lock for the same reason as `claimed`.
+    private nonisolated let unsettled = Mutex<Set<String>>([])
     /// Set by `quit()` and never cleared. A start is decided under this lock, so none begins after `quit()` returned.
     private nonisolated let isQuitting = Mutex(false)
 
@@ -48,7 +51,7 @@ actor ActionRuns {
     /// held cards back.
     nonisolated func quit() { isQuitting.withLock { $0 = true } }
 
-    private nonisolated var hasQuit: Bool { isQuitting.withLock { $0 } }
+    nonisolated var hasQuit: Bool { isQuitting.withLock { $0 } }
 
     /// Waits for the hold timers that were not cancelled to do their work. For tests, after the clock has passed
     /// their deadlines; before that it waits for them.
@@ -85,21 +88,24 @@ actor ActionRuns {
     func start(_ uuid: String, draft: ActionDraft, hold: Duration?, look: Look) throws -> ActionState {
         guard isOpen else { throw MeetingActionSourceError.unavailable }
         guard let store = store() else { throw MeetingActionSourceError.storeUnavailable }
-        let isFree = calls[uuid] == nil && !isClaimed(uuid) && !hasQuit
+        let isFree = calls[uuid] == nil && late[uuid] == nil && !claimed.withLock { $0.contains(uuid) }
         let date = now()
         let until = hold.map { date.addingTimeInterval($0.seconds) }
         let started: (state: ActionState, token: UUID?, call: Call?)
         do {
-            started = try store.changeAction(uuid) { card in
-                let seen = try look(card)
-                guard isFree, seen.holds else { return (seen.state, nil, nil) }
-                if let until {
-                    guard let token = try card.hold(until: until, at: date) else { return (seen.state, nil, nil) }
-                    return (.holding(until: until), token, nil)
+            // Under the lock of `quit`, so nothing is held or started after it has returned.
+            started = try isQuitting.withLock { quit in
+                try store.changeAction(uuid) { card in
+                    let seen = try look(card)
+                    guard isFree, !quit, seen.holds else { return (seen.state, nil, nil) }
+                    if let until {
+                        guard let token = try card.hold(until: until, at: date) else { return (seen.state, nil, nil) }
+                        return (.holding(until: until), token, nil)
+                    }
+                    let earlierTry = try card.read()?.0.flags.unconfirmedTry ?? false
+                    guard try card.start(at: date) else { return (seen.state, nil, nil) }
+                    return (.running, nil, Call(startedAt: date, earlierTry: earlierTry))
                 }
-                let earlierTry = try card.read()?.0.flags.unconfirmedTry ?? false
-                guard try card.start(at: date) else { return (seen.state, nil, nil) }
-                return (.running, nil, Call(startedAt: date, earlierTry: earlierTry))
             }
         } catch {
             throw MeetingActionSourceError(storeFailure: error)
@@ -132,16 +138,20 @@ actor ActionRuns {
         return cancelled
     }
 
-    /// One draft or Undo per card at a time: `false` while another one or a call is under way, and while the plugin is
-    /// off. While it is claimed, no click starts the card.
+    /// One draft or Undo per card at a time: `false` while another one or a call is under way or not stored, and while
+    /// the plugin is off or the app quits. While it is claimed, no click starts the card.
     func claim(_ uuid: String) -> Bool {
-        guard isOpen, calls[uuid] == nil, !hasQuit else { return false }
-        return claimed.withLock { $0.insert(uuid).inserted }
+        guard isOpen, calls[uuid] == nil, late[uuid] == nil else { return false }
+        return isQuitting.withLock { quit in !quit && claimed.withLock { $0.insert(uuid).inserted } }
     }
 
     func release(_ uuid: String) { claimed.withLock { _ = $0.remove(uuid) } }
 
-    nonisolated func isClaimed(_ uuid: String) -> Bool { claimed.withLock { $0.contains(uuid) } }
+    /// Whether something of this card is on its way: a draft, an Undo, or a call whose end is not on the row. The card
+    /// cannot be changed meanwhile.
+    nonisolated func isBusy(_ uuid: String) -> Bool {
+        claimed.withLock { $0.contains(uuid) } || unsettled.withLock { $0.contains(uuid) }
+    }
 
     /// The plugin goes off or the app quits: every countdown ends with nothing sent and its card back as it was. Calls
     /// already made are waited for, for `shutdownLimit`; one that takes longer finds the library closed and is
@@ -208,6 +218,7 @@ actor ActionRuns {
 
     /// The card is `running` in the database by now, so a quit from here on reads as `unknownOutcome`.
     private func send(_ uuid: String, _ draft: ActionDraft, _ call: Call) {
+        unsettled.withLock { _ = $0.insert(uuid) }
         calls[uuid] = Task {
             let context = ActionExecutionContext(reached: { checkpoint in await self.record(uuid, checkpoint) })
             let result = await self.connectors.execute(draft, context: context)
@@ -228,6 +239,7 @@ actor ActionRuns {
             do { _ = try store()?.failAction(uuid, failure: failure, trace: trace) } catch {
                 logger.error("The end of an action could not be stored")
             }
+            settle(uuid)
         }
         changed()
     }
@@ -244,12 +256,15 @@ actor ActionRuns {
                 _ = try store.completeLateAction(
                     uuid, receipt: receipt, startedAt: call.startedAt, earlierTry: call.earlierTry)
             }
+            settle(uuid)
         } catch {
             // The row stays `running`; the next launch names it `unknownOutcome`, never sends it again.
             late[uuid] = (call, receipt)
             logger.error("The end of an action could not be stored")
         }
     }
+
+    private func settle(_ uuid: String) { unsettled.withLock { _ = $0.remove(uuid) } }
 }
 
 extension Duration {

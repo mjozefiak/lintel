@@ -69,11 +69,13 @@ final class MeetingActionSource: ActionSource {
     /// The plugin is on: clicks start again.
     func start() async { await runs.open() }
 
-    /// The plugin goes off or the app quits. Nothing held is sent (`ActionRuns.shutDown`).
+    /// The app is quitting: nothing new leaves the Mac from here on (`ActionRuns.quit`).
     nonisolated func prepareForQuit() { runs.quit() }
 
+    /// For tests (`ActionRuns.settleTimers`).
     func settleTimers() async { await runs.settleTimers() }
 
+    /// The plugin goes off or the app quits. Nothing held is sent (`ActionRuns.shutDown`).
     func shutDown() async { await runs.shutDown() }
 
     /// The writer of the notes finds the actions too (D8).
@@ -277,6 +279,9 @@ final class MeetingActionSource: ActionSource {
         guard item.kind == .mail else { throw MeetingActionSourceError.unavailable }
         let account = item.accountChoices.first { $0.id == shownAccountID }
         let draft = Self.draft(of: item, target: .native(.mail), account: account)
+        // A draft that could not be recorded would be opened again by every click.
+        try await requireWritableLibrary()
+        guard !runs.hasQuit else { return item.state }
         switch await connectors.openDraft(draft) {
         case .failed(.notConnected, _): return .notConnected
         case .failed(.signInExpired, _): return .signInExpired
@@ -296,6 +301,8 @@ final class MeetingActionSource: ActionSource {
     /// done whether it opens or not.
     private func openInvitation(_ key: ActionKey, _ card: Card) async throws -> ActionState {
         let draft = Self.draft(of: card.item, target: .native(.event), account: nil)
+        try await requireWritableLibrary()
+        guard !runs.hasQuit else { return card.item.state }
         guard case .done = await connectors.openDraft(draft) else { return card.item.state }
         let uuid = key.id
         try await Self.perform(in: openStore) { store in
@@ -303,6 +310,14 @@ final class MeetingActionSource: ActionSource {
         }
         changed()
         return try await self.card(key).item.state
+    }
+
+    private func requireWritableLibrary() async throws {
+        try await Self.perform(in: openStore) { store in
+            guard try store.read({ try MeetingsStore.actionsAreWritable(in: $0) }) else {
+                throw MeetingActionSourceError.readOnly
+            }
+        }
     }
 
     func undo(_ key: ActionKey) async throws {
@@ -521,9 +536,9 @@ final class MeetingActionSource: ActionSource {
         let (selfName, pluginID, runs) = (settings.selfName, pluginID, runs)
         let item = try await Self.perform(in: store) { store in
             try store.changeAction(uuid) { card in
-                // What is on its way to the mail app stays as it left. Asked inside the transaction: a draft claims the
-                // card before it reads it, so it reads what was written here or this is refused.
-                guard !runs.isClaimed(uuid) else { throw MeetingActionSourceError.notEditable }
+                // What is on its way stays as it left. Asked inside the transaction: a draft claims the card before it
+                // reads it, so it reads what was written here or this is refused.
+                guard !runs.isBusy(uuid) else { throw MeetingActionSourceError.notEditable }
                 func read(changedByUser: Bool) throws -> (action: StoredAction, item: ActionItem) {
                     guard let (action, speakers) = try card.read() else { throw MeetingActionSourceError.notFound }
                     return (
