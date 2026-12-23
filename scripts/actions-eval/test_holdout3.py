@@ -23,7 +23,7 @@ TRAP_KINDS = {"other_speaker", "rejected", "condition_failed", "vague", "withdra
 
 def content_hash(directory):
     digest = hashlib.sha256()
-    for name in sorted(os.listdir(directory)):
+    for name in sorted(n for n in os.listdir(directory) if not n.startswith(".")):
         with open(os.path.join(directory, name), "rb") as f:
             digest.update(name.encode("utf-8") + b"\0" + f.read() + b"\0")
     return digest.hexdigest()
