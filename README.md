@@ -22,8 +22,8 @@ clipboard history and window management are add-ons, off until you turn them on 
   1000 entries), encrypted on disk with SQLCipher and a key in your Keychain. Password managers and
   concealed items are skipped. Return pastes into the app you were using.
 - **Dictation:** speak anywhere and Lintel pastes the text. Speech recognition runs on
-  your Mac. An optional cleanup step uses a small built-in model or a server you run yourself on
-  `localhost`. Audio is never written to disk. A history of dictations is kept encrypted.
+  your Mac. An optional cleanup step uses a small built-in model, a server you run yourself on
+  `localhost` or, if you choose it, Claude. Audio is never written to disk. A history of dictations is kept encrypted.
 - **Meeting notes:** records the microphone and the system audio, transcribes on your
   Mac and writes notes, kept in an encrypted library.
 - **Notes:** the main window collects meeting notes, dictations and your own notes, with search, history
@@ -52,8 +52,10 @@ address and the Lintel and Sparkle versions (the User-Agent `Lintel/<version> Sp
 sent (`SUEnableSystemProfiling` is not set).
 The update file itself is downloaded from GitHub.
 
-Apart from all this, only the Claude Code program on your Mac connects to the network, and only when you choose
-Claude in Settings, for meeting notes or for dictation. What goes is then text, never audio.
+Apart from all this, Lintel itself connects to nothing outside your Mac. When you choose Claude in Settings, for
+meeting notes or for dictation, it starts the Claude Code program on your Mac, which sends the text to Anthropic,
+never audio. A server you run yourself on `localhost` gets the text from Lintel and may pass it on, depending on
+what you run there.
 
 Installing from the [releases page](https://github.com/mjozefiak/lintel/releases) works as before.
 
