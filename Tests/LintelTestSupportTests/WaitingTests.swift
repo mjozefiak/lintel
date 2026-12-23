@@ -1,4 +1,4 @@
-import Dispatch
+import Foundation
 import Observation
 import Testing
 
@@ -221,19 +221,33 @@ import Testing
         #expect(issues.isEmpty)
     }
 
-    // MARK: A wait that blocks its thread
+    // MARK: A blocked main actor
 
-    @Test func aBlockingWaitWhoseTimeIsUpStillGivesQueuedWorkItsTurns() {
-        let done = DispatchSemaphore(value: 0)
+    /// `ActionsJobTests` blocks the main thread until waits that others already satisfied return. The guard of such a
+    /// wait, which also asks the main actor for turns, must not hold it back.
+    @MainActor @Test func aSatisfiedWaitReturnsWhileTheMainActorIsBlocked() {
+        let latch = Latch()
+        let returned = DispatchSemaphore(value: 0)
         Task.detached {
-            for _ in 0..<5 { await Task.yield() }
-            done.signal()
+            await latch.wait(guard: .seconds(1))
+            returned.signal()
         }
-        #expect(HangGuard.blockingWait(done, limit: 0))
+        // Long enough for the guard to queue its first step behind this test.
+        Thread.sleep(forTimeInterval: 0.3)
+        latch.open()
+        #expect(returned.wait(timeout: .now() + 60) == .success)
     }
 
-    @Test func aBlockingWaitForASignalThatNeverComesEnds() {
-        #expect(!HangGuard.blockingWait(DispatchSemaphore(value: 0), limit: 0))
+    @MainActor @Test func aCancelledWaitReturnsWhileTheMainActorIsBlocked() {
+        let latch = Latch()
+        let returned = DispatchSemaphore(value: 0)
+        let waiting = Task.detached {
+            await latch.wait(guard: .seconds(1))
+            returned.signal()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        waiting.cancel()
+        #expect(returned.wait(timeout: .now() + 60) == .success)
     }
 
     // MARK: ImmediateClock and NeverClock

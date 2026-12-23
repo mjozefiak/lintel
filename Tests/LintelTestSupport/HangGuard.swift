@@ -1,4 +1,4 @@
-import Foundation
+import Synchronization
 
 /// When a guard may call a wait hung: the time is up **and** work queued since then had its turns.
 ///
@@ -11,33 +11,59 @@ public enum HangGuard {
     static let turns = 50
 
     /// Returns when `limit` has passed and the main actor and the pool have each come round `turns` times. On an
-    /// idle machine that is `limit`. Throws when the task is cancelled.
+    /// idle machine that is `limit`. Throws as soon as the task is cancelled, also while the main actor is
+    /// blocked: whoever waits for the guard to end may be what lets the main actor go.
     public static func expire(after limit: Duration) async throws {
         let deadline = ContinuousClock.now.advanced(by: limit)
         var made = 0
         while made < turns || ContinuousClock.now < deadline {
             try await Task.sleep(for: limit / turns)
             await poolTurn()
-            await MainActor.run {}
+            await mainActorTurn()
             made += 1
         }
     }
 
-    /// The same for a wait that blocks its own thread. The main actor is not asked for turns, because the blocked thread
-    /// may be the main one. A pool that gives no turn at all ends the wait after five more minutes.
-    public static func blockingWait(_ semaphore: DispatchSemaphore, limit: TimeInterval) -> Bool {
-        if semaphore.wait(timeout: .now() + limit) == .success { return true }
-        let turned = DispatchSemaphore(value: 0)
-        Task.detached {
-            for _ in 0..<turns { await Task.yield() }
-            turned.signal()
+    @concurrent private static func poolTurn() async {}
+
+    /// `MainActor.run {}` that cancellation ends. The queued step stays behind and then does nothing.
+    private static func mainActorTurn() async {
+        let turn = Turn()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                turn.begin(continuation)
+                Task { @MainActor in turn.end() }
+            }
+        } onCancel: {
+            turn.end()
         }
-        let stuck = DispatchTime.now() + 300
-        while turned.wait(timeout: .now()) == .timedOut, DispatchTime.now() < stuck {
-            if semaphore.wait(timeout: .now() + 0.1) == .success { return true }
-        }
-        return semaphore.wait(timeout: .now()) == .success
     }
 
-    @concurrent private static func poolTurn() async {}
+    /// Ends once, by the step on the main actor or by cancellation, whichever comes first (also before it began).
+    private final class Turn: Sendable {
+        private enum State {
+            case idle, ended
+            case waiting(CheckedContinuation<Void, Never>)
+        }
+
+        private let state = Mutex(State.idle)
+
+        func begin(_ continuation: CheckedContinuation<Void, Never>) {
+            let isOver = state.withLock { state in
+                if case .ended = state { return true }
+                state = .waiting(continuation)
+                return false
+            }
+            if isOver { continuation.resume() }
+        }
+
+        func end() {
+            let waiting = state.withLock { state -> CheckedContinuation<Void, Never>? in
+                defer { state = .ended }
+                if case .waiting(let continuation) = state { return continuation }
+                return nil
+            }
+            waiting?.resume()
+        }
+    }
 }

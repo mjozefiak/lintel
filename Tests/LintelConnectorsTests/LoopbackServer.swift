@@ -121,7 +121,9 @@ final class LoopbackClient: Sendable {
                 print("LoopbackClient: port \(port) gave up: \(error)")
                 connection.cancel()
                 return nil
-            case .cancelled: return nil
+            case .cancelled:
+                print("LoopbackClient: port \(port) gave up: no answer in 20 s")
+                return nil
             default: continue
             }
         }
