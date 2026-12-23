@@ -280,7 +280,7 @@ private final class Received: @unchecked Sendable {
         let capture = capture(devices: { [builtIn] }, engines: engines, center: center)
         captured.withLock { $0 = capture }
         let received = Received()
-        received.consume(try await capture.start(onLevel: { _ in }))
+        received.consume(try await offPool { try await capture.start(onLevel: { _ in }) })
         #expect(engines.all[0].started)
         #expect(!engines.all[0].running)
         #expect(!engines.all[0].hasTap)
@@ -300,7 +300,7 @@ private final class Received: @unchecked Sendable {
             }, engines: engines, center: center)
         captured.withLock { $0 = capture }
         let received = Received()
-        received.consume(try await capture.start(onLevel: { _ in }))
+        received.consume(try await offPool { try await capture.start(onLevel: { _ in }) })
         #expect(!engines.all[0].started)
         #expect(!engines.all[0].hasTap)
         #expect(await wait { received.finished })

@@ -267,8 +267,11 @@ final class SlowOpeningInput: InputFallbackReporting {
         rig.sessionEvents[0](.loadFailed(busy: false))
         rig.sessionEvents[1](.level(0.42))
         await pollUntil("the new level, or the end of the dictation") {
-            if case .recording(let recording)? = rig.hud.last, recording.level == 0.42 { return true }
-            return !controller.isBusy
+            // Anywhere in the history: the input sends levels of its own, which may already have replaced this one.
+            let shown = rig.hud.states.contains { state in
+                if case .recording(let recording) = state { recording.level == 0.42 } else { false }
+            }
+            return shown || !controller.isBusy
         }
         #expect(controller.busyReason == .recording)
         controller.cancel()

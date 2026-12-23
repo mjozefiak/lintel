@@ -117,7 +117,7 @@ private final class CountingCenter: NotificationCenter, @unchecked Sendable {
             })
         capture.setFallbackHandler { _ in restarted.signal() }
         // The first engine blocks its thread until the restart is done, and the restart runs on the pool.
-        await withTaskExecutorPreference(OffPool.shared) {
+        await offPool {
             await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
         }
         try #require(engines.all.count == 2)
@@ -175,7 +175,9 @@ private final class CountingCenter: NotificationCenter, @unchecked Sendable {
         }
         let capture = capture(engines: engines, center: center)
         held.withLock { $0 = capture }
-        await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
+        await offPool {
+            await #expect(throws: CaptureError.self) { _ = try await capture.start(onLevel: { _ in }) }
+        }
         try #require(engines.all.count == 2)
         #expect(engines.all[1].running)
         #expect(engines.all[1].hasTap)
