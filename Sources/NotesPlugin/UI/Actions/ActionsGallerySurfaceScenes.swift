@@ -31,13 +31,19 @@ extension ActionsGallery {
                 toast("creating-jira", "A ticket waiting.") { ActionStrings.holdJira(5) },
                 toast("creating-linear", "An issue waiting.") { ActionStrings.holdLinear(5) },
                 toast("running", "A server's tool waiting ten seconds.") {
-                    ActionStrings.holdRunningZapier(9)
+                    ActionStrings.holdRunning(app: ActionAppName(name: "Zapier").within, seconds: 9)
                 },
                 toast("enabling", "A suggestion that is turned on first.") { ActionStrings.holdEnabling(9) },
                 toast("created-jira", "Created.", symbol: "checkmark.circle", canUndo: false) {
                     ActionStrings.toastCreatedJira
                 },
-                toast("added-to-calendar", "An event without guests, added.", symbol: "checkmark.circle") {
+                toast("adding-to-calendar", "An event without guests waiting six seconds.") {
+                    ActionStrings.holdCalendar(6)
+                },
+                toast(
+                    "added-to-calendar", "An event without guests, added: no Undo.", symbol: "checkmark.circle",
+                    canUndo: false
+                ) {
                     ActionStrings.toastAddedToCalendar
                 },
                 toast("added-reminders", "A reminder added.", symbol: "checkmark.circle", canUndo: false) {

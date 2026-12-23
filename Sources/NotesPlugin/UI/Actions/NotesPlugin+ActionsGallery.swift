@@ -112,7 +112,7 @@ import SwiftUI
         ActionsTabContent(
             status: .needsWriter(asked: false),
             writer: ActionWriterChoice(
-                downloadSize: weak ? nil : ActionsFixtures.text("18.6 GB", "18,6 GB"), step: step))
+                downloadSize: weak ? nil : ActionsFixtures.text("22.1 GB", "22,1 GB"), step: step))
     }
 
     private static var tabDetection: GalleryScene {
@@ -137,8 +137,8 @@ import SwiftUI
                 tab("writer-downloading", "The actions model is downloading; Cancel.") {
                     writer(
                         .downloading(
-                            percent: 41, done: ActionsFixtures.text("7.6 GB", "7,6 GB"),
-                            total: ActionsFixtures.text("18.6 GB", "18,6 GB")))
+                            percent: 41, done: ActionsFixtures.text("9.1 GB", "9,1 GB"),
+                            total: ActionsFixtures.text("22.1 GB", "22,1 GB")))
                 },
                 tab("not-now", "After Not now: Lintel has not looked yet; Open Settings.") {
                     ActionsTabContent(status: .needsWriter(asked: true))

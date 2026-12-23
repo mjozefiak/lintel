@@ -53,7 +53,7 @@ enum ActionSpeakerReview: Sendable, Equatable {
 
 /// What a card shows besides its `ActionItem`. The views take it ready; the step that connects the section fills it
 /// from the source and `ActionConnectors`. `recipientChoice`, `speakerReview`, `suggestedFields`, `missingFile`,
-/// `accessDenied` and `holdDestination` have no place in `ActionContract` yet.
+/// `accessDenied` and `automationDestination` have no place in `ActionContract` yet.
 struct ActionCardContext: Sendable, Equatable {
     /// The app's or server's name ("Gmail", "Jira").
     var appName: String
@@ -78,8 +78,8 @@ struct ActionCardContext: Sendable, Equatable {
     var missingFile: String?
     /// macOS refused access to the app (Reminders).
     var accessDenied = false
-    /// The webhook a holding card goes to; `nil` for the card's own app.
-    var holdDestination: String?
+    /// The webhook a holding or finished card went to; `nil` for the card's own app.
+    var automationDestination: String?
     /// "Show N more fields" is open.
     var showsAllFields = false
     var now = Date()

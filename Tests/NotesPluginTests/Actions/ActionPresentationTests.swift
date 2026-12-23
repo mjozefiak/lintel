@@ -118,6 +118,40 @@ struct ActionPresentationTests {
         #expect(ActionsInboxContent(groups: [group]).picked == nil)
     }
 
+    @Test("a held card says what is happening to it, and a card sent to an automation was sent")
+    func inFlightWords() {
+        let held = ActionState.holding(until: ActionsFixtures.now.addingTimeInterval(8))
+        #expect(presentation(ActionsFixtures.mail(state: held)).status.text == ActionStrings.statusSending)
+        #expect(presentation(ActionsFixtures.eventGuests(state: held)).status.text == ActionStrings.statusAdding)
+        #expect(presentation(ActionsFixtures.reminder(state: held)).status.text == ActionStrings.statusAdding)
+        #expect(presentation(ActionsFixtures.jira(state: held)).status.text == ActionStrings.statusCreating)
+        #expect(presentation(ActionsFixtures.sheetLead(state: held)).status.text == ActionStrings.statusRunning)
+        var webhook = ActionsFixtures.context("Jira")
+        webhook.automationDestination = "Sales Zap"
+        #expect(presentation(ActionsFixtures.jira(state: held), webhook).status.text == ActionStrings.statusSending)
+        let sent = ActionsFixtures.jira(state: ActionsFixtures.sentMail)
+        #expect(presentation(sent, webhook).status.text == ActionStrings.statusSent)
+        #expect(presentation(sent).status.text == ActionStrings.statusCreated)
+    }
+
+    @Test("an app Polish cannot decline follows the word for app, so its name stays as it is")
+    func appNames() {
+        let other = ActionAppName(name: "Make")
+        #expect(other.object == ActionStrings.appOtherObject("Make"))
+        #expect(other.within == ActionStrings.appOtherWithin("Make"))
+        #expect(ActionAppName(name: "Jira").within == ActionStrings.appJiraWithin)
+        #expect(ActionAppName(name: "Zapier").of == ActionStrings.appZapierOf)
+    }
+
+    @Test("an assumed speaker has its own box and no second question")
+    func assumedSpeaker() {
+        var context = ActionsFixtures.jiraContext()
+        context.speakerReview = .assumed(assignee: "Anna Nowak")
+        let card = presentation(ActionsFixtures.assumedSpeaker(confirmed: false), context)
+        #expect(card.ownerQuestion == nil)
+        #expect(card.evidenceLabel == ActionStrings.evidenceYouOr("Marek Lis"))
+    }
+
     @Test("the card under a task lists the few fields of its kind")
     func keyLines() {
         #expect(presentation(ActionsFixtures.mail(), ActionsFixtures.mailContext()).keyLines.lines.count == 2)

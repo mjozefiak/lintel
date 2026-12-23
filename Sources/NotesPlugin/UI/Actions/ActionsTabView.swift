@@ -369,7 +369,7 @@ struct ActionWriterChoiceView: View {
             }
             secondary(ActionStrings.writerUseClaude) { handlers.chooseWriter(.consent) }
             secondary(ActionStrings.writerUseServer) {
-                handlers.chooseWriter(.server(address: "http://127.0.0.1:11434", models: nil))
+                handlers.chooseWriter(.server(address: "", models: nil))
             }
             secondary(ActionStrings.writerNotNow, action: handlers.notNow)
         }

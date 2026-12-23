@@ -148,7 +148,8 @@ struct ActionFieldRow: View {
                 }
                 if field.isVendorAI {
                     ActionFootnote(
-                        symbol: "exclamationmark.triangle", text: ActionStrings.fieldVendorAI(context.appName),
+                        symbol: "exclamationmark.triangle",
+                        text: ActionStrings.fieldVendorAI(ActionAppName(name: context.appName).of),
                         tone: .attention)
                 }
             }

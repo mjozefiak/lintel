@@ -2876,7 +2876,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zrobione: %1$lld, odrzucone: %2$lld. Zmiany w Lintelu nie zmieniają tego, co już wysłano."
+            "value" : "Zrobione: %1$lld, odrzucone: %2$lld. Zmiany w aplikacji Lintel nie zmieniają tego, co już wysłano."
           }
         }
       }
@@ -2895,6 +2895,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wszystko zrobione"
+          }
+        }
+      }
+    },
+    "actions.app.google.within" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in Google"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "w Google"
+          }
+        }
+      }
+    },
+    "actions.app.jira.object" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jirę"
+          }
+        }
+      }
+    },
+    "actions.app.jira.of" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jiry"
+          }
+        }
+      }
+    },
+    "actions.app.jira.within" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in Jira"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "w Jirze"
+          }
+        }
+      }
+    },
+    "actions.app.other.object" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aplikację %@"
+          }
+        }
+      }
+    },
+    "actions.app.other.of" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aplikacji %@"
+          }
+        }
+      }
+    },
+    "actions.app.other.within" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "w aplikacji %@"
+          }
+        }
+      }
+    },
+    "actions.app.zapier.object" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapiera"
+          }
+        }
+      }
+    },
+    "actions.app.zapier.of" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapiera"
+          }
+        }
+      }
+    },
+    "actions.app.zapier.within" : {
+      "comment" : "Actions: an app name in the form a sentence needs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in Zapier"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "w Zapierze"
           }
         }
       }
@@ -3025,24 +3205,6 @@
         }
       }
     },
-    "actions.button.connectJira" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect Jira…"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Połącz Jirę…"
-          }
-        }
-      }
-    },
     "actions.button.copyText" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
@@ -3164,7 +3326,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz aplikację %@"
+            "value" : "Otwórz %@"
           }
         }
       }
@@ -3248,31 +3410,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Run in %@"
+            "value" : "Run %@"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uruchom w %@"
-          }
-        }
-      }
-    },
-    "actions.button.runInZapier" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Run in Zapier"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uruchom w Zapierze"
+            "value" : "Uruchom %@"
           }
         }
       }
@@ -3572,13 +3716,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copy the text and do it in %@."
+            "value" : "Copy the text and do it %@."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skopiuj tekst i zrób to w aplikacji %@."
+            "value" : "Skopiuj tekst i zrób to %@."
           }
         }
       }
@@ -3662,13 +3806,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check your access in %@, or copy the text and do it there."
+            "value" : "Check your access %@, or copy the text and do it there."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sprawdź dostęp w aplikacji %@ albo skopiuj tekst i zrób to tam."
+            "value" : "Sprawdź dostęp %@ albo skopiuj tekst i zrób to tam."
           }
         }
       }
@@ -3889,6 +4033,24 @@
         }
       }
     },
+    "actions.error.schemaChangedJira" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Jira action changed"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta akcja w Jirze się zmieniła"
+          }
+        }
+      }
+    },
     "actions.error.schemaChangedText" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
@@ -3903,6 +4065,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jej pola różnią się od tych, gdy Lintel to przygotował. Nic nie zostało wysłane."
+          }
+        }
+      }
+    },
+    "actions.error.schemaChangedZapier" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Zapier action changed"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta akcja w Zapierze się zmieniła"
           }
         }
       }
@@ -4022,13 +4202,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It may have been renamed or turned off in %@. Nothing was sent."
+            "value" : "It may have been renamed or turned off %@. Nothing was sent."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mogła zostać zmieniona lub wyłączona w aplikacji %@. Nic nie zostało wysłane."
+            "value" : "Mogła zostać zmieniona lub wyłączona %@. Nic nie zostało wysłane."
           }
         }
       }
@@ -4046,7 +4226,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lintel nie może potwierdzić, czy to dotarło. Sprawdź w aplikacji %@, zanim spróbujesz ponownie."
+            "value" : "Lintel nie może potwierdzić, czy to dotarło. Sprawdź %@, zanim spróbujesz ponownie."
           }
         }
       }
@@ -4058,13 +4238,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ requires “%2$@”. Copy the text and do it in %3$@."
+            "value" : "%1$@ requires “%2$@”. Copy the text and do it %3$@."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ wymaga pola „%2$@”. Skopiuj tekst i zrób to w aplikacji %3$@."
+            "value" : "%1$@ wymaga pola „%2$@”. Skopiuj tekst i zrób to %3$@."
           }
         }
       }
@@ -4976,31 +5156,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Running in %1$@ in %2$lld s"
+            "value" : "Running %1$@ in %2$lld s"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Uruchamianie w %1$@ za %2$lld s"
-          }
-        }
-      }
-    },
-    "actions.hold.runningZapier" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Running in Zapier in %lld s"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uruchamianie w Zapierze za %lld s"
+            "value" : "Uruchamianie %1$@ za %2$lld s"
           }
         }
       }
@@ -5617,6 +5779,24 @@
         }
       }
     },
+    "actions.status.adding" : {
+      "comment" : "Actions: the state of one card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaję…"
+          }
+        }
+      }
+    },
     "actions.status.cant" : {
       "comment" : "Actions: the state of one card",
       "extractionState" : "manual",
@@ -5851,6 +6031,24 @@
         }
       }
     },
+    "actions.status.running" : {
+      "comment" : "Actions: the state of one card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uruchamiam…"
+          }
+        }
+      }
+    },
     "actions.status.sending" : {
       "comment" : "Actions: the state of one card",
       "extractionState" : "manual",
@@ -5918,7 +6116,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Podpowiedź Lintela"
+            "value" : "Podpowiedź aplikacji Lintel"
           }
         }
       }
@@ -6542,13 +6740,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to Anthropic to find actions. Your notes stay on this Mac. Choosing this is your consent."
+            "value" : "Meeting transcripts and speaker names leave this Mac and go to Anthropic to find actions. Your notes stay on this Mac. Choosing this is your consent."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transkrypty spotkań, imiona mówców i zatwierdzone terminy ze słownika opuszczają tego Maca i trafiają do Anthropic, żeby znaleźć akcje. Notatki zostają na tym Macu. Wybór tej opcji oznacza Twoją zgodę."
+            "value" : "Transkrypty spotkań i imiona mówców opuszczają tego Maca i trafiają do Anthropic, żeby znaleźć akcje. Notatki zostają na tym Macu. Wybór tej opcji oznacza Twoją zgodę."
           }
         }
       }

@@ -190,7 +190,23 @@ extension ActionsFixtures {
         ActionAutomation(id: "crm", name: "n8n: CRM sync"),
     ]
 
+    // MARK: - An assumed speaker
+
+    /// Two people spoke into one microphone: nobody is named over the quote, and Lintel assumed the user.
+    @MainActor static func assumedSpeaker(confirmed: Bool) -> ActionItem {
+        jira(
+            state: confirmed ? .ready : .needsYou,
+            speaker: ActionSpeaker(
+                name: "?", role: .unsure, candidates: [selfCandidate, marekCandidate],
+                chosenCandidateID: confirmed ? selfCandidate.id : nil),
+            assignee: "Anna Nowak")
+    }
+
     // MARK: - Reminders
+
+    @MainActor static func remindersContext() -> ActionCardContext {
+        context(text("Reminders", "Przypomnienia"))
+    }
 
     @MainActor static func reminder(dated: Bool = true, state: ActionState = .ready) -> ActionItem {
         let list = text("Work", "Praca")

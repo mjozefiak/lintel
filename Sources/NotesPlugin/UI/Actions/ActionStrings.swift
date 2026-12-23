@@ -184,6 +184,90 @@ enum ActionStrings {
             defaultValue: "Done",
             comment: "Actions: the state of one card")
     }
+    static var statusAdding: String {
+        String(
+            localized: "actions.status.adding",
+            defaultValue: "Adding…",
+            comment: "Actions: the state of one card")
+    }
+    static var statusRunning: String {
+        String(
+            localized: "actions.status.running",
+            defaultValue: "Running…",
+            comment: "Actions: the state of one card")
+    }
+    static var appJiraObject: String {
+        String(
+            localized: "actions.app.jira.object",
+            defaultValue: "Jira",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var appJiraOf: String {
+        String(
+            localized: "actions.app.jira.of",
+            defaultValue: "Jira",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var appJiraWithin: String {
+        String(
+            localized: "actions.app.jira.within",
+            defaultValue: "in Jira",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var appZapierObject: String {
+        String(
+            localized: "actions.app.zapier.object",
+            defaultValue: "Zapier",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var appZapierOf: String {
+        String(
+            localized: "actions.app.zapier.of",
+            defaultValue: "Zapier",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var appZapierWithin: String {
+        String(
+            localized: "actions.app.zapier.within",
+            defaultValue: "in Zapier",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var appGoogleWithin: String {
+        String(
+            localized: "actions.app.google.within",
+            defaultValue: "in Google",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static func appOtherObject(_ app: String) -> String {
+        String(
+            localized: "actions.app.other.object",
+            defaultValue: "\(app)",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static func appOtherOf(_ app: String) -> String {
+        String(
+            localized: "actions.app.other.of",
+            defaultValue: "\(app)",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static func appOtherWithin(_ app: String) -> String {
+        String(
+            localized: "actions.app.other.within",
+            defaultValue: "in \(app)",
+            comment: "Actions: an app name in the form a sentence needs")
+    }
+    static var errorSchemaChangedJira: String {
+        String(
+            localized: "actions.error.schemaChangedJira",
+            defaultValue: "This Jira action changed",
+            comment: "Post-meeting actions")
+    }
+    static var errorSchemaChangedZapier: String {
+        String(
+            localized: "actions.error.schemaChangedZapier",
+            defaultValue: "This Zapier action changed",
+            comment: "Post-meeting actions")
+    }
     static var edited: String {
         String(
             localized: "actions.edited",
@@ -611,13 +695,7 @@ enum ActionStrings {
     static func buttonRunIn(_ app: String) -> String {
         String(
             localized: "actions.button.runIn",
-            defaultValue: "Run in \(app)",
-            comment: "Post-meeting actions")
-    }
-    static var buttonRunInZapier: String {
-        String(
-            localized: "actions.button.runInZapier",
-            defaultValue: "Run in Zapier",
+            defaultValue: "Run \(app)",
             comment: "Post-meeting actions")
     }
     static var buttonEnableAndRun: String {
@@ -666,12 +744,6 @@ enum ActionStrings {
         String(
             localized: "actions.button.connect",
             defaultValue: "Connect \(app)…",
-            comment: "Post-meeting actions")
-    }
-    static var buttonConnectJira: String {
-        String(
-            localized: "actions.button.connectJira",
-            defaultValue: "Connect Jira…",
             comment: "Post-meeting actions")
     }
     static var buttonSignIn: String {
@@ -865,7 +937,7 @@ enum ActionStrings {
     static func errorForbiddenText(_ app: String) -> String {
         String(
             localized: "actions.error.forbiddenText",
-            defaultValue: "Check your access in \(app), or copy the text and do it there.",
+            defaultValue: "Check your access \(app), or copy the text and do it there.",
             comment: "Post-meeting actions")
     }
     static func errorRejected(_ app: String) -> String {
@@ -889,7 +961,7 @@ enum ActionStrings {
     static func errorToolGoneText(_ app: String) -> String {
         String(
             localized: "actions.error.toolGoneText",
-            defaultValue: "It may have been renamed or turned off in \(app). Nothing was sent.",
+            defaultValue: "It may have been renamed or turned off \(app). Nothing was sent.",
             comment: "Post-meeting actions")
     }
     static func errorNotFound(_ app: String) -> String {
@@ -937,7 +1009,7 @@ enum ActionStrings {
     static func errorUnsupportedText(app: String, field: String, appAgain: String) -> String {
         String(
             localized: "actions.error.unsupportedText",
-            defaultValue: "\(app) requires “\(field)”. Copy the text and do it in \(appAgain).",
+            defaultValue: "\(app) requires “\(field)”. Copy the text and do it \(appAgain).",
             comment: "Post-meeting actions")
     }
     static func errorUnconfirmed(_ app: String) -> String {
@@ -955,7 +1027,7 @@ enum ActionStrings {
     static func errorCantDoText(_ app: String) -> String {
         String(
             localized: "actions.error.cantDoText",
-            defaultValue: "Copy the text and do it in \(app).",
+            defaultValue: "Copy the text and do it \(app).",
             comment: "Post-meeting actions")
     }
     static func schemaTitle(_ app: String) -> String {
@@ -1046,13 +1118,7 @@ enum ActionStrings {
     static func holdRunning(app: String, seconds: Int) -> String {
         String(
             localized: "actions.hold.running",
-            defaultValue: "Running in \(app) in \(seconds) s",
-            comment: "Post-meeting actions")
-    }
-    static func holdRunningZapier(_ seconds: Int) -> String {
-        String(
-            localized: "actions.hold.runningZapier",
-            defaultValue: "Running in Zapier in \(seconds) s",
+            defaultValue: "Running \(app) in \(seconds) s",
             comment: "Post-meeting actions")
     }
     static func holdEnabling(_ seconds: Int) -> String {
@@ -1211,7 +1277,7 @@ enum ActionStrings {
         String(
             localized: "actions.writer.consentText",
             defaultValue:
-                "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to Anthropic to find actions. Your notes stay on this Mac. Choosing this is your consent.",
+                "Meeting transcripts and speaker names leave this Mac and go to Anthropic to find actions. Your notes stay on this Mac. Choosing this is your consent.",
             comment: "Post-meeting actions")
     }
     static var writerBack: String {

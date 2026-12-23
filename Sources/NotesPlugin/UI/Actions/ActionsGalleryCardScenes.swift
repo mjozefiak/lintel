@@ -45,6 +45,9 @@ extension ActionsGallery {
                     context.suggestedFields = [ActionFieldID(rawValue: "when")]
                     return (item, context)
                 },
+                card("holding", "Approved: six seconds to take it back before it is added.") {
+                    (ActionsFixtures.eventMine(state: holding(6)), ActionsFixtures.context("Calendar"))
+                },
                 card("done", "Added: the line and the link.") {
                     (
                         ActionsFixtures.eventMine(
@@ -198,13 +201,13 @@ extension ActionsGallery {
                 },
                 card("assumed-speaker", "One microphone, two voices: confirm before approving.") {
                     var context = ActionsFixtures.jiraContext()
-                    context.speakerReview = .assumed(assignee: "Marek Lis")
-                    return (ActionsFixtures.jira(state: .needsYou), context)
+                    context.speakerReview = .assumed(assignee: "Anna Nowak")
+                    return (ActionsFixtures.assumedSpeaker(confirmed: false), context)
                 },
                 card("confirmed-speaker", "Confirmed: the card is ready.") {
                     var context = ActionsFixtures.jiraContext()
                     context.speakerReview = .confirmed
-                    return (ActionsFixtures.jira(), context)
+                    return (ActionsFixtures.assumedSpeaker(confirmed: true), context)
                 },
             ])
     }
@@ -345,7 +348,7 @@ extension ActionsGallery {
                             notYetEnabled: false,
                             state: ActionsFixtures.receipt(
                                 "Done in Notion through Zapier", "Zrobione w Notion przez Zapiera",
-                                link: ("Open in Zapier", "Otwórz w Zapier"))),
+                                link: ("Open in Zapier", "Otwórz w Zapierze"))),
                         ActionsFixtures.context("Zapier")
                     )
                 },
@@ -356,7 +359,7 @@ extension ActionsGallery {
         func context(_ count: Int, destination: String? = nil) -> ActionCardContext {
             var context = ActionsFixtures.jiraContext()
             context.automations = Array(ActionsFixtures.automations.prefix(count))
-            context.holdDestination = destination
+            context.automationDestination = destination
             return context
         }
         return scene(
@@ -372,7 +375,7 @@ extension ActionsGallery {
                         ActionsFixtures.jira(
                             state: ActionsFixtures.receipt(
                                 "Sent to Sales Zap at 11:52", "Wysłano do: Sales Zap o 11:52")),
-                        context(1)
+                        context(1, destination: "Sales Zap")
                     )
                 },
             ])
@@ -383,13 +386,13 @@ extension ActionsGallery {
             "actions.card.reminders", "Actions: Reminders",
             [
                 card("ready", "A reminder with a day, in your list.") {
-                    (ActionsFixtures.reminder(), ActionsFixtures.context("Reminders"))
+                    (ActionsFixtures.reminder(), ActionsFixtures.remindersContext())
                 },
                 card("no-day", "Nobody said when: no day.") {
-                    (ActionsFixtures.reminder(dated: false), ActionsFixtures.context("Reminders"))
+                    (ActionsFixtures.reminder(dated: false), ActionsFixtures.remindersContext())
                 },
                 card("access-denied", "macOS refused access to Reminders.") {
-                    var context = ActionsFixtures.context("Reminders")
+                    var context = ActionsFixtures.remindersContext()
                     context.accessDenied = true
                     return (ActionsFixtures.reminder(), context)
                 },
@@ -399,7 +402,7 @@ extension ActionsGallery {
                             state: ActionsFixtures.receipt(
                                 "Added to Reminders", "Dodano do Przypomnień",
                                 link: ("Open in Reminders", "Otwórz w Przypomnieniach"))),
-                        ActionsFixtures.context("Reminders")
+                        ActionsFixtures.remindersContext()
                     )
                 },
             ])

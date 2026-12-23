@@ -166,7 +166,7 @@ enum ActionsFixtures {
     @MainActor static func eventMine(state: ActionState = .ready, note: NoteKey = nordlys) -> ActionItem {
         item(
             "forecast", note: note, kind: .event, connector: "calendar.mac",
-            title: text("Block 2 hours for the Q4 forecast", "Zablokować 2 godziny na prognozę Q4"),
+            title: text("Block time for the Q4 forecast", "Zablokować czas na prognozę Q4"),
             quote: text(
                 "I’ll block Friday morning for the forecast.", "Zablokuję sobie piątkowy poranek na prognozę."),
             speaker: you,
@@ -218,16 +218,19 @@ enum ActionsFixtures {
             "Created in brightline.atlassian.net as you.", "Zakładane w brightline.atlassian.net jako Ty.")
     }
 
-    @MainActor static func jira(state: ActionState = .ready, component: ActionValue? = nil) -> ActionItem {
+    @MainActor static func jira(
+        state: ActionState = .ready, component: ActionValue? = nil,
+        speaker: ActionSpeaker = ActionSpeaker(name: "Marek Lis", role: .other), assignee: String = "Marek Lis"
+    ) -> ActionItem {
         item(
             "sla", kind: .task, connector: "jira",
             title: text("Ticket: write up the service levels", "Ticket: spisać poziomy usług"),
             quote: text("I’ll write up the service levels by Wednesday.", "Spiszę poziomy usług do środy."),
-            speaker: ActionSpeaker(name: "Marek Lis", role: .other),
+            speaker: speaker,
             fields: jiraFields(
                 summary: text(
                     "Write up the service levels for Nordlys Energy", "Spisać poziomy usług dla Nordlys Energy"),
-                assignee: choice("Marek Lis"), due: .date(.day(year: 2026, month: 12, day: 2)),
+                assignee: choice(assignee), due: .date(.day(year: 2026, month: 12, day: 2)),
                 description: text(
                     "Nordlys Energy needs the service levels in writing before Ingrid Halvorsen signs.",
                     "Nordlys Energy potrzebuje poziomów usług na piśmie, zanim Ingrid Halvorsen podpisze."),
@@ -333,9 +336,7 @@ enum ActionsFixtures {
             ActionReceiptSummary(
                 line: resource(english, polish), completedAt: now,
                 link: link.flatMap { titles in
-                    URL(string: "https://example.com/result").map {
-                        ActionLink(title: resource(titles.0, titles.1), url: $0)
-                    }
+                    ActionLink(title: resource(titles.0, titles.1), url: URL(filePath: "/result"))
                 }))
     }
 

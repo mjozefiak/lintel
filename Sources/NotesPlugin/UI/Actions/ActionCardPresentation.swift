@@ -143,10 +143,7 @@ struct ActionCardPresentation: Sendable {
             if context.accessDenied { return attention(ActionStrings.statusNeedsAccess) }
             return attention(ActionStrings.statusNeedsYou)
         case .holding, .running:
-            let sends = item.kind == .mail || item.kind == .message
-            return ActionStatus(
-                text: sends ? ActionStrings.statusSending : ActionStrings.statusCreating,
-                symbol: "arrow.up.circle", tone: .neutral)
+            return ActionStatus(text: inFlightStatus, symbol: "arrow.up.circle", tone: .neutral)
         case .done:
             return ActionStatus(text: doneStatus, symbol: "checkmark.circle.fill", tone: .ok)
         case .dismissed:
@@ -175,7 +172,25 @@ struct ActionCardPresentation: Sendable {
         ActionStatus(text: text, symbol: "exclamationmark.triangle.fill", tone: .error)
     }
 
+    /// The word of a card that is counting down or running. Every choice is here: what a countdown says is still the
+    /// owner's to decide.
+    private var inFlightStatus: String {
+        if context.automationDestination != nil { return ActionStrings.statusSending }
+        switch item.layout {
+        case .zapierSuggestion, .dynamic(_, replacesNative: false): return ActionStrings.statusRunning
+        default: break
+        }
+        switch item.kind {
+        case .mail, .message: return ActionStrings.statusSending
+        case .event: return ActionStrings.statusAdding
+        case .task: return isReminders ? ActionStrings.statusAdding : ActionStrings.statusCreating
+        case .tool: return ActionStrings.statusRunning
+        default: return ActionStrings.statusCreating
+        }
+    }
+
     private var doneStatus: String {
+        if context.automationDestination != nil { return ActionStrings.statusSent }
         switch item.layout {
         case .zapierSuggestion, .dynamic(_, replacesNative: false): return ActionStrings.statusDone
         default: break
@@ -253,7 +268,10 @@ struct ActionCardPresentation: Sendable {
 
     /// "Lintel isn't sure who said this" with its answers; `nil` once answered or for a speaker Lintel knows.
     var ownerQuestion: String? {
-        guard let speaker = item.speaker, speaker.role == .unsure, item.state != .dismissed else { return nil }
+        // An assumed speaker has its own box, which asks in another way.
+        guard context.speakerReview == nil, let speaker = item.speaker, speaker.role == .unsure,
+            item.state != .dismissed
+        else { return nil }
         let others = speaker.candidates.filter { !$0.isSelf }
         if speaker.candidates.contains(where: \.isSelf), let other = others.first {
             return ActionStrings.unsureTextYou(other.name)
@@ -327,12 +345,13 @@ struct ActionCardPresentation: Sendable {
     private var signInNotice: ActionNotice {
         ActionNotice(
             id: "signIn", symbol: "lock",
-            title: ActionStrings.errorExpired(context.account?.appName ?? context.appName),
+            title: ActionStrings.errorExpired(ActionAppName(name: context.account?.appName ?? context.appName).of),
             text: ActionStrings.errorSignInText, tone: .attention)
     }
 
     private func failureNotice(_ failure: ActionFailure) -> ActionNotice {
         let app = context.appName
+        let named = ActionAppName(name: app)
         func failed(_ title: String, _ text: String) -> ActionNotice {
             ActionNotice(
                 id: "failure", symbol: "exclamationmark.triangle.fill", title: ActionStrings.errorPrefix(title),
@@ -346,10 +365,10 @@ struct ActionCardPresentation: Sendable {
         case .notConnected: return notConnectedNotice
         case .signInExpired: return signInNotice
         case .forbidden:
-            return failed(ActionStrings.errorForbidden(app), ActionStrings.errorForbiddenText(app))
+            return failed(ActionStrings.errorForbidden(app), ActionStrings.errorForbiddenText(named.within))
         case .notFound:
             if item.kind == .tool {
-                return failed(ActionStrings.errorToolGone(app), ActionStrings.errorToolGoneText(app))
+                return failed(ActionStrings.errorToolGone(app), ActionStrings.errorToolGoneText(named.within))
             }
             return failed(ActionStrings.errorNotFound(app), ActionStrings.errorNotFoundText)
         case .rateLimited: return failed(ActionStrings.errorBusy(app), ActionStrings.errorBusyText)
@@ -362,17 +381,18 @@ struct ActionCardPresentation: Sendable {
         case .rejected: return failed(ActionStrings.errorRejected(app), ActionStrings.errorRejectedText)
         case .serverError: return failed(ActionStrings.errorServer(app), ActionStrings.errorServerText)
         case .schemaChanged:
-            return failed(ActionStrings.errorSchemaChanged(app), ActionStrings.errorSchemaChangedText)
+            return failed(named.schemaChangedTitle, ActionStrings.errorSchemaChangedText)
         case .unsupportedField(let name):
             return ActionNotice(
                 id: "failure", symbol: "lock", title: ActionStrings.errorUnsupportedTitle,
-                text: ActionStrings.errorUnsupportedText(app: app, field: name, appAgain: app), tone: .attention)
+                text: ActionStrings.errorUnsupportedText(app: app, field: name, appAgain: named.within),
+                tone: .attention)
         case .unknownOutcome:
             return ActionNotice(
                 id: "failure", symbol: "exclamationmark.triangle.fill",
-                title: ActionStrings.errorUnconfirmed(app), text: nil, tone: .error)
+                title: ActionStrings.errorUnconfirmed(named.object), text: nil, tone: .error)
         case .unsupported:
-            return failed(ActionStrings.errorCantDo(app), ActionStrings.errorCantDoText(app))
+            return failed(ActionStrings.errorCantDo(app), ActionStrings.errorCantDoText(named.within))
         }
     }
 
@@ -381,9 +401,11 @@ struct ActionCardPresentation: Sendable {
     var approveTitle: String {
         switch item.layout {
         case .zapierSuggestion(_, _, let notYetEnabled):
-            return notYetEnabled ? ActionStrings.buttonEnableAndRun : ActionStrings.buttonRunInZapier
+            return notYetEnabled
+                ? ActionStrings.buttonEnableAndRun
+                : ActionStrings.buttonRunIn(ActionAppName(name: "Zapier").within)
         case .dynamic(_, replacesNative: false):
-            return isZapier ? ActionStrings.buttonRunInZapier : ActionStrings.buttonRunIn(context.appName)
+            return ActionStrings.buttonRunIn(ActionAppName(name: isZapier ? "Zapier" : context.appName).within)
         default: break
         }
         switch item.kind {
@@ -398,7 +420,7 @@ struct ActionCardPresentation: Sendable {
             if isReminders { return ActionStrings.buttonAddToReminders }
             return ActionStrings.buttonCreateIn(context.appName)
         case .record: return ActionStrings.buttonCreateIn(context.appName)
-        default: return ActionStrings.buttonRunIn(context.appName)
+        default: return ActionStrings.buttonRunIn(ActionAppName(name: context.appName).within)
         }
     }
 
@@ -414,7 +436,8 @@ struct ActionCardPresentation: Sendable {
         let copy = ActionButton(id: .copyText, title: ActionStrings.buttonCopyText, symbol: "doc.on.doc")
         let retry = ActionButton(id: .tryAgain, title: ActionStrings.buttonTryAgain)
         let open = ActionButton(
-            id: .openApp, title: ActionStrings.buttonOpenApp(context.appName), symbol: "arrow.up.right.square")
+            id: .openApp, title: ActionStrings.buttonOpenApp(ActionAppName(name: context.appName).object),
+            symbol: "arrow.up.right.square")
         func primary(_ button: ActionButton) -> ActionButton {
             var button = button
             button.isPrimary = true
@@ -455,7 +478,7 @@ struct ActionCardPresentation: Sendable {
     private var connectButton: ActionButton {
         ActionButton(
             id: .connect,
-            title: isJira ? ActionStrings.buttonConnectJira : ActionStrings.buttonConnect(context.appName))
+            title: ActionStrings.buttonConnect(ActionAppName(name: context.appName).object))
     }
 
     private var signInButton: ActionButton {
@@ -494,17 +517,15 @@ struct ActionCardPresentation: Sendable {
 
     var holdText: String {
         let seconds = secondsLeft
-        if let destination = context.holdDestination {
+        if let destination = context.automationDestination {
             return ActionStrings.holdWebhook(name: destination, seconds: seconds)
         }
         switch item.layout {
         case .zapierSuggestion(_, _, notYetEnabled: true): return ActionStrings.holdEnabling(seconds)
-        case .zapierSuggestion: return ActionStrings.holdRunningZapier(seconds)
+        case .zapierSuggestion:
+            return ActionStrings.holdRunning(app: ActionAppName(name: "Zapier").within, seconds: seconds)
         case .dynamic(_, replacesNative: false):
-            // "Zapier" takes a case ending in Polish, so it has its own sentence.
-            return isZapier
-                ? ActionStrings.holdRunningZapier(seconds)
-                : ActionStrings.holdRunning(app: context.appName, seconds: seconds)
+            return ActionStrings.holdRunning(app: ActionAppName(name: context.appName).within, seconds: seconds)
         default: break
         }
         switch item.kind {
@@ -518,7 +539,7 @@ struct ActionCardPresentation: Sendable {
             if isLinear { return ActionStrings.holdLinear(seconds) }
             if isReminders { return ActionStrings.holdReminders(seconds) }
             return ActionStrings.holdCreating(app: context.appName, seconds: seconds)
-        default: return ActionStrings.holdRunning(app: context.appName, seconds: seconds)
+        default: return ActionStrings.holdRunning(app: ActionAppName(name: context.appName).within, seconds: seconds)
         }
     }
 
