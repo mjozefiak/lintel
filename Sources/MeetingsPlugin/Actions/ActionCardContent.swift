@@ -69,7 +69,7 @@ enum ActionCardContent {
             ambiguousDate: [.event, .task].contains(action.proposal.kind) && action.proposal.date == nil
                 && action.proposal.datePhrase != nil,
             conditional: action.isConditional,
-            withdrawalReported: action.proposal.question == .withdrawalReported)
+            withdrawalReported: action.proposal.question == .withdrawalReported, asksBesides: action.asksBesides)
     }
 
     // MARK: Values

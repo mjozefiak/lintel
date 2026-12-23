@@ -367,11 +367,18 @@ public struct ActionReceiptSummary: Sendable, Equatable {
     public var line: LocalizedStringResource
     public var completedAt: Date
     public var link: ActionLink?
+    /// The words of a button that opens a draft the result still lacks (the invitation of an event); it calls
+    /// `ActionSource.openAsDraft`. `nil` when nothing is missing. Added with LIN-59.
+    public var draftButton: LocalizedStringResource?
 
-    public init(line: LocalizedStringResource, completedAt: Date, link: ActionLink? = nil) {
+    public init(
+        line: LocalizedStringResource, completedAt: Date, link: ActionLink? = nil,
+        draftButton: LocalizedStringResource? = nil
+    ) {
         self.line = line
         self.completedAt = completedAt
         self.link = link
+        self.draftButton = draftButton
     }
 }
 
@@ -702,6 +709,8 @@ public protocol ActionSource: Sendable {
     /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in.
     /// `shownAccountID` is the account the card showed at the click, as in `approve`, with one difference: the draft
     /// goes to the mail app of the Mac and needs no connected account, so a missing account does not stop it.
+    /// A finished event whose summary has a `draftButton` also takes this call: it opens the invitation draft that is
+    /// missing, adds no second event, and the card stays done.
     func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
@@ -890,11 +899,14 @@ public struct ActionReceipt: Sendable, Equatable {
     /// Only a link whose host the connector allows.
     public var link: URL?
     public var completedAt: Date
+    /// The event was added and the email draft that invites its guests did not open. Added with LIN-59.
+    public var invitationMissing: Bool
 
-    public init(remoteID: String? = nil, link: URL? = nil, completedAt: Date) {
+    public init(remoteID: String? = nil, link: URL? = nil, completedAt: Date, invitationMissing: Bool = false) {
         self.remoteID = remoteID
         self.link = link
         self.completedAt = completedAt
+        self.invitationMissing = invitationMissing
     }
 }
 

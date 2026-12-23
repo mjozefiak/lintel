@@ -150,6 +150,15 @@ import Testing
         #expect(found == expected)
     }
 
+    /// The invitation goes by email after the event: a guest it cannot go to is asked for before anything is added.
+    @Test func aGuestWithoutOneAddressStopsTheEventBeforeItIsAdded() async {
+        let store = FakeCalendarStore(.notAsked)
+        let guest = ActionPerson(name: "Ingrid", address: "ingrid@example.com, ola@example.com")
+        let found = await failure(of: eventDraft(guests: [guest]), in: connector(store))
+        #expect(found == .needsField(.guests))
+        #expect(store.requests == 0 && store.added.isEmpty)
+    }
+
     @Test func onlyAnEventIsAdded() async {
         let store = FakeCalendarStore(.notAsked)
         let calendar = connector(store)

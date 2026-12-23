@@ -410,7 +410,8 @@ extension MeetingsStore {
     func completeAction(_ uuid: String, receipt: ActionReceipt, webhookID: String? = nil) throws -> Bool {
         let stored = try ActionJSON.encode(
             StoredActionReceipt(
-                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt, webhookID: webhookID))
+                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt, webhookID: webhookID,
+                invitationMissing: receipt.invitationMissing ? true : nil))
         return try transition(
             uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
             [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
@@ -422,7 +423,9 @@ extension MeetingsStore {
     @discardableResult
     func completeLateAction(_ uuid: String, receipt: ActionReceipt, startedAt: Date, earlierTry: Bool) throws -> Bool {
         let stored = try ActionJSON.encode(
-            StoredActionReceipt(remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt))
+            StoredActionReceipt(
+                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
+                invitationMissing: receipt.invitationMissing ? true : nil))
         return try transition(
             uuid, from: [.unknownOutcome, .dismissed, .holding],
             set: """
@@ -431,6 +434,14 @@ extension MeetingsStore {
                 """,
             [stored, receipt.completedAt.timeIntervalSince1970, earlierTry ? "true" : "false"],
             and: "failure = 'unknownOutcome' AND started_at = ?", [startedAt.timeIntervalSince1970], liveOnly: false)
+    }
+
+    /// The invitation draft a finished event was missing has opened.
+    @discardableResult
+    func actionInvitationOpened(_ uuid: String) throws -> Bool {
+        try transition(
+            uuid, from: [.done], set: "receipt_json = json_remove(receipt_json, '$.invitationMissing')", [],
+            liveOnly: false)
     }
 
     /// Stores what a running call reported before it ended (`ActionExecutionContext.reached`), so a quit in between

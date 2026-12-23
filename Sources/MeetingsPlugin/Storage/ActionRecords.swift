@@ -236,11 +236,15 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// A call of this card ended without an answer at some time (`ActionItem.unconfirmedEarlierTry`, C12). Set once,
     /// never taken off.
     var unconfirmedTry = false
+    /// Beside a reported withdrawal the card asks about something else as well, so confirming the promise does not make
+    /// it `ready`.
+    var asksBesides = false
 
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
-        enabledInZapier: Bool = false, withdrawalReported: Bool = false, unconfirmedTry: Bool = false
+        enabledInZapier: Bool = false, withdrawalReported: Bool = false, unconfirmedTry: Bool = false,
+        asksBesides: Bool = false
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -251,6 +255,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.enabledInZapier = enabledInZapier
         self.withdrawalReported = withdrawalReported
         self.unconfirmedTry = unconfirmedTry
+        self.asksBesides = asksBesides
     }
 
     init(from decoder: any Decoder) throws {
@@ -265,6 +270,7 @@ struct ActionFlags: Codable, Equatable, Sendable {
         enabledInZapier = try flag(.enabledInZapier)
         withdrawalReported = try flag(.withdrawalReported)
         unconfirmedTry = try flag(.unconfirmedTry)
+        asksBesides = try flag(.asksBesides)
     }
 
     /// The state of a card with these flags, where `state` is what its fields or its row say.
@@ -285,6 +291,8 @@ struct StoredActionReceipt: VersionedActionJSON, Equatable, Sendable {
     var executionID: String?
     /// The card was handed to the mail app, not sent.
     var openedAsDraft: Bool?
+    /// The event was added and its invitation draft did not open.
+    var invitationMissing: Bool?
 
     /// The id of the one thing this card created in the card's own app; `nil` when there is nothing Undo could name.
     var revertibleID: String? {

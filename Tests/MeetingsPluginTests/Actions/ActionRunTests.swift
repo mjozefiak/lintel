@@ -939,6 +939,42 @@ private final class RunRig {
         #expect(try rig.store.action(uuid: key.id)?.state == .ready)
     }
 
+    /// The event is there and the invitation is not: the card says so, and opens the draft again without a second
+    /// event.
+    @Test func aMissingInvitationDraftIsSaidAndOpenedAgain() async throws {
+        let rig = try RunRig()
+        rig.connectors.holdLength.update { $0 = nil }
+        rig.connectors.ends.update {
+            $0 = [.done(ActionReceipt(remoteID: "evt", completedAt: origin, invitationMissing: true))]
+        }
+        let key = try rig.detect(kind: .event)
+        try await rig.approve(key)
+        await rig.wait(key, .done)
+        func summary() async throws -> ActionReceiptSummary? {
+            guard case .done(let summary) = try await rig.card(key).state else { return nil }
+            return summary
+        }
+        let missing = try #require(try await summary())
+        #expect(String(localized: missing.line) == "Added to Calendar, but the invitation draft didn't open")
+        #expect(missing.draftButton.map { String(localized: $0) } == "Open Draft")
+        #expect(try rig.store.action(uuid: key.id)?.receipt?.invitationMissing == true)
+
+        rig.connectors.draftEnd.update { $0 = .failed(.unsupported) }
+        let revision = try await rig.card(key).revision
+        _ = try await rig.source.openAsDraft(key, revision: revision, shownAccountID: nil)
+        #expect(try await summary()?.draftButton != nil, "still no draft")
+
+        rig.connectors.draftEnd.update { $0 = .done(ActionReceipt(completedAt: origin)) }
+        _ = try await rig.source.openAsDraft(key, revision: revision, shownAccountID: nil)
+        let opened = try #require(try await summary())
+        #expect(opened.draftButton == nil && String(localized: opened.line) == "Added to Google")
+        #expect(rig.connectors.drafts.get().map(\.kind) == [.event, .event])
+        #expect(rig.calls.count == 1, "no second event")
+
+        _ = try await rig.source.openAsDraft(key, revision: try await rig.card(key).revision, shownAccountID: nil)
+        #expect(rig.connectors.drafts.get().count == 2, "the draft that opened is not opened again")
+    }
+
     @Test func theResultOfAnEventSaysWhereItWentAndLinksThere() async throws {
         let rig = try RunRig()
         rig.connectors.holdLength.update { $0 = nil }

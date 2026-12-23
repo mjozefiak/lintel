@@ -101,6 +101,8 @@ public struct CalendarOnThisMacConnector: Connector {
         guard draft.target == .native(.event) else { throw .unsupported }
         // Checked first, so a card that cannot be added never brings up the system's question.
         let event = try draft.calendarEvent()
+        // The invitation goes by email after the event: a guest it cannot go to is asked for before anything is added.
+        _ = try draft.addresses(.guests)
         switch await question.access(to: environment.calendar) {
         case .allowed: break
         case .notAsked, .denied: throw .forbidden

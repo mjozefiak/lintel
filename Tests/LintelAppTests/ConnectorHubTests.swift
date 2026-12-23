@@ -129,7 +129,9 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
         #expect(mail.drafts == [invited])
 
         mail.state.withLock { $0.failure = .unsupported }
-        #expect(await hub.execute(invited) == added, "the event exists: a retry would add it twice")
+        let undrafted = ActionExecution.done(
+            ActionReceipt(remoteID: "calendar.mac", completedAt: .distantPast, invitationMissing: true))
+        #expect(await hub.execute(invited) == undrafted, "the event exists: a retry would add it twice")
         #expect(mail.drafts.count == 2)
 
         _ = await hub.execute(draft(.event, Self.calendarID))

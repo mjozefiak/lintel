@@ -121,7 +121,7 @@ final class MeetingActionSource: ActionSource {
     /// reaches it through `confirmPromise`.
     @discardableResult
     func confirmReportedWithdrawal(_ key: ActionKey) async throws -> ActionItem {
-        try await change(key, answersReportedWithdrawal: true) { _, reason in
+        try await change(key, answersReportedWithdrawal: true, changesCard: false) { _, reason in
             guard reason == .withdrawalReported else { throw MeetingActionSourceError.unavailable }
         } write: { _ in
             true
@@ -269,6 +269,7 @@ final class MeetingActionSource: ActionSource {
         let card = try await card(key)
         let item = card.item
         guard item.revision == revision else { return item.state }
+        if card.lacksInvitation { return try await openInvitation(key, card) }
         switch item.state {
         case .holding, .running, .done, .dismissed: return item.state
         case .ready, .needsYou, .failed, .unknownOutcome, .notConnected, .signInExpired: break
@@ -286,6 +287,19 @@ final class MeetingActionSource: ActionSource {
         let (uuid, date) = (key.id, now())
         try await Self.perform(in: openStore) { store in
             _ = try store.finishActionAsDraft(uuid, at: date)
+        }
+        changed()
+        return try await self.card(key).item.state
+    }
+
+    /// The event of a finished card is there and its invitation is not: only the draft is opened, and the card stays
+    /// done whether it opens or not.
+    private func openInvitation(_ key: ActionKey, _ card: Card) async throws -> ActionState {
+        let draft = Self.draft(of: card.item, target: .native(.event), account: nil)
+        guard case .done = await connectors.openDraft(draft) else { return card.item.state }
+        let uuid = key.id
+        try await Self.perform(in: openStore) { store in
+            _ = try store.actionInvitationOpened(uuid)
         }
         changed()
         return try await self.card(key).item.state
@@ -384,6 +398,8 @@ final class MeetingActionSource: ActionSource {
         var context: ActionCardContext
         var target: ActionDraft.Target
         var askReason: ActionAskReason?
+        /// A finished event whose invitation draft did not open.
+        var lacksInvitation: Bool
 
         var specs: [ActionFieldSpec] { context.specs }
     }
@@ -461,7 +477,8 @@ final class MeetingActionSource: ActionSource {
             result.append(
                 Card(
                     item: item, context: context, target: target,
-                    askReason: MeetingActionMapping.askReason(of: action)))
+                    askReason: MeetingActionMapping.askReason(of: action),
+                    lacksInvitation: action.state == .done && action.receipt?.invitationMissing == true))
         }
         return result
     }
@@ -490,7 +507,7 @@ final class MeetingActionSource: ActionSource {
     /// that `answersReportedWithdrawal` (an edit of a field, the owner answer, the confirmation): that one clears it in
     /// the same transaction, before the readiness is worked out again, so the card may become `ready` and never earlier.
     private func change(
-        _ key: ActionKey, answersReportedWithdrawal: Bool,
+        _ key: ActionKey, answersReportedWithdrawal: Bool, changesCard: Bool = true,
         check: @escaping @Sendable (ActionItem, ActionAskReason?) throws -> Void,
         write: @escaping @Sendable (ActionCardChange) throws -> Bool
     ) async throws -> ActionItem {
@@ -523,7 +540,8 @@ final class MeetingActionSource: ActionSource {
                 if answersReportedWithdrawal, MeetingActionMapping.askReason(of: before.action) != nil {
                     guard try card.answerReportedWithdrawal() else { throw MeetingActionSourceError.notEditable }
                 }
-                let after = try read(changedByUser: true)
+                // A confirmation changes nothing on the card, so what else the card asks about stays open.
+                let after = try read(changedByUser: changesCard || !before.action.flags.asksBesides)
                 if let readiness = MeetingActionMapping.newReadiness(of: after.action, shown: after.item.state),
                     try !card.setReadiness(readiness)
                 {

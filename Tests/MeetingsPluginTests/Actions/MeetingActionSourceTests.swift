@@ -975,6 +975,19 @@ extension MeetingActionSourceTests {
         }
     }
 
+    /// The confirmation answers the promise and nothing else the card asked about.
+    @Test func confirmingKeepsTheCardsOtherQuestion() async throws {
+        let rig = try SourceRig(DrawOnlyConnectors(specs: Self.specs))
+        let flags = ActionFlags(withdrawalReported: true, asksBesides: true)
+        let key = try #require(try rig.detect([rig.detected(readiness: .needsYou, flags: flags)]).first)
+        let confirmed = try await rig.source.confirmReportedWithdrawal(key)
+        #expect(confirmed.state == .needsYou)
+        #expect(try await rig.source.askReason(of: key) == nil)
+        #expect(try await rig.card(key).state == .needsYou)
+        // The user's own change of the card answers it, as for any card that asks.
+        #expect(try await rig.source.edit(key, field: subject, value: .text("Offer")).state == .ready)
+    }
+
     /// "Approve" is not an answer to the question: it starts nothing and clears nothing. The contract's own "I confirm
     /// the promise" does, and sends nothing either.
     @Test func approvingDoesNotConfirmAPromiseAndConfirmingDoesNotSend() async throws {

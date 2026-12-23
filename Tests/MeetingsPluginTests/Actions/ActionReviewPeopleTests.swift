@@ -153,6 +153,17 @@ import Testing
         let asks = try merged([.init(.task, "raport")])
         #expect(asks.proposal.links.isEmpty && asks.proposal.condition == nil && asks.isConditional)
         #expect(asks.proposal.unreadable == [.assignee] && asks.proposal.question == .withdrawalReported)
+        // The withdrawal is all this card asks about.
+        #expect(!plain.asksBesides && !asks.asksBesides)
+    }
+
+    /// What the guard already asked about is remembered beside a reported withdrawal.
+    @Test func anOtherQuestionIsRememberedBesideAReportedWithdrawal() throws {
+        var kept = meeting(["Wyślę raport."]).check([proposal("Wyślę raport.", title: "Raport")]).kept
+        try #require(kept.count == 1)
+        kept[0].proposal.unreadable = [.date]
+        let actions = ActionMerger.outcome(of: kept, withdrawing: [], reported: [.init(.task, "raport")]).actions
+        #expect(actions.map(\.asksBesides) == [true])
     }
 
     @Test func theQuestionIsAboutThePeopleOfItsKind() {

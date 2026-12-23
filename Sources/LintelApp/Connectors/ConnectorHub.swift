@@ -68,8 +68,10 @@ nonisolated struct ConnectorHub: ActionConnectors {
         let descriptor = type(of: connector).descriptor
         guard descriptor.kinds.contains(draft.kind) else { return .failed(.unsupported) }
         let execution = await run(draft, in: connector, context: context)
-        if case .done = execution, descriptor.needsInvitationDraft(draft) { _ = await openDraft(draft) }
-        return execution
+        guard case .done(var receipt) = execution, descriptor.needsInvitationDraft(draft) else { return execution }
+        if case .done = await openDraft(draft) { return execution }
+        receipt.invitationMissing = true
+        return .done(receipt)
     }
 
     func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure) {

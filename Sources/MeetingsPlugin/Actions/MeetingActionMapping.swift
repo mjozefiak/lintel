@@ -215,8 +215,14 @@ enum MeetingActionMapping {
     private static func summary(of action: StoredAction, appName: String?) -> ActionReceiptSummary {
         let receipt = action.receipt
         let app = appName ?? action.connector.rawValue
+        let isUninvited = receipt?.invitationMissing == true
         let line: LocalizedStringResource =
-            if receipt?.openedAsDraft == true || action.connector.rawValue == "mail.draft" {
+            if isUninvited {
+                LocalizedStringResource(
+                    "actions.done.invitationMissing",
+                    defaultValue: "Added to Calendar, but the invitation draft didn't open",
+                    comment: "Actions: the result line of an event that was added while its invitation draft was not")
+            } else if receipt?.openedAsDraft == true || action.connector.rawValue == "mail.draft" {
                 LocalizedStringResource(
                     "actions.done.draft", defaultValue: "Opened as a draft",
                     comment: "Actions: the result line of an email handed to the mail app")
@@ -242,7 +248,12 @@ enum MeetingActionMapping {
                         comment: "Actions: the link of a finished action; %@ is the app's name"),
                 url: url)
         }
-        return ActionReceiptSummary(line: line, completedAt: action.doneAt ?? action.createdAt, link: link)
+        let draftButton = LocalizedStringResource(
+            "actions.done.openDraft", defaultValue: "Open Draft",
+            comment: "Actions: the button that opens the invitation draft that did not open")
+        return ActionReceiptSummary(
+            line: line, completedAt: action.doneAt ?? action.createdAt, link: link,
+            draftButton: isUninvited ? draftButton : nil)
     }
 
     private static func layout(_ action: StoredAction) -> ActionCardLayout {
