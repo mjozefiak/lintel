@@ -107,6 +107,8 @@ actor DictationSession {
     private var consumeTask: Task<Void, Never>?
     /// The call that opens the microphone, from the moment it is made.
     private var opening: Task<AsyncStream<[Float]>, any Error>?
+    /// The release of the model lease, once it was asked for.
+    private var releasing: Task<Void, Never>?
     private var started = false
     private(set) var finishing = false
     private var cancelled = false
@@ -237,11 +239,21 @@ actor DictationSession {
     }
 
     /// Gives the engine lease back (once), whenever it was or is still being acquired. The engine then stays
-    /// loaded for the keep-warm time.
+    /// loaded for the keep-warm time. Every caller returns only when the lease is back.
     private func releaseLease() async {
-        guard let load = loadTask else { return }
-        loadTask = nil
-        await load.value?.release()
+        if let load = loadTask {
+            loadTask = nil
+            releasing = Task { await load.value?.release() }
+        }
+        await releasing?.value
+    }
+
+    /// Gives the model back without touching the microphone: switching off does this before it waits for one that
+    /// may never answer.
+    func giveBackModel() async {
+        cancelled = true
+        loadTask?.cancel()
+        await releaseLease()
     }
 
     private func produce() async throws -> Output {

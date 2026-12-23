@@ -34,7 +34,12 @@ final class DictationController {
         var wallClock: () -> Date = { Date() }
         /// Who is recording, app-wide: a dictation does not start while a voice note records.
         var claim: RecordingClaim = .shared
+        /// Measures `closeLimit`.
+        var closeClock: any Clock<Duration> = ContinuousClock()
     }
+
+    /// How long switching off (also at quit) waits for a microphone that does not answer.
+    static let closeLimit: Duration = .seconds(2)
 
     private let deps: Dependencies
     private var gesture: RecordingGesture {
@@ -332,8 +337,10 @@ final class DictationController {
     }
 
     /// Cancels the session, if there is one. Its place in the claim is given back only when its microphone is closed.
-    private func dropSession() {
-        guard let session else { return }
+    /// Returns the session's `cancel()` under way.
+    @discardableResult
+    private func dropSession() -> Task<Void, Never>? {
+        guard let session else { return nil }
         self.session = nil
         let token = claimToken
         claimToken = nil
@@ -344,7 +351,7 @@ final class DictationController {
             token?.release()
         }
         // Next to it, not after it: the model is given back while the microphone may still be opening.
-        Task { await session.cancel() }
+        return Task { await session.cancel() }
     }
 
     private func end(with problem: HUDState.Problem) {
@@ -363,16 +370,39 @@ final class DictationController {
         claimToken = nil
     }
 
-    /// The plugin is being switched off: drop everything.
+    /// The plugin is being switched off: drop everything. A microphone that does not answer holds this up for
+    /// `closeLimit` only; it goes on closing, and its place in the claim comes back when it has.
     func shutDown() async {
         isShutDown = true
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()
-        await session?.cancel()
-        session = nil
+        let running = session
+        let cancelling = dropSession()
         releaseClaim()
-        await closing?.value
+        // The model first, whatever the microphone does.
+        await running?.giveBackModel()
+        let closing = closing
+        await waitAtMost(Self.closeLimit) {
+            await cancelling?.value
+            await closing?.value
+        }
         await deps.lease.evictIdle()
+    }
+
+    /// Returns when `work` is done or after `limit`, whichever is first; the work goes on either way.
+    private func waitAtMost(_ limit: Duration, for work: @escaping @Sendable () async -> Void) async {
+        let (over, signal) = AsyncStream<Void>.makeStream()
+        Task {
+            await work()
+            signal.yield()
+        }
+        let clock = deps.closeClock
+        let timer = Task {
+            try? await clock.sleep(for: limit)
+            signal.yield()
+        }
+        for await _ in over { break }
+        timer.cancel()
     }
 }

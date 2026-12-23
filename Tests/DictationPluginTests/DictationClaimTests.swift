@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -22,6 +23,52 @@ private final class FailingSlowInput: AudioInput {
     }
 
     func stop() async {}
+}
+
+/// A microphone that hangs: neither `start` nor `stop` comes back until the gate opens.
+private final class HungInput: AudioInput {
+    let gate = Gate()
+    private let state = Mutex((starting: false, open: false))
+
+    var isStarting: Bool { state.withLock { $0.starting } }
+    var isOpen: Bool { state.withLock { $0.open } }
+
+    func start(onLevel: @escaping @Sendable (Float) -> Void) async throws -> AsyncStream<[Float]> {
+        state.withLock { $0.starting = true }
+        await gate.wait()
+        state.withLock { $0.open = true }
+        return AsyncStream { $0.finish() }
+    }
+
+    func stop() async {
+        await gate.wait()
+        state.withLock { $0.open = false }
+    }
+}
+
+/// A microphone that opens although it was stopped, and then takes its time to close.
+private final class SlowClosingInput: AudioInput {
+    let opens = Gate()
+    let closes = Gate()
+    private let state = Mutex((starting: false, open: false, stops: 0))
+
+    var isStarting: Bool { state.withLock { $0.starting } }
+    var isOpen: Bool { state.withLock { $0.open } }
+    var stops: Int { state.withLock { $0.stops } }
+
+    func start(onLevel: @escaping @Sendable (Float) -> Void) async throws -> AsyncStream<[Float]> {
+        state.withLock { $0.starting = true }
+        await opens.wait()
+        state.withLock { $0.open = true }
+        return AsyncStream { $0.finish() }
+    }
+
+    func stop() async {
+        state.withLock { $0.stops += 1 }
+        guard isOpen else { return }
+        await closes.wait()
+        state.withLock { $0.open = false }
+    }
 }
 
 /// Dictation and the app's one `RecordingClaim`: held from the key press until the dictation is over and its
@@ -331,6 +378,68 @@ private final class FailingSlowInput: AudioInput {
         input.gate.open()
         await shutDown.value
         #expect(rig.claim.holder == nil)
+        #expect(!input.isOpen)
+    }
+
+    /// Switching off, and so quitting, gives up on a hung microphone after `closeLimit`: the model is back by then,
+    /// the place in the claim only once the microphone is closed.
+    @Test(arguments: [true, false])
+    func aMicrophoneThatNeverAnswersDoesNotStopTheSwitchOff(cancelledFirst: Bool) async throws {
+        let input = HungInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let clock = TestClock()
+        rig.closeClock = clock
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting && rig.engine.isLoaded }
+        if cancelledFirst { controller.cancel() }
+        var done = false
+        let shutDown = Task {
+            await controller.shutDown()
+            done = true
+        }
+        await clock.waitForSleepers(1)
+        // A dictation still running gave its model back before the wait for the microphone began.
+        if !cancelledFirst {
+            await rig.lease.evictIdle()
+            #expect(!rig.engine.isLoaded)
+        }
+        clock.advance(by: .seconds(1))
+        await pause()
+        #expect(!done)
+        clock.advance(by: .seconds(1))
+        await waitUntil { done }
+        #expect(done)
+        expectNoVoiceNote(rig)
+        input.gate.open()
+        await shutDown.value
+        await waitUntil { rig.claim.holder == nil }
+        #expect(rig.claim.holder == nil)
+        #expect(!input.isOpen)
+    }
+
+    /// `start()` closes a microphone that opened late, and so does the close: it must not be over before that.
+    @Test func aCloseIsOverOnlyWhenALateOpenedMicrophoneIsClosed() async throws {
+        let input = SlowClosingInput()
+        let session = DictationSession(
+            audio: input, vad: RangeVAD([]), engine: FakeEngine(), modelFolder: URL(filePath: "/tmp/none"),
+            lease: SpeechEngineLease())
+        let starting = Task { try await session.start() }
+        await waitUntil { input.isStarting }
+        var closed = false
+        let closing = Task {
+            await session.closeMicrophone()
+            closed = true
+        }
+        await waitUntil { input.stops == 1 }
+        input.opens.open()
+        await pause()
+        #expect(input.isOpen)
+        #expect(!closed)
+        input.closes.open()
+        await closing.value
+        try await starting.value
         #expect(!input.isOpen)
     }
 
