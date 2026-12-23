@@ -197,7 +197,7 @@ struct ConnectedAppsPane: View {
                 comment: "Connected apps: Jira row help while not connected")
         case .connected(let site), .signInExpired(let site):
             help = String(
-                localized: "\(site) · your key is kept in your keychain",
+                localized: "\(site) · your token is kept in your keychain",
                 comment: "Connected apps: Jira row help with the site")
         }
         return row(.letters("J"), name: ConnectedApp.jira.name, help: help) {

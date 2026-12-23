@@ -451,20 +451,20 @@
         }
       }
     },
-    "%@ · your key is kept in your keychain" : {
+    "%@ · your token is kept in your keychain" : {
       "comment" : "Settings → Connected apps: Jira row help with the site",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ · your key is kept in your keychain"
+            "value" : "%@ · your token is kept in your keychain"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ · klucz jest w Twoim pęku kluczy"
+            "value" : "%@ · token jest w Twoim pęku kluczy"
           }
         }
       }
