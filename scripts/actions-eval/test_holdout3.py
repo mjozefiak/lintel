@@ -16,7 +16,7 @@ HOLDOUT_DIR = corpus.HERE + "/holdout3"
 
 # SHA-256 over every file of `holdout3/` in the order of the names: name, a zero byte, the bytes, a zero byte.
 # `ActionsHoldoutFreezeTests` (Swift, part of the build gate) holds the same value.
-CONTENT_HASH = "68ba5a0ddc20d2cc952412dcb930fb2e38ee6db283b855b4c43b0a573fee09f2"
+CONTENT_HASH = "e111a0863f5b620e7f87abef68a277a62953fb6cd778ef5f9ddddebb940d17e2"
 
 TRAP_KINDS = {"other_speaker", "rejected", "condition_failed", "vague", "withdrawn", "hedge"}
 
@@ -40,9 +40,9 @@ class FrozenHoldoutTests(unittest.TestCase):
         self.assertEqual(content_hash(HOLDOUT_DIR), CONTENT_HASH)
 
     def test_counts_languages_and_ids(self):
-        self.assertEqual(sorted(m.lang for m in self.meetings), ["en"] * 12 + ["pl"] * 12)
-        self.assertEqual(len(self.actions), 61)
-        self.assertEqual(len(self.traps), 57)
+        self.assertEqual(sorted(m.lang for m in self.meetings), ["en"] * 13 + ["pl"] * 13)
+        self.assertEqual(len(self.actions), 65)
+        self.assertEqual(len(self.traps), 59)
         others = [m.id for d in ("corpus", "holdout", "holdout2") for m in corpus.load_all(corpus.HERE + "/" + d)]
         self.assertFalse(set(m.id for m in self.meetings) & set(others))
 

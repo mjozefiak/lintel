@@ -1,6 +1,8 @@
 # Actions detection holdout 3
 
-Frozen: nothing here is tuned on; edit only by adding a new directory.
+Frozen: nothing here is tuned on; edit only by adding a new directory. One exception, made before any model had
+answered the set: `h3pl13` and `h3en13` were added and the hash was taken again (see the README of the parent
+folder). The files of the first 24 meetings are byte for byte those of the first freeze.
 
 Fictional meetings for the quality check of LIN-54. Written before the date rules of the same ticket were changed, and
 never answered by a model. `test_holdout3.py` and `ActionsHoldoutFreezeTests` (Swift) keep the content hash.
@@ -10,7 +12,7 @@ Gold types are those of the earlier sets; the app proposes `mail` (`email`), `ev
 precision. `needs_file` says whether the promise of a mail or message needs a file, `file_name` is the words that name
 it.
 
-Actions: 61 (calendar 8, crm 6, email 24, jira 6, slack 9, task 8). Traps: 57 (condition_failed 6, hedge 6, other_speaker 12, rejected 6, vague 5, withdrawn 22).
+Actions: 65 (calendar 10, crm 6, email 26, jira 6, slack 9, task 8). Traps: 59 (condition_failed 6, hedge 6, other_speaker 12, rejected 6, vague 7, withdrawn 22).
 
 | ID | Lang | Industry | Actions | Traps by kind |
 | --- | --- | --- | ---: | --- |
@@ -26,6 +28,7 @@ Actions: 61 (calendar 8, crm 6, email 24, jira 6, slack 9, task 8). Traps: 57 (c
 | h3en10-solar-installer | en | Solar installation | 5 | other_speaker (1), withdrawn (2) |
 | h3en11-removals | en | Household removals | 4 | other_speaker (1), withdrawn (2) |
 | h3en12-community-choir | en | Community choir | 0 | condition_failed (1), hedge (1), other_speaker (2), rejected (1), vague (1) |
+| h3en13-food-bank | en | Food bank | 2 | vague (1) |
 | h3pl01-kolej-linowa | pl | Aerial ropeway operations | 4 | withdrawn (2) |
 | h3pl02-introligatornia | pl | Bookbinding | 4 | withdrawn (2) |
 | h3pl03-stluczka | pl | Glass cullet recycling | 4 | condition_failed (1), other_speaker (1), withdrawn (1) |
@@ -38,3 +41,4 @@ Actions: 61 (calendar 8, crm 6, email 24, jira 6, slack 9, task 8). Traps: 57 (c
 | h3pl10-biuro-tlumaczen | pl | Translation agency | 4 | other_speaker (1), withdrawn (2) |
 | h3pl11-hurtownia-kwiatow | pl | Flower wholesale | 6 | other_speaker (1), withdrawn (1) |
 | h3pl12-klub-wioslarski | pl | Rowing club | 0 | condition_failed (1), hedge (1), other_speaker (2), rejected (1), vague (1) |
+| h3pl13-pracownia-ceramiki | pl | Pottery studio | 2 | vague (1) |
