@@ -79,7 +79,7 @@ import Testing
         defer { temp.remove() }
         _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
         let cwd = cli.read("cwd").trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(URL(filePath: cwd).lastPathComponent.hasPrefix(ProviderWorkspace.prefix))
+        #expect(URL(filePath: cwd).lastPathComponent.hasPrefix(ProviderWorkspace.prefix(for: caches)))
         #expect(cli.read("cwdlist").isEmpty)  // no .claude/, .mcp.json, CLAUDE.md
         #expect(cli.read("cwdmode").trimmingCharacters(in: .whitespacesAndNewlines) == "700")
         #expect(try workspaces(of: caches) == [])
