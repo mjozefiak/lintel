@@ -301,6 +301,15 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "LintelAudioTests",
+            dependencies: [
+                "LintelAudio",
+                "LintelKit",
+                "LintelPersistence",
+                "LintelTestSupport",
+            ]
+        ),
+        .testTarget(
             name: "LintelAppTests",
             dependencies: [
                 "LintelApp", "LintelKit", "LintelUI", "LintelSpeech", "LintelProviders", "LintelConnectors",
