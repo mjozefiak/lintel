@@ -368,6 +368,33 @@ final class NotesService: ProviderNotesControl {
         jobTask?.cancel()
     }
 
+    /// A meeting may have been deleted or moved to Recently deleted: what runs or waits for it ends, and a job of
+    /// another meeting goes on. The delete does not wait for this. When the library cannot say, nothing is stopped
+    /// here; the authorization still asks before the next process.
+    func libraryChanged() {
+        guard accepting, isBusy, let store = deps.library.store else { return }
+        let ids = Set(queue.map(\.meetingID) + [current?.meetingID].compactMap { $0 })
+        Task { [weak self] in
+            guard let live = await NotesLiveness.live(ids, in: store), let self, self.deps.library.store === store
+            else { return }
+            self.drop(ids.subtracting(live))
+        }
+    }
+
+    private func drop(_ gone: Set<Int64>) {
+        let waiting = queue.map(\.meetingID).filter(gone.contains)
+        queue.removeAll { gone.contains($0.meetingID) }
+        for id in gone {
+            rerun[id] = nil
+            rerunAutomatic.remove(id)
+        }
+        if !waiting.isEmpty {
+            board.update { for id in waiting { $0.phases[id] = nil } }
+            deps.changed()
+        }
+        if let current, gone.contains(current.meetingID) { jobTask?.cancel() }
+    }
+
     private func enqueue(_ job: Job) {
         guard accepting else { return }
         if current?.meetingID == job.meetingID {
@@ -545,6 +572,9 @@ final class NotesService: ProviderNotesControl {
         runningSelection = selection
         defer { runningSelection = nil }
 
+        // Asked before every process of this job, the names pass included.
+        let isMeetingLive: @Sendable () async -> Bool = { await NotesLiveness.isLive(id, in: store) }
+
         var document = loaded
         if let runner, let descriptor {
             // The speaker names first, through the provider the notes go to (the user chose it: that is the consent
@@ -553,7 +583,7 @@ final class NotesService: ProviderNotesControl {
             let namesGenerator = ProviderNotesGenerator(
                 runner: runner, selection: selection,
                 inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-                currentSelection: { settings.notesProviderSelection })
+                currentSelection: { settings.notesProviderSelection }, isMeetingLive: isMeetingLive)
             guard let named = await refreshNames(of: loaded, generator: namesGenerator, store: store) else { return }
             document = named
         }
@@ -578,7 +608,8 @@ final class NotesService: ProviderNotesControl {
         let generator = ProviderNotesGenerator(
             runner: runner, selection: selection,
             inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-            currentSelection: { settings.notesProviderSelection }, onFailure: { reasons.record($0) },
+            currentSelection: { settings.notesProviderSelection }, isMeetingLive: isMeetingLive,
+            onFailure: { reasons.record($0) },
             onExactModel: { reasons.recordModel($0) })
         var configuration = WholeNotesPipeline.Configuration()
         deps.configureWhole(&configuration)
@@ -767,6 +798,36 @@ final class NotesService: ProviderNotesControl {
         }
         deps.library.refreshCount()
         return again
+    }
+}
+
+/// Which meetings are there: not deleted and not in Recently deleted.
+private enum NotesLiveness {
+    /// `nil` when the library cannot say. The read waits on a queue of its own, not on a thread of the cooperative
+    /// pool: the database may be busy.
+    static func live(_ ids: Set<Int64>, in store: MeetingsStore) async -> Set<Int64>? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: try? store.liveMeetings(among: ids))
+            }
+        }
+    }
+
+    /// `false` also when the library cannot say.
+    static func isLive(_ id: Int64, in store: MeetingsStore) async -> Bool {
+        await live([id], in: store)?.contains(id) ?? false
+    }
+}
+
+/// `NotesService.libraryChanged` for a closure that is made before the service and may be called on any thread.
+final class NotesServiceRelay: Sendable {
+    private let target = Mutex<(@MainActor @Sendable () -> Void)?>(nil)
+
+    func connect(_ action: @escaping @MainActor @Sendable () -> Void) { target.withLock { $0 = action } }
+
+    func notify() {
+        guard let action = target.withLock({ $0 }) else { return }
+        Task { @MainActor in action() }
     }
 }
 
