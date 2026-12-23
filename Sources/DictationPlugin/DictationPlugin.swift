@@ -262,11 +262,14 @@ public final class DictationPlugin: LintelPlugin {
                 logger: logger)
         case .provider(let selection):
             guard let providerRunner else { return nil }
-            // The authorization re-reads the settings before every process: the source must still be the provider, and
-            // it must be the one this session started with.
+            // The authorization re-reads the settings before every process: the source must still be the provider, it
+            // must be the one this session started with, and the tidy-up must still use a model (Off or Light chosen
+            // during a dictation sends nothing more).
             return ProviderFormatter(
                 runner: providerRunner.runner, selection: selection, level: level,
-                currentSelection: { settings.llmSource == .provider ? settings.providerSelection : nil },
+                currentSelection: {
+                    settings.llmSource == .provider && settings.usesModel ? settings.providerSelection : nil
+                },
                 logger: logger)
         case .none:
             return nil
