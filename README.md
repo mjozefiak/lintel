@@ -19,8 +19,9 @@ clipboard history and window management are add-ons, off until you turn them on 
   `/Applications`, kept fresh with FSEvents instead of Spotlight. Names only; Lintel never reads what is
   inside your files.
 - **Clipboard history** (off by default; ⌘⇧V): text, rich text, links, images and files from the last 30 days (up to
-  1000 entries), encrypted on disk with SQLCipher and a key in your Keychain. Password managers and
-  concealed items are skipped. Return pastes into the app you were using.
+  1000 entries), encrypted on disk with SQLCipher and a key in your Keychain. Content marked as confidential, as
+  most password managers do, and ignored apps (Passwords, Keychain Access, 1Password and Bitwarden by default) are
+  not recorded. Return pastes into the app you were using.
 - **Dictation:** speak anywhere and Lintel pastes the text. Speech recognition runs on
   your Mac. An optional cleanup step uses a small built-in model, a server you run yourself on
   `localhost` or, if you choose it, Claude. Audio is never written to disk. A history of dictations is kept encrypted.
@@ -79,7 +80,7 @@ with their state and a button to the right page in System Settings. None is need
 |---|---|---|
 | Accessibility | Clipboard history: pasting into the previous app (⌘V) | Return copies the entry; you paste yourself. |
 | Accessibility | Dictation: pasting the text into the app you are using | The text is copied; you paste yourself. |
-| Accessibility | Window management: moving and arranging windows | Windows are not moved; a notice says why and opens the setting. |
+| Accessibility | Window management: reading window titles, moving and arranging windows | Windows are not moved; a notice says why and opens the setting. |
 | Full Disk Access | File search: Desktop, Documents, Downloads and iCloud Drive without a prompt per folder | Those folders are skipped; add them one at a time in Settings → Files. |
 | Clipboard access (Privacy & Security) | Clipboard history: reading what you copy | If macOS is set to ask or deny, the history shows a notice and records nothing. |
 | Microphone | Dictation and meeting notes | Dictation does not start; a meeting can record only the system audio. |

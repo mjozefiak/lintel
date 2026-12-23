@@ -99,7 +99,7 @@ struct ClipboardPaneContent: View {
                     "Nothing copied in these apps is recorded.", comment: "Settings footer of the ignored apps"))
             SettingsFooter(
                 LocalizedStringResource(
-                    "Entries are encrypted and stay on this Mac. Concealed content, such as passwords, is never recorded.",
+                    "Entries are encrypted and stay on this Mac. Content its app marks as confidential, as most password managers do, is not recorded.",
                     comment: "Settings footer of clipboard recording"))
         } data: {
             LabeledContent {

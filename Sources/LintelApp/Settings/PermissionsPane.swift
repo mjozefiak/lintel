@@ -123,7 +123,8 @@ extension Permission {
         switch self {
         case .accessibility:
             String(
-                localized: "Lets Lintel paste into the app you were using. Without it, Lintel only copies.",
+                localized:
+                    "Lets Lintel paste into the app you were using. If you turn on Window Management, Lintel also reads window titles and moves windows. Without it, Lintel only copies.",
                 comment: "Explanation of the Accessibility permission")
         case .fullDiskAccess:
             String(
