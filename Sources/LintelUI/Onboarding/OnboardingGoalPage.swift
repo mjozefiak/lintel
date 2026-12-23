@@ -92,5 +92,7 @@ public struct OnboardingGoalPage: View {
         .accessibilityLabel(choice.title)
         .accessibilityHint(choice.detail)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        // The element above replaces the button's own, so it needs the press action itself (as in `SidebarRow`).
+        .accessibilityAction { onSelect(choice) }
     }
 }
