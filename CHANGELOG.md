@@ -6,6 +6,10 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Changed
+
+- Buttons across Lintel now share one shape, a rounded capsule, and grow with the text size. Titles in Settings are larger, and the search field in Notes is rounded to match.
+
 ### Fixed
 
 - Notes: the Comments and History tabs of a meeting that was interrupted no longer stay on their loading text.

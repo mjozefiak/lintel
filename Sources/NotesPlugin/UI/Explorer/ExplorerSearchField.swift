@@ -27,7 +27,7 @@ struct ExplorerSearchField: View {
 
     var body: some View {
         @Bindable var model = model
-        HStack(spacing: 8) {
+        HStack(spacing: LintelSpacing.s) {
             Image(systemName: "magnifyingglass")
                 .accessibilityHidden(true)
             TextField(
@@ -66,9 +66,9 @@ struct ExplorerSearchField: View {
         .foregroundStyle(LintelBrand.secondaryText)
         // The row keeps the same height whether or not the clear button is shown.
         .frame(minHeight: 18 * textSize.scale)
-        .padding(.horizontal, 10 * textSize.scale)
+        .padding(.horizontal, LintelSpacing.m * textSize.scale)
         .padding(.vertical, 6 * textSize.scale)
-        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 7))
+        .background(LintelBrand.fill, in: LintelButtonMetrics.capsule)
         .padding(.horizontal, 10 * textSize.scale)
         .padding(.vertical, 6 * textSize.scale)
         // A short pause, so typing does not list on every key.

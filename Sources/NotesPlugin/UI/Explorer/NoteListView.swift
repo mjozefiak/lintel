@@ -37,8 +37,10 @@ struct NoteListView: View {
             NewNoteButton(model: model, style: .icon)
         }
         .padding(.horizontal, 14 * textSize.scale)
-        .padding(.top, 12 * textSize.scale)
-        .padding(.bottom, 2 * textSize.scale)
+        // Whole points above and below the round button (a whole number too), so the header's height never leaves
+        // the search field under it on a half point (`searchFieldOffTheRoundingBoundary`).
+        .padding(.top, (LintelSpacing.m * textSize.scale).rounded())
+        .padding(.bottom, (LintelSpacing.xxs * textSize.scale).rounded())
     }
 
     /// The heading of a collection, as the sidebar names it.

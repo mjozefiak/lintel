@@ -14,7 +14,12 @@ struct SettingsLayoutTests {
         #expect(SettingsLayout.mainCardWidth == 640)
     }
 
-    @Test func thePaneTitleIsTwentyPointsAtMedium() {
-        #expect(22 * TextSize.paneTitleRatio == 20)
+    /// The pane title is the type scale's screen title (LIN-144).
+    @MainActor @Test func thePaneTitleIsTheScreenTitle() {
+        for size in TextSize.allCases {
+            #expect(size.paneTitleFont == size.lintelFont(.screenTitle))
+        }
+        #expect(TextSize.medium.pointSize(.screenTitle) == 25)
+        #expect(LintelTextStyle.screenTitle.weight == .semibold)
     }
 }

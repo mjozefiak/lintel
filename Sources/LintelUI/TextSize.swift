@@ -65,18 +65,88 @@ public nonisolated enum TextSize: String, CaseIterable, Identifiable, Sendable {
         return Font(font)
     }
 
-    /// The title above a Settings pane in the main window (prototype `.pane h3`: 20 pt bold at Medium): the
-    /// `title1` style at `paneTitleRatio` of its size, scaled like every other style.
-    @MainActor public var paneTitleFont: Font {
-        let base = NSFont.preferredFont(forTextStyle: .title1)
-        return Font(NSFont.systemFont(ofSize: (base.pointSize * Self.paneTitleRatio * scale).rounded(), weight: .bold))
+    /// The size in points of a named style at this text size: the system style it is built on, times the style's
+    /// ratio, times `scale`, rounded.
+    @MainActor public func pointSize(_ style: LintelTextStyle) -> CGFloat {
+        let base = NSFont.preferredFont(forTextStyle: style.baseStyle)
+        return (base.pointSize * style.ratio * scale).rounded()
     }
 
-    /// 20 pt of the 22 pt `title1` style.
-    public static let paneTitleRatio: CGFloat = 20.0 / 22.0
+    /// A named style of the type scale, in the system font.
+    @MainActor public func lintelFont(_ style: LintelTextStyle) -> Font {
+        Font(NSFont.systemFont(ofSize: pointSize(style), weight: style.weight))
+    }
+
+    /// The title above a Settings pane in the main window.
+    @MainActor public var paneTitleFont: Font { lintelFont(.screenTitle) }
 
     @MainActor public func nsFont(_ style: NSFont.TextStyle) -> NSFont {
         let base = NSFont.preferredFont(forTextStyle: style)
         return base.withSize(base.pointSize * scale)
+    }
+}
+
+/// The named styles of the type scale (LIN-144, design tokens `typography`). Each one is a system text style and a
+/// ratio, so it keeps the system font; `TextSize.lintelFont(_:)` draws it. Line height stays the system's.
+public nonisolated enum LintelTextStyle: CaseIterable, Sendable {
+    case screenTitle
+    case columnTitle
+    case contentHeading
+    case sectionTitle
+    case noteBody
+    case body
+    case bodyMedium
+    case bodyStrong
+    /// The second line of text (`secondary` in the design tokens). Not named after it: the source scan for system
+    /// greys reads `.secondary` as the system colour.
+    case supporting
+    case supportingStrong
+    case caption
+
+    /// Points at Medium.
+    public var size: CGFloat {
+        switch self {
+        case .screenTitle: 25
+        case .columnTitle: 17
+        case .contentHeading: 16
+        case .sectionTitle, .noteBody: 14
+        case .body, .bodyMedium, .bodyStrong: 13
+        case .supporting, .supportingStrong: 12
+        case .caption: 11
+        }
+    }
+
+    public var weight: NSFont.Weight {
+        switch self {
+        case .screenTitle, .columnTitle, .contentHeading, .sectionTitle, .bodyStrong, .supportingStrong, .caption:
+            .semibold
+        case .bodyMedium: .medium
+        case .noteBody, .body, .supporting: .regular
+        }
+    }
+
+    var baseStyle: NSFont.TextStyle {
+        switch self {
+        case .screenTitle: .title1
+        case .columnTitle: .title2
+        case .contentHeading: .title3
+        case .sectionTitle, .noteBody, .body, .bodyMedium, .bodyStrong: .body
+        case .supporting, .supportingStrong: .callout
+        case .caption: .subheadline
+        }
+    }
+
+    /// `size` over the points macOS gives `baseStyle`.
+    var ratio: CGFloat {
+        let systemSize: CGFloat =
+            switch baseStyle {
+            case .title1: 22
+            case .title2: 17
+            case .title3: 15
+            case .callout: 12
+            case .subheadline: 11
+            default: 13
+            }
+        return size / systemSize
     }
 }

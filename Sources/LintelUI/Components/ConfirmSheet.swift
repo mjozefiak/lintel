@@ -51,7 +51,7 @@ public struct ConfirmSheet: View {
     func cancelTapped() { onCancel() }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: LintelSpacing.m) {
             Text(prompt)
                 .font(textSize.font(.headline))
                 .fixedSize(horizontal: false, vertical: true)
@@ -73,19 +73,14 @@ public struct ConfirmSheet: View {
                 .toggleStyle(.checkbox)
             }
             // Prototype `.sheet .bt`: both buttons on the right, Cancel first with the default ring (`.btn.def`).
-            HStack(spacing: 8) {
+            HStack(spacing: LintelSpacing.s) {
                 Spacer()
                 Button(action: cancelTapped) {
                     Text("Cancel", comment: "Confirmation sheet button that keeps everything as it is")
                 }
                 .buttonStyle(LintelSecondaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
-                .overlay {
-                    RoundedRectangle(cornerRadius: LintelPrimaryButtonStyle.cornerRadius + 1)
-                        .stroke(LintelBrand.accent, lineWidth: 2)
-                        .padding(-1)
-                        .accessibilityHidden(true)
-                }
+                .lintelDefaultButtonRing()
                 Button(role: .destructive, action: confirmTapped) {
                     Text(confirmTitle)
                 }
