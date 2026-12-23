@@ -118,7 +118,7 @@ Asked as `DECYZJA actions-spec` (`~/.lintel-agents/2026-12-09/DECYZJA-actions-sp
 | Stage Q7 | Claude | **Two routes, both in Stage 1:** the user's own, signed-in `claude` program (as today) and the user's API key. The first answer (the key route only if Anthropic does not reply) was replaced the same day: no question is sent to Anthropic and the key route is built in any case. | ADR 0011 (amendment of 2026-12-18), issue #450 |
 | Stage Q8 | The suggestion to record a Google Meet call | **In Stage 1.** | Issue #264 (outside this spec's steps) |
 | Local model | The actions model of step 0.2 (D7, D8) | **Qwen3.6-35B-A3B** with the round 2 prompt. The memory floor is 48 GB until the model is tried on a 32 GB Mac. | Steps 0.2 and 1.6, issue #428 |
-| Pill | What the meeting pill gets in Stage 1 | **Only the state "Ready · N actions", on the current pill.** The new look of the pill and the recording panel come later. | Step 2.8, issue #439 |
+| Pill | What the meeting pill gets in Stage 1 | **Only the state "Ready · N actions", on the current pill.** The new look of the pill and the recording panel come later. **Changed on 2026-12-23:** the new look no longer waits for the panel; it is step 4 of `2026-12-23-hum-pills.md` (P1). The panel still comes later. | Step 2.8, issue #439 |
 
 **Round 7, 2026-12-18 (questions of PRs #408, #418 and #419):**
 
