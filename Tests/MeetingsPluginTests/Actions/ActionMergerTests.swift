@@ -69,6 +69,36 @@ import Testing
         #expect(checker.withdrawal(kind: .mail, title: "Ankieta", quote: "Nie wyślę jej")?.utterance == 2)
     }
 
+    /// A withdrawal whose title has no word ("___") names no promise: it is refused, so two cards without a title
+    /// that one "Nie wyślę jej" would otherwise match both keep standing (cx419f 4).
+    @Test func aWithdrawalWithoutATitleTakesNothingBack() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę."), ("marta", "Wyślę ofertę."), ("marta", "Nie wyślę jej."),
+        ])
+        let kept = checker.check([mail("Wyślę ankietę", title: ""), mail("Wyślę ofertę", title: "")]).kept
+        #expect(kept.count == 2)
+        let withdrawal = checker.withdrawal(kind: .mail, title: "___", quote: "Nie wyślę jej")
+        #expect(withdrawal == nil)
+        #expect(ActionMerger.merge(kept, withdrawing: withdrawal.map { [$0] } ?? []).count == 2)
+    }
+
+    /// Codex cx419g 5: a title is compared as the guard compares it (`ActionText.title`), so signs around it do not
+    /// hide the promise from the withdrawal that names it; the card is taken back, not left asking.
+    @Test func aWithdrawalTakesBackAPromiseWhoseTitleHasSigns() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę raport."), ("marta", "Raportu jednak nie wyślę."),
+        ])
+        let kept = checker.check([mail("Wyślę raport", title: "_Raport_")]).kept
+        #expect(kept.count == 1)
+        let withdrawal = try #require(
+            checker.withdrawal(kind: .mail, title: "Raport", quote: "Raportu jednak nie wyślę"))
+        #expect(ActionMerger.merge(kept, withdrawing: [withdrawal]).isEmpty)
+        let outcome = ActionMerger.outcome(
+            of: kept, withdrawing: [withdrawal], reported: [ActionMerger.Reported(.mail, "_Raport_")])
+        #expect(outcome.takenBack == 1 && outcome.idleWithdrawals == 0)
+        #expect(outcome.actions.isEmpty)
+    }
+
     /// Only the owner's own withdrawal counts, and only one said after the promise, in the same line too.
     @Test func aWithdrawalIsTheOwnersAndLater() throws {
         let checker = guardOver([
@@ -277,6 +307,25 @@ import Testing
         #expect(kept.count == 6)
         #expect(kept.map(\.ownerID) == ["marta", "marta", "ola1", "ola2", nil, nil])
         #expect(ActionMerger.merge(kept).count == 6)
+    }
+
+    /// Titles are compared by `ActionText.title()` (spec rule 7): signs `fold` keeps (`_`, `@`, `.`, `:`) part no
+    /// word, so the same promise written with and without an underscore is one card, and a withdrawal written the
+    /// other way takes it back.
+    @Test func titlesAreComparedByActionTextTitle() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę raport nowy."), ("marta", "Raportu nowego jednak nie wyślę."),
+        ])
+        let kept = checker.check([
+            mail("Wyślę raport nowy", title: "Raport_nowy"), mail("Wyślę raport nowy", title: "Raport nowy"),
+        ]).kept
+        #expect(kept.count == 2)
+        #expect(ActionMerger.merge(kept).count == 1)
+        let withdrawal = try #require(
+            checker.withdrawal(kind: .mail, title: "Raport nowy", quote: "Raportu nowego jednak nie wyślę"))
+        let underscored = checker.check([mail("Wyślę raport nowy", title: "Raport_nowy")]).kept
+        #expect(ActionMerger.merge(underscored, withdrawing: [withdrawal]).isEmpty)
+        #expect(ActionMerger.merge(kept, withdrawing: [withdrawal]).isEmpty)
     }
 
     /// Two windows of the transcript propose the same quote: one card, also when the speaker is unsure or there is no

@@ -1,0 +1,6 @@
+# linear cli
+# https://github.com/schpet/linear-cli
+
+workspace = "lintelapp"
+team_id = "LIN"
+issue_sort = "priority"

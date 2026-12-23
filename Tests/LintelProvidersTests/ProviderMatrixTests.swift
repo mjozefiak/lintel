@@ -148,7 +148,8 @@ import Testing
         #expect(ProviderSystem.quiet(process).quietRuns === process)
     }
 
-    @Test func authorizationIsAskedOncePerStartAndRevokedConsentStopsTheNextRun() async throws {
+    /// Twice per start: after the queue and directly before the process. A "no" to the first question is the last one.
+    @Test func authorizationIsAskedTwicePerStartAndRevokedConsentStopsTheNextRun() async throws {
         let process = QuietProviderProcess()
         let asked = LockedCounter()
         let revoked = LockedCounter()
@@ -158,12 +159,28 @@ import Testing
         }
         let r = runner(process)
         _ = try await r.run(makeRequest(), authorization: auth)
+        #expect(asked.value == 2)
         revoked.increment()
         await #expect(throws: ProviderError.notAuthorized(.withdrawn)) {
             try await r.run(makeRequest(), authorization: auth)
         }
-        #expect(asked.value == 2)
+        #expect(asked.value == 3)
         #expect(process.contentRuns == 1)
+    }
+
+    @Test func consentRevokedAfterTheFirstQuestionStartsNothing() async throws {
+        let process = QuietProviderProcess()
+        let asked = LockedCounter()
+        await #expect(throws: ProviderError.notAuthorized(.withdrawn)) {
+            try await runner(process).run(
+                makeRequest(),
+                authorization: {
+                    asked.increment()
+                    return asked.value == 1 ? .allowed : .denied(.withdrawn)
+                })
+        }
+        #expect(asked.value == 2)
+        #expect(process.contentRuns == 0)
     }
 
     @Test func consentRevokedWhileWaitingInTheQueueStartsNothing() async throws {

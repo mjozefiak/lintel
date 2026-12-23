@@ -1,7 +1,7 @@
 {
   "version": 1,
   "baseBranch": "auto",
-  "tracker": "github",
+  "tracker": "linear",
   "browser": {
     "provider": "agent-browser"
   },
@@ -314,8 +314,7 @@
     "minSeverity": "high",
     "ignore": []
   },
-  "prTitleTemplate": "{prefix}({area}): {summary}{issueRef}",
-  "ticketKeyPattern": "",
+  "prTitleTemplate": "{prefix}({area}): {summary} ({issue})",
   "qaGateLabel": "needs-human-qa",
   "qaReadyLabel": null,
   "humanQaPolicy": {
@@ -329,5 +328,12 @@
     },
     "humanVerdictLabels": [],
     "trustedTriageAuthors": []
+  },
+  "discovery": {
+    "enabled": true,
+    "roles": {
+      "domainExpert": false,
+      "designer": false
+    }
   }
 }

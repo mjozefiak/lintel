@@ -141,7 +141,8 @@ final class MeetingsLibrary {
     }
 
     /// The blocking part of opening: the Keychain lookup, the SQLCipher key derivation, the migrations and the
-    /// first durable writes, then the purge of old archives. Touches no library state, so it can run anywhere.
+    /// first durable writes, the recovery of the actions, then the purge of old archives. Touches no library state, so
+    /// it can run anywhere.
     /// The reset policy is the opener's: only `errSecItemNotFound` archives; any other Keychain error is
     /// `.unavailable` and deletes nothing.
     private nonisolated static func performOpen(
@@ -161,6 +162,7 @@ final class MeetingsLibrary {
                     try? opened.close()
                     return .failed
                 }
+                ActionsRecovery.run(store: opened, logger: logger)
                 return .opened(opened, openedKeys, resetArchive: archive, keyWasMissing: keyWasMissing)
             case .unavailable(let error):
                 return .unavailable(error)

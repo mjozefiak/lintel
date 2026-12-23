@@ -36,7 +36,7 @@ private final class SpeakerRig {
     var rejectCalls: [(NoteKey, String, String)] = []
     var failure: (any Error)?
     let answerGate = Gate()
-    let answers = CountLatch()
+    let answers = LintelTestSupport.CountLatch()
 
     init(
         speakers: [NoteSpeaker] = SpeakerRig.suggesting, editable: Bool = true,
@@ -255,9 +255,17 @@ struct NotesSpeakerSuggestionTests {
         #expect(document.answeringSpeaker == "2")
         document.answer(suggestion, confirm: true)
         document.answer(suggestion, confirm: false)
-        await rig.answers.wait(atLeast: 1)
+        // The answer was sent (bounded), and only then: the gate holds it. Without the second wait the release could
+        // come before the hold and be lost. Only a confirmation reaches the gate: a rejection must fail here, because
+        // the wait for the hold has no limit.
+        try #require(await rig.answers.wait(atLeast: 1))
+        try #require(rig.confirmCalls.count == 1)
+        await rig.answerGate.held.wait(atLeast: 1)
+        // Still marked as on its way while the owner has not answered: a flag cleared before the send finishes
+        // would let a click in the same moment send a second answer.
+        #expect(document.answeringSpeaker == "2")
         rig.answerGate.release()
-        let finished = await pollUntil("the answer to finish", guard: .seconds(10)) {
+        let finished = await waitForObserved("the answer to finish") {
             document.answeringSpeaker == nil
         }
         #expect(finished)

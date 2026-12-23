@@ -776,11 +776,14 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.read(uuid).proposed == Self.fields)
         #expect(try library.read(uuid).fields == Self.fields)
 
-        // Every field gets another field's value, so an edit that was lost would show.
+        // Every field gets another field's value, so an edit that was lost would show. One that this build cannot edit
+        // keeps its own.
         let values = Self.values.map(\.1)
-        let shifted = Array(values.dropFirst() + values.prefix(1))
-        for (field, value) in zip(Self.fields, shifted) {
-            #expect(try library.store.editActionField(uuid, field: field.id, value: value))
+        var shifted = Array(values.dropFirst() + values.prefix(1))
+        for (index, field) in Self.fields.enumerated() {
+            let isKnown = field.type != .unsupported
+            #expect(try library.store.editActionField(uuid, field: field.id, value: shifted[index]) == isKnown)
+            if !isKnown { shifted[index] = field.value }
         }
         let edited = try library.read(uuid)
         #expect(edited.fields.map(\.value) == shifted)
@@ -885,8 +888,8 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         try library.queue.write {
             try $0.execute(
                 sql: """
-                    UPDATE meeting_action SET speaker_id = NULL, speaker_name = 'Speaker 2', proposed_json = ?,
-                        edited_json = ?, receipt_json = ?, flags_json = ?
+                    UPDATE meeting_action SET speaker_id = NULL, quote_segment_id = NULL,
+                        speaker_name = 'Speaker 2', proposed_json = ?, edited_json = ?, receipt_json = ?, flags_json = ?
                     """,
                 arguments: [proposed, edited, receipt, flags])
         }
@@ -1141,6 +1144,53 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(try library.row(uuid) == before)
     }
 
+    /// SQLite's JSON ends a text at a NUL, so another id than the picked one would be kept.
+    @Test func anAccountIdWithANULIsRefused() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        #expect(try library.store.chooseActionAccount(uuid, accountID: "home"))
+        let before = try library.row(uuid)
+        #expect(throws: ActionStoreError.accountWithNUL) {
+            try library.store.chooseActionAccount(uuid, accountID: "work\u{0}other")
+        }
+        #expect(try library.row(uuid) == before)
+    }
+
+    /// A BLOB that spells a uuid reads as a text in GRDB, and SQLite never finds the row by that text.
+    @Test func aUUIDThatIsNotATextIsRefused() throws {
+        let library = try Library()
+        let uuid = try library.add()
+        try library.queue.write {
+            try $0.execute(sql: "UPDATE meeting_action SET uuid = CAST(uuid AS BLOB)")
+        }
+        #expect(try library.store.actions(meetingID: library.meeting).isEmpty)
+        #expect(try library.store.actionInbox(limit: 10).isEmpty)
+        #expect(try library.store.waitingActionCount() == 0)
+        #expect(try library.store.action(uuid: uuid) == nil)
+    }
+
+    /// GRDB describes an error with the statement and its arguments. What leaves the store has only SQLite's code.
+    @Test func aDatabaseErrorLeavesTheStoreWithoutContent() throws {
+        let library = try Library()
+        var caught: (any Error)?
+        do {
+            try library.store.write {
+                try $0.execute(
+                    sql: "INSERT INTO meeting_action (uuid, title) VALUES (?, ?)", arguments: ["a", "Zielony Projekt"])
+            }
+        } catch { caught = error }
+        guard case .database(let code)? = caught as? MeetingsStoreError else {
+            Issue.record("not a content-free error")
+            return
+        }
+        #expect(code & 0xff == 19, "SQLITE_CONSTRAINT")
+        #expect(caught.map { String(reflecting: $0) }?.contains("Zielony") == false)
+        #expect(throws: MeetingsStoreError.self) { try library.store.read { try $0.execute(sql: "nonsense") } }
+        #expect(throws: MeetingsStoreError.unreadable) {
+            _ = try library.store.read { try Int.fetchAll($0, sql: "SELECT NULL AS zielony") }
+        }
+    }
+
     @Test func everyFailureIsStoredAsItsCode() throws {
         let failures: [(ActionFailure, String)] = [
             (.offline, "offline"), (.notConnected, "notConnected"), (.signInExpired, "signInExpired"),
@@ -1273,10 +1323,13 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         #expect(action.chosenOwner == String(new.id))
     }
 
-    /// Without the name the delete's result stays: no speaker, the name at detection, and an answer that names no
-    /// speaker of the meeting (ids are never used again), so it is never read as another person.
-    @Test(arguments: ["no shared segment", "never named", "the seat went to another name"])
-    func aSecondSpeakerPlanNeverHandsAnActionToAnotherName(_ why: String) throws {
+    /// Without the name the action has no speaker of its own: the card names who the transcript gives the quoted
+    /// sentence to, or else the name at detection. The answer names no speaker of the meeting (ids are never used
+    /// again), so it is never read as another person.
+    @Test(arguments: [
+        ("no shared segment", "Speaker 1"), ("never named", "Mówca 1"), ("the seat went to another name", "Marek"),
+    ])
+    func aSecondSpeakerPlanNeverHandsAnActionToAnotherName(_ why: String, _ shown: String) throws {
         let library = try Library()
         let other = try library.store.insertSpeaker(
             meetingID: library.meeting, label: "Mówca 2", isSelf: false, channel: .system)
@@ -1294,7 +1347,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         if why == "the seat went to another name" { try library.store.renameSpeaker(other, label: "Marek") }
         try library.replan(["Mówca 1"], assignments: assignments)
         let action = try library.read(uuid)
-        #expect(action.speakerID == nil && action.speakerName == "Speaker 1", "\(why)")
+        #expect(action.speakerID == nil && action.speakerName == shown, "\(why)")
         #expect(action.chosenOwner == String(library.speaker), "\(why)")
         let ids = try library.store.speakers(meetingID: library.meeting).map(\.id)
         #expect(!ids.contains(library.speaker), "\(why)")
@@ -1324,7 +1377,7 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let action = try library.read(uuid)
         #expect(action.chosenOwner == String(named.id), "\(why)")
         if why == "it goes to the other voice" {
-            #expect(action.speakerID == nil && action.speakerName == "Speaker 1", "\(why)")
+            #expect(action.speakerID == nil && action.speakerName == "Mówca 2", "\(why)")
         } else {
             #expect(action.speakerID == named.id && action.speakerName == "Anna Nowak", "\(why)")
         }
@@ -1358,10 +1411,56 @@ struct ActionTransition: Sendable, CustomTestStringConvertible {
         let action = try library.read(uuid)
         #expect(action.chosenOwner == String(me.id))
         if quotedInAnotherVoice {
-            #expect(action.speakerID == nil && action.speakerName == "Speaker 1")
+            #expect(action.speakerID == nil && action.speakerName == "Mówca 1")
         } else {
             #expect(action.speakerID == me.id && action.speakerName == "Ja")
         }
+    }
+
+    /// The name the user gave before the detection went to the other half of the voice: the name stored with the
+    /// action is that one too, and the card must not credit it with a sentence of somebody else.
+    @Test func aSpeakerSplitInTwoShowsWhoSaysTheSentenceNow() throws {
+        let library = try Library()
+        let others = try (0..<2).map { index in
+            try library.store.insertSegment(
+                meetingID: library.meeting, channel: .system, startMs: 7000 + index * 1000,
+                endMs: 7500 + index * 1000, text: "Zielony", speakerID: library.speaker)
+        }
+        try library.store.renameSpeaker(library.speaker, label: "Anna Nowak")
+        var detected = library.detected()
+        detected.evidence.speakerName = "Anna Nowak"
+        let uuid = try library.add(detected)
+        try library.replan(
+            ["Mówca 1", "Mówca 2"], assignments: [others[0]: 0, others[1]: 0, library.segment: 1])
+        #expect(try library.read(uuid).speakerName == "Mówca 2")
+        let voice = try #require(try library.store.speakers(meetingID: library.meeting).last)
+        try library.store.renameSpeaker(voice.id, label: "Marek")
+        #expect(try library.read(uuid).speakerName == "Marek")
+        #expect(try library.store.actionInbox(limit: 1).first?.speakerName == "Marek")
+    }
+
+    /// The person who will do it and the one who is quoted each keep their own name through a second plan.
+    @Test func anOwnerOtherThanTheQuotedSpeakerFollowsTheirOwnName() throws {
+        let library = try Library()
+        let marek = try library.store.insertSpeaker(
+            meetingID: library.meeting, label: "Mówca 2", isSelf: false, channel: .system)
+        let segment = try library.store.insertSegment(
+            meetingID: library.meeting, channel: .system, startMs: 7000, endMs: 8000, text: "Zielony",
+            speakerID: marek)
+        let uuid = try library.add()
+        #expect(try library.store.chooseActionOwner(uuid, owner: String(marek)))
+        try library.store.renameSpeaker(library.speaker, label: "Anna Nowak")
+        try library.store.renameSpeaker(marek, label: "Marek Nowak")
+        try library.replan(["Mówca 1", "Mówca 2"], assignments: [segment: 0, library.segment: 1])
+        let new = try library.store.speakers(meetingID: library.meeting)
+        let action = try library.read(uuid)
+        #expect(action.speakerID == new.first { $0.label == "Anna Nowak" }?.id)
+        #expect(action.chosenOwner == new.first { $0.label == "Marek Nowak" }.map { String($0.id) })
+        #expect(action.speakerName == "Anna Nowak")
+        try library.store.mergeSpeaker(
+            try #require(action.speakerID), into: try #require(Int64(action.chosenOwner ?? "")),
+            meetingID: library.meeting)
+        #expect(try library.read(uuid).speakerName == "Marek Nowak")
     }
 
     @Test func aRunningCardKeepsThatZapierTurnedTheActionOn() throws {
