@@ -340,6 +340,8 @@ import Testing
         var pages: Set<String> = []
         for query in ["code=canary&state=<script>canary</script>", "error=access_denied&error_description=canary"] {
             let listener = try await LoopbackRedirectListener.start(host: .address)
+            // Also keeps the listener alive: it is not used again, and once it is gone the port refuses.
+            defer { listener.close() }
             let port = listener.redirect.port
             let client = try #require(await LoopbackClient(port: port))
             client.send(getRequest("/callback?\(query)", host: "127.0.0.1:\(port)"))

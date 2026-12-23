@@ -105,8 +105,10 @@ actor DictationSession {
     /// The formatter's own warm-up; left running on cancel, a warm model is wanted for the next dictation.
     private var prepareTask: Task<Void, Never>?
     private var consumeTask: Task<Void, Never>?
+    /// The call that opens the microphone, from the moment it is made.
+    private var opening: Task<AsyncStream<[Float]>, any Error>?
     private var started = false
-    private var finishing = false
+    private(set) var finishing = false
     private var cancelled = false
     private var warned = false
     private var limitSignalled = false
@@ -158,7 +160,7 @@ actor DictationSession {
 
     /// Starts capturing and, in the background, loading the model.
     func start() async throws {
-        guard !started else { return }
+        guard !started, !cancelled else { return }
         started = true
         let engine = engine
         let lease = lease
@@ -195,8 +197,11 @@ actor DictationSession {
         let stream: AsyncStream<[Float]>
         // The chosen microphone going away (or coming back) during the recording is told as it happens.
         (audio as? any InputFallbackReporting)?.setFallbackHandler { onEvent(.microphoneFallback($0)) }
+        let audio = audio
+        let opening = Task { try await audio.start(onLevel: onLevel) }
+        self.opening = opening
         do {
-            stream = try await audio.start(onLevel: onLevel)
+            stream = try await opening.value
         } catch {
             // The microphone is what failed: say so now. The model may still be loading (a load cannot be
             // interrupted), so the lease is given back by a task of its own once the load is over.
@@ -206,6 +211,8 @@ actor DictationSession {
             Task.detached { await load?.value?.release() }
             throw error
         }
+        // Cancelled while the microphone was opening: it is closed again and nothing is recorded.
+        if cancelled { return await audio.stop() }
         if let fallback = (audio as? any InputFallbackReporting)?.fallback {
             onEvent(.microphoneFallback(fallback))
         }
@@ -243,6 +250,8 @@ actor DictationSession {
         finishing = true
         startReleaseDeadline()
         defer { deadlineTimer?.cancel() }
+        // Ended while the microphone was still opening: the stop below has to come after that.
+        _ = await opening?.result
         await audio.stop()
         await consumeTask?.value
         if let start = speechStart {
@@ -348,7 +357,13 @@ actor DictationSession {
         segments = []
         chunks = []
         speechStart = nil
+        // Given back first: a microphone that is slow to open does not hold the model.
         await releaseLease()
+        // A start still under way opens the microphone after the stop above: closed again once it is over.
+        if let opening {
+            _ = await opening.result
+            await audio.stop()
+        }
     }
 
     // MARK: Audio
