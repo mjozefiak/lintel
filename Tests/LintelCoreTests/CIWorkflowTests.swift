@@ -305,6 +305,43 @@ import Testing
         }
     }
 
+    /// What a restored build may take as unchanged is decided by one script (tested by
+    /// `scripts/tests/test_ci_build_state.zsh`), which reuses our own targets only on a pull request.
+    @Test func everyMacJobPreparesTheRestoredBuild() throws {
+        for (id, restore, scratch) in [
+            ("test", "Restore the build cache", ".build"), ("gallery", "Restore the build cache", ".build"),
+            ("tsan", "Restore the Thread Sanitizer build cache", ".build-tsan"),
+        ] {
+            let names = try stepNames(id)
+            let restored = try #require(names.firstIndex(of: "name: \(restore)"))
+            // Right after the restore, so nothing is built from the checkout's own times.
+            #expect(names[restored + 1] == "name: Prepare the restored build", "\(id)")
+            let prepare = try step(id, named: "Prepare the restored build")
+            #expect(
+                prepare.hasSuffix(
+                    "        run: /usr/bin/python3 -I -B scripts/ci-build-state.py \(scratch) \"$GITHUB_EVENT_NAME\""),
+                "\(id)")
+        }
+        let script = try String(contentsOf: Self.root.appending(path: "scripts/ci-build-state.py"), encoding: .utf8)
+        #expect(script.components(separatedBy: "if event == \"pull_request\":").count == 2)
+    }
+
+    /// A push to main compiles our own code from nothing: the script names every package of the repository.
+    @Test func theCleanBuildOfMainCoversEveryPackageOfTheRepository() throws {
+        let manifest = try String(contentsOf: Self.root.appending(path: "Package.swift"), encoding: .utf8)
+        let script = try String(contentsOf: Self.root.appending(path: "scripts/ci-build-state.py"), encoding: .utf8)
+        let root = try #require(manifest.firstMatch(of: /let package = Package\(\s*name: "([^"]+)"/)).1
+        let local = manifest.matches(of: /\.package\((?:name: "[^"]+", )?path: "Packages\/([^"]+)"/).map {
+            String($0.1)
+        }
+        #expect(!local.isEmpty)
+        let own = try #require(script.firstMatch(of: /\nOWN = \[([^\]]+)\]/)).1
+        for name in [String(root)] + local {
+            #expect(own.contains("\"Intermediates.noindex/\(name).build\""), "\(name)")
+        }
+        #expect(own.contains("\"Products\""))
+    }
+
     @Test func onlyAPushToMainSavesABuildCache() throws {
         let text = try workflow()
         // The combined action saves at the end of every run, a pull request's too.
@@ -320,14 +357,12 @@ import Testing
             #expect(restored.contains("uses: actions/cache/restore@"))
             #expect(restored.contains("id: \(restoreID)\n"))
             #expect(restored.contains("path: \(path)\n"))
-            #expect(
-                restored.contains(
-                    "key: \(prefix)-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-"
-                        + "${{ hashFiles('Package.resolved') }}\n"))
-            // The fallback stays within one toolchain.
-            #expect(
-                restored.hasSuffix(
-                    "restore-keys: \(prefix)-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-"))
+            // One cache per commit of main; a restore takes the newest one of the same toolchain and pins first. The
+            // block ends there: no key of another toolchain may follow.
+            let base = "\(prefix)-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.id }}-"
+            let pins = base + "${{ hashFiles('Package.resolved') }}"
+            #expect(restored.contains("          key: \(pins)-${{ github.sha }}\n"))
+            #expect(restored.hasSuffix("          restore-keys: |\n            \(pins)-\n            \(base)"))
             let saved = try step(id, named: save)
             #expect(saved.contains("uses: actions/cache/save@"))
             #expect(

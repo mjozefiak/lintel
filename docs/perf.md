@@ -750,5 +750,24 @@ job builds the app itself instead of reusing the build of the tests. Only the ga
 so the Git LFS traffic is what it was. The measured times of the split run are in the pull
 request that introduced it.
 
-Caches: only a push to `main` saves `.build` and `.build-tsan` (about 1.4 and 1.5 GB). A pull request's copy was visible
-to that pull request alone and filled the repository's 10 GB.
+Caches: only a push to `main` saves `.build` and `.build-tsan` (about 1.4 and 1.5 GB), one pair per commit; GitHub
+evicts the least recently used over 10 GB. A pull request's copy was visible to that pull request alone and filled the
+repository's 10 GB.
+
+### Reuse of our own build products
+
+A new checkout gives every file a new modification time, so every run rebuilt every target of this repository (the
+dependencies were already reused). `scripts/ci-build-state.py` puts the cached build's time back on every file whose
+content did not change, on pull requests only. Measured on 2026-12-23 on an M4 Max (load 15 to 35), `swift build
+--build-tests` after a cache restored from a tar into rewritten sources; "objects" counts `.o` and `.swiftmodule` files:
+
+| Case | Objects rebuilt (of 2315) | Time |
+|---|---|---|
+| As before (new times on every file) | 1708 | 108 s |
+| Pull request, nothing changed | 0 | 3 s |
+| Pull request, one file of `WindowsPlugin` changed | 241 | 20 s |
+| Pull request, one file of `LintelKit` changed | 1076 | 59 s |
+| Push to `main` (own targets from nothing) | all own | 72 s |
+
+A changed file gets the time of now, never a commit time or a time made from its content: in a test with a small package
+a changed C header with an older time was left out of a build that reported success.
