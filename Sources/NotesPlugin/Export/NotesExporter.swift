@@ -7,7 +7,7 @@ import LintelKit
 /// the rollback path of the feature, so it reads only what `notes.sqlite` holds.
 ///
 /// Every overlay is reconciled with its source first (so a regenerate is not exported over). A `detached` row
-/// without user writing and without an open comment is leftover and skipped (`NotesStore.exportRows`). Every head
+/// that is not kept (`NotesStore.keptSQL`) is leftover and skipped (`NotesStore.exportRows`). Every head
 /// gets only `MarkdownText.strippingBidiAndControls`. The folder is written next to the destination under a
 /// temporary name and renamed into place, so a failure leaves no half-written folder.
 @MainActor

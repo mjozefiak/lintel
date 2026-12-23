@@ -28,8 +28,8 @@ final class NoteDocumentRegistry {
     private var lastStamp = 0
     private let log: any NotesLogging
 
-    /// Runs after a document was released: deletes the detached rows that are no longer open and have no user
-    /// writing and no open comment. Set by the plugin, which owns the store.
+    /// Runs after a document was released: deletes the detached rows that are no longer open and are not kept.
+    /// Set by the plugin, which owns the store.
     var cleanup: @Sendable (Set<Int64>) async -> Void = { _ in }
     /// A detach re-keyed the open documents of a note: the tab of `.live(key)` is now
     /// `.detached(key, startedAtMs:)` and shows "Recording removed".
@@ -237,8 +237,8 @@ final class NoteDocumentRegistry {
 
 /// The one place that detaches an overlay (merge, open and sweep): asks the registry first, flushes the open
 /// documents of the key, moves every live row of the key to `detached` in one transaction, re-keys the open
-/// documents, and then deletes what no longer needs to live ("detach means delete" for an overlay without user
-/// writing and without an open comment; an open document is deleted only after its tab closes). Rows that carry a
+/// documents, and then deletes what no longer needs to live ("detach means delete" for an overlay that is not
+/// kept, `NotesStore.keptSQL`; an open document is deleted only after its tab closes). Rows that carry a
 /// Recently deleted mark (the owner trashed the note) are deleted instead, never kept as a copy, and their writers
 /// are discarded once the rows are gone.
 struct RegistryOverlayDetacher: OverlayDetacher {
