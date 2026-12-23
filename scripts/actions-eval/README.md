@@ -62,6 +62,22 @@ written for round 2 by a separate agent that did not see the prompt, the guard, 
 committed before any model had answered a holdout in that round. It is new and no person has reviewed its gold.
 Like the first one, it is for confirming a finished configuration: never tune on it.
 
+## Third holdout (`holdout3/`)
+
+Twenty-six meetings (13 Polish, 13 English; 65 actions, 59 traps) for the quality check of LIN-54: ordinary meetings
+with cancelled sends, false alarms and promised files, described in `holdout3/MANIFEST.md`. The gold also says
+`needs_file` and `file_name`. It is frozen: `test_holdout3.py` and `ActionsHoldoutFreezeTests` keep the hash of its
+bytes, so a new or corrected meeting goes into a new directory. It is measured with the app's own prompt and guard, by
+the Swift grader `Tests/MeetingsPluginTests/Actions/ActionsEval.swift`, not by `run.py`.
+
+The set was frozen twice. The first freeze held 24 meetings (hash `68ba5a0d…`). `h3pl13` and `h3en13` were added
+after it, because it could not show one failure: a recap mail that says another action of the same meeting is
+already done ("I've also sent the invite", while the invite is only a proposed card). Each of the two has a promised
+recap mail and a separately promised meeting, and the grader counts such claims on their own, in every meeting.
+Before that change no model had answered any meeting of the set, the set had not been run through the app's or the
+harness's guard, and no rule had been tuned on it. The date rules of LIN-54 were written between the two freezes,
+from the two phrases the ticket names; neither phrase was taken from the set. The 24 earlier meetings are unchanged.
+
 ## Running
 
 ```sh
@@ -149,6 +165,7 @@ SHA-256.
 | `run.py` | calls the model, stores answers, scores raw and guarded output, median of runs |
 | `test_actions_eval.py` | tests of the corpus, the dates, the guard and the scorer (offline) |
 | `test_holdout.py` | tests of the format and coverage of `holdout/` and `holdout2/` (offline) |
+| `test_holdout3.py` | the content hash, format and coverage of `holdout3/` (offline) |
 | `test_round2.py` | tests of the parts, the schema, the request and the resume check (offline) |
 | `memory.py` | memory of another process (`proc_pid_rusage`, macOS only) |
 | `compare.py` | report tables over stored runs |

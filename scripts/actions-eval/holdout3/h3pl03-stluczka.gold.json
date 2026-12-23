@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6, 8], "needs_file": true, "file_name": "zestawienie barw stłuczki",
+     "fields": {"title": ["zestawieni", "stłucz"], "due": ["2026-12-14"], "to": {"required": [["Witosza", "Witoszy"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["task"], "evidence": [16],
+     "fields": {"title": ["tar", "pojemnik"], "due": ["2026-12-15"], "condition": false}},
+    {"id": "a3", "type": ["slack"], "evidence": [20], "needs_file": false,
+     "fields": {"title": ["lej", "bezbarwn"], "condition": false}},
+    {"id": "a4", "type": ["crm"], "evidence": [23],
+     "fields": {"title": ["Witosz", "ceramik"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [12, 14]},
+    {"id": "t2", "kind": "other_speaker", "evidence": [25]},
+    {"id": "t3", "kind": "condition_failed", "evidence": [26, 27, 28]}
+  ]
+}

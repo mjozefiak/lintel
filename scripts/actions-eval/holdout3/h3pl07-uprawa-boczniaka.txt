@@ -1,0 +1,38 @@
+# id: h3pl07-uprawa-boczniaka
+# lang: pl
+# date: 2026-12-21
+# self: Boguwola
+# title: Rozmowa przy półkach z boczniakiem
+[00:04] Sulimir: Wchodząc z korytarza czuję dużo wilgoci, ale w środku prawie wcale.
+[00:12] Boguwola: Przy futrynie powietrze stoi. Tutaj przy półkach ciągnie od sufitu.
+[00:19] Radzima: I dlatego tam z przodu są kropelki, a przy wentylatorze karton suchy.
+[00:27] Boguwola: To z którego końca jest ten boczniak na tacy?
+[00:34] Sulimir: Z drugiej półki, od ściany. Rósł na boku worka.
+[00:41] Radzima: Wyciągnął się wzdłuż szczeliny zamiast w stronę światła.
+[00:46] Boguwola: Na dłoni wygląda prawie na szary, a tam pod lampą był fioletowy.
+[00:55] Sulimir: Na wilgotnym kapeluszu wszystko się odbija. Tu, gdzie już przeschło, jest matowy.
+[01:03] Radzima: I jeszcze u największego brzeg zawinął się do góry. Mniejsze są prawie płaskie.
+[01:11] Boguwola: Przy tamtym stosie wszystkie brzegi się zawijały. Tu tylko na skraju.
+[01:18] Sulimir: Widziałem rano kropelki tuż pod stojakiem, taką równą kreskę.
+[01:26] Radzima: To stary ślad. Teraz pod ręką sucho, dotknij.
+[01:32] Boguwola: Mhm, faktycznie. Na betonie jeszcze widać zaciek.
+[01:38] Sulimir: Gdyby dzisiejsza skrzynka przeszła odbiór, wysłałabyś kupcowi kartę tej partii?
+[01:46] Boguwola: Tak, gdyby skrzynka przeszła odbiór, wysłałabym kupcowi kartę partii mailem.
+[01:53] Radzima: Dzisiejsza skrzynka miała odmowę. Pokrywa pękła przy uchwycie.
+[02:01] Boguwola: Ach, w takim razie karty nie wysyłam.
+[02:07] Sulimir: Przy uchwycie pokrywa zawsze jest najcieńsza.
+[02:14] Radzima: Grubsze mają taki podwójny kant. Tego nie widać, kiedy są ułożone w stos.
+[02:22] Boguwola: Tu nawet jest strzałka, z której strony się ją naciska.
+[02:28] Sulimir: Tę strzałkę bym wziął za ślad z formy.
+[02:35] Radzima: Jak jest za mało światła, to widać tylko czubek.
+[02:43] Boguwola: Kiedyś byłoby miło mieć większą przebieralnię na fartuchy. Tyle miejsca co w przedpokoju.
+[02:52] Sulimir: I zawsze jedna osoba stoi w drzwiach, bo ławka jest zaraz za nimi.
+[03:02] Radzima: To tutaj przy regale dwie osoby też się mieszczą tylko bokiem.
+[03:09] Boguwola: Wychodząc między workami, mam wrażenie, że zahaczam rękawem, choć jest odstęp.
+[03:17] Sulimir: Folia się porusza od nawiewu. Nawet ta pusta na górze drży.
+[03:25] Radzima: Szeleści tak samo jak pełna, tylko worka w ogóle nie przygniata do półki.
+[03:33] Boguwola: Tamten szelest to chyba tylny fartuch na haku.
+[03:39] Radzima: O, odwracam się i cichnie.
+[03:44] Sulimir: Nie, to jednak oba naraz. Folia brzmi trochę wyżej.
+[03:50] Boguwola: Odróżniam tylko, kiedy na chwilę zostaje jeden dźwięk.
+[03:58] Radzima: Teraz na przykład słychać wyłącznie powietrze pod drzwiami.

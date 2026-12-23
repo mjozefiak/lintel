@@ -1,0 +1,41 @@
+# id: h3pl12-klub-wioslarski
+# lang: pl
+# date: 2026-12-16
+# self: Aneta
+# title: Sezon zimowy w klubie
+[00:03] Maciek: Ergometry przyjechały, stoją w korytarzu.
+[00:10] Julia: Wszystkie cztery?
+[00:17] Maciek: Trzy. Czwarty po Nowym Roku.
+[00:23] Aneta: Listę startową na halowe wysłałam wczoraj, dostaliście?
+[00:32] Julia: Tak, jest u mnie.
+[00:39] Maciek: Ja wyślę trenerowi tabelę czasów z października.
+[00:45] Aneta: Dobrze, on o nią pytał.
+[00:54] Julia: Czy ktoś napisze do rodziców juniorów o zmianie godzin?
+[01:03] Maciek: Ktoś powinien.
+[01:11] Aneta: Na razie nie wiemy, jakie to będą godziny, więc nie ma o czym pisać.
+[01:17] Julia: Fakt.
+[01:24] Maciek: A obóz w lutym? Może od razu zarezerwujemy ośrodek?
+[01:33] Aneta: Nie, nie rezerwujemy. Bez dotacji nas na to nie stać.
+[01:40] Julia: Dotacja miała być rozstrzygnięta w listopadzie.
+[01:49] Aneta: Miała. Jest odmowa, przyszła w poniedziałek.
+[01:55] Maciek: Czyli gdyby przyznali, to byś wysłała zgłoszenie na obóz?
+[02:02] Aneta: Gdyby przyznali, wysłałabym. Ale nie przyznali.
+[02:11] Julia: Koszulki klubowe się kończą.
+[02:17] Julia: Napiszę w piątek do drukarni o koszulki, mam do nich kontakt.
+[02:24] Maciek: Tylko nie te żółte.
+[02:33] Julia: Nie żółte.
+[02:41] Aneta: Pomost trzeba będzie kiedyś wyremontować.
+[02:48] Maciek: Kiedyś to on sam odpłynie.
+[02:56] Aneta: Na wiosnę się obejrzy.
+[03:04] Julia: Ogrzewanie w szatni dalej nie działa.
+[03:11] Maciek: Zgłaszałem w zeszłym tygodniu, przyjęli.
+[03:17] Aneta: Odpisali ci coś?
+[03:23] Maciek: Że przyjdą. Nie napisali kiedy.
+[03:32] Julia: Klasyka.
+[03:38] Aneta: Może napiszę do gminy w sprawie tego pomostu, ale jeszcze nie wiem, czy to ma sens.
+[03:47] Maciek: Gmina powie, że to nie ich woda.
+[03:53] Julia: Juniorzy pytają, czy mogą przyprowadzić kolegów na ergometry.
+[04:00] Aneta: Mogą, jak się zmieszczą.
+[04:06] Maciek: W korytarzu się nie zmieszczą, za ciasno.
+[04:13] Julia: Jeden już stoi na sali.
+[04:22] Aneta: Dobra, to tyle. Widzimy się w sobotę jak zwykle.

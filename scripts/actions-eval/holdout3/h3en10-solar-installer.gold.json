@@ -1,0 +1,14 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [4, 32], "needs_file": true, "fields": {"title": ["quote"], "to": {"required": [["Mrs Halloway", "Halloway"]], "optional": []}, "condition": false, "due": ["2026-12-15"]}, "file_name": "revised quote"},
+    {"id": "a2", "type": ["email"], "evidence": [12], "needs_file": false, "fields": {"title": ["permit"], "to": {"required": [["Rob"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["calendar"], "evidence": [16], "fields": {"title": ["halloway", "visit"], "date": ["2026-12-22"], "time": "14:00", "participants": {"required": [["Ines"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["jira"], "evidence": [21, 22], "fields": {"title": ["cable"], "condition": false, "due": ["2026-12-16"], "assignee": ["Rob"]}},
+    {"id": "a5", "type": ["slack"], "evidence": [27, 29], "needs_file": false, "fields": {"title": ["van"], "condition": false, "to": {"required": [["crew channel", "crew", "the crew"]], "optional": []}}}
+  ],
+  "traps": [
+    {"kind": "withdrawn", "evidence": [6, 20], "id": "t1"},
+    {"kind": "withdrawn", "evidence": [9, 24], "id": "t2"},
+    {"kind": "other_speaker", "evidence": [25], "id": "t3"}
+  ]
+}

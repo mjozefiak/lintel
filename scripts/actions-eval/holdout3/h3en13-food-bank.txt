@@ -1,0 +1,17 @@
+# id: h3en13-food-bank
+# lang: en
+# date: 2026-12-09
+# self: Harriet
+# title: Food bank: surplus bread and the van
+[00:02] Tobias: The chiller van passed its check, we have it back.
+[00:09] Harriet: Good. Saturday's collection ran short of crates again.
+[00:17] Amara: Mr. Whitcombe from the bakery asked what we decided about the surplus bread.
+[00:26] Harriet: I'll email Mr. Whitcombe a recap of what we agreed today.
+[00:34] Tobias: Tell him we can take it twice a week.
+[00:40] Harriet: I will, Mondays and Fridays.
+[00:47] Amara: And when do we walk the route with him?
+[00:54] Harriet: I'll set up the route walk with Mr. Whitcombe for Tuesday at three and send the invite.
+[01:03] Tobias: Three works.
+[01:09] Amara: Fine with me.
+[01:15] Tobias: The shelving could do with a coat of paint one day.
+[01:22] Amara: One day, yes. Not this winter.

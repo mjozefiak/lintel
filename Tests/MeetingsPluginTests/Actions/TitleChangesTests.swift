@@ -40,6 +40,12 @@ import Testing
         case underscores, onlyUnderscores
         /// `ActionText.title`: the same sign in another width, the one other sign `fold` keeps, and joiners.
         case otherUnderscores, onlyASign, joiners
+        /// `ActionsParser.nonEmpty`: a control character or a blank sign goes, and the words it parted are one.
+        case controls, blankSigns
+        /// `ActionText.folding`: a letter with two canonical spellings, whole and with its accent apart.
+        case letterInTwoSpellings, letterInTwoSpellingsApart
+        /// `ActionText.title`: a symbol that decomposes into a word is no word ("™" is "TM" only as `fold` reads it).
+        case symbolWithAWord
     }
 
     /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
@@ -98,6 +104,15 @@ import Testing
         case .otherUnderscores:
             Example(title: "Raport＿nowy", shown: "Raport＿nowy", back: "Raport nowy", other: "Raport nowy")
         case .onlyASign: Example(title: "—", shown: "—", back: "@", other: "@")
+        case .controls:
+            Example(title: "Raport\u{2}nowy", shown: "Raportnowy", back: "Raport nowy", other: "Raport nowy")
+        case .blankSigns:
+            Example(title: "Raport\u{2800}nowy", shown: "Raportnowy", back: "Raport nowy", other: "Raport nowy")
+        case .letterInTwoSpellings:
+            Example(title: "Ǿkonomi", shown: "Ǿkonomi", back: "Ø\u{301}konomi", other: "Okonomi")
+        case .letterInTwoSpellingsApart:
+            Example(title: "Ø\u{301}konomi", shown: "Ø\u{301}konomi", back: "ǿkonomi", other: "Okonomi")
+        case .symbolWithAWord: Example(title: "Raport™", shown: "Raport™", back: "Raport", other: "Raport")
         case .joiners:
             Example(title: "Ra\u{200C}port", shown: "Ra\u{200C}port", back: "Raport", other: "Raport")
         }
@@ -140,10 +155,221 @@ import Testing
         }
     }
 
+    /// `ActionText.title` parts words at a symbol, so "Pomiar 20℃" and "Pomiar 20℉" fold alike. They are not one
+    /// title: two cards, and the card without a recipient inherits nobody (owner rule of 2026-12-20, #416).
+    @Test func aSymbolThatDistinguishesTwoTitlesKeepsThemApart() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę Oli pomiar 20℃.", "Wyślę pomiar 20℉."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę Oli pomiar 20℃", "Pomiar 20℃", ["Ola"]),
+            Self.mail("Wyślę pomiar 20℉", "Pomiar 20℉", []),
+        ]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions)]).actions
+        #expect(left.count == 2)
+        #expect(left.map(\.content.title) == ["Pomiar 20℃", "Pomiar 20℉"])
+        #expect(left.map { $0.names("to") } == [["Ola"], []])
+        #expect(left.map(\.content.readiness) == [.ready, .needsYou])
+    }
+
+    /// A title written as a JSON number keeps the way the answer wrote it: `2.0` is not `2`, so the card asks with
+    /// the withdrawal written "2.0" as the other card does.
+    @Test func aTitleThatIsANumberKeepsItsWriteUp() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę Tomkowi wersję 2.0.", "Wyślę Oli wersję 2.0."].map { (PipelineFixtures.marta, $0) })
+        let answer = ActionsPipeline.Answer(
+            text: """
+                {"actions": [
+                  {"type": "mail", "target": "google", "quote": "Wyślę Tomkowi wersję 2.0", "speaker": "Marta",
+                   "promised_by": "Marta", "title": 2.0, "to": ["Tomek"], "text": "Cześć"},
+                  {"type": "mail", "target": "google", "quote": "Wyślę Oli wersję 2.0", "speaker": "Marta",
+                   "promised_by": "Marta", "title": "2.0", "to": ["Ola"], "text": "Cześć"}
+                ], "withdrawals": [
+                  {"type": "mail", "title": "2.0", "quote": "\(Self.nobodySaid)"}
+                ]}
+                """)
+        let left = try pipeline.detect([answer]).actions
+        #expect(left.map(\.content.title) == ["Wyślę Tomkowi wersję 2.0", "2.0"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// The same for an exponent: `1e3` is the title the answer wrote, not `1000`.
+    @Test func aTitleThatIsAnExponentKeepsItsWriteUp() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Mówiliśmy o wersji 1 i 3.", "Wyślę Tomkowi wersję 1e3.", "Wyślę Oli wersję 1e3."].map {
+                (PipelineFixtures.marta, $0)
+            })
+        let answer = ActionsPipeline.Answer(
+            text: """
+                {"actions": [
+                  {"type": "mail", "target": "google", "quote": "Wyślę Tomkowi wersję 1e3", "speaker": "Marta",
+                   "promised_by": "Marta", "title": 1e3, "to": ["Tomek"], "text": "Cześć"},
+                  {"type": "mail", "target": "google", "quote": "Wyślę Oli wersję 1e3", "speaker": "Marta",
+                   "promised_by": "Marta", "title": "1e3", "to": ["Ola"], "text": "Cześć"}
+                ], "withdrawals": [
+                  {"type": "mail", "title": "1e3", "quote": "\(Self.nobodySaid)"}
+                ]}
+                """)
+        let left = try pipeline.detect([answer]).actions
+        #expect(left.map(\.content.title) == ["Wyślę Tomkowi wersję 1e3", "1e3"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// "№" is a symbol, not part of a word (`ActionText.title` reads "№123" as "123"), but the quote that takes the
+    /// promise back still has to find it: the evidence is compared by the same rule as the title.
+    @Test func aWithdrawalOfATitleWithASymbolTakesThePromiseBack() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę Tomkowi dokument №123.", "Nie wyślę №123."].map { (PipelineFixtures.marta, $0) })
+        let actions = [Self.mail("Wyślę Tomkowi dokument №123", "№123", ["Tomek"])]
+        let back = [Self.withdrawal("mail", "№123", "Nie wyślę №123")]
+        let outcome = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)])
+        #expect(outcome.actions.isEmpty)
+        #expect(outcome.counts.takenBack == 1)
+        #expect(outcome.counts.refusedWithdrawals == 0)
+    }
+
+    /// A withdrawal of the title with a control character is about that card; the card of another title stays
+    /// ready. The parser keeps the title the model gave before cleaning it (`givenTitle`).
+    @Test func aWithdrawalOfOneTitleLeavesTheOthersReady() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę raport Tomkowi", "Raport\u{2}nowy", ["Tomek"]),
+            Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", "Raport\u{2}nowy", Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == ["Raportnowy", "Oferta"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .ready])
+    }
+
+    private func shown(_ lines: [String], _ actions: [[String: Any]], _ back: [[String: Any]] = []) throws -> [String] {
+        let pipeline = PipelineFixtures.pipeline(lines.map { (PipelineFixtures.marta, $0) })
+        return try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+            .map { "\($0.content.title)|\($0.content.readiness)" }
+    }
+
+    /// Asking goes by the words alone: the guard takes the link out of the title, and the withdrawal has what is left
+    /// without the symbol, while another card has exactly that title.
+    @Test func aWithdrawalWithoutTheSymbolStillAsks() throws {
+        let left = try shown(
+            ["Wyślę Tomkowi to na jutro.", "Wyślę Oli coś innego."],
+            [
+                Self.mail("Wyślę Tomkowi to na jutro", "Raport™ Firma.pl", ["Tomek"]),
+                Self.mail("Wyślę Oli coś innego", "Raport", ["Ola"]),
+            ], [Self.withdrawal("mail", "Raport", Self.nobodySaid)])
+        #expect(left == ["Raport™|needsYou", "Raport|needsYou"])
+    }
+
+    /// A symbol only in the withdrawal does not make it a title nobody has: the card of another title stays ready.
+    @Test(arguments: ["`Raport`", "Raport+", "|Raport|", "Raport 🙂"])
+    func aSymbolOnlyInTheWithdrawalAsksOnlyItsOwnCard(_ title: String) throws {
+        let left = try shown(
+            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."],
+            [Self.mail("Wyślę raport Tomkowi", "Raport", ["Tomek"]), Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"])],
+            [Self.withdrawal("mail", title, Self.nobodySaid)])
+        #expect(left == ["Raport|needsYou", "Oferta|ready"])
+    }
+
+    /// A withdrawal whose title is not text says that something was taken back, and nobody can read what.
+    @Test func aWithdrawalWithATitleThatIsNotTextAsksAboutItsKind() throws {
+        let left = try shown(
+            ["Wyślę Tomkowi wersję 2.0.", "Nie wyślę wersji 2.0."],
+            [Self.mail("Wyślę Tomkowi wersję 2.0", "2.0", ["Tomek"])],
+            [Self.withdrawal("mail", "", "Nie wyślę wersji 2.0").merging(["title": 2.5]) { $1 }])
+        #expect(left == ["2.0|needsYou"])
+    }
+
+    /// A title that is given and is not text is no title: the card asks, with or without a withdrawal.
+    @Test func aTitleThatIsNotTextAlwaysAsks() throws {
+        let lines = ["Wyślę Tomkowi wersję nową.", "Wyślę Oli ofertę."]
+        for title in [["Wersja"], 77, ["x": "Wersja"]] as [Any] {
+            let left = try shown(
+                lines,
+                [
+                    Self.mail("Wyślę Tomkowi wersję nową", "", ["Tomek"]).merging(["title": title]) { $1 },
+                    Self.mail("Wyślę Oli ofertę", "Oferta", ["Ola"]),
+                ])
+            #expect(left == ["Wyślę Tomkowi wersję nową|needsYou", "Oferta|ready"], "\(title)")
+        }
+    }
+
+    /// `ActionMerger.withWholeLists`: of one sentence the longer list is taken over, and the title that could not be read
+    /// stays marked.
+    @Test func aWholeListDoesNotHideATitleThatIsNotText() throws {
+        let quote = "Wyślę to Tomkowi i Oli"
+        let whole = Self.mail(quote, "", ["Tomek", "Ola"])
+        let part = Self.mail(quote, "", ["Tomek"]).merging(["title": 77]) { $1 }
+        for actions in [[whole, part], [part, whole]] {
+            #expect(try shown(["Wyślę to Tomkowi i Oli."], actions) == ["\(quote)|needsYou"])
+        }
+    }
+
+    /// `ActionsParser.string`: a title that is a number in the answer is not read, so the card shows its quote.
+    @Test func aTitleThatIsANumberIsStillTheOneGiven() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Mówiliśmy o 77.", "Wyślę raport Tomkowi.", "Wyślę raport Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę raport Tomkowi", "", ["Tomek"]).merging(["title": 77]) { $1 },
+            Self.mail("Wyślę raport Oli", "77", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", "77", Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == ["Wyślę raport Tomkowi", "77"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// A withdrawal that is only a symbol with a word in its decomposition has no word: every card of its kind asks,
+    /// also the one that is titled "TM", and the one that is not.
+    @Test(arguments: ["™", "℃", "№", "㈱"]) func aWithdrawalOfOnlyASymbolHasNoWord(_ sign: String) throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę raport Tomkowi", "Raport", ["Tomek"]),
+            Self.mail("Wyślę ofertę Oli", ActionText.fold(sign), ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", sign, Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.readiness) == [.needsYou, .needsYou])
+    }
+
+    /// A withdrawal titled "Raport 1.5" or "Raport 10:30" asks about the card of that title and about no other:
+    /// `ActionMerger` reads the titles of the cards the way the withdrawal's is read.
+    @Test(arguments: ["Raport 1.5", "Raport 10:30", "Raport 1.5 / 10:30"]) func aTitleWithANumberAsksOnlyItsOwnCard(
+        _ title: String
+    ) throws {
+        let pipeline = PipelineFixtures.pipeline(
+            ["Wyślę \(title) Tomkowi.", "Wyślę ofertę Oli.", "Wyślę plan Oli."].map { (PipelineFixtures.marta, $0) })
+        let actions = [
+            Self.mail("Wyślę \(title) Tomkowi", title, ["Tomek"]), Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"]),
+            Self.mail("Wyślę plan Oli", "Plan", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", title, Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == [title, "Oferta", "Plan"])
+        #expect(left.map(\.content.readiness) == [.needsYou, .ready, .ready], "\(left.map(\.content.readiness))")
+    }
+
+    /// `ActionText.folding`: every letter folds the same whole and decomposed, and "Ǿ" is "o" like "Ø".
+    @Test func aLetterFoldsTheSameInEveryCanonicalSpelling() {
+        var different: [String] = []
+        for value in UInt32(0x80)...0x10FFFF {
+            guard let letter = Unicode.Scalar(value), letter.properties.isAlphabetic else { continue }
+            let whole = String(letter)
+            for other in [whole.decomposedStringWithCanonicalMapping, whole.precomposedStringWithCanonicalMapping]
+            where ActionText.fold(other) != ActionText.fold(whole) {
+                different.append(String(value, radix: 16))
+            }
+        }
+        #expect(different.isEmpty, "\(different.count): \(different.prefix(20))")
+        #expect(ActionText.fold("Ǿkonomi") == "okonomi")
+        #expect(ActionText.fold("Ø\u{301}konomi") == "okonomi")
+    }
+
     /// Only letters and digits make a word of a title. Every other sign of Unicode parts two words, and one that draws
     /// nothing parts none: in the middle of a word, at either edge, beside the four signs `fold` keeps, and in every
     /// width of them. All of punctuation (P), symbols (S), format (Cf), marks (M), separators (Z) and controls (Cc),
-    /// not a list of signs; a sign that is a letter, a digit or a number of any script is a word and is left out.
+    /// not a list of signs, and the sign as it is written, not as it decomposes; a letter, a digit or a number of any
+    /// script is a word and is left out.
     @Test func noSignIsAWordOfATitle() {
         let classes: Set<Unicode.GeneralCategory> = [
             .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation, .initialPunctuation,
@@ -167,8 +393,9 @@ import Testing
             let properties = sign.properties
             let category = properties.generalCategory
             if [.unassigned, .privateUse, .modifierLetter].contains(category) { continue }
-            let parts = String(sign).decomposedStringWithCompatibilityMapping.unicodeScalars
-            if parts.contains(where: { $0.properties.isAlphabetic || $0.properties.numericType != nil }) { continue }
+            // As it is written: a symbol whose compatibility decomposition is a word ("™", "℃", "№", "㈱") is no word.
+            let isNumber = [.decimalNumber, .letterNumber, .otherNumber].contains(category)
+            if isNumber || (ActionText.isWord(sign) && category != .connectorPunctuation) { continue }
             covered.insert(category)
             let isHidden = properties.isDefaultIgnorableCodePoint || category == .format
             let isMark = [.nonspacingMark, .spacingMark, .enclosingMark].contains(category)

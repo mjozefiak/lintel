@@ -209,11 +209,11 @@ struct ActionDateResolver: Sendable {
         if start < words.count, words[start] == "the" { start += 1 }
         while start < words.count {
             let next = start + 1
-            if next < words.count, let day = ActionText.ordinalValue([words[start], words[next]]) {
+            if next < words.count, let day = ActionText.dayValue([words[start], words[next]]) {
                 result.append(day)
                 taken.formUnion([start, next])
                 start += 2
-            } else if let day = ActionText.ordinalValue([words[start]]) ?? numericDay(words[start]) {
+            } else if let day = ActionText.dayValue([words[start]]) ?? numericDay(words[start]) {
                 if next < words.count, ["am", "pm", "o", "oclock"].contains(words[next]) { break }
                 result.append(day)
                 taken.insert(start)
@@ -342,10 +342,19 @@ struct ActionDateResolver: Sendable {
         if ActionRegex.contains(" (za dwa tygodnie|in two weeks|in 2 weeks|za 2 tygodnie) ", in: text) {
             day(14)
         }
-        if ActionRegex.contains(" (do )?konc\\w* (tego )?tygodnia | end of (the |this )?week ", in: text) {
-            let friday = meetingDay.adding(days: ((4 - meetingDay.weekday) % 7 + 7) % 7)
+        // The end of a week is its Friday or its Sunday.
+        func endOfWeek(_ friday: ActionDay) {
             out.insert(friday)
             out.insert(friday.adding(days: 2))
+        }
+        if ActionRegex.contains(" (do )?konc\\w* (tego )?tygodnia | end of (the |this )?week ", in: text) {
+            endOfWeek(meetingDay.adding(days: ((4 - meetingDay.weekday) % 7 + 7) % 7))
+        }
+        if ActionRegex.contains(
+            " konc\\w* (?:przyszlego|nastepnego|kolejnego) tygodnia | end of (?:the )?(?:next|following) week ",
+            in: text)
+        {
+            endOfWeek(meetingDay.adding(days: 7 + 4 - meetingDay.weekday))
         }
         if ActionRegex.contains(" (do )?konc\\w* (tego )?miesiaca | end of (the |this )?month ", in: text) {
             out.insert(meetingDay.adding(days: meetingDay.daysInMonth - meetingDay.day))

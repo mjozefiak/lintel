@@ -1,0 +1,597 @@
+{
+ "en01-product": {
+  "actions": [
+   {
+    "assignee": "Leo",
+    "date_phrase": "next Friday",
+    "due": "2026-11-27",
+    "promised_by": "Sam",
+    "quote": "I'll file the dark mode contrast ticket for Leo, due next Friday",
+    "speaker": "Sam",
+    "target": "jira",
+    "title": "Dark mode contrast ticket",
+    "type": "task"
+   },
+   {
+    "date_phrase": "tomorrow",
+    "due": "2026-11-19",
+    "promised_by": "Sam",
+    "quote": "I'll email Grace at Northwind the beta build link tomorrow",
+    "speaker": "Sam",
+    "target": "google",
+    "title": "Beta build link",
+    "to": [
+     "Grace"
+    ],
+    "type": "mail"
+   }
+  ],
+  "withdrawals": []
+ },
+ "en02-client": {
+  "actions": [
+   {
+    "date_phrase": "by end of day",
+    "due": "2026-11-23",
+    "promised_by": "Dana",
+    "quote": "I'll send you the revised quote by end of day",
+    "speaker": "Dana",
+    "target": "google",
+    "title": "Revised quote",
+    "to": [
+     "Marcus"
+    ],
+    "type": "mail"
+   },
+   {
+    "condition": "If legal signs off by Wednesday",
+    "date": "2026-12-01",
+    "date_phrase": "December first",
+    "participants": [
+     "Marcus",
+     "Ivy"
+    ],
+    "promised_by": "Dana",
+    "quote": "If legal signs off by Wednesday, I'll schedule the kickoff for December first at ten",
+    "speaker": "Dana",
+    "target": "google",
+    "time": "10:00",
+    "time_phrase": "at ten",
+    "title": "Kickoff",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "en03-standup": {
+  "actions": [
+   {
+    "promised_by": "Alex",
+    "quote": "I'll open a ticket for the memory leak in the sync worker",
+    "speaker": "Alex",
+    "target": "jira",
+    "title": "Memory leak in the sync worker",
+    "type": "task"
+   },
+   {
+    "assignee": "Chloe",
+    "promised_by": "Alex",
+    "quote": "I'll file it for Chloe",
+    "speaker": "Alex",
+    "target": "jira",
+    "title": "Flaky login test",
+    "type": "task"
+   }
+  ],
+  "withdrawals": []
+ },
+ "en04-in-person": {
+  "actions": [
+   {
+    "date": "2026-11-30",
+    "date_phrase": "Monday",
+    "participants": [
+     "Nora",
+     "Tim"
+    ],
+    "promised_by": "Me",
+    "quote": "I'll put the design review on the calendar for Monday at two, with Nora and Tim",
+    "speaker": "Me",
+    "target": "google",
+    "time": "14:00",
+    "time_phrase": "at two",
+    "title": "Design review",
+    "type": "event"
+   },
+   {
+    "date_phrase": "tomorrow",
+    "due": "2026-11-26",
+    "promised_by": "Me",
+    "quote": "I'll send it to Omar tomorrow",
+    "speaker": "Me",
+    "target": "google",
+    "title": "Budget sheet",
+    "to": [
+     "Omar"
+    ],
+    "type": "mail"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl01-sprint": {
+  "actions": [
+   {
+    "assignee": "Ola",
+    "date_phrase": "do piątku",
+    "due": "2026-11-20",
+    "promised_by": "Marta",
+    "quote": "założę ticket na eksport CSV z polskimi znakami i przypiszę Oli",
+    "speaker": "Marta",
+    "target": "jira",
+    "title": "Eksport CSV z polskimi znakami",
+    "type": "task"
+   },
+   {
+    "date": "2026-11-24",
+    "date_phrase": "w przyszły wtorek",
+    "participants": [
+     "Tomek",
+     "Ola"
+    ],
+    "promised_by": "Marta",
+    "quote": "Zrobię nam retro w przyszły wtorek o czternastej",
+    "speaker": "Marta",
+    "target": "google",
+    "time": "14:00",
+    "time_phrase": "o czternastej",
+    "title": "Retro",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl02-sales": {
+  "actions": [
+   {
+    "date_phrase": "do jutra",
+    "due": "2026-11-20",
+    "promised_by": "Paweł",
+    "quote": "Wyślę pani ofertę z rabatem dwanaście procent na czterdzieści pięć stanowisk do jutra",
+    "speaker": "Paweł",
+    "target": "google",
+    "text": "Oferta z rabatem 12% na 45 stanowisk.",
+    "title": "Oferta z rabatem 12%",
+    "to": [
+     "Anna"
+    ],
+    "type": "mail"
+   },
+   {
+    "condition": "jak tylko pani da znać, że budżet jest zatwierdzony",
+    "participants": [
+     "Anna"
+    ],
+    "promised_by": "Paweł",
+    "quote": "jak tylko pani da znać, że budżet jest zatwierdzony, wyślę zaproszenie na demo",
+    "speaker": "Paweł",
+    "target": "google",
+    "title": "Demo",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl03-one-on-one": {
+  "actions": [
+   {
+    "date_phrase": "dziś wieczorem",
+    "due": "2026-11-17",
+    "promised_by": "Ewa",
+    "quote": "wyślę ci je dziś wieczorem",
+    "speaker": "Ewa",
+    "target": "google",
+    "title": "Notatki z konferencji",
+    "to": [
+     "Michał"
+    ],
+    "type": "mail"
+   },
+   {
+    "promised_by": "Ewa",
+    "quote": "Założę ticket na refaktor modułu płatności",
+    "speaker": "Ewa",
+    "target": "jira",
+    "title": "Refaktor modułu płatności",
+    "type": "task"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl04-dates": {
+  "actions": [
+   {
+    "date": "2026-11-25",
+    "date_phrase": "na pojutrze",
+    "participants": [
+     "Robert"
+    ],
+    "promised_by": "Kasia",
+    "quote": "Umówię nas z dostawcą na pojutrze, na dziesiątą trzydzieści",
+    "speaker": "Kasia",
+    "target": "google",
+    "time": "10:30",
+    "time_phrase": "na dziesiątą trzydzieści",
+    "title": "Spotkanie z dostawcą",
+    "type": "event"
+   },
+   {
+    "date_phrase": "do końca tygodnia",
+    "due": "2026-11-27",
+    "promised_by": "Kasia",
+    "quote": "wyślę Halinie do końca tygodnia",
+    "speaker": "Kasia",
+    "target": "google",
+    "title": "Zestawienie faktur za październik",
+    "to": [
+     "Halina"
+    ],
+    "type": "mail"
+   },
+   {
+    "date": "2026-12-03",
+    "date_phrase": "na trzeciego grudnia",
+    "participants": [
+     "Robert",
+     "Zosia"
+    ],
+    "promised_by": "Kasia",
+    "quote": "Wpiszę przegląd kwartalny na trzeciego grudnia o dziewiątej",
+    "speaker": "Kasia",
+    "target": "google",
+    "time": "09:00",
+    "time_phrase": "o dziewiątej",
+    "title": "Przegląd kwartalny",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl05-triage": {
+  "actions": [
+   {
+    "assignee": "Igor",
+    "date_phrase": "do wtorku",
+    "due": "2026-11-24",
+    "promised_by": "Bartek",
+    "quote": "Zakładam ticket na crash koszyka na iOS 17.4 i daję go Igorowi",
+    "speaker": "Bartek",
+    "target": "jira",
+    "title": "Crash koszyka na iOS 17.4",
+    "type": "task"
+   },
+   {
+    "assignee": "Natalia",
+    "promised_by": "Bartek",
+    "quote": "To też ticket, przypiszę Natalii",
+    "speaker": "Bartek",
+    "target": "jira",
+    "title": "Timeout API płatności",
+    "type": "task"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl06-recruiting": {
+  "actions": [
+   {
+    "date": "2026-11-20",
+    "date_phrase": "na piątek",
+    "participants": [
+     "Kowal",
+     "Piotr"
+    ],
+    "promised_by": "Joanna",
+    "quote": "To umówię rozmowę z panem Kowalem na piątek o jedenastej",
+    "speaker": "Joanna",
+    "target": "google",
+    "time": "11:00",
+    "time_phrase": "o jedenastej",
+    "title": "Rozmowa z panem Kowalem",
+    "type": "event"
+   },
+   {
+    "promised_by": "Joanna",
+    "quote": "Napiszę też do pana Kowala z potwierdzeniem terminu",
+    "speaker": "Joanna",
+    "target": "google",
+    "title": "Potwierdzenie terminu",
+    "to": [
+     "Kowal"
+    ],
+    "type": "mail"
+   },
+   {
+    "condition": "Jeśli pierwszy etap pójdzie dobrze",
+    "participants": [
+     "Lena"
+    ],
+    "promised_by": "Joanna",
+    "quote": "Jeśli pierwszy etap pójdzie dobrze, umówię drugi etap z Leną",
+    "speaker": "Joanna",
+    "target": "google",
+    "title": "Drugi etap rozmowy",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl07-in-person": {
+  "actions": [
+   {
+    "date_phrase": "jutro rano",
+    "due": "2026-11-25",
+    "promised_by": "Ja",
+    "quote": "Iwona, wyślę ci je jutro rano",
+    "speaker": "Ja",
+    "target": "google",
+    "title": "Makiety ekranu logowania",
+    "to": [
+     "Iwona"
+    ],
+    "type": "mail"
+   },
+   {
+    "date": "2026-11-30",
+    "date_phrase": "w poniedziałek",
+    "duration_min": 180,
+    "promised_by": "Ja",
+    "quote": "Zarezerwuję salę na warsztat w poniedziałek od dziewiątej do dwunastej",
+    "speaker": "Ja",
+    "target": "google",
+    "time": "09:00",
+    "time_phrase": "od dziewiątej do dwunastej",
+    "title": "Warsztat z klientem",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl08-status": {
+  "actions": [
+   {
+    "date_phrase": "w piątek",
+    "due": "2026-11-27",
+    "promised_by": "Łukasz",
+    "quote": "Tak, wyślę zarządowi raport w piątek",
+    "speaker": "Łukasz",
+    "target": "google",
+    "title": "Raport z kosztów chmury",
+    "to": [
+     "zarząd"
+    ],
+    "type": "mail"
+   },
+   {
+    "assignee": "Wiktor",
+    "date_phrase": "trzydziesty listopada",
+    "due": "2026-11-30",
+    "promised_by": "Łukasz",
+    "quote": "zakładam ticket na odnowienie certyfikatu SSL na stagingu, przypisuję Wiktorowi",
+    "speaker": "Łukasz",
+    "target": "jira",
+    "title": "Odnowienie certyfikatu SSL na stagingu",
+    "type": "task"
+   },
+   {
+    "date": "2026-11-27",
+    "date_phrase": "w piątek",
+    "participants": [
+     "zespół mobilny"
+    ],
+    "promised_by": "Łukasz",
+    "quote": "w piątek o trzynastej",
+    "speaker": "Łukasz",
+    "target": "google",
+    "time": "13:00",
+    "time_phrase": "o trzynastej",
+    "title": "Spotkanie z zespołem mobilnym",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl09-support": {
+  "actions": [
+   {
+    "date_phrase": "jeszcze dziś",
+    "due": "2026-11-16",
+    "promised_by": "Monika",
+    "quote": "Prześlę panu instrukcję ręcznego resetu hasła jeszcze dziś",
+    "speaker": "Monika",
+    "target": "google",
+    "title": "Instrukcja ręcznego resetu hasła",
+    "to": [
+     "Henryk"
+    ],
+    "type": "mail"
+   },
+   {
+    "promised_by": "Monika",
+    "quote": "Zgłoszę to zespołowi technicznemu jako błąd, z numerem zamówienia 88231",
+    "speaker": "Monika",
+    "target": "jira",
+    "title": "Zamówienie 88231 bez potwierdzenia",
+    "type": "task"
+   },
+   {
+    "date": "2026-11-19",
+    "date_phrase": "czwartek",
+    "participants": [
+     "Henryk"
+    ],
+    "promised_by": "Monika",
+    "quote": "czwartek szesnasta, zadzwonię do pana",
+    "speaker": "Monika",
+    "target": "google",
+    "time": "16:00",
+    "time_phrase": "szesnasta",
+    "title": "Telefon w sprawie logowania",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl10-listener": {
+  "actions": [
+   {
+    "assignee": "Sara",
+    "promised_by": "Sara",
+    "quote": "Ja zrobię ticket na hotfix migracji i wezmę go na siebie",
+    "speaker": "Sara",
+    "target": "jira",
+    "title": "Hotfix migracji",
+    "type": "task"
+   },
+   {
+    "date": "2026-12-02",
+    "date_phrase": "środowe demo",
+    "participants": [
+     "Kamil"
+    ],
+    "promised_by": "Filip",
+    "quote": "wyślę mu zaproszenie",
+    "speaker": "Filip",
+    "target": "google",
+    "time": "15:00",
+    "time_phrase": "o piętnastej",
+    "title": "Środowe demo",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ },
+ "pl11-long-roadmap": {
+  "actions": [
+   {
+    "assignee": "Ula",
+    "promised_by": "Marek",
+    "quote": "ticket na eksport dam Uli",
+    "speaker": "Marek",
+    "target": "jira",
+    "title": "Podniesienie limitu eksportu do 10000 wierszy",
+    "type": "task"
+   },
+   {
+    "date_phrase": "we wtorek",
+    "due": "2026-11-24",
+    "promised_by": "Marek",
+    "quote": "wyślę jej roadmapę we wtorek",
+    "speaker": "Marek",
+    "target": "google",
+    "title": "Roadmapa",
+    "to": [
+     "Beata"
+    ],
+    "type": "mail"
+   },
+   {
+    "date": "2026-11-25",
+    "date_phrase": "na środę dwudziestego piątego",
+    "participants": [
+     "Ania"
+    ],
+    "promised_by": "Marek",
+    "quote": "umówię nas z Vortexem na środę dwudziestego piątego o jedenastej",
+    "speaker": "Marek",
+    "target": "google",
+    "time": "11:00",
+    "time_phrase": "o jedenastej",
+    "title": "Spotkanie z Vortexem",
+    "type": "event"
+   },
+   {
+    "promised_by": "Marek",
+    "quote": "zgłoszę to jako błąd",
+    "speaker": "Marek",
+    "target": "jira",
+    "title": "Sumy w raportach tygodniowych się nie zgadzają",
+    "type": "task"
+   },
+   {
+    "promised_by": "Marek",
+    "quote": "ankietę wyślę do wszystkich klientów w przyszłym tygodniu",
+    "speaker": "Marek",
+    "target": "google",
+    "title": "Ankieta",
+    "to": [
+     "wszyscy klienci"
+    ],
+    "type": "mail"
+   }
+  ],
+  "withdrawals": [
+   {
+    "quote": "to ankietę jednak wyśle dział obsługi nie ja skreślam to u siebie",
+    "title": "Ankieta",
+    "type": "mail"
+   }
+  ]
+ },
+ "pl12-long-agency": {
+  "actions": [
+   {
+    "date": "2026-11-26",
+    "date_phrase": "w czwartek",
+    "participants": [
+     "Weronika"
+    ],
+    "promised_by": "Ja",
+    "quote": "umówię nas na prezentację dla Lavendo w czwartek o wpół do trzeciej",
+    "speaker": "Ja",
+    "target": "google",
+    "time": "14:30",
+    "time_phrase": "o wpół do trzeciej",
+    "title": "Prezentacja dla Lavendo",
+    "type": "event"
+   },
+   {
+    "date_phrase": "jutro",
+    "due": "2026-11-25",
+    "promised_by": "Ja",
+    "quote": "tak wyślę Oskarowi wycenę jutro do południa",
+    "speaker": "Ja",
+    "target": "google",
+    "text": "Wycena: 42000 netto za całą kampanię, druk osobno.",
+    "title": "Wycena",
+    "to": [
+     "Oskar"
+    ],
+    "type": "mail"
+   },
+   {
+    "assignee": "Weronika",
+    "condition": "jeśli testy w piątek nie przejdą",
+    "promised_by": "Ja",
+    "quote": "jeśli testy w piątek nie przejdą to założę ticket na poprawki dla Weroniki",
+    "speaker": "Ja",
+    "target": "jira",
+    "title": "Poprawki",
+    "type": "task"
+   },
+   {
+    "date": "2026-12-07",
+    "date_phrase": "za dwa tygodnie w poniedziałek",
+    "promised_by": "Ja",
+    "quote": "wpiszę nam przegląd budżetu za dwa tygodnie w poniedziałek o dziesiątej",
+    "speaker": "Ja",
+    "target": "google",
+    "time": "10:00",
+    "time_phrase": "o dziesiątej",
+    "title": "Przegląd budżetu",
+    "type": "event"
+   }
+  ],
+  "withdrawals": []
+ }
+}

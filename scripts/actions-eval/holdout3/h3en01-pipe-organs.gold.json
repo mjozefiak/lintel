@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6, 8], "needs_file": true, "file_name": "wind chest report for the gallery organ",
+     "fields": {"title": ["report", "gallery"], "due": ["2026-12-09"], "to": {"required": [["Ordel"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["task"], "evidence": [15],
+     "fields": {"title": ["felt", "seam"], "due": ["2026-12-10"], "condition": false}},
+    {"id": "a3", "type": ["slack"], "evidence": [18], "needs_file": false,
+     "fields": {"title": ["mic", "ceiling"], "to": {"required": [["Sorell"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["calendar"], "evidence": [21],
+     "fields": {"title": ["voicing", "review"], "date": ["2026-12-11"], "time": "10:15", "participants": {"required": [["Brelan"], ["Sorell"]], "optional": []}, "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [4, 10]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [24, 26]},
+    {"id": "t3", "kind": "other_speaker", "evidence": [28]}
+  ]
+}

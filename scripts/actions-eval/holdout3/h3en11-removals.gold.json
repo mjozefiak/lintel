@@ -1,0 +1,13 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6], "needs_file": true, "fields": {"title": ["inventory"], "to": {"required": [["Kowalczyks", "the Kowalczyks", "Kowalczyk"]], "optional": []}, "condition": false, "due": ["2026-12-18"]}, "file_name": "inventory list"},
+    {"id": "a2", "type": ["email"], "evidence": [12, 14], "needs_file": false, "fields": {"title": ["tuesday"], "to": {"required": [["Mrs Tate", "Tate"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["calendar"], "evidence": [19], "fields": {"title": ["refresher"], "date": ["2026-12-23"], "time": "10:00", "participants": {"required": [["Marek"], ["Abi"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["task"], "evidence": [24], "fields": {"title": ["strap"], "condition": false, "due": ["2026-12-21"]}}
+  ],
+  "traps": [
+    {"kind": "withdrawn", "evidence": [4, 16], "id": "t1"},
+    {"kind": "withdrawn", "evidence": [7, 22], "id": "t2"},
+    {"kind": "other_speaker", "evidence": [26], "id": "t3"}
+  ]
+}
