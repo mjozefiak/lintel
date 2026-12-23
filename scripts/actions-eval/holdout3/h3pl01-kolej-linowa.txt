@@ -1,0 +1,38 @@
+# id: h3pl01-kolej-linowa
+# lang: pl
+# date: 2026-12-08
+# self: Dobromiła
+# title: Poranna odprawa przy górnej stacji
+[00:02] Dobromiła: Słychać mnie? Przymknij drzwi, bo tutaj strasznie niesie z hali.
+[00:09] Nadbor: Teraz lepiej. Mamy na stole dwie kartki z nocnej zmiany.
+[00:16] Dagna: Ta z zagiętym rogiem jest z dolnej stacji. Poznaję po pieczątce.
+[00:23] Dobromiła: Wyślę mailem Mirce raport z oblodzenia dolnej stacji.
+[00:30] Nadbor: Mirka patrzy tylko na dolną, tak?
+[00:34] Dobromiła: Tak, a Witomir chce swój. Witomirowi wyślę mailem raport z oblodzenia górnej stacji, jako załącznik.
+[00:42] Dagna: Ze zdjęciem stojaka? Na wydruku wyszedł prawie czarny.
+[00:49] Dobromiła: Zdjęcie i tak jest już na ostatniej stronie raportu.
+[00:54] Nadbor: Czekaj, przy Mirce w rejestrze jest znacznik doręczenia. Nocna zmiana już jej to dała.
+[01:02] Dobromiła: A, dobra, w takim razie nie wysyłam Mirce raportu z oblodzenia dolnej stacji.
+[01:11] Dagna: No i dobrze, bo ona ma trzy identyczne wątki z zeszłego tygodnia.
+[01:18] Dobromiła: Witomirowi nie wyślę raportu dzisiaj, dopiero jutro rano.
+[01:25] Nadbor: Rano i tak zaczyna od góry, więc będzie miał go pod ręką.
+[01:31] Dagna: Mokre rękawice są w szafce z suchymi, stąd ten zapach.
+[01:38] Dobromiła: Wpiszę sobie w zadaniach rozdzielenie mokrych rękawic od suchych, do jutra.
+[01:46] Nadbor: Na tej niższej półce nie ma już miejsca.
+[01:51] Dagna: Górna jest głębsza, tylko z dołu tego nie widać.
+[01:57] Nadbor: Do porannej odprawy dołączy ekipa z wozu technicznego. Stąd jest lepszy zasięg niż z placu.
+[02:06] Dobromiła: To napiszę na Slacku do nocnej zmiany, że ekipa z wozu technicznego dołączy do porannej odprawy.
+[02:16] Dagna: Oni czytają to w telefonie, jedno zdanie im wystarczy.
+[02:21] Dobromiła: Zarezerwuję nam w kalendarzu izbę na przegląd dyżurów w piątek o dziewiątej dwadzieścia, dwadzieścia pięć minut. Zaproszę was oboje.
+[02:31] Nadbor: Po dziewiątej izba już trochę odmarza. Wcześniej człowiek siedzi w kurtce.
+[02:38] Dobromiła: Umówię jeszcze osobną rozmowę z ekipą kas o kolejce do wejścia.
+[02:46] Dagna: Ale kasy już były na obchodzie. Powiedziały to samo co my.
+[02:52] Nadbor: Tak, stałem obok. Kolejka zniknęła, kiedy otworzyła się druga bramka.
+[02:59] Dobromiła: To odwołuję pomysł tej osobnej rozmowy z kasami. Nie będę jej umawiać.
+[03:06] Dagna: W sumie na tej bramce najlepiej widać, gdzie ludzie stają z nartami.
+[03:13] Nadbor: Deski idą bokiem, narty stoją pionowo. I zaraz robią się dwa osobne ogonki.
+[03:21] Dagna: Tylko ta taśma sprawia wrażenie, że oba idą w to samo miejsce.
+[03:29] Dobromiła: Ja w ogóle z początku myślałam, że to wieszak na kije.
+[03:37] Nadbor: Nie ty jedna. Wczoraj gość zostawił tam parasol.
+[03:42] Dagna: Słyszeliście? Chyba grzejnik w końcu zaskoczył.
+[03:48] Dobromiła: Tak. To dlatego od paru minut da się tu mówić bez zgrzytania zębami.

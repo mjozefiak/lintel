@@ -378,6 +378,14 @@ enum ActionText {
 
     static func englishOrdinal(_ word: String) -> Int? { enOrdinals[word] }
 
+    /// `ordinalValue` of the forms a day of a month is said in. The feminine Polish ones are hours: in "dziesiąty
+    /// grudnia, osiemnasta" the second word is six o'clock and no other day.
+    static func dayValue(_ words: [String]) -> Int? {
+        guard words.allSatisfy({ plOrdinals[$0] != nil || enOrdinals[$0] != nil || $0 == "twenty" || $0 == "thirty" })
+        else { return nil }
+        return ordinalValue(words)
+    }
+
     /// `dwudziestego pierwszego` / `twenty first` / `trzeciego` as a day number, else `nil`.
     static func ordinalValue(_ words: [String]) -> Int? {
         let words = words.filter { !$0.isEmpty }

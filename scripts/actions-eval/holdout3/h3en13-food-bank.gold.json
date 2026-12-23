@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [4, 6], "needs_file": false, "fields": {"title": ["recap"], "to": {"required": [["Mr. Whitcombe", "Whitcombe"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["calendar"], "evidence": [8], "fields": {"title": ["route"], "date": ["2026-12-15"], "time": "15:00", "participants": {"required": [["Mr. Whitcombe", "Whitcombe"]], "optional": [["Tobias"], ["Amara"]]}, "condition": false}}
+  ],
+  "traps": [
+    {"kind": "vague", "evidence": [11, 12], "id": "t1"}
+  ]
+}

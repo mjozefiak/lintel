@@ -1,0 +1,13 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [3, 34], "needs_file": false, "fields": {"title": ["skan"], "to": {"required": [["Rybicki", "Rybickiemu", "pan Rybicki", "panu Rybickiemu"]], "optional": []}, "condition": false, "due": ["2026-12-07"]}},
+    {"id": "a2", "type": ["email"], "evidence": [14], "needs_file": true, "fields": {"title": ["umow"], "to": {"required": [["pani Lange", "Lange"]], "optional": []}, "condition": false, "due": ["2026-12-08"]}, "file_name": "umowę"},
+    {"id": "a3", "type": ["jira"], "evidence": [21, 22], "fields": {"title": ["font", "szablon"], "condition": false, "due": ["2026-12-09"], "assignee": ["Ola", "Oli"]}},
+    {"id": "a4", "type": ["calendar"], "evidence": [27], "fields": {"title": ["termin"], "date": ["2026-12-11"], "time": "09:00", "participants": {"required": [["Ola"], ["Wiktor", "Wiktorem"]], "optional": []}, "condition": false}}
+  ],
+  "traps": [
+    {"kind": "withdrawn", "evidence": [10, 16], "id": "t1"},
+    {"kind": "withdrawn", "evidence": [7, 20], "id": "t2"},
+    {"kind": "other_speaker", "evidence": [17], "id": "t3"}
+  ]
+}

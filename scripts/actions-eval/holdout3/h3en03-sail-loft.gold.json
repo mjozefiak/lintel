@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6], "needs_file": true, "file_name": "revised clew drawing",
+     "fields": {"title": ["clew", "drawing"], "to": {"required": [["Roven"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["task"], "evidence": [10],
+     "fields": {"title": ["leech", "tape"], "due": ["2026-12-17"], "condition": false}},
+    {"id": "a3", "type": ["calendar"], "evidence": [13],
+     "fields": {"title": ["trial", "fitting"], "date": ["2026-12-22"], "time": "10:45", "participants": {"required": [["Lenwick"], ["Mairlen"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["crm"], "evidence": [19],
+     "fields": {"title": ["Roven", "luff"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [15, 17]},
+    {"id": "t2", "kind": "rejected", "evidence": [21, 22]},
+    {"id": "t3", "kind": "vague", "evidence": [25]}
+  ]
+}

@@ -1,0 +1,17 @@
+# id: h3pl13-pracownia-ceramiki
+# lang: pl
+# date: 2026-12-10
+# self: Wanda
+# title: Pracownia ceramiki: warsztaty z biblioteką
+[00:02] Hubert: Piec po przeglądzie działa, grzeje równo.
+[00:09] Wanda: To dobrze, bo szkliwo z zeszłego tygodnia wyszło matowe.
+[00:17] Nela: Była u mnie pani Sobczak z biblioteki. Pytała, na czym stanęliśmy z warsztatami dla seniorów.
+[00:26] Wanda: Napiszę do pani Sobczak maila z podsumowaniem tego, co dziś ustaliliśmy.
+[00:34] Hubert: Napisz, że grupa do dwunastu osób.
+[00:41] Wanda: Dopiszę. I że glinę zapewniamy my.
+[00:49] Nela: A kiedy siadamy z nią do grafiku warsztatów?
+[00:56] Wanda: Umówię nas z panią Sobczak we wtorek o czternastej i wyślę zaproszenie.
+[01:05] Hubert: Mnie to pasuje.
+[01:12] Nela: Mnie też.
+[01:20] Hubert: Formy gipsowe trzeba będzie kiedyś przejrzeć.
+[01:27] Nela: Kiedyś, na razie stoją i nikomu nie przeszkadzają.
