@@ -52,6 +52,7 @@ final class DictationHUDQA {
         Fixture(name: "provider-unavailable", state: .pastedAsSpoken(.init(.unavailable, name: "Claude"))),
         Fixture(name: "copied-no-accessibility", state: .copied(.noAccessibility)),
         Fixture(name: "copied", state: .copied(.targetGone)),
+        Fixture(name: "sent-outside", state: .sentOutside),
         Fixture(name: "model-missing", state: .problem(.modelMissing)),
         Fixture(name: "model-unavailable", state: .problem(.modelUnavailable)),
         Fixture(name: "model-failed", state: .problem(.modelFailedToLoad)),

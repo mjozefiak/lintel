@@ -25,6 +25,7 @@ import os
             case .pastedUnformatted(let all): "pastedUnformatted:\(all)"
             case .pastedAsSpoken(let notice): "pastedAsSpoken:\(notice.kind)"
             case .copied: "copied"
+            case .sentOutside: "sentOutside"
             case .problem(let problem): "problem:\(problem)"
             case .allowMicrophone: "allow"
             }
@@ -65,6 +66,9 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var audioStarted = 0
         var inputFallback: InputFallback?
         var formatter: (any TextFormatter)?
+        /// A formatter made anew for each dictation, as the plugin makes it; wins over `formatter`.
+        var makeFormatter: (() -> (any TextFormatter)?)?
+        var takeOutsideNotice: () -> Bool = { false }
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
         var mode = FormatMode.raw
@@ -108,7 +112,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                         return DictationSession(
                             audio: ScriptedAudioInput(seconds: rig.audioSeconds, fallback: rig.inputFallback),
                             vad: RangeVAD(rig.ranges),
-                            engine: engine, formatter: rig.formatter, replaceTerms: rig.replaceTerms,
+                            engine: engine, formatter: rig.makeFormatter?() ?? rig.formatter,
+                            replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,
                             keepWarm: { keepWarm }, onEvent: onEvent)
                     },
@@ -122,7 +127,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     clock: paste.clock, now: { rig.now },
                     recordHistory: { rig.recorded.append($0) },
                     frontmostBundleID: { "com.example.target" },
-                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName }))
+                    formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName },
+                    takeOutsideNotice: { rig.takeOutsideNotice() }))
         }
 
         func tearDown() { paste.pasteboard.release() }

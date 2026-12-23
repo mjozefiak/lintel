@@ -1,0 +1,218 @@
+import AppKit
+import Foundation
+import LintelSpeech
+import LintelTestSupport
+import LintelUI
+import Synchronization
+import Testing
+
+@testable import DictationPlugin
+
+/// The line in the pill for a dictation whose text went to a model outside this Mac: once per launch, only when the
+/// text was sent and the server's list says so, never ahead of the paste and never over a more important pill.
+@MainActor
+@Suite struct OutsideModelNoticeTests {
+    private nonisolated static let target = LocalLLMFormatter.Target(
+        baseURL: URL(string: "http://127.0.0.1:11434")!, model: "x:cloud")
+
+    /// Counts the look-ups and answers them; `gate` holds an answer back.
+    private final class List: Sendable {
+        let asked = Mutex(0)
+        let answer: Mutex<ModelLocality>
+        let gate: Latch?
+
+        init(_ answer: ModelLocality, gate: Latch? = nil) {
+            self.answer = Mutex(answer)
+            self.gate = gate
+        }
+
+        func locality() async -> ModelLocality {
+            asked.withLock { $0 += 1 }
+            if let gate { await gate.wait() }
+            return answer.withLock { $0 }
+        }
+    }
+
+    @MainActor private struct Run {
+        let rig: DictationControllerTests.Rig
+        let notice: OutsideModelNotice
+        let transport: ScriptedTransport
+        let controller: DictationController
+
+        /// One whole dictation; returns what the pill showed for it.
+        func dictate() async throws -> [String] {
+            let before = rig.hud.states.count
+            controller.keyEvent(.down)
+            rig.now += .milliseconds(100)
+            controller.keyEvent(.up)
+            try await waitUntil { rig.hud.states.dropFirst(before).contains { $0.offersCancel } }
+            controller.keyEvent(.down)
+            controller.keyEvent(.up)
+            try await waitUntil {
+                rig.hud.states.count > before && rig.hud.last?.hidesAfter != nil && !controller.isBusy
+            }
+            let after = FakeHUD()
+            for state in rig.hud.states.dropFirst(before) { after.show(state) }
+            return after.milestones
+        }
+
+        private func waitUntil(_ condition: () -> Bool) async throws {
+            for _ in 0..<2000 where !condition() { try await Task.sleep(for: .milliseconds(5)) }
+            try #require(condition())
+        }
+    }
+
+    private func run(_ list: List, answer: ScriptedTransport.Answer = .content("segment 1")) throws -> Run {
+        let rig = try DictationControllerTests.Rig()
+        let notice = OutsideModelNotice { _ in await list.locality() }
+        let transport = ScriptedTransport(answer)
+        rig.makeFormatter = {
+            LocalLLMFormatter(
+                transport: transport, target: { Self.target }, sent: notice.dictationBegins(server: Self.target))
+        }
+        rig.takeOutsideNotice = { notice.take() }
+        return Run(rig: rig, notice: notice, transport: transport, controller: rig.controller())
+    }
+
+    // MARK: Only when the text went and the list says outside
+
+    @Test func textThatWentOutsideIsSaidOnce() async throws {
+        let list = List(.elsewhere)
+        let run = try run(list)
+        defer { run.rig.tearDown() }
+        #expect(try await run.dictate() == ["recording", "finishing", "sentOutside"])
+        #expect(try await run.dictate() == ["recording", "finishing", "pasted"])
+        #expect(list.asked.withLock { $0 } == 1, "the list is read once")
+    }
+
+    @Test(arguments: [ScriptedTransport.Answer.raw("{}", status: 500), .failure(.timedOut)])
+    func anAnswerThatFailedAfterTheTextWentIsStillSaid(answer: ScriptedTransport.Answer) async throws {
+        let run = try run(List(.elsewhere), answer: answer)
+        defer { run.rig.tearDown() }
+        #expect(try await run.dictate().last == "sentOutside")
+    }
+
+    @Test func aServerThatWasNotReachedGotNothing() async throws {
+        let run = try run(List(.elsewhere), answer: .failure(.cannotConnectToHost))
+        defer { run.rig.tearDown() }
+        #expect(try await run.dictate().last == "pastedUnformatted:true")
+        #expect(!run.transport.requests.isEmpty)
+    }
+
+    @Test(arguments: [ModelLocality.onThisMac, .unknown])
+    func aModelNotKnownToBeOutsideGetsNoLine(locality: ModelLocality) async throws {
+        let run = try run(List(locality))
+        defer { run.rig.tearDown() }
+        #expect(try await run.dictate().last == "pasted")
+        #expect(!run.notice.isOutside(Self.target))
+    }
+
+    @Test func nothingSentMeansNoLineThoughTheModelIsOutside() async throws {
+        let notice = OutsideModelNotice { _ in .elsewhere }
+        _ = notice.dictationBegins(server: Self.target)
+        await notice.checking?.value
+        #expect(notice.isOutside(Self.target))
+        #expect(!notice.take())
+    }
+
+    // MARK: Never ahead of the paste
+
+    @Test func aListThatIsLateDoesNotHoldThePasteAndTheNextDictationSaysIt() async throws {
+        let gate = Latch()
+        let list = List(.elsewhere, gate: gate)
+        let run = try run(list)
+        defer { run.rig.tearDown() }
+        #expect(try await run.dictate().last == "pasted", "pasted while the list is still being read")
+        gate.open()
+        await run.notice.checking?.value
+        #expect(try await run.dictate().last == "sentOutside")
+        #expect(try await run.dictate().last == "pasted")
+    }
+
+    @Test func aListThatCouldNotAnswerIsAskedAgain() async throws {
+        let list = List(.unknown)
+        let run = try run(list)
+        defer { run.rig.tearDown() }
+        _ = try await run.dictate()
+        list.answer.withLock { $0 = .elsewhere }
+        _ = try await run.dictate()
+        await run.notice.checking?.value
+        #expect(list.asked.withLock { $0 } == 2)
+    }
+
+    // MARK: Never over a more important pill
+
+    @Test func aCopyKeepsItsPillAndTheLineWaits() async throws {
+        let run = try run(List(.elsewhere))
+        defer { run.rig.tearDown() }
+        run.rig.paste.permissions.states[.accessibility] = .denied
+        #expect(try await run.dictate().last == "copied")
+        run.rig.paste.permissions.states[.accessibility] = .granted
+        #expect(try await run.dictate().last == "sentOutside")
+    }
+
+    @Test func theProvidersOwnLineComesFirst() async throws {
+        let rig = try DictationControllerTests.Rig()
+        defer { rig.tearDown() }
+        let taken = Mutex(0)
+        rig.formatter = FallingFormatter()
+        rig.takeOutsideNotice = {
+            taken.withLock { $0 += 1 }
+            return true
+        }
+        let controller = rig.controller()
+        controller.keyEvent(.down)
+        controller.keyEvent(.up)
+        for _ in 0..<2000 where !rig.hud.milestones.contains("recording") {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        controller.keyEvent(.down)
+        controller.keyEvent(.up)
+        for _ in 0..<2000 where rig.hud.last?.hidesAfter == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(rig.hud.milestones.last == "pastedAsSpoken:network")
+        #expect(taken.withLock { $0 } == 0, "not used up behind another line")
+    }
+
+    private struct FallingFormatter: TextFormatter {
+        func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+            FormatResult(text: chunk, outcome: .fellBack(.provider(.network)))
+        }
+    }
+
+    // MARK: The line
+
+    private func polish(_ key: String) throws -> String {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appending(path: "Resources/Localizable.xcstrings"))
+        let catalog = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = try #require(catalog["strings"] as? [String: Any])
+        let entry = try #require(strings[key] as? [String: Any])
+        let localizations = try #require(entry["localizations"] as? [String: Any])
+        let unit = try #require((localizations["pl"] as? [String: Any])?["stringUnit"] as? [String: Any])
+        return try #require(unit["value"] as? String)
+    }
+
+    @Test func theLineSaysWhatHappenedAndVoiceOverHearsIt() throws {
+        let line = "Text went to a model outside this Mac"
+        let content = try #require(HUDState.sentOutside.pill())
+        #expect(content.glyph == .attention)
+        #expect(content.text == line)
+        #expect(content.accessibilityLabel == line)
+        #expect(HUDState.sentOutside.announcement == line)
+        #expect(HUDState.sentOutside.hidesAfter == .seconds(3))
+        #expect(try polish(line) == "Tekst trafił do modelu poza tym Makiem")
+    }
+
+    @Test func theLineFitsThePillInBothLanguagesAtTheLargestText() throws {
+        let line = "Text went to a model outside this Mac"
+        let size = TextSize.extraLarge
+        let font = NSFont.systemFont(ofSize: PillMetrics.fontSize(size), weight: .medium)
+        let around =
+            PillMetrics.leadingPadding + PillMetrics.glyph(size) + PillMetrics.spacing + PillMetrics.trailingPadding
+        for text in [line, try polish(line)] {
+            let width = (text as NSString).size(withAttributes: [.font: font]).width
+            #expect(around + width <= PillMetrics.maxWidth(size, expanded: false), "\(text): \(around + width)")
+        }
+    }
+}

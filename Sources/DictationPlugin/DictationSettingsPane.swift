@@ -188,6 +188,14 @@ struct DictationPaneContent: View {
                 Text("Model", comment: "Dictation settings label of the formatting model")
                     .font(textSize.font(.body))
             }
+            if let line = TidySourceText.modelLocality(formatting.selectedLocality) {
+                line.font(textSize.font(.callout))
+                    .foregroundStyle(
+                        formatting.selectedLocality == .elsewhere
+                            ? LintelBrand.statusAttention : LintelBrand.secondaryText
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         TextField(text: $formatting.address, prompt: Text(verbatim: "http://127.0.0.1:11434")) {
             Text("Address", comment: "Dictation settings label of the formatting server address")

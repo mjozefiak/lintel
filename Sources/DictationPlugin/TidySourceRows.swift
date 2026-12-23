@@ -1,4 +1,5 @@
 import LintelProviders
+import LintelSpeech
 import LintelUI
 import SwiftUI
 
@@ -74,6 +75,21 @@ enum TidySourceText {
                     "This \(name) is newer than this Lintel supports. Update Lintel.",
                     comment: "Settings → Dictation: the AI provider's tool is newer than Lintel was checked with")
             }
+        }
+    }
+
+    /// The line under the server's model: where it runs, when that is not known to be this Mac.
+    static func modelLocality(_ locality: ModelLocality?) -> Text? {
+        switch locality {
+        case .elsewhere:
+            Text(
+                "This model runs outside this Mac. The text you dictate leaves it.",
+                comment: "Settings → Dictation: under the chosen model of the user's server that runs elsewhere")
+        case .unknown:
+            Text(
+                "Lintel can’t tell whether this model runs on this Mac.",
+                comment: "Settings → Dictation: under the chosen model of a server that does not say where it runs")
+        case .onThisMac, nil: nil
         }
     }
 

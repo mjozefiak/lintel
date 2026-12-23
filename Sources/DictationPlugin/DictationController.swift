@@ -32,6 +32,8 @@ final class DictationController {
         /// The provider's name in a HUD line ("Claude"); read when the line is shown.
         var providerName: () -> String = { "Claude" }
         var wallClock: () -> Date = { Date() }
+        /// `true` once: the line about a model outside this Mac is shown for this dictation (`OutsideModelNotice`).
+        var takeOutsideNotice: () -> Bool = { false }
     }
 
     private let deps: Dependencies
@@ -205,6 +207,9 @@ final class DictationController {
                     let notice = HUDState.ProviderNotice(reason: reason, name: deps.providerName())
                 {
                     deps.hud.show(.pastedAsSpoken(notice))
+                } else if deps.takeOutsideNotice() {
+                    // Only in place of "pasted": a copy, a problem and the provider's line come first.
+                    deps.hud.show(.sentOutside)
                 } else if output.formatting.isPartial {
                     deps.hud.show(
                         .pastedUnformatted(all: output.formatting.fellBack == output.formatting.chunks))

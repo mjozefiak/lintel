@@ -55,7 +55,7 @@ struct RawFormatter: TextFormatter {
 /// llama-server): `POST /v1/chat/completions`, `stream: false`, `temperature: 0`.
 struct LocalLLMFormatter: TextFormatter {
     /// The server and model; read for every chunk, so a change in Settings applies at once.
-    struct Target: Equatable, Sendable {
+    struct Target: Hashable, Sendable {
         var baseURL: URL
         var model: String
     }
@@ -65,6 +65,8 @@ struct LocalLLMFormatter: TextFormatter {
     private let level: DictationSettings.CleanupLevel
     private let vocabulary: @Sendable () -> [String]
     private let checksTerms: Bool
+    /// Where each request that carries text is noted, when someone asks.
+    private let sent: SentToServer?
     private let logger: Logger
 
     /// - Parameters:
@@ -74,9 +76,10 @@ struct LocalLLMFormatter: TextFormatter {
     init(
         transport: any HTTPTransport, target: @escaping @Sendable () -> Target?,
         level: DictationSettings.CleanupLevel = .standard, vocabulary: @escaping @Sendable () -> [String] = { [] },
-        checksTerms: Bool = FormatterGuard.checksTerms,
+        checksTerms: Bool = FormatterGuard.checksTerms, sent: SentToServer? = nil,
         logger: Logger = Logger(subsystem: "com.lintelapp", category: "dictation")
     ) {
+        self.sent = sent
         self.transport = transport
         self.target = target
         self.level = level
@@ -102,7 +105,7 @@ struct LocalLLMFormatter: TextFormatter {
 
         let data: Data
         do {
-            data = try await send(request)
+            data = try await send(request, to: target)
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
@@ -127,22 +130,37 @@ struct LocalLLMFormatter: TextFormatter {
     }
 
     /// One try, and one more after a connection error (spec: no other retries in a session).
-    private func send(_ request: URLRequest) async throws -> Data {
+    private func send(_ request: URLRequest, to target: Target) async throws -> Data {
         do {
-            return try await attempt(request)
+            return try await attempt(request, to: target)
         } catch let error as URLError where Self.isConnectionError(error) {
             try Task.checkCancellation()
-            return try await attempt(request)
+            return try await attempt(request, to: target)
         }
     }
 
-    private func attempt(_ request: URLRequest) async throws -> Data {
-        let (data, response) = try await transport.send(request)
+    private func attempt(_ request: URLRequest, to target: Target) async throws -> Data {
+        // Noted before the answer: the paste may not wait for it. Taken back when nothing reached the server.
+        sent?.began(target)
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await transport.send(request)
+        } catch {
+            if Self.neverArrived(error) { sent?.didNotArrive(target) }
+            throw error
+        }
         guard (200..<300).contains(response.statusCode) else { throw HTTPFailure(status: response.statusCode) }
         return data
     }
 
     private struct HTTPFailure: Error { let status: Int }
+
+    private static func neverArrived(_ error: any Error) -> Bool {
+        if let error = error as? TransportError { return error == .notLoopback }
+        guard let error = error as? URLError else { return false }
+        return [.cannotConnectToHost, .cannotFindHost, .notConnectedToInternet].contains(error.code)
+    }
 
     private static func isConnectionError(_ error: URLError) -> Bool {
         [.cannotConnectToHost, .networkConnectionLost, .notConnectedToInternet].contains(error.code)

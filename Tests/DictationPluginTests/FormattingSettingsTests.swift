@@ -23,6 +23,10 @@ private final class FormattingLoopbackStub: LoopbackStub, @unchecked Sendable {}
         FormattingLoopbackStub.register(
             "127.0.0.1:11434/v1/models", .json(#"{"data":[{"id":"qwen"},{"id":"bielik"}]}"#))
         FormattingLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[{"id":"lm"}]}"#))
+        for (host, names) in [("127.0.0.1:11434", ["qwen", "bielik"]), ("127.0.0.1:1234", ["lm"])] {
+            let entries = names.map { #"{"name":"\#($0)","size":100,"digest":"d"}"# }.joined(separator: ",")
+            FormattingLoopbackStub.register("\(host)/api/tags", .json(#"{"models":[\#(entries)]}"#))
+        }
         return LoopbackTransport(protocolClasses: [FormattingLoopbackStub.self])
     }
 
