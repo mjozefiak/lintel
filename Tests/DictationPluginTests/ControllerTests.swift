@@ -68,8 +68,12 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var microphoneFails = false
         var microphoneEndsEarly = false
         let claim = RecordingClaim()
+        /// The next recording's microphone, instead of the scripted one.
+        var makeInput: (@MainActor () -> any AudioInput)?
         /// Told when a recording reads its model package, right after the permission check.
         var onPackage: (@MainActor () -> Void)?
+        /// How each recording's session tells the controller something, in the order they were made.
+        var sessionEvents: [@Sendable (DictationSession.Event) -> Void] = []
         var formatter: (any TextFormatter)?
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
@@ -115,10 +119,12 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     customFolder: { nil },
                     makeSession: { folder, onEvent in
                         rig.audioStarted += 1
+                        rig.sessionEvents.append(onEvent)
                         return DictationSession(
-                            audio: ScriptedAudioInput(
-                                seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
-                                endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
+                            audio: rig.makeInput?()
+                                ?? ScriptedAudioInput(
+                                    seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
+                                    endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
                             vad: RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.formatter, replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,

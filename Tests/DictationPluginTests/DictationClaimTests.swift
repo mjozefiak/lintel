@@ -1,14 +1,33 @@
 import Foundation
 import LintelKit
+import Synchronization
 import Testing
 
 @testable import DictationPlugin
 @testable import LintelSpeech
 
-/// Dictation and the app's one `RecordingClaim`: held from the key press until the dictation is over, refused
-/// only while a voice note records, and unchanged next to a meeting.
+/// A microphone whose `start` is still busy when the user stops, and then fails.
+private final class FailingSlowInput: AudioInput {
+    struct Failure: Error {}
+
+    let gate = Gate()
+    private let starting = Mutex(false)
+
+    var isStarting: Bool { starting.withLock { $0 } }
+
+    func start(onLevel: @escaping @Sendable (Float) -> Void) async throws -> AsyncStream<[Float]> {
+        starting.withLock { $0 = true }
+        await gate.wait()
+        throw Failure()
+    }
+
+    func stop() async {}
+}
+
+/// Dictation and the app's one `RecordingClaim`: held from the key press until the dictation is over and its
+/// microphone is closed, refused only while a voice note records, and unchanged next to a meeting.
 @MainActor
-@Suite struct DictationClaimTests {
+@Suite(.timeLimit(.minutes(1))) struct DictationClaimTests {
     typealias Rig = DictationControllerTests.Rig
 
     private func waitUntil(_ condition: () -> Bool) async {
@@ -43,6 +62,8 @@ import Testing
         defer { rig.tearDown() }
         let controller = rig.controller()
         try await DictationRestartTests().end(ending, rig, controller)
+        // A dropped recording gives the claim back once its microphone is closed.
+        await waitUntil { rig.claim.holder == nil }
         #expect(rig.claim.holder == nil)
     }
 
@@ -71,6 +92,7 @@ import Testing
         await waitUntil { isRecording(rig) }
         #expect(rig.audioStarted == 1)
         controller.cancel()
+        await waitUntil { rig.claim.holder == nil }
         #expect(rig.claim.holder == nil)
     }
 
@@ -170,8 +192,141 @@ import Testing
                 try? await Task.sleep(for: .milliseconds(2))
                 controller.cancel()
             }
-            await waitUntil { !controller.isBusy }
+            await waitUntil { !controller.isBusy && rig.claim.holder == nil }
             #expect(rig.claim.holder == nil, "round \(round)")
         }
+    }
+
+    // MARK: While the microphone opens
+
+    /// The first recording gets `input`, every later one a microphone that works at once.
+    private func rig(opening input: any AudioInput) throws -> Rig {
+        let rig = try Rig()
+        let seconds = rig.audioSeconds
+        var made = 0
+        rig.makeInput = {
+            made += 1
+            return made == 1 ? input : ScriptedAudioInput(seconds: seconds, fallback: nil)
+        }
+        return rig
+    }
+
+    /// Time for what follows a stop to run.
+    private func pause() async {
+        try? await Task.sleep(for: .milliseconds(100))
+    }
+
+    private func expectNoVoiceNote(_ rig: Rig, sourceLocation: SourceLocation = #_sourceLocation) {
+        #expect(rig.claim.holder == .dictation, sourceLocation: sourceLocation)
+        #expect(
+            throws: RecordingClaim.Refusal(holder: .dictation), sourceLocation: sourceLocation
+        ) { try rig.claim.take(.voiceNote) }
+    }
+
+    @Test func escapeWhileTheMicrophoneOpensKeepsTheClaimUntilItIsClosed() async throws {
+        let input = SlowOpeningInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting }
+        controller.cancel()
+        #expect(!controller.isBusy)
+        await pause()
+        expectNoVoiceNote(rig)
+        input.gate.open()
+        await waitUntil { rig.claim.holder == nil }
+        #expect(rig.claim.holder == nil)
+        #expect(input.hasOpened && !input.isOpen)
+    }
+
+    /// The old dictation's microphone and the new dictation hold a place each, whichever is over first.
+    @Test(arguments: [true, false])
+    func aCancelAndANewPressEachKeepTheirOwnPlace(newOneEndsFirst: Bool) async throws {
+        let input = SlowOpeningInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting }
+        controller.cancel()
+        controller.menu()
+        await waitUntil { rig.audioStarted == 2 }
+        await pause()
+        if newOneEndsFirst {
+            controller.menu()
+            await waitUntil { rig.hud.milestones.contains("pasted") }
+            #expect(!controller.isBusy)
+            expectNoVoiceNote(rig)
+            input.gate.open()
+        } else {
+            input.gate.open()
+            await waitUntil { input.hasOpened && !input.isOpen }
+            await pause()
+            // The old one gave back its own place only.
+            expectNoVoiceNote(rig)
+            controller.menu()
+        }
+        await waitUntil { rig.claim.holder == nil }
+        #expect(rig.claim.holder == nil)
+        #expect(!input.isOpen)
+    }
+
+    @Test(arguments: [true, false])
+    func switchingThePluginOffWhileTheMicrophoneOpensKeepsTheClaim(cancelledFirst: Bool) async throws {
+        let input = SlowOpeningInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting }
+        if cancelledFirst { controller.cancel() }
+        var done = false
+        let shutDown = Task {
+            await controller.shutDown()
+            done = true
+        }
+        await pause()
+        // Switching off is over only when the microphone is closed.
+        #expect(!done)
+        expectNoVoiceNote(rig)
+        input.gate.open()
+        await shutDown.value
+        #expect(rig.claim.holder == nil)
+        #expect(!input.isOpen)
+    }
+
+    @Test func aModelThatFailsWhileTheMicrophoneOpensKeepsTheClaimUntilItIsClosed() async throws {
+        let input = SlowOpeningInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting }
+        rig.sessionEvents[0](.loadFailed(busy: false))
+        await waitUntil { !controller.isBusy }
+        await pause()
+        expectNoVoiceNote(rig)
+        input.gate.open()
+        await waitUntil { rig.claim.holder == nil }
+        #expect(rig.claim.holder == nil)
+        #expect(!input.isOpen)
+    }
+
+    @Test(arguments: [true, false])
+    func anOpeningThatFailsGivesTheClaimBackAfterItFailed(cancelledFirst: Bool) async throws {
+        let input = FailingSlowInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting }
+        if cancelledFirst { controller.cancel() }
+        await pause()
+        expectNoVoiceNote(rig)
+        input.gate.open()
+        await waitUntil { rig.claim.holder == nil }
+        #expect(rig.claim.holder == nil)
+        #expect(rig.hud.milestones.contains("problem:noMicrophone") != cancelledFirst)
     }
 }

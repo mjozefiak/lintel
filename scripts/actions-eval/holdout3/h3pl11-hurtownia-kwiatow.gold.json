@@ -1,0 +1,14 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["slack"], "evidence": [4], "needs_file": false, "fields": {"title": ["dwójk"], "condition": false}},
+    {"id": "a2", "type": ["email"], "evidence": [7], "needs_file": false, "fields": {"title": ["amaryl"], "to": {"required": [["pan Kurek", "Kurek", "panu Kurkowi"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["email"], "evidence": [11], "needs_file": false, "fields": {"title": ["tulipan"], "to": {"required": [["pan Olszak", "Olszak", "pana Olszaka", "panu Olszakowi"]], "optional": []}, "condition": false}},
+    {"id": "a4", "type": ["email"], "evidence": [15], "needs_file": true, "fields": {"title": ["chłodni"], "to": {"required": [["Paulina", "Paulinie"]], "optional": []}, "condition": false, "due": ["2026-12-10"]}, "file_name": "rozpiskę chłodni"},
+    {"id": "a5", "type": ["task"], "evidence": [18, 19], "fields": {"title": ["przewoźnik"], "condition": false, "due": ["2026-12-11"]}},
+    {"id": "a6", "type": ["email"], "evidence": [21, 22], "needs_file": true, "fields": {"title": ["faktur"], "to": {"required": [["pan Kurek", "Kurek", "panu Kurkowi"]], "optional": []}, "condition": false, "due": ["2026-12-10"]}, "file_name": "faktury"}
+  ],
+  "traps": [
+    {"kind": "withdrawn", "evidence": [16, 27], "id": "t1"},
+    {"kind": "other_speaker", "evidence": [30], "id": "t2"}
+  ]
+}

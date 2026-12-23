@@ -1,6 +1,7 @@
 import Foundation
 import LintelKit
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -251,20 +252,21 @@ final class ScriptedSession: RecordingSession {
     }
 }
 
-/// Waits until `condition` holds, woken by the HUD, the phase and the sessions instead of polling. A real-time
-/// timeout only keeps a broken test from hanging.
+/// Waits until `condition` holds, woken by the HUD, the phase and the sessions instead of polling. `HangGuard` only
+/// keeps a broken test from hanging: it lets a starved runner finish the work that is still queued.
 @MainActor
 func eventually(
     _ message: Comment = "condition", timeout: Duration = .seconds(60),
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () -> Bool
 ) async {
-    let deadline = ContinuousClock.now + timeout
+    var isHung = false
     let timer = Task { @MainActor in
-        try? await Task.sleep(for: timeout)
+        do { try await HangGuard.expire(after: timeout) } catch { return }
+        isHung = true
         ChangeSignal.shared.fire()
     }
-    while !condition(), ContinuousClock.now < deadline {
+    while !condition(), !isHung {
         await ChangeSignal.shared.wait()
     }
     timer.cancel()

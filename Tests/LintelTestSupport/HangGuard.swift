@@ -1,0 +1,69 @@
+import Synchronization
+
+/// When a guard may call a wait hung: the time is up **and** work queued since then had its turns.
+///
+/// Seconds alone say nothing on a loaded runner. Thousands of tests share the main actor and a pool of three
+/// threads there, so a step that only waits for its turn can take longer than any limit: on CI no test at all
+/// ended for 37 s, and two recordings that needed a few turns each were called hung after 60 s. Both queues are
+/// served in order, so once a task has gone through them `turns` times, what the test waits for has had as many.
+public enum HangGuard {
+    /// More hops than any flow a test waits for makes between two signals.
+    static let turns = 50
+
+    /// Returns when `limit` has passed and the main actor and the pool have each come round `turns` times. On an
+    /// idle machine that is `limit`. Throws as soon as the task is cancelled, also while the main actor is
+    /// blocked: whoever waits for the guard to end may be what lets the main actor go.
+    public static func expire(after limit: Duration) async throws {
+        let deadline = ContinuousClock.now.advanced(by: limit)
+        var made = 0
+        while made < turns || ContinuousClock.now < deadline {
+            try await Task.sleep(for: limit / turns)
+            await poolTurn()
+            await mainActorTurn()
+            made += 1
+        }
+    }
+
+    @concurrent private static func poolTurn() async {}
+
+    /// `MainActor.run {}` that cancellation ends. The queued step stays behind and then does nothing.
+    private static func mainActorTurn() async {
+        let turn = Turn()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                turn.begin(continuation)
+                Task { @MainActor in turn.end() }
+            }
+        } onCancel: {
+            turn.end()
+        }
+    }
+
+    /// Ends once, by the step on the main actor or by cancellation, whichever comes first (also before it began).
+    private final class Turn: Sendable {
+        private enum State {
+            case idle, ended
+            case waiting(CheckedContinuation<Void, Never>)
+        }
+
+        private let state = Mutex(State.idle)
+
+        func begin(_ continuation: CheckedContinuation<Void, Never>) {
+            let isOver = state.withLock { state in
+                if case .ended = state { return true }
+                state = .waiting(continuation)
+                return false
+            }
+            if isOver { continuation.resume() }
+        }
+
+        func end() {
+            let waiting = state.withLock { state -> CheckedContinuation<Void, Never>? in
+                defer { state = .ended }
+                if case .waiting(let continuation) = state { return continuation }
+                return nil
+            }
+            waiting?.resume()
+        }
+    }
+}

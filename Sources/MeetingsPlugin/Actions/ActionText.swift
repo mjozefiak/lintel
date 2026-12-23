@@ -34,12 +34,53 @@ enum ActionText {
 
     /// A title as titles are compared: its letters and digits, folded. Every other sign parts two words, also the four
     /// that `fold` keeps ("_Oferta_" and "Oferta @" are "Oferta", in every width, and "1.5" is "1,5"), and a character
-    /// that draws nothing parts none. Empty when it has no word.
+    /// that draws nothing parts none. A sign is judged as it is written: "™" is a symbol, and no word although its
+    /// compatibility decomposition is "TM" ("Raport™" is "Raport", and "™" alone has no word). Empty when it has no word.
     static func title(_ text: String?) -> String {
-        let shown = (text ?? "").unicodeScalars.filter {
-            !$0.properties.isDefaultIgnorableCodePoint && $0.properties.generalCategory != .format
+        var shown = String.UnicodeScalarView()
+        for scalar in (text ?? "").unicodeScalars
+        where !scalar.properties.isDefaultIgnorableCodePoint && scalar.properties.generalCategory != .format {
+            // `fold` keeps the four signs "_@.:" and a mark stays with its letter; any other sign is not a word.
+            shown.append(scalar.isASCII || isWord(scalar) || isMark(scalar) ? scalar : " ")
         }
-        return fold(String(String.UnicodeScalarView(shown))).split { " _@.:".contains($0) }.joined(separator: " ")
+        return fold(String(shown)).split { " _@.:".contains($0) }.joined(separator: " ")
+    }
+
+    /// The words of a title as two titles are compared and as the evidence of a withdrawal is read: the words of
+    /// `title` and every symbol (Unicode category S*) as its own sign, in its place. `title` drops a symbol, so two
+    /// titles that differ only in it would look alike ("Pomiar 20℃" and "Pomiar 20℉", "Raport" and "Raport™", "№123"
+    /// and "123"); a symbol keeps them apart. Punctuation parts two words as in `title`, and a character that draws
+    /// nothing parts none.
+    static func titleKeyWords(_ text: String?) -> [String] {
+        var result: [String] = []
+        var segment = String.UnicodeScalarView()
+        func flush() {
+            result.append(contentsOf: title(String(segment)).split(separator: " ").map(String.init))
+            segment = String.UnicodeScalarView()
+        }
+        for scalar in (text ?? "").unicodeScalars
+        where !scalar.properties.isDefaultIgnorableCodePoint && scalar.properties.generalCategory != .format {
+            if isSymbol(scalar) {
+                flush()
+                result.append(String(scalar))
+            } else {
+                segment.append(scalar)
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// A title as one value to compare: `titleKeyWords`, joined by spaces.
+    static func titleKey(_ text: String?) -> String {
+        titleKeyWords(text).joined(separator: " ")
+    }
+
+    private static func isSymbol(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol: true
+        default: false
+        }
     }
 
     static func tokens(_ text: String?) -> [String] {
@@ -105,17 +146,12 @@ enum ActionText {
 
     /// One non-ASCII scalar as Python folds it: NFKD, no combining marks, `casefold`.
     private static func folding(_ scalar: Unicode.Scalar) -> [Unicode.Scalar] {
-        switch scalar {
-        // These do not decompose into a base letter and a mark.
-        case "ł", "Ł": return ["l"]
-        case "đ", "Đ": return ["d"]
-        case "ø", "Ø": return ["o"]
-        default: break
-        }
         var result: [Unicode.Scalar] = []
         for part in String(scalar).decomposedStringWithCompatibilityMapping.unicodeScalars
         where part.properties.canonicalCombiningClass == .notReordered {
-            if let digit = decimalDigit(part) {
+            if let letter = strokedLetter(part) {
+                result.append(letter)
+            } else if let digit = decimalDigit(part) {
                 result.append(digit)
             } else if part == "ı" {
                 result.append(part)
@@ -129,6 +165,17 @@ enum ActionText {
             }
         }
         return result
+    }
+
+    /// A letter that does not decompose into a base letter and a mark, as its base letter. It is read after the
+    /// decomposition, so that a letter with two spellings folds the same in both: "Ǿ" is "Ø" and an acute accent.
+    private static func strokedLetter(_ scalar: Unicode.Scalar) -> Unicode.Scalar? {
+        switch scalar {
+        case "ł", "Ł": "l"
+        case "đ", "Đ": "d"
+        case "ø", "Ø": "o"
+        default: nil
+        }
     }
 
     /// The ASCII digit of a decimal digit of any script, else `nil`.
@@ -330,6 +377,14 @@ enum ActionText {
     static func polishOrdinal(_ word: String) -> Int? { plOrdinals[word] }
 
     static func englishOrdinal(_ word: String) -> Int? { enOrdinals[word] }
+
+    /// `ordinalValue` of the forms a day of a month is said in. The feminine Polish ones are hours: in "dziesiąty
+    /// grudnia, osiemnasta" the second word is six o'clock and no other day.
+    static func dayValue(_ words: [String]) -> Int? {
+        guard words.allSatisfy({ plOrdinals[$0] != nil || enOrdinals[$0] != nil || $0 == "twenty" || $0 == "thirty" })
+        else { return nil }
+        return ordinalValue(words)
+    }
 
     /// `dwudziestego pierwszego` / `twenty first` / `trzeciego` as a day number, else `nil`.
     static func ordinalValue(_ words: [String]) -> Int? {

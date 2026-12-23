@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [5], "needs_file": true, "file_name": "instrukcję składania stołu",
+     "fields": {"title": ["instrukcj", "stoł"], "to": {"required": [["Radowita", "Radowity", "Radowicie"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["task"], "evidence": [14],
+     "fields": {"title": ["siatk"], "due": ["2026-12-17"], "condition": false}},
+    {"id": "a3", "type": ["jira"], "evidence": [17],
+     "fields": {"title": ["pojemno", "mis"], "assignee": ["Cieszym", "Cieszymowi"], "due": ["2026-12-18"], "condition": false}},
+    {"id": "a4", "type": ["crm"], "evidence": [20],
+     "fields": {"title": ["Radowit", "mis"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [9, 11]},
+    {"id": "t2", "kind": "rejected", "evidence": [22, 23]},
+    {"id": "t3", "kind": "hedge", "evidence": [26]}
+  ]
+}

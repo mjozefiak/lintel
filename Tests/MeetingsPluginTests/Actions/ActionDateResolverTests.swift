@@ -56,6 +56,36 @@ import Testing
         #expect(resolve("do końca tygodnia", day(2026, 11, 23)) == [day(2026, 11, 27), day(2026, 11, 29)])
     }
 
+    /// The end of next week is as open as the end of this one: its Friday or its Sunday, whatever day the meeting is.
+    @Test func endOfNextWeek() {
+        let expected: Set = [day(2026, 12, 4), day(2026, 12, 6)]
+        for base in [day(2026, 11, 23), day(2026, 11, 27), day(2026, 11, 29)] {
+            for phrase in [
+                "do końca przyszłego tygodnia", "do końca następnego tygodnia", "by the end of next week",
+                "end of the following week",
+            ] {
+                #expect(resolve(phrase, base) == expected, "\(phrase), \(base)")
+            }
+        }
+        #expect(resolve("do końca przyszłego miesiąca", day(2026, 11, 23)) == [])
+    }
+
+    /// "Dziesiąty grudnia, osiemnasta" is one day and an hour. Two days said as days stay two.
+    @Test func anHourAfterADateIsNoSecondDay() {
+        let base = day(2026, 11, 30)
+        for phrase in [
+            "dziesiąty grudnia, osiemnasta", "dziesiątego grudnia osiemnasta trzydzieści",
+            "dziesiątego grudnia, dwudziesta pierwsza",
+        ] {
+            #expect(resolve(phrase, base) == [day(2026, 12, 10)], "\(phrase)")
+        }
+        #expect(ActionDateResolver.clock("dziesiąty grudnia, osiemnasta") == [18 * 60])
+        for phrase in ["grudnia trzeciego lub czwartego", "December third or fourth"] {
+            #expect(resolve(phrase, base) == [day(2026, 12, 3), day(2026, 12, 4)], "\(phrase)")
+        }
+        #expect(resolve("December twenty first", base) == [day(2026, 12, 21)])
+    }
+
     /// Spike §4.1: "w przyszły wtorek" on a Wednesday has two readings; a Friday said on a Wednesday has one.
     @Test func weekdayArithmeticOfTheSpike() {
         #expect(
