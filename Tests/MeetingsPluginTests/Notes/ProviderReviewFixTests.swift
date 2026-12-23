@@ -146,10 +146,19 @@ import Testing
         try await plugin.activate()
         harness.meetingsSettings.setNotesProvider(NotesProviderSelection(provider: .claudeCode, model: "opus"))
         harness.meetingsSettings.setNotesProviderBinary("/opt/tools/claude")
+        // The writer of post-meeting actions is a consent of its own (D11).
+        harness.meetingsSettings.setActionsWriterChoice(.claude)
+        #expect(harness.meetingsSettings.setActionsServerURL("http://127.0.0.1:8080"))
+        harness.context.settings.set(LLMModelCatalog.actionsModel.id, for: "actionsModel")
+        harness.meetingsSettings.setActionsWriterAsked()
         await plugin.deactivate()
         try await plugin.eraseData()
         #expect(harness.meetingsSettings.notesProviderSelection == nil)
         #expect(harness.meetingsSettings.notesProviderBinary == nil)
+        #expect(harness.meetingsSettings.actionsWriterChoice == .none)
+        #expect(harness.meetingsSettings.actionsServerURL == nil)
+        #expect(harness.context.settings.string("actionsModel") == nil)
+        #expect(!harness.meetingsSettings.actionsWriterAsked)
     }
 
     // MARK: M4 the probes are not started at every activation

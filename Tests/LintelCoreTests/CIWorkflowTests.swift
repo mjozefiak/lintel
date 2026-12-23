@@ -13,9 +13,10 @@ import Testing
     static let sanitizedSuites: Set<String> = [
         "PluginHostTests", "RecoveryOrderingTests", "PluginServicesTests",
         "NotesPluginTests",
+        "VoiceNotesPluginTests",
         "FilesPluginTests",
         "SpeechEngineLeaseTests", "LLMLeaseTests", "ModelManagerRegistryTests", "ModelManagerQueueTests",
-        "DictationSessionLeaseTests",
+        "DictationSessionLeaseTests", "RecordingClaimTests",
         "WindowEngineTests", "WindowEngineConcurrencyTests", "EventFlowTests", "EngineStopTests", "StopBudgetTests",
         "EchoAndJournalOrderTests", "RecoveryTests", "StartStopRaceTests", "WaiterLeakTests", "LayoutStrategyTests",
         "ToyStrategyTests", "TilingEngineTests", "ZoneEngineTests", "ZoneDragControllerTests", "ZoneDragSignalTests",

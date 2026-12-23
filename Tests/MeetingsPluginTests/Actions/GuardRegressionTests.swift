@@ -62,7 +62,8 @@ import Testing
     /// `f001` to `f038` came with that rule, `g001` to `g017` with what a promise left open gives to a later one.
     /// `g018` to `g020` are read right since every card beside a withdrawal asks, which took the questions from 398 to 426
     /// of the first 562 cases and the known mistakes from 23 to 1.
-    private static let frozen = (cases: 565, asks: 429, lost: 17)
+    /// `h001` to `h008`: a text that says a file is attached or an action done asks, and names the file it needs.
+    private static let frozen = (cases: 573, asks: 429, lost: 17)
 
     /// The only cases that may be `known`.
     private static let allowed: Set<String> = [
