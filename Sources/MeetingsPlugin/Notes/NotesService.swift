@@ -160,8 +160,8 @@ final class NotesService: ProviderNotesControl {
         /// Started by the user ("Regenerate"): runs even when automatic notes are off, and opens Settings when
         /// the model is missing.
         var requested: Bool
-        /// "Write on This Mac" (owner decision D7=C): this one job uses the built-in model and sends nothing, whatever
-        /// the setting says. The setting itself is not changed.
+        /// "Write on This Mac" (owner decision D7=C): this job, and every run that follows from it, uses the built-in
+        /// model and sends nothing, whatever the setting says. The setting itself is not changed.
         var local = false
     }
 
@@ -176,9 +176,9 @@ final class NotesService: ProviderNotesControl {
     private var modelWatch: Task<Void, Never>?
     /// The provider choice the running job started with (`nil` for a built-in job).
     private var runningSelection: NotesProviderSelection?
-    /// Meetings whose notes must be written again right after the running job (a regenerate request, or a rename
-    /// that made the finished notes `stale`).
-    private var rerun: Set<Int64> = []
+    /// Meetings whose notes must be written again right after the running job (a regenerate request, a rename that
+    /// made the finished notes `stale`, a changed choice or "Write on This Mac"). `true`: on this Mac.
+    private var rerun: [Int64: Bool] = [:]
     /// Meetings that were waiting for the notes model when it arrived while they were the running job (#308): the
     /// job is written again right after this one as an automatic job, so a wait that ended while it was being saved
     /// is not lost. Not a request: the re-run obeys the notes switch and the provider choice.
@@ -221,7 +221,7 @@ final class NotesService: ProviderNotesControl {
     func shutDown() async {
         accepting = false
         queue = []
-        rerun = []
+        rerun = [:]
         rerunAutomatic = []
         epoch += 1
         modelWatch?.cancel()
@@ -250,7 +250,7 @@ final class NotesService: ProviderNotesControl {
             board.update { for id in dropped { $0.phases[id] = nil } }
             deps.changed()
         }
-        rerun = []
+        rerun = [:]
         rerunAutomatic = []
         jobTask?.cancel()
     }
@@ -350,6 +350,11 @@ final class NotesService: ProviderNotesControl {
         enqueue(Job(meetingID: id, requested: true, local: true))
     }
 
+    /// Writes the meeting of the running job again after it. A decision for this Mac is never given back.
+    private func runAgain(_ id: Int64, local: Bool = false) {
+        rerun[id] = rerun[id] == true || local
+    }
+
     /// The provider choice changed (Use Local, another model; spec: "Powrót na Lokalnie" and "Zmiana modelu w
     /// trakcie zadania"). The running provider job is cancelled (the process group gets SIGTERM), its result is
     /// dropped and the meeting is written again once, with the choice as it is now. Notes are never put together
@@ -359,7 +364,7 @@ final class NotesService: ProviderNotesControl {
         guard let started = runningSelection, let running = current,
             deps.settings.notesProviderSelection != started
         else { return }
-        rerun.insert(running.meetingID)
+        runAgain(running.meetingID)
         jobTask?.cancel()
     }
 
@@ -367,10 +372,20 @@ final class NotesService: ProviderNotesControl {
         guard accepting else { return }
         if current?.meetingID == job.meetingID {
             // The user asked while the job runs: it is not a no-op, the notes are written again right after.
-            if job.requested { rerun.insert(job.meetingID) }
+            if job.requested { runAgain(job.meetingID, local: job.local) }
+            // "Write on This Mac" while the job may be sending: it stops here, and the run after it sends nothing.
+            if job.local, current?.local == false,
+                runningSelection != nil || deps.settings.notesProviderSelection != nil
+            {
+                jobTask?.cancel()
+            }
             return
         }
-        guard !queue.contains(where: { $0.meetingID == job.meetingID }) else { return }
+        if let waiting = queue.firstIndex(where: { $0.meetingID == job.meetingID }) {
+            // The waiting job keeps its place and becomes the one for this Mac.
+            if job.local { queue[waiting] = job }
+            return
+        }
         queue.append(job)
         setPhase(.queued, for: job.meetingID)
         if worker == nil { worker = Task { await self.drain() } }
@@ -405,10 +420,12 @@ final class NotesService: ProviderNotesControl {
             current = nil
             board.update { $0.phases[job.meetingID] = nil }
             deps.changed()
-            let requested = rerun.remove(job.meetingID) != nil
+            let requested = rerun.removeValue(forKey: job.meetingID)
             let automatic = rerunAutomatic.remove(job.meetingID) != nil
-            if requested {
-                enqueue(Job(meetingID: job.meetingID, requested: true))
+            // What was decided for this Mac holds for every run that follows from this job.
+            let local = job.local || requested == true
+            if requested != nil || (automatic && local) {
+                enqueue(Job(meetingID: job.meetingID, requested: true, local: local))
             } else if automatic {
                 enqueue(Job(meetingID: job.meetingID, requested: false))
             }
@@ -510,7 +527,7 @@ final class NotesService: ProviderNotesControl {
         if conclude(outcome, job: job, previous: previous, origin: .builtIn(model), store: store),
             epoch == self.epoch
         {
-            rerun.insert(id)
+            runAgain(id)
         }
     }
 
@@ -582,7 +599,7 @@ final class NotesService: ProviderNotesControl {
         if let exact = reasons.exactModel { marked.model = exact }
         let origin = Origin.provider(chosen: selection, marked: marked, promptFormat: generator.profile.promptFormat)
         if conclude(outcome, job: job, previous: previous, origin: origin, store: store), epoch == self.epoch {
-            rerun.insert(id)
+            runAgain(id)
         }
         recordProviderFailure(outcome, reason: reasons.last, id: id, title: title, startedAt: startedAt, epoch: epoch)
     }
