@@ -14,31 +14,12 @@ struct StatusBanner: View {
     @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                Self.glyph(banner.level, textSize: textSize)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: banner.title)
-                        .font(textSize.font(.body, weight: .semibold))
-                    if let detail = banner.detail {
-                        Text(verbatim: detail)
-                            .font(textSize.font(.callout))
-                            .foregroundStyle(LintelBrand.secondaryText)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: banner.accessibilityLabel))
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityIdentifier("settings.banner.text")
-
-            let actions = Array(banner.actions.prefix(StatusDerivation.maximumActions))
-            HStack(spacing: 8) {
-                ForEach(actions.indices, id: \.self) { index in
-                    button(actions[index], primary: index == 0)
-                }
-            }
+        // The first that fits. `ViewThatFits` compares ideal widths, so the text column states one (the least it
+        // needs) instead of the width of its text on one line.
+        ViewThatFits(in: .horizontal) {
+            beside
+            under(HStackLayout(spacing: 8), .below)
+            under(VStackLayout(alignment: .leading, spacing: 8), .stacked)
         }
         .padding(.vertical, Self.verticalPadding)
         .padding(.horizontal, 14)
@@ -50,8 +31,88 @@ struct StatusBanner: View {
         .accessibilityIdentifier("settings.banner")
     }
 
+    private var textColumnWidth: CGFloat { (Self.textColumnMinimum * textSize.scale).rounded() }
+
+    private var beside: some View {
+        HStack(alignment: .center, spacing: 12) {
+            announced(
+                HStack(alignment: .center, spacing: 12) {
+                    Self.glyph(banner.level, textSize: textSize)
+                    text.frame(
+                        minWidth: textColumnWidth, idealWidth: textColumnWidth, maxWidth: .infinity,
+                        alignment: .leading)
+                })
+            buttons(HStackLayout(spacing: 8))
+        }
+        .preference(key: ArrangementKey.self, value: .beside)
+    }
+
+    /// The buttons under the text, on the text's leading edge.
+    private func under(_ layout: some Layout, _ arrangement: Arrangement) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Self.glyph(banner.level, textSize: textSize)
+            VStack(alignment: .leading, spacing: 8) {
+                announced(text.frame(idealWidth: textColumnWidth, maxWidth: .infinity, alignment: .leading))
+                buttons(layout)
+            }
+        }
+        .preference(key: ArrangementKey.self, value: arrangement)
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: banner.title)
+                .font(textSize.font(.body, weight: .semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            if let detail = banner.detail {
+                Text(verbatim: detail)
+                    .font(textSize.font(.callout))
+                    .foregroundStyle(LintelBrand.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The text (and the glyph beside it, which is hidden from VoiceOver) is spoken as one unit.
+    private func announced(_ view: some View) -> some View {
+        view
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: banner.accessibilityLabel))
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier("settings.banner.text")
+    }
+
+    private func buttons(_ layout: some Layout) -> some View {
+        let actions = Array(banner.actions.prefix(StatusDerivation.maximumActions))
+        return layout {
+            ForEach(actions.indices, id: \.self) { index in
+                button(actions[index], primary: index == 0)
+            }
+        }
+    }
+
+    /// Which layout is on screen; only the layout test reads it.
+    nonisolated enum Arrangement: Equatable, Sendable {
+        /// The buttons beside the text.
+        case beside
+        /// The buttons under the text, in a row.
+        case below
+        /// The buttons under the text, one under another.
+        case stacked
+    }
+
+    nonisolated struct ArrangementKey: PreferenceKey {
+        static let defaultValue: Arrangement? = nil
+        static func reduce(value: inout Arrangement?, nextValue: () -> Arrangement?) {
+            value = value ?? nextValue()
+        }
+    }
+
     /// The prototype's `.bn`: a card like the grouped form's sections, with a hairline border.
     static let cornerRadius: CGFloat = 10
+    /// The least width of the text beside the buttons at Medium (it grows with the text size); with less, the
+    /// buttons go under the text.
+    static let textColumnMinimum: CGFloat = 160
     /// Padding 10 plus the prototype's 1.45 line height, which the system text styles do not have.
     static let verticalPadding: CGFloat = 13
     /// The filled circle behind the glyph at Medium (prototype `.bn .g`, 1.9 em of 13 pt).

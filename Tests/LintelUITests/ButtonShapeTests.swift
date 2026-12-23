@@ -83,20 +83,33 @@ struct ButtonShapeTests {
         }
     }
 
-    @Test func aLabelThatNearlyFitsGivesUpSidePaddingBeforeItBreaks() {
+    /// Two buttons side by side must have the same padding, so a button never narrows its own to fit.
+    @Test func theSidePaddingIsTheSameWhateverWidthIsOffered() {
         for textSize in TextSize.allCases {
             let button = Button {
             } label: {
-                Text(verbatim: "Otwórz").fixedSize(horizontal: false, vertical: true)
+                Color.clear.frame(width: 40, height: 8)
             }
             .buttonStyle(LintelSecondaryButtonStyle())
-            let oneLine = size(button, textSize)
-            // Narrower than the full padding needs, wider than the label with the least padding.
-            let width = oneLine.width - 2 * LintelButtonMetrics.horizontalPadding(textSize) + 2 * LintelSpacing.s + 1
             let hosting = NSHostingController(rootView: button.environment(\.lintelTextSize, textSize))
-            let squeezed = hosting.sizeThatFits(in: CGSize(width: width, height: 1000))
-            #expect(squeezed.height == oneLine.height, "\(textSize): \(squeezed) in \(width), one line is \(oneLine)")
-            #expect(squeezed.width <= width, "\(textSize): \(squeezed) in \(width)")
+            // A little too narrow for the full padding, and wide enough for a smaller one.
+            let offered = hosting.sizeThatFits(in: CGSize(width: 40 + 2 * LintelSpacing.s + 1, height: 1000))
+            #expect(offered.width == 40 + 2 * LintelButtonMetrics.horizontalPadding(textSize), "\(textSize)")
+        }
+    }
+
+    @Test func aCompactColumnGivesEveryButtonTheSameSmallerPadding() {
+        for textSize in TextSize.allCases {
+            let button = Button {
+            } label: {
+                Color.clear.frame(width: 40, height: 8)
+            }
+            let sizes = [
+                size(button.buttonStyle(LintelPrimaryButtonStyle()).lintelCompactButtons(), textSize),
+                size(button.buttonStyle(LintelSecondaryButtonStyle()).lintelCompactButtons(), textSize),
+            ]
+            let expected = CGSize(width: 40 + 2 * LintelSpacing.m, height: LintelButtonMetrics.height(textSize))
+            #expect(sizes.allSatisfy { $0 == expected }, "\(textSize): \(sizes), expected \(expected)")
         }
     }
 

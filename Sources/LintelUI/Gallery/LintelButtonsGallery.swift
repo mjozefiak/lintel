@@ -31,9 +31,9 @@ import SwiftUI
                 "Every button style with a long Polish label: the capsule grows and the text wraps instead of being cut."
             ) { LintelButtonsSheet(label: longPolish) },
             state(
-                "narrow",
-                "Two buttons in a column a little too narrow for them: the side padding gives way before a word breaks."
-            ) { LintelNarrowSheet(first: text("Open", "Otwórz"), second: text("Copy", "Kopiuj")) },
+                "compact",
+                "Two buttons in a column marked as compact: both take the same smaller side padding, so no word breaks."
+            ) { LintelCompactSheet(first: text("Open", "Otwórz"), second: text("Copy", "Kopiuj")) },
             state(
                 "default-ring",
                 "The two buttons of a sheet: Cancel is the default button and carries the accent ring in the capsule's shape."
@@ -90,7 +90,7 @@ private struct LintelButtonsSheet: View {
     }
 }
 
-private struct LintelNarrowSheet: View {
+private struct LintelCompactSheet: View {
     let first: String
     let second: String
 
@@ -101,6 +101,7 @@ private struct LintelNarrowSheet: View {
             Button(first) {}.buttonStyle(LintelSecondaryButtonStyle())
             Button(second) {}.buttonStyle(LintelSecondaryButtonStyle())
         }
+        .lintelCompactButtons()
         .frame(width: (150 * textSize.scale).rounded(), alignment: .leading)
         .padding(LintelSpacing.l)
         .background(LintelBrand.windowBackground)

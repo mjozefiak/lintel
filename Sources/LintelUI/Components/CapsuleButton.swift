@@ -16,8 +16,8 @@ public nonisolated enum LintelButtonMetrics {
         (LintelSpacing.l * textSize.scale).rounded()
     }
 
-    /// The side padding of a label that would otherwise break: a narrow column keeps its word on one line.
-    static let squeezedPadding = LintelSpacing.s
+    /// The side padding of every button in a column marked with `lintelCompactButtons()`, at every text size.
+    static let compactPadding = LintelSpacing.m
 
     /// One dimming rule for every button: 0.45 disabled, 0.8 pressed, `hovered` under the pointer (0.9 for a
     /// filled button, 1 for one that shows the pointer with `LintelBrand.fill` instead).
@@ -26,6 +26,16 @@ public nonisolated enum LintelButtonMetrics {
         if isPressed { return 0.8 }
         return isHovered ? hovered : 1
     }
+}
+
+extension EnvironmentValues {
+    @Entry var lintelCompactButtons = false
+}
+
+extension View {
+    /// Buttons in here take the smaller side padding, all of them alike: for a column too narrow for two full ones,
+    /// where a word would break.
+    public func lintelCompactButtons() -> some View { environment(\.lintelCompactButtons, true) }
 }
 
 /// What tells the capsule styles apart; each style names its own brand tokens.
@@ -47,25 +57,19 @@ struct LintelCapsuleButton: View {
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.lintelCompactButtons) private var isCompact
     @State private var isHovered = false
 
-    /// The label with its full side padding; with less of it when only that keeps it on one line; else wrapped.
-    private var label: some View {
-        let full = LintelButtonMetrics.horizontalPadding(textSize)
-        return ViewThatFits(in: .horizontal) {
-            configuration.label.padding(.horizontal, full)
-            configuration.label.padding(.horizontal, LintelButtonMetrics.squeezedPadding)
-            // Nothing fits on one line: the last choice is taken, and it wraps inside the full padding.
-            configuration.label.padding(.horizontal, full)
-        }
-    }
-
     var body: some View {
-        label
+        configuration.label
             .font(textSize.lintelFont(.bodyStrong))
             .fontWeight(.semibold)
             .foregroundStyle(appearance.text)
             .multilineTextAlignment(.center)
+            .padding(
+                .horizontal,
+                isCompact ? LintelButtonMetrics.compactPadding : LintelButtonMetrics.horizontalPadding(textSize)
+            )
             .padding(.vertical, LintelSpacing.xs)
             .frame(minHeight: LintelButtonMetrics.height(textSize))
             // Never stretched by a taller row: the least height, or the text's when it wraps.
