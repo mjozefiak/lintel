@@ -107,8 +107,10 @@ actor DictationSession {
     private var consumeTask: Task<Void, Never>?
     /// The call that opens the microphone, from the moment it is made.
     private var opening: Task<AsyncStream<[Float]>, any Error>?
+    /// The release of the model lease, once it was asked for.
+    private var releasing: Task<Void, Never>?
     private var started = false
-    private var finishing = false
+    private(set) var finishing = false
     private var cancelled = false
     private var warned = false
     private var limitSignalled = false
@@ -237,11 +239,21 @@ actor DictationSession {
     }
 
     /// Gives the engine lease back (once), whenever it was or is still being acquired. The engine then stays
-    /// loaded for the keep-warm time.
+    /// loaded for the keep-warm time. Every caller returns only when the lease is back.
     private func releaseLease() async {
-        guard let load = loadTask else { return }
-        loadTask = nil
-        await load.value?.release()
+        if let load = loadTask {
+            loadTask = nil
+            releasing = Task { await load.value?.release() }
+        }
+        await releasing?.value
+    }
+
+    /// Gives the model back without touching the microphone: switching off does this before it waits for one that
+    /// may never answer.
+    func giveBackModel() async {
+        cancelled = true
+        loadTask?.cancel()
+        await releaseLease()
     }
 
     private func produce() async throws -> Output {
@@ -250,6 +262,8 @@ actor DictationSession {
         finishing = true
         startReleaseDeadline()
         defer { deadlineTimer?.cancel() }
+        // Ended while the microphone was still opening: the stop below has to come after that.
+        _ = await opening?.result
         await audio.stop()
         await consumeTask?.value
         if let start = speechStart {
@@ -343,6 +357,20 @@ actor DictationSession {
 
     /// Drops the recording: nothing is transcribed or kept.
     func cancel() async {
+        await drop()
+        // Given back first: a microphone that is slow to open does not hold the model.
+        await releaseLease()
+        await closeLateOpening()
+    }
+
+    /// Like `cancel()`, but only for the microphone: returns once nothing is captured, also when a `start()` is
+    /// still opening it, and never waits for the model. The model is `cancel()`'s to give back.
+    func closeMicrophone() async {
+        await drop()
+        await closeLateOpening()
+    }
+
+    private func drop() async {
         cancelled = true
         deadlineTimer?.cancel()
         consumeTask?.cancel()
@@ -351,16 +379,17 @@ actor DictationSession {
         assembling?.cancel()
         for entry in chunks { entry.result.cancel() }
         await audio.stop()
-        // A start still under way opens the microphone after the stop above: closed again once it is over.
-        if let opening {
-            _ = await opening.result
-            await audio.stop()
-        }
         store = SampleStore()
         segments = []
         chunks = []
         speechStart = nil
-        await releaseLease()
+    }
+
+    /// A start still under way opens the microphone after the stop in `drop()`: closed again once it is over.
+    private func closeLateOpening() async {
+        guard let opening else { return }
+        _ = await opening.result
+        await audio.stop()
     }
 
     // MARK: Audio

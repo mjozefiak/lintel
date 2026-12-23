@@ -75,6 +75,7 @@ final class FakeAuthorizer: MicrophoneAuthorizer {
     private let state = Mutex(State())
 
     var requests: Int { state.withLock { $0.requests } }
+    func set(_ access: MicrophoneAccess) { state.withLock { $0.access = access } }
     func deny() { state.withLock { $0.grants = false } }
     /// The next `requestAccess()` waits for this latch (the permission prompt is on screen).
     func holdAnswers(until gate: Latch) { state.withLock { $0.gate = gate } }
