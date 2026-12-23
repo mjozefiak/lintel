@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelPersistence
 import Synchronization
 import os
 
@@ -111,6 +112,7 @@ struct DictationHarness {
     let context: PluginContext
 
     init(settings initial: [String: SettingValue] = [:], keychain: any KeychainClient = NoKeychain()) throws {
+        DatabaseFactory.skipDiskSyncForTests()
         // Every plugin a test builds gets the quiet provider system: no process is looked for or started.
         DictationProviders.standard = .quiet
         let directory = try TemporaryDirectory()

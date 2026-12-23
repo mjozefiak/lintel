@@ -1,16 +1,18 @@
 import Foundation
 import Testing
 
-/// Runs the tests of a suite on one thread of their own, after each other, and not on Swift's cooperative pool.
+/// Runs the tests of a suite on threads of their own, not on Swift's cooperative pool.
 ///
 /// The pool has as many threads as the machine has cores: three on a CI runner. A test that computes for seconds
 /// without a suspension keeps one of them, and everything else of the run that awaits something waits in line behind
 /// it. With enough such tests the line is longer than the guard of a waiting test in another suite (60 seconds), and
-/// that test fails although nothing is wrong with it. The thread is a utility one, so it gives way to the pool.
+/// that test fails although nothing is wrong with it. The threads are utility ones, so they give way to the pool.
+/// More than one, because one was the slowest thing of the whole bundle: every other test had ended and these still
+/// stood in line. So a suite here keeps no state between its tests, and a limit on time counts `ownTime`.
 struct OwnThreadTrait: SuiteTrait, TestScoping {
     private static let executor = OwnThreadExecutor()
 
-    /// Whether the caller runs on that thread.
+    /// Whether the caller runs on one of those threads.
     static var isCurrent: Bool { executor.isCurrent }
 
     func provideScope(
@@ -34,15 +36,19 @@ func ownTime(_ body: () throws -> Void) rethrows -> Duration {
 }
 
 private final class OwnThreadExecutor: TaskExecutor {
-    private static let key = DispatchSpecificKey<Bool>()
-    private let queue = DispatchQueue(label: "MeetingsPluginTests.ownThread", qos: .utility)
+    private let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "MeetingsPluginTests.ownThread"
+        queue.qualityOfService = .utility
+        // Two on a three-core CI runner; never enough to take a big Mac over.
+        queue.maxConcurrentOperationCount = min(4, max(2, ProcessInfo.processInfo.activeProcessorCount - 1))
+        return queue
+    }()
 
-    init() { queue.setSpecific(key: Self.key, value: true) }
-
-    var isCurrent: Bool { DispatchQueue.getSpecific(key: Self.key) == true }
+    var isCurrent: Bool { OperationQueue.current === queue }
 
     func enqueue(_ job: consuming ExecutorJob) {
         let job = UnownedJob(job)
-        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+        queue.addOperation { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
     }
 }

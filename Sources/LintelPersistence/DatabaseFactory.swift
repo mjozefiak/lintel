@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import Synchronization
 
 /// A raw 256-bit SQLCipher key, handed to SQLCipher as a blob literal so no passphrase derivation
 /// (PBKDF2) runs on top of the already random key. The bytes are never logged or described.
@@ -34,6 +35,18 @@ public enum DatabaseFactory {
     /// `SQLITE_BUSY`. Longer than a search index rebuild (`FullTextErasure`), the longest transaction there is.
     static let busyTimeout: TimeInterval = 10
 
+    #if DEBUG
+    private static let diskSyncSkipped = Atomic<Bool>(false)
+
+    /// Tests only, for throwaway databases: SQLite no longer waits for the disk (`PRAGMA synchronous = OFF`) on any
+    /// database opened from now on. The SQL, the journal files and what is in them are the same; only survival of a
+    /// power loss is not, which no test can see. Without it the test run spends most of its database time in `fsync`.
+    /// One way, for the whole process. No source file may call it (`SkipDiskSyncTests`).
+    public static func skipDiskSyncForTests() {
+        diskSyncSkipped.store(true, ordering: .relaxed)
+    }
+    #endif
+
     /// Opens or creates a database, encrypted with SQLCipher when a key is given, sets the file to
     /// mode 0600 and runs the owner's migrations.
     ///
@@ -52,6 +65,11 @@ public enum DatabaseFactory {
                 try db.usePassphrase(key.rawKeyLiteral)
             }
         }
+        #if DEBUG
+        if diskSyncSkipped.load(ordering: .relaxed) {
+            configuration.prepareDatabase { db in try db.execute(sql: "PRAGMA synchronous = OFF") }
+        }
+        #endif
         let queue = try DatabaseQueue(path: url.path, configuration: configuration)
         // Reading the schema forces SQLCipher to decrypt the first page, so a wrong or missing key
         // fails here rather than on first use.

@@ -56,6 +56,21 @@ struct GalleryDiffTests {
         #expect(beyond.differingShare == 1)
     }
 
+    /// Equal pictures leave early (`memcmp`); one channel of one pixel, anywhere, must not.
+    @Test(arguments: [0, 1, 399, 798, 799])
+    func oneChangedPixelAnywhereIsCounted(_ pixel: Int) throws {
+        let a = picture()
+        for channel in 0..<4 {
+            var bytes = a.bytes
+            bytes[pixel * 4 + channel] = bytes[pixel * 4 + channel] &+ 4
+            let (result, image) = GalleryDiff.compare(a, GalleryPixels(width: 40, height: 20, bytes: bytes))
+            #expect(result.differingShare == 1.0 / 800, "channel \(channel)")
+            #expect(!result.passes(shareLimit: 0))
+            let diff = try #require(image.flatMap(GalleryPixels.init))
+            #expect(Array(diff.bytes[(pixel * 4)..<(pixel * 4 + 4)]) == [255, 0, 0, 255], "channel \(channel)")
+        }
+    }
+
     @Test func aDifferentSizeIsReportedAsSuch() {
         let (result, image) = GalleryDiff.compare(picture(), picture(width: 41))
         #expect(!result.sizeMatches)
