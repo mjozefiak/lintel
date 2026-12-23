@@ -126,6 +126,9 @@ final class ActionsService {
     private var lookAgain: (ids: Set<Int64>, shown: Set<String>)?
     /// Identifies the current look; cancelled or replaced looks must not touch a later one's state.
     private var lookSerial = 0
+    /// Meetings asked for since the running look began. What it read of them is older than the request, so it drops
+    /// none of their jobs: a meeting that came back from Recently deleted and got new notes meanwhile keeps its job.
+    private var askedSinceLook: Set<Int64> = []
     /// Asked for while a job of the same meeting runs: its notes were stored again. It starts after the running one and
     /// ends at its first check when that one stored a result.
     private var again: Job?
@@ -372,6 +375,7 @@ final class ActionsService {
     private func startLook(ids: Set<Int64>, shown: Set<String>, store: MeetingsStore) {
         looks += 1
         lookSerial += 1
+        askedSinceLook = []
         let serial = lookSerial
         let pause = deps.statusesReadPause
         let asked = deps.settings.actionsWriterAsked
@@ -387,7 +391,7 @@ final class ActionsService {
             self.liveCheck = nil
             if !Task.isCancelled, self.deps.library.store === store {
                 let before = self.board.snapshot
-                if let live { self.drop(ids.subtracting(live)) }
+                if let live { self.drop(ids.subtracting(live).subtracting(self.askedSinceLook)) }
                 if let alive { self.board.remove(shown.subtracting(alive)) }
                 // What the database says now, for a meeting that came back from Recently deleted. A status the
                 // service has set stays. `boardChanged`, not `changed`: that one calls this method again.
@@ -429,6 +433,7 @@ final class ActionsService {
     @discardableResult
     private func enqueue(_ job: Job) -> Bool {
         guard mayRun(job) else { return false }
+        askedSinceLook.insert(job.meetingID)
         var job = job
         if let waiting = behindLateJob.removeValue(forKey: job.meetingID) { job = Self.job(job, after: waiting) }
         if let current, current.meetingID == job.meetingID {
