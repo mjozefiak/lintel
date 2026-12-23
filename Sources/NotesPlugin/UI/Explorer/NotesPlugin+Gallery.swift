@@ -254,18 +254,18 @@ private struct NotesSidebarGalleryHost: View {
     ]
 
     /// The preview's header where it is tightest: the preview alone `width` points wide, or (in
-    /// `NotesPreviewHeaderTests`) the list beside the preview in a section that wide. The gallery's state is the
-    /// preview as the smallest window (880×560) draws it at Extra Large: 413 pt, what the section's 594 leave beside
-    /// the list. It draws no list, whose search field renders a point off now and then (#240).
+    /// `NotesPreviewHeaderTests`) the list beside the preview in a section that wide. The gallery's states are the
+    /// preview alone, without the list, whose search field renders a point off now and then (#240): 413 pt is what
+    /// the smallest window (880×560) leaves it at Extra Large, 363 pt what a window tiled 600 pt wide does at Medium.
     static func headerState(
-        title: String, width: CGFloat, textSize: TextSize, previewOnly: Bool, model: NotesWorkspaceModel? = nil
+        title: String, width: CGFloat, textSize: TextSize, previewOnly: Bool, model: NotesWorkspaceModel? = nil,
+        id: String = "smallest-window",
+        summary: String = "The preview in the smallest window (880×560) at Extra Large: Open and Copy under the title."
     ) -> GalleryState {
         let scenario = headerCase(title: title)
         let part: NotesExplorerGalleryHost.Part = previewOnly ? .preview : .section
         return GalleryState(
-            id: "smallest-window",
-            summary: "The preview in the smallest window (880×560) at Extra Large: Open and Copy under the title.",
-            presentation: .window(width: width, height: 528),
+            id: id, summary: summary, presentation: .window(width: width, height: 528),
             variants: [GalleryVariant(appearance: .light, textSize: textSize, language: "pl")]
         ) {
             AnyView(
@@ -424,6 +424,11 @@ private struct NotesSidebarGalleryHost: View {
                     "The note's plugin did not answer: “Lintel couldn’t read this note. Nothing was deleted.” and Try Again.",
                     NotesExplorerGalleryCase(sources: .none, selected: NotesQAFixtures.meetingID), part: .preview),
                 headerState(title: "Podsumowanie kwartalne", width: 413, textSize: .extraLarge, previewOnly: true),
+                // Just above the threshold, where the buttons are pressed hardest beside the title.
+                headerState(
+                    title: "Podsumowanie kwartalne", width: 363, textSize: .medium, previewOnly: true,
+                    id: "tiled-window",
+                    summary: "The preview in a window tiled 600 pt wide: Open and Copy whole, in the title's row."),
             ])
     }
 
