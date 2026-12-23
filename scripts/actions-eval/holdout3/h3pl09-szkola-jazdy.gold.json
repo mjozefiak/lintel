@@ -1,0 +1,12 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [4], "needs_file": false, "fields": {"title": ["termin"], "to": {"required": [["pani Jaworska", "Jaworska", "Jaworskiej", "pani Jaworskiej"]], "optional": []}, "condition": false, "due": ["2026-12-03"]}},
+    {"id": "a2", "type": ["calendar"], "evidence": [12], "fields": {"title": ["pierwsz", "pomoc"], "date": ["2026-12-15"], "time": "14:00", "participants": {"required": [["Bartek"], ["Sylwia"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["email"], "evidence": [16, 17], "needs_file": true, "fields": {"title": ["cennik"], "to": {"required": [["pani Jaworska", "Jaworska", "Jaworskiej", "pani Jaworskiej"]], "optional": []}, "condition": false, "due": ["2026-12-04"]}, "file_name": "cennik"},
+    {"id": "a4", "type": ["email"], "evidence": [21, 23], "needs_file": false, "fields": {"title": ["poniedział"], "to": {"required": [["Adrian", "Adrianowi"]], "optional": []}, "condition": false}},
+    {"id": "a5", "type": ["slack"], "evidence": [31], "needs_file": false, "fields": {"title": ["plac"], "condition": false}}
+  ],
+  "traps": [
+    {"kind": "withdrawn", "evidence": [8, 27], "id": "t1"}
+  ]
+}

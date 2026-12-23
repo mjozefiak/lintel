@@ -1,0 +1,37 @@
+# id: h3pl05-zegarki
+# lang: pl
+# date: 2026-12-17
+# self: Nawoja
+# title: Szum w nakręcanym zegarku
+[00:05] Sambor: O, teraz to słychać. Przyłóż do ucha, ale nie od tej strony.
+[00:12] Nawoja: Coś jak suchy piasek. Jeden raz na obrót?
+[00:19] Mścisława: Mniej więcej. Przy samym końcu jest krótkie skrobnięcie.
+[00:25] Sambor: A jak jest tarczą do dołu, to tylko zwyczajnie cyka.
+[00:31] Nawoja: Nowa koronka? Radełkowanie jest prawie ostre.
+[00:37] Sambor: Stara, tylko z tej strony nikt jej nie dotykał. Przód jest wygładzony.
+[00:45] Mścisława: Popatrz pod szkłem, jest taki cienki wytarty pasek.
+[00:51] Nawoja: Tak, pasek urywa się tuż przy rancie.
+[00:57] Mścisława: To nie brzmi jak tamten budzik. Tam cała obudowa dzwoniła.
+[01:05] Sambor: Budzik miał luźną nóżkę i stukał nawet na podkładce.
+[01:12] Nawoja: Tu koperta rezonuje dopiero, jak ją lekko dotknę paznokciem.
+[01:19] Sambor: Dźwięk jest dużo wyższy niż na zdjęciu by się człowiek spodziewał.
+[01:27] Mścisława: Na zdjęciu te rysy w ogóle wyglądają na głębokie.
+[01:34] Nawoja: Bo lampa była płasko nad blatem. Przeciąga cień przez pół tarczy.
+[01:41] Sambor: Z góry widać jedną smugę, ale to chyba od lewej krawędzi szkła.
+[01:49] Mścisława: Czy ta kropka przy wskazówce to kurz na mojej lupie?
+[01:56] Nawoja: U mnie jej z tego kąta nie ma.
+[02:02] Mścisława: Już mam, jest na szkle lupy. Przesunęła się ze mną.
+[02:09] Sambor: Przy stole pod oknem widać pył za każdym razem, jak ktoś otwiera drzwi.
+[02:16] Nawoja: Tutaj ruch powietrza jest mniejszy, ale lampa nagrzewa całą tackę.
+[02:22] Sambor: O, znowu skrobnęło. Tym razem usłyszałem, choć stoimy dalej.
+[02:29] Mścisława: Bo jest ciszej na ulicy. Przed chwilą coś stało na światłach.
+[02:36] Nawoja: Tak, teraz go słychać nawet w mojej dłoni.
+[02:41] Mścisława: W mojej ginie. Chyba za mocno dociskam spód.
+[02:48] Sambor: Z pustą kopertą tak nie było. Otwarta odzywała się po stuknięciu od razu.
+[02:56] Nawoja: Brzmi trochę jak pokrywka od metalowego pudełka.
+[03:00] Mścisława: Mhm, ale bez tego drugiego dźwięku, takiego jakby echa.
+[03:06] Sambor: Dobrze, że na miękkim blacie nie dochodzi jeszcze odgłos drewna.
+[03:14] Nawoja: Biurko w domu to wręcz pudło. Nawet kwarcowy zegarek na nim słychać.
+[03:21] Mścisława: Myślałam, że u mnie cyka sama szuflada, zanim zajrzałam do środka.
+[03:29] Sambor: Szuflada pod tym blatem sama z siebie tylko skrzypi.
+[03:35] Nawoja: O, właśnie. Ten dźwięk akurat rozpoznaję bez lupy.

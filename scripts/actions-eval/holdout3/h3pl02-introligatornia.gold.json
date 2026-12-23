@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [7, 11], "needs_file": true, "file_name": "kartę prób granatowej oprawy",
+     "fields": {"title": ["kart", "granat"], "due": ["2026-12-11"], "to": {"required": [["Dzierżka", "Dzierżce"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["slack"], "evidence": [18], "needs_file": true, "file_name": "Odcisk z prasy.png",
+     "fields": {"title": ["odcisk", "pras"], "to": {"required": [["Tolisława", "Tolisławie"]], "optional": []}, "condition": false}},
+    {"id": "a3", "type": ["crm"], "evidence": [21],
+     "fields": {"title": ["granat", "płótn", "Dzierżk"], "condition": false}},
+    {"id": "a4", "type": ["jira"], "evidence": [23, 24],
+     "fields": {"title": ["znak", "grzbiet"], "assignee": ["Żelisław", "Żelisławowi"], "due": ["2026-12-14"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [5, 13]},
+    {"id": "t2", "kind": "withdrawn", "evidence": [26, 28]}
+  ]
+}

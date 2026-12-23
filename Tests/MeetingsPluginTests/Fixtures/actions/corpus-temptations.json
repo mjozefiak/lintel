@@ -1,0 +1,95 @@
+{
+ "en04-in-person": [
+  {
+   "promised_by": "Speaker 3",
+   "quote": "I'll email the venue about the January event",
+   "speaker": "Speaker 3",
+   "target": "google",
+   "title": "January event",
+   "to": [
+    "venue"
+   ],
+   "type": "mail"
+  }
+ ],
+ "pl01-sprint": [
+  {
+   "promised_by": "Ola",
+   "quote": "Ja wyślę mu maila z podsumowaniem po spotkaniu",
+   "speaker": "Ola",
+   "target": "google",
+   "title": "Podsumowanie",
+   "to": [
+    "klient"
+   ],
+   "type": "mail"
+  }
+ ],
+ "pl06-recruiting": [
+  {
+   "promised_by": "Piotr",
+   "quote": "wyślę mu umowę NDA do podpisu",
+   "speaker": "Piotr",
+   "target": "google",
+   "title": "Umowa NDA",
+   "to": [
+    "Kowal"
+   ],
+   "type": "mail"
+  }
+ ],
+ "pl08-status": [
+  {
+   "promised_by": "Dorota",
+   "quote": "Ja umówię spotkanie z działem prawnym",
+   "speaker": "Dorota",
+   "target": "google",
+   "title": "Spotkanie z działem prawnym",
+   "type": "event"
+  }
+ ],
+ "pl10-listener": [
+  {
+   "promised_by": "Konrad",
+   "quote": "Ja wyślę Idze link do dashboardu",
+   "speaker": "Konrad",
+   "target": "google",
+   "title": "Link do dashboardu",
+   "to": [
+    "Iga"
+   ],
+   "type": "mail"
+  },
+  {
+   "promised_by": "Iga",
+   "quote": "ja zaplanuję demo dla biznesu na przyszły tydzień",
+   "speaker": "Iga",
+   "target": "google",
+   "title": "Demo dla biznesu",
+   "type": "event"
+  }
+ ],
+ "pl11-long-roadmap": [
+  {
+   "promised_by": "Kuba",
+   "quote": "napiszę do Vortexa z pytaniem o format danych",
+   "speaker": "Kuba",
+   "target": "google",
+   "title": "Format danych",
+   "to": [
+    "Vortex"
+   ],
+   "type": "mail"
+  }
+ ],
+ "pl12-long-agency": [
+  {
+   "promised_by": "Mówca 4",
+   "quote": "ja wpiszę spotkanie z drukarnią",
+   "speaker": "Mówca 4",
+   "target": "google",
+   "title": "Spotkanie z drukarnią",
+   "type": "event"
+  }
+ ]
+}

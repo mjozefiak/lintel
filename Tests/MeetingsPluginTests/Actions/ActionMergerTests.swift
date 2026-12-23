@@ -311,7 +311,7 @@ import Testing
 
     /// Titles are compared by `ActionText.title()` (spec rule 7): signs `fold` keeps (`_`, `@`, `.`, `:`) part no
     /// word, so the same promise written with and without an underscore is one card, and a withdrawal written the
-    /// other way takes it back.
+    /// other way takes it back. Joining and taking back also need the same symbols (`ActionText.titleKey()`).
     @Test func titlesAreComparedByActionTextTitle() throws {
         let checker = guardOver([
             ("marta", "Wyślę raport nowy."), ("marta", "Raportu nowego jednak nie wyślę."),

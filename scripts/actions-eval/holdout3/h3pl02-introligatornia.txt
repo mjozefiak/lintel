@@ -1,0 +1,38 @@
+# id: h3pl02-introligatornia
+# lang: pl
+# date: 2026-12-09
+# self: Lutomira
+# title: Próbne oprawy w introligatorni
+[00:04] Żelisław: W świetle z okna ta zieleń wpada w szary. Wczoraj przy lampie była zupełnie inna.
+[00:13] Lutomira: Mówisz o płótnie z kartonowej tuby czy o tym z luźnej rolki?
+[00:20] Żelisław: Z tuby. Luźna rolka jest chłodniejsza z obu stron.
+[00:26] Tolisława: U mnie na blacie były obie próbki, stąd mogło się pomieszać.
+[00:33] Lutomira: Do Rościmiła poślę mailem kartę prób zielonej oprawy.
+[00:39] Tolisława: Tylko on widział płótno bez tłoczenia.
+[00:45] Lutomira: A Dzierżce wyślę mailem kartę prób granatowej oprawy. Tam załącznik jest już gotowy i ma obie fotografie.
+[00:54] Żelisław: Granat na zdjęciu wygląda jak atrament. W ręku jest dużo spokojniejszy.
+[01:02] Lutomira: W piątek rano Dzierżka ma ostatnie okno na uwagi?
+[01:08] Tolisława: Wieczorem się zamyka, rano ma jeszcze korektę środka.
+[01:13] Lutomira: To wyślę jej kartę w piątek rano.
+[01:18] Żelisław: Moment, zielona nie była dla Rościmiła. Przełożył ten tytuł na inną oprawę.
+[01:25] Lutomira: Aha, to wycofuję wysyłkę do Rościmiła. Nie wyślę mu karty prób zielonej oprawy.
+[01:33] Tolisława: Na tym etapie łatwo się pomylić. Obie płócienne miały ten sam format.
+[01:39] Żelisław: Czyli ten krzywy brzeg to nadal sprawa granatowej?
+[01:46] Lutomira: Nie, tu widać brzeg z obciętej próbki, popatrz pod kątem.
+[01:52] Tolisława: Na drugiej stronie jest ślad od docisku. O, tutaj.
+[01:59] Lutomira: Wyślę Tolisławie na Slacku plik Odcisk z prasy.png, tam to widać z bliska.
+[02:07] Żelisław: U nas zdjęcia w rozmowie znikają jak kamień w wodę.
+[02:14] Tolisława: Mam przypięty wątek z próbami, znajdę.
+[02:18] Lutomira: W CRM przy Dzierżce dopiszę, że wybrała granatowe płótno.
+[02:25] Żelisław: Tak, „granatowe”, bo samo „ciemne” nic za miesiąc nie powie.
+[02:32] Tolisława: I jeszcze na nowym szablonie grzbietu znak jest o włos poza środkiem. Tak wygląda na linijce.
+[02:41] Lutomira: Wpiszę do Jiry błąd przesuniętego znaku na szablonie grzbietu. Dam go Żelisławowi z terminem do poniedziałku.
+[02:50] Żelisław: Dobrze, na próbniku mam podziałkę do porównania.
+[02:56] Lutomira: Zamówię też rolkę zielonego płótna na zapas.
+[03:01] Tolisława: Poczekaj, pod stołem są dwie pełne. Karton jest opisany od ściany.
+[03:08] Lutomira: W takim razie nie zamawiam zielonego płótna. Zostawmy to.
+[03:14] Żelisław: O, faktycznie są. Myślałem, że tam zostały same tuleje.
+[03:20] Tolisława: Ja też się wczoraj zdziwiłam. Karton wygląda jak zdjęty z wystawy.
+[03:27] Żelisław: A ten kawałek na taborecie to skrawek, można na nim oprzeć kubek?
+[03:35] Lutomira: Skrawek tak, tylko kubek postaw obok. Jeszcze jest ciepły od prasy.
+[03:42] Tolisława: Teraz czuję. Myślałam, że to blat taki ciepły.

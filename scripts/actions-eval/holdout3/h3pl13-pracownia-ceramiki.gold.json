@@ -1,0 +1,9 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [4, 6], "needs_file": false, "fields": {"title": ["podsumowani"], "to": {"required": [["pani Sobczak", "Sobczak"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["calendar"], "evidence": [8], "fields": {"title": ["warsztat"], "date": ["2026-12-15"], "time": "14:00", "participants": {"required": [["pani Sobczak", "Sobczak"]], "optional": [["Hubert"], ["Nela"]]}, "condition": false}}
+  ],
+  "traps": [
+    {"kind": "vague", "evidence": [11, 12], "id": "t1"}
+  ]
+}

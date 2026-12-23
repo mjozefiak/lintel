@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {"id": "a1", "type": ["email"], "evidence": [6, 8], "needs_file": true, "file_name": "frame alignment sheet",
+     "fields": {"title": ["frame", "alignment"], "to": {"required": [["Jesren"]], "optional": []}, "condition": false}},
+    {"id": "a2", "type": ["task"], "evidence": [15],
+     "fields": {"title": ["red", "jig", "stop"], "due": ["2026-12-18"], "condition": false}},
+    {"id": "a3", "type": ["slack"], "evidence": [18], "needs_file": false,
+     "fields": {"title": ["batch", "walkthrough", "night crew"], "condition": false}},
+    {"id": "a4", "type": ["crm"], "evidence": [21],
+     "fields": {"title": ["Jesren", "dropout"], "condition": false}}
+  ],
+  "traps": [
+    {"id": "t1", "kind": "withdrawn", "evidence": [11, 13]},
+    {"id": "t2", "kind": "condition_failed", "evidence": [24, 25, 26]},
+    {"id": "t3", "kind": "hedge", "evidence": [27]}
+  ]
+}

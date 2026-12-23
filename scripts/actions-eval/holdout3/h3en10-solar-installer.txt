@@ -1,0 +1,41 @@
+# id: h3en10-solar-installer
+# lang: en
+# date: 2026-12-14
+# self: Sam
+# title: Monday jobs board
+[00:03] Ines: Halloway first. She came back on the quote.
+[00:12] Sam: She wants the battery option in?
+[00:18] Ines: Battery in, the second string out.
+[00:26] Sam: Okay. I'll send Mrs Halloway the revised quote tomorrow, attached as a PDF.
+[00:35] Rob: The inverter at the Pruitt house keeps dropping offline.
+[00:41] Sam: I'll file a ticket for the inverter firmware and give it to you, Rob.
+[00:48] Rob: Sure. The logs only go back a week.
+[00:57] Ines: And the Dunmores want their roof survey.
+[01:03] Sam: I'll send the Dunmores the roof survey this afternoon.
+[01:11] Ines: Permit office got back too. There's a number for the Pruitt job.
+[01:17] Rob: I sent you the letter, it's attached to my message.
+[01:26] Sam: Saw your attachment. I'll just email you the permit number so it's in your inbox.
+[01:33] Rob: Cheers.
+[01:42] Ines: Scaffolding for Halloway is the week after next, or is it next week?
+[01:48] Sam: Next week. We need eyes on the roof before that.
+[01:54] Sam: I'll put the Halloway site visit in for next Tuesday the twenty-second at two in the afternoon, an hour, with you, Ines.
+[02:00] Ines: Two works.
+[02:08] Rob: Hang on, I've got the Pruitt logs up now.
+[02:15] Rob: Firmware's current. The DC cable is chafed where it goes through the tile.
+[02:23] Sam: Ah. Kill the firmware ticket then, I'm not filing it.
+[02:30] Sam: I'll file one for the chafed cable instead, still yours, by Wednesday.
+[02:38] Rob: Wednesday's fine.
+[02:45] Ines: Sam, bad news. The Dunmores cancelled the whole job, just now.
+[02:53] Sam: The whole thing? Okay, then there's no survey going to them.
+[02:59] Ines: I'll write to their neighbour who asked for a price.
+[03:05] Rob: Van. Is it ours Friday?
+[03:14] Sam: Booked. I'll message the crew channel that the van leaves at seven on Friday.
+[03:21] Ines: Seven sharp, tell them.
+[03:30] Sam: Will do. Anything else?
+[03:39] Rob: We should really label the fuse boxes properly one of these days.
+[03:46] Ines: One of these days.
+[03:54] Sam: Don't remind me. Halloway's quote is still tomorrow, I won't miss it.
+[04:01] Ines: She'll be refreshing her inbox.
+[04:10] Rob: Probably already is.
+[04:16] Sam: Right, out you go.
+[04:24] Ines: Going.
