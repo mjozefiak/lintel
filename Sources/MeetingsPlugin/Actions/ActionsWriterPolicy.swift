@@ -14,14 +14,15 @@ import LintelSpeech
 /// 2. Notes written by Claude (`notes_provider = 'claude-code'`): `.claude` through the provider runner. The
 ///    local model, the memory, the user's choice and the server are not consulted (the notes choice is the
 ///    consent for actions too).
-/// 3. Notes written on this Mac with the actions model installed, downloaded and fitting the memory of a
-///    capable Mac: `.localModel`. Only `LLMModelCatalog.actionsModel` (Qwen3.6-35B-A3B) is ever chosen; the
-///    4B is never used for actions (D8).
-/// 4. Otherwise the user's explicit choice in `plugins.meetings.actionsWriter`:
+/// 3. Notes written on this Mac and an explicit choice in `plugins.meetings.actionsWriter`: the choice wins, also
+///    over a downloaded actions model (owner decision 2026-12-23), so a download never changes who writes:
 ///    - `claude`: `.claude` (consent for actions only, D11);
 ///    - `server`: `.server` for a loopback address (`ActionsServerAddress`), or `.needsWriter` when the
 ///      address is missing or is not on this Mac — never another writer.
-/// 5. With no choice:
+/// 4. With no choice, the actions model downloaded and fitting the memory of a capable Mac: `.localModel`.
+///    Only `LLMModelCatalog.actionsModel` (Qwen3.6-35B-A3B) is ever chosen; the 4B is never used for
+///    actions (D8).
+/// 5. With no choice and no such model:
 ///    - a Mac that can run the actions model but has not downloaded it: `.offerDownload` (R1): the download
 ///      with its size is offered first and nothing downloads without the click;
 ///    - a Mac too weak for the actions model (or a model that does not fit its memory): `.chooseWriter`, the
@@ -127,12 +128,6 @@ enum ActionsWriterPolicy {
         guard input.consent else { return .noProcess }
         if input.notes == .claude { return .claude }
 
-        let model = LLMModelCatalog.actionsModel
-        let localReady =
-            input.localModel?.id == model.id && input.modelDownloaded && input.modelFitsMemory
-            && input.macIsCapable
-        if localReady { return .localModel(model) }
-
         switch input.choice {
         case .claude:
             return .claude
@@ -145,6 +140,8 @@ enum ActionsWriterPolicy {
             guard input.macIsCapable, input.modelFitsMemory else {
                 return input.writerAsked ? .needsWriter : .chooseWriter
             }
+            let model = LLMModelCatalog.actionsModel
+            if input.localModel?.id == model.id, input.modelDownloaded { return .localModel(model) }
             return input.writerAsked ? .needsWriter : .offerDownload(model)
         }
     }
