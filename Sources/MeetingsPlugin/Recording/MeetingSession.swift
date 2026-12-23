@@ -321,7 +321,7 @@ actor MeetingSession {
             }
         }
         if tracks.isEmpty {
-            pendingMic = nil
+            // `abortStart` stops the microphone that was to be tried again.
             throw MeetingSessionError.noAudioInput
         }
         startedAt = now()
@@ -342,7 +342,9 @@ actor MeetingSession {
     private func abortStart() async {
         heartbeatTask?.cancel()
         heartbeatTask = nil
+        let waiting = pendingMic
         pendingMic = nil
+        await waiting?.audio.stop()
         for track in tracks.values {
             track.consume?.cancel()
             await track.audio.stop()
@@ -1072,7 +1074,8 @@ actor MeetingSession {
         micRetryTask = nil
         inputWatchTask?.cancel()
         inputWatchTask = nil
-        if let pending = pendingMic {
+        let waiting = pendingMic
+        if let pending = waiting {
             // A microphone that never recorded has nothing to keep.
             try? pending.spool?.abandon()
             pendingMic = nil
@@ -1086,6 +1089,8 @@ actor MeetingSession {
             }
         }
         for track in tracks.values { await track.audio.stop() }
+        // One that never started may still hold the microphone open.
+        await waiting?.audio.stop()
         for track in tracks.values { await track.consume?.value }
         refreshCaptureStats()
         for track in tracks.values {

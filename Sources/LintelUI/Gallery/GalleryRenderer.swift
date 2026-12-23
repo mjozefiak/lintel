@@ -21,8 +21,9 @@ import SwiftUI
 
     /// A backstop for the render of one state, measured inside the gate (nothing else renders meanwhile), so it does not
     /// depend on how busy the machine is with other work: a state that never settles fails with a name, it does not eat
-    /// the step's whole time limit.
-    static let wallClockLimit: Duration = .seconds(20)
+    /// the step's whole time limit. A CI runner whose main actor is busy with other tests needs more than 20 s for a few
+    /// renders.
+    static let wallClockLimit: Duration = .seconds(60)
 
     /// How long the last render took once it held the gate (the number `docs/perf.md` quotes).
     public private(set) static var lastDrawDuration: Duration = .zero

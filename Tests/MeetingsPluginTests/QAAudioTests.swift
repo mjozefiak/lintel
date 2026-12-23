@@ -134,8 +134,9 @@ import Testing
         await source.stop()
     }
 
-    /// The loop below ends only when the stream finishes; without that the time limit fails the test.
-    @Test(.timeLimit(.minutes(1))) func stopEndsTheStream() async throws {
+    /// The loop below ends only when the stream finishes; without that the time limit fails the test. It is
+    /// long because the whole run shares a few threads on CI, where this test waited more than a minute for its turn.
+    @Test(.timeLimit(.minutes(5))) func stopEndsTheStream() async throws {
         let source = QAAudioSource(file: nil, chunkSamples: 400, silenceChunkDelay: .milliseconds(10))
         let stream = try await source.start { _ in }
         var iterator = stream.makeAsyncIterator()

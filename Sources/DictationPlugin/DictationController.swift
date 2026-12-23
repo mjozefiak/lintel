@@ -45,7 +45,7 @@ final class DictationController {
     /// the text went, even when the source is switched while the dictation runs.
     private var formatterModelAtStart: String?
     private var escapeClaim: EscapeKeyClaim?
-    private var finishTask: Task<Void, Never>?
+    private(set) var finishTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "com.lintelapp", category: "dictation")
 
     /// The raw transcript of the last dictation (before any formatting), kept in memory only, for "paste the
@@ -146,8 +146,8 @@ final class DictationController {
             try await session.start()
         } catch {
             logger.error("Recording could not start: \(String(describing: error), privacy: .public)")
-            // A dictation cancelled meanwhile has no pill to change.
-            guard self.session === session else { return }
+            // A dictation cancelled meanwhile, or a plugin switched off, has no pill to change.
+            guard self.session === session, !isShutDown else { return }
             fail(.noMicrophone)
         }
     }
