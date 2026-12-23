@@ -247,7 +247,7 @@ A title that fails check 2 on the second attempt alone, or is missing, becomes t
 
 A value is a whole token: "6:30" and "4,50" are one value each. Changes that touch the same new point become one question.
 
-**Step 4. A question** is one frame in Compare, "You and Claude changed the same place", with the user's points and the new ones, and two answers. *Keep Mine:* the user's text (or its absence) stays; a new point leaves only if it cites nothing but the sentences in question, otherwise it stays too. What a removed point also said stays in Words, marked "Not in the note". *Take the New One:* the new points stay as they are, the user's text stays in history. Neither is chosen in advance. Apply waits until every frame is answered; "Keep mine everywhere" answers the rest at once.
+**Step 4. A question** is one frame in Compare, "You and Claude changed the same place", with the user's points and the new ones, and two answers. *Keep Mine:* the user's text (or its absence) stays; a new point leaves only if it cites nothing but the sentences in question, otherwise it stays too. What a removed point also said stays in Words, marked "Not in the note" unless the user's own point still cites that sentence. *Take the New One:* the new points stay as they are, the user's text stays in history. Neither is chosen in advance. Apply waits until every frame is answered; "Keep mine everywhere" answers the rest at once.
 
 **Step 5. Afterwards** check 3 of the answer runs once more: a sentence that N cited and the result no longer does goes to Other, except those of a deletion that was carried or kept. If B equals H there is nothing to merge and the version is applied at once, with "This is a new version. The previous one is in the note's history." · Go back.
 
