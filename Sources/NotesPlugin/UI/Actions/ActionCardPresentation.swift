@@ -427,13 +427,12 @@ struct ActionCardPresentation: Sendable {
         switch item.state {
         case .ready, .needsYou:
             if isDraftOnly || context.missingFile != nil { return [primary(draft), dismiss] }
-            var blocked = context.recipientChoice.map { $0.chosen == nil } ?? false
+            let blocked = context.recipientChoice.map { $0.chosen == nil } ?? false
             var approve = ActionButton(id: .approve, title: approveTitle, isPrimary: true)
             if case .assumed? = context.speakerReview { approve.isEnabled = false }
             if blocked { approve.isEnabled = false }
             var other = draft
             other.isEnabled = !blocked
-            blocked = false
             return item.kind == .mail ? [approve, other, dismiss] : [approve, dismiss]
         case .failed(let failure):
             switch failure {
@@ -500,9 +499,12 @@ struct ActionCardPresentation: Sendable {
         }
         switch item.layout {
         case .zapierSuggestion(_, _, notYetEnabled: true): return ActionStrings.holdEnabling(seconds)
-        case .zapierSuggestion: return ActionStrings.holdRunning(app: "Zapier", seconds: seconds)
+        case .zapierSuggestion: return ActionStrings.holdRunningZapier(seconds)
         case .dynamic(_, replacesNative: false):
-            return ActionStrings.holdRunning(app: context.appName, seconds: seconds)
+            // "Zapier" takes a case ending in Polish, so it has its own sentence.
+            return isZapier
+                ? ActionStrings.holdRunningZapier(seconds)
+                : ActionStrings.holdRunning(app: context.appName, seconds: seconds)
         default: break
         }
         switch item.kind {

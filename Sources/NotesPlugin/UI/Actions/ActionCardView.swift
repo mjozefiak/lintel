@@ -489,7 +489,8 @@ private struct ActionSecondaryLook: ViewModifier {
             .padding(.vertical, 3)
             .background(
                 LintelBrand.card,
-                in: RoundedRectangle(cornerRadius: LintelPrimaryButtonStyle.cornerRadius))
+                in: RoundedRectangle(cornerRadius: LintelPrimaryButtonStyle.cornerRadius)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: LintelPrimaryButtonStyle.cornerRadius)
                     .strokeBorder(LintelBrand.hairline, lineWidth: 1))

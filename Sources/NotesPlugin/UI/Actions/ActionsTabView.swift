@@ -14,7 +14,7 @@ enum ActionMissingTasks: Sendable, Equatable {
 struct ActionWriterChoice: Sendable, Equatable {
     enum Step: Sendable, Equatable {
         case options
-        case claude
+        case consent
         case server(address: String, models: Int?)
         case downloading(percent: Int, done: String, total: String)
     }
@@ -354,7 +354,7 @@ struct ActionWriterChoiceView: View {
             ) {
                 switch choice.step {
                 case .options: options
-                case .claude: claude
+                case .consent: consent
                 case .server(_, let models): server(models: models)
                 case .downloading: EmptyView()
                 }
@@ -367,7 +367,7 @@ struct ActionWriterChoiceView: View {
             if let size = choice.downloadSize {
                 primary(ActionStrings.writerDownload(size), action: handlers.downloadActionsModel)
             }
-            secondary(ActionStrings.writerUseClaude) { handlers.chooseWriter(.claude) }
+            secondary(ActionStrings.writerUseClaude) { handlers.chooseWriter(.consent) }
             secondary(ActionStrings.writerUseServer) {
                 handlers.chooseWriter(.server(address: "http://127.0.0.1:11434", models: nil))
             }
@@ -376,15 +376,15 @@ struct ActionWriterChoiceView: View {
         .padding(.top, 6)
     }
 
-    private var claude: some View {
+    private var consent: some View {
         panel {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "lock").accessibilityHidden(true)
-                Text(verbatim: ActionStrings.writerClaudeTitle)
+                Text(verbatim: ActionStrings.writerConsentTitle)
                     .font(textSize.font(.callout, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            body(ActionStrings.writerClaudeText)
+            body(ActionStrings.writerConsentText)
             WrappingRow(spacing: 8, lineSpacing: 8) {
                 secondary(ActionStrings.writerBack) { handlers.chooseWriter(.options) }
                 primary(ActionStrings.writerConfirmClaude, action: handlers.useClaude)

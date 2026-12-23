@@ -116,8 +116,8 @@ enum ActionsFixtures {
                     "body", "Message", "Treść", .longText,
                     .longText(
                         text(
-                            "Hi Ingrid,\n\nThanks for today. A short recap:\n– We start on 12 January.\n– The price stays as quoted.\n– Marek sends you the service levels by Wednesday.\n\nI’ve also sent you an invite for the kick-off.\n\nBest,\nAnna",
-                            "Cześć Ingrid,\n\ndziękuję za dzisiejszą rozmowę. Krótko podsumowuję:\n– startujemy 12 stycznia,\n– cena zostaje jak w ofercie,\n– Marek prześle Ci poziomy usług do środy.\n\nWysłałam też zaproszenie na spotkanie startowe.\n\nPozdrawiam\nAnna"
+                            "Hi Ingrid,\n\nThanks for today. A short recap:\n– We start on 12 January.\n– The price stays as quoted.\n– Marek sends you the service levels by Wednesday.\n\nI’ll send the invite for the kick-off separately.\n\nBest,\nAnna",
+                            "Cześć Ingrid,\n\ndziękuję za dzisiejszą rozmowę. Krótko podsumowuję:\n– startujemy 12 stycznia,\n– cena zostaje jak w ofercie,\n– Marek prześle Ci poziomy usług do środy.\n\nZaproszenie na spotkanie startowe wyślę osobno.\n\nPozdrawiam\nAnna"
                         )), required: true),
             ],
             via: resource(
@@ -163,9 +163,9 @@ enum ActionsFixtures {
             state: state, task: 2)
     }
 
-    @MainActor static func eventMine(state: ActionState = .ready) -> ActionItem {
+    @MainActor static func eventMine(state: ActionState = .ready, note: NoteKey = nordlys) -> ActionItem {
         item(
-            "forecast", kind: .event, connector: "calendar.mac",
+            "forecast", note: note, kind: .event, connector: "calendar.mac",
             title: text("Block 2 hours for the Q4 forecast", "Zablokować 2 godziny na prognozę Q4"),
             quote: text(
                 "I’ll block Friday morning for the forecast.", "Zablokuję sobie piątkowy poranek na prognozę."),
@@ -295,7 +295,7 @@ enum ActionsFixtures {
     @MainActor static func jiraContext() -> ActionCardContext { context("Jira") }
 
     @MainActor static func linear(
-        state: ActionState = .ready, layout: ActionCardLayout? = nil, cycle: Bool = false
+        state: ActionState = .ready, layout: ActionCardLayout? = nil, cycle: Bool = false, note: NoteKey = nordlys
     ) -> ActionItem {
         var fields = [
             field("team", "Team", "Zespół", .choice, choice("CRM"), required: true),
@@ -313,7 +313,7 @@ enum ActionsFixtures {
         ]
         if cycle { fields.append(field("cycle", "Cycle", "Cykl", .choice, .empty)) }
         return item(
-            "export", kind: .task, connector: "mcp.linear",
+            "export", note: note, kind: .task, connector: "mcp.linear",
             title: text(
                 "Issue: CRM export drops the last row", "Zgłoszenie: eksport z CRM gubi ostatni wiersz"),
             quote: text("I’ll log the export bug for the CRM team.", "Zgłoszę błąd eksportu zespołowi CRM."),
@@ -322,6 +322,46 @@ enum ActionsFixtures {
                 "Through Linear’s connector. Linear gets exactly these fields.",
                 "Przez łącznik Linear. Linear dostaje dokładnie te pola."),
             state: state)
+    }
+
+    // MARK: - Results
+
+    @MainActor static func receipt(
+        _ english: String, _ polish: String, link: (String, String)? = nil
+    ) -> ActionState {
+        .done(
+            ActionReceiptSummary(
+                line: resource(english, polish), completedAt: now,
+                link: link.flatMap { titles in
+                    URL(string: "https://example.com/result").map {
+                        ActionLink(title: resource(titles.0, titles.1), url: $0)
+                    }
+                }))
+    }
+
+    @MainActor static var sentMail: ActionState {
+        receipt("Sent at 11:52", "Wysłano o 11:52", link: ("Open in Gmail", "Otwórz w Gmailu"))
+    }
+
+    /// The same five actions after the user went through them: four done, one dismissed.
+    @MainActor static func doneItems() -> [ActionItem] {
+        [
+            mail(state: sentMail),
+            eventGuests(
+                state: receipt(
+                    "Added to Work · 2 invitations sent", "Dodano do kalendarza Praca · wysłano zaproszenia: 2",
+                    link: ("Open in Calendar", "Otwórz w Kalendarzu"))),
+            jira(
+                state: receipt(
+                    "Created SALES-142", "Założono SALES-142", link: ("Open in Jira", "Otwórz w Jirze"))),
+            guardMail(state: .dismissed),
+            {
+                var room = unsure(chosen: marekCandidate.id)
+                room.state = receipt(
+                    "Created SALES-143", "Założono SALES-143", link: ("Open in Jira", "Otwórz w Jirze"))
+                return room
+            }(),
+        ]
     }
 
     // MARK: - The meeting's list

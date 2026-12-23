@@ -12,7 +12,8 @@ struct ActionsGalleryNoteSource: NoteSource {
 
     private var summary: NoteSummary {
         NoteSummary(
-            id: ActionsFixtures.nordlys, kind: .meeting, title: title, startedAt: ActionsFixtures.date(2026, 11, 24, 11),
+            id: ActionsFixtures.nordlys, kind: .meeting, title: title,
+            startedAt: ActionsFixtures.date(2026, 11, 24, 11),
             durationMs: 2_520_000, sourceApp: "Zoom", state: .ready)
     }
 
@@ -48,6 +49,13 @@ struct ActionsGalleryNoteSource: NoteSource {
                 - [ ] **Ty albo Marek Lis:** Zarezerwować salę w Bergen na warsztat
                 - [ ] **Ingrid Halvorsen:** Potwierdzić datę startu z zarządem
                 """))
+    }
+
+    /// The task lines as the preview draws them, in order.
+    var taskTexts: [String] {
+        notes.split(separator: "\n").compactMap { line in
+            line.hasPrefix("- [ ] ") ? String(line.dropFirst(6)) : nil
+        }
     }
 
     func list(matching: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage {

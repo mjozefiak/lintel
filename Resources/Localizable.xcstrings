@@ -3164,7 +3164,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Otwórz %@"
+            "value" : "Otwórz aplikację %@"
           }
         }
       }
@@ -3578,7 +3578,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Skopiuj tekst i zrób to w %@."
+            "value" : "Skopiuj tekst i zrób to w aplikacji %@."
           }
         }
       }
@@ -3668,7 +3668,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sprawdź dostęp w %@ albo skopiuj tekst i zrób to tam."
+            "value" : "Sprawdź dostęp w aplikacji %@ albo skopiuj tekst i zrób to tam."
           }
         }
       }
@@ -3884,7 +3884,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ta akcja %@ się zmieniła"
+            "value" : "Ta akcja w aplikacji %@ się zmieniła"
           }
         }
       }
@@ -4028,7 +4028,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mogła zostać zmieniona lub wyłączona w %@. Nic nie zostało wysłane."
+            "value" : "Mogła zostać zmieniona lub wyłączona w aplikacji %@. Nic nie zostało wysłane."
           }
         }
       }
@@ -4046,7 +4046,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lintel nie może potwierdzić, czy to dotarło. Sprawdź %@, zanim spróbujesz ponownie."
+            "value" : "Lintel nie może potwierdzić, czy to dotarło. Sprawdź w aplikacji %@, zanim spróbujesz ponownie."
           }
         }
       }
@@ -4064,7 +4064,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ wymaga pola „%2$@”. Skopiuj tekst i zrób to w %3$@."
+            "value" : "%1$@ wymaga pola „%2$@”. Skopiuj tekst i zrób to w aplikacji %3$@."
           }
         }
       }
@@ -4983,6 +4983,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uruchamianie w %1$@ za %2$lld s"
+          }
+        }
+      }
+    },
+    "actions.hold.runningZapier" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running in Zapier in %lld s"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uruchamianie w Zapierze za %lld s"
           }
         }
       }
@@ -6499,7 +6517,25 @@
         }
       }
     },
-    "actions.writer.claudeText" : {
+    "actions.writer.confirmClaude" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Claude"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj Claude"
+          }
+        }
+      }
+    },
+    "actions.writer.consentText" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
       "localizations" : {
@@ -6517,7 +6553,7 @@
         }
       }
     },
-    "actions.writer.claudeTitle" : {
+    "actions.writer.consentTitle" : {
       "comment" : "Post-meeting actions",
       "extractionState" : "manual",
       "localizations" : {
@@ -6531,24 +6567,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transkrypt spotkania trafia do Anthropic"
-          }
-        }
-      }
-    },
-    "actions.writer.confirmClaude" : {
-      "comment" : "Post-meeting actions",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Use Claude"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Użyj Claude"
           }
         }
       }

@@ -8,10 +8,12 @@ import SwiftUI
 /// draws the REAL views over invented actions; nothing opens a store, the Keychain, a model, the network or a file,
 /// and no button does anything.
 @MainActor enum ActionsGallery {
-    static var scenes: [GalleryScene] { [cardMail, tabReady] }
+    static var scenes: [GalleryScene] {
+        [cardMail, tabReady, tabFinding, tabNone, tabDone, tabDetection] + cardScenes + surfaceScenes
+    }
 
     private static let cardWidth: CGFloat = 600
-    private static let tabWidth: CGFloat = 600
+    static let tabWidth: CGFloat = 600
 
     /// One state of a tab scene: the real preview of the client call with the Actions tab on.
     static func tab(
@@ -69,6 +71,77 @@ import SwiftUI
                 },
                 tab("missing-nothing-more", "Searching again found nothing more.") {
                     ready(missing: .nothingMore)
+                },
+            ])
+    }
+
+    private static var tabFinding: GalleryScene {
+        GalleryScene(
+            id: "actions.tab.finding", title: "Actions: finding",
+            states: [
+                tab("finding", "Lintel reads the meeting: the ring, two sentences and where the rows will be.") {
+                    ActionsTabContent(status: .finding)
+                }
+            ])
+    }
+
+    private static var tabNone: GalleryScene {
+        GalleryScene(
+            id: "actions.tab.none", title: "Actions: none found",
+            states: [
+                tab("none", "The meeting has nothing to send, set up or create; Show Notes.") {
+                    ActionsTabContent(status: .empty)
+                }
+            ])
+    }
+
+    private static var tabDone: GalleryScene {
+        GalleryScene(
+            id: "actions.tab.done", title: "Actions: all done",
+            states: [
+                tab("done", "Every action is done or dismissed: the result lines with their links, and Restore.") {
+                    let items = ActionsFixtures.doneItems()
+                    return ActionsTabContent(
+                        status: .ready(count: items.count), items: items,
+                        contexts: ActionsFixtures.nordlysContexts(items))
+                }
+            ])
+    }
+
+    private static func writer(_ step: ActionWriterChoice.Step, weak: Bool = false) -> ActionsTabContent {
+        ActionsTabContent(
+            status: .needsWriter(asked: false),
+            writer: ActionWriterChoice(
+                downloadSize: weak ? nil : ActionsFixtures.text("18.6 GB", "18,6 GB"), step: step))
+    }
+
+    private static var tabDetection: GalleryScene {
+        GalleryScene(
+            id: "actions.tab.detection", title: "Actions: detection",
+            states: [
+                tab("failed", "Detection failed: Try Again and Show Notes.") {
+                    ActionsTabContent(status: .failed)
+                },
+                tab("writer-download", "A capable Mac without the model: the download offer with its size.") {
+                    writer(.options)
+                },
+                tab("writer-weak", "A Mac that cannot run the model: Claude, your own server or not now.") {
+                    writer(.options, weak: true)
+                },
+                tab("writer-claude", "Use Claude: the consent sentence before anything is chosen.") {
+                    writer(.consent, weak: true)
+                },
+                tab("writer-server", "My server on this Mac: the address and what it found.") {
+                    writer(.server(address: "http://127.0.0.1:11434", models: 2), weak: true)
+                },
+                tab("writer-downloading", "The actions model is downloading; Cancel.") {
+                    writer(
+                        .downloading(
+                            percent: 41, done: ActionsFixtures.text("7.6 GB", "7,6 GB"),
+                            total: ActionsFixtures.text("18.6 GB", "18,6 GB")))
+                },
+                tab("not-now", "After Not now: Lintel has not looked yet; Open Settings.") {
+                    ActionsTabContent(status: .needsWriter(asked: true))
                 },
             ])
     }

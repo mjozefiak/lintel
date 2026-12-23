@@ -66,7 +66,8 @@ enum ActionStrings {
     static var missingFailed: String {
         String(
             localized: "actions.missing.failed",
-            defaultValue: "Searching again found nothing more. The answer was cut off again. Check Notes for tasks Lintel didn’t turn into actions.",
+            defaultValue:
+                "Searching again found nothing more. The answer was cut off again. Check Notes for tasks Lintel didn’t turn into actions.",
             comment: "Post-meeting actions")
     }
     static var missingKeep: String {
@@ -282,7 +283,8 @@ enum ActionStrings {
     static var guardText: String {
         String(
             localized: "actions.guard.text",
-            defaultValue: "Lintel doesn’t copy addresses or links from other people’s words. Check who should get this email.",
+            defaultValue:
+                "Lintel doesn’t copy addresses or links from other people’s words. Check who should get this email.",
             comment: "Post-meeting actions")
     }
     static var unsureTitle: String {
@@ -366,7 +368,8 @@ enum ActionStrings {
     static func whichText(_ name: String) -> String {
         String(
             localized: "actions.which.text",
-            defaultValue: "The invite has two guests called \(name). Choose one. Send and Open as Draft stay off until you do.",
+            defaultValue:
+                "The invite has two guests called \(name). Choose one. Send and Open as Draft stay off until you do.",
             comment: "Post-meeting actions")
     }
     static func whichChosen(name: String, address: String) -> String {
@@ -414,7 +417,8 @@ enum ActionStrings {
     static var remindersDeniedText: String {
         String(
             localized: "actions.reminders.deniedText",
-            defaultValue: "Lintel can’t add to Reminders until you allow it in System Settings → Privacy & Security → Reminders. Your task stays here.",
+            defaultValue:
+                "Lintel can’t add to Reminders until you allow it in System Settings → Privacy & Security → Reminders. Your task stays here.",
             comment: "Post-meeting actions")
     }
     static var suggestionChip: String {
@@ -516,7 +520,8 @@ enum ActionStrings {
     static func fieldVendorAI(_ app: String) -> String {
         String(
             localized: "actions.field.vendorAI",
-            defaultValue: "\(app)’s AI reads this and decides what happens. Lintel can’t show the result before it runs.",
+            defaultValue:
+                "\(app)’s AI reads this and decides what happens. Lintel can’t show the result before it runs.",
             comment: "Post-meeting actions")
     }
     static func fieldFillIn(_ fields: String) -> String {
@@ -726,7 +731,8 @@ enum ActionStrings {
     static var webhookNote: String {
         String(
             localized: "actions.webhook.note",
-            defaultValue: "Sends the fields above, the meeting’s title and date, and the quote and speaker. Not the transcript, not the notes.",
+            defaultValue:
+                "Sends the fields above, the meeting’s title and date, and the quote and speaker. Not the transcript, not the notes.",
             comment: "Post-meeting actions")
     }
     static var viaDraftOnly: String {
@@ -756,7 +762,8 @@ enum ActionStrings {
     static var viaIcsNoAccount: String {
         String(
             localized: "actions.via.icsNoAccount",
-            defaultValue: "No Google account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event.",
+            defaultValue:
+                "No Google account: the event goes to Calendar on this Mac and the invitation opens as an email draft with an .ics file. Replies won’t update the event.",
             comment: "Post-meeting actions")
     }
     static func errorPrefix(_ reason: String) -> String {
@@ -984,7 +991,8 @@ enum ActionStrings {
     static func zapierNotOnText(action: String, app: String) -> String {
         String(
             localized: "actions.zapier.notOnText",
-            defaultValue: "Lintel suggested this because of what was said. You haven’t turned “\(action)” in \(app) on in Zapier. Approving turns it on and runs it. Nothing happens until you click.",
+            defaultValue:
+                "Lintel suggested this because of what was said. You haven’t turned “\(action)” in \(app) on in Zapier. Approving turns it on and runs it. Nothing happens until you click.",
             comment: "Post-meeting actions")
     }
     static func holdSending(_ seconds: Int) -> String {
@@ -1039,6 +1047,12 @@ enum ActionStrings {
         String(
             localized: "actions.hold.running",
             defaultValue: "Running in \(app) in \(seconds) s",
+            comment: "Post-meeting actions")
+    }
+    static func holdRunningZapier(_ seconds: Int) -> String {
+        String(
+            localized: "actions.hold.runningZapier",
+            defaultValue: "Running in Zapier in \(seconds) s",
             comment: "Post-meeting actions")
     }
     static func holdEnabling(_ seconds: Int) -> String {
@@ -1110,7 +1124,8 @@ enum ActionStrings {
     static var noneText: String {
         String(
             localized: "actions.none.text",
-            defaultValue: "Lintel didn’t hear an email to send, a meeting to set up or a ticket to create. Your tasks are in Notes.",
+            defaultValue:
+                "Lintel didn’t hear an email to send, a meeting to set up or a ticket to create. Your tasks are in Notes.",
             comment: "Post-meeting actions")
     }
     static var detectFailedTitle: String {
@@ -1152,7 +1167,8 @@ enum ActionStrings {
     static func writerDownloadText(_ size: String) -> String {
         String(
             localized: "actions.writer.downloadText",
-            defaultValue: "Lintel finds actions with a larger model that runs on this Mac and works without internet. It needs \(size). Or choose another way.",
+            defaultValue:
+                "Lintel finds actions with a larger model that runs on this Mac and works without internet. It needs \(size). Or choose another way.",
             comment: "Post-meeting actions")
     }
     static var writerWeakText: String {
@@ -1185,16 +1201,17 @@ enum ActionStrings {
             defaultValue: "Not now",
             comment: "Post-meeting actions")
     }
-    static var writerClaudeTitle: String {
+    static var writerConsentTitle: String {
         String(
-            localized: "actions.writer.claudeTitle",
+            localized: "actions.writer.consentTitle",
             defaultValue: "Your meeting’s transcript goes to Anthropic",
             comment: "Post-meeting actions")
     }
-    static var writerClaudeText: String {
+    static var writerConsentText: String {
         String(
-            localized: "actions.writer.claudeText",
-            defaultValue: "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to Anthropic to find actions. Your notes stay on this Mac. Choosing this is your consent.",
+            localized: "actions.writer.consentText",
+            defaultValue:
+                "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to Anthropic to find actions. Your notes stay on this Mac. Choosing this is your consent.",
             comment: "Post-meeting actions")
     }
     static var writerBack: String {
@@ -1224,7 +1241,8 @@ enum ActionStrings {
     static var writerServerHelp: String {
         String(
             localized: "actions.writer.serverHelp",
-            defaultValue: "Works only with a server on this Mac. The quality of the actions depends on the model you run, and Lintel can’t check it.",
+            defaultValue:
+                "Works only with a server on this Mac. The quality of the actions depends on the model you run, and Lintel can’t check it.",
             comment: "Post-meeting actions")
     }
     static var writerUseThisServer: String {

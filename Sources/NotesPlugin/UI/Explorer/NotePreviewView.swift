@@ -9,6 +9,8 @@ struct NotePreviewActions {
     var select: @MainActor (Bool) -> Void = { _ in }
     /// `false` draws the whole tab at its own height, for the gallery.
     var scrolls = true
+    /// The mark of a task with an action, in the Notes tab.
+    var taskAccessory: NoteTaskAccessory?
     var content: @MainActor () -> AnyView
 }
 
@@ -213,11 +215,19 @@ struct NotePreviewView: View {
     // MARK: Body
 
     @ViewBuilder private func blocks(_ document: NoteDocumentModel) -> some View {
-        if compact {
-            blockList(document)
-        } else {
-            ScrollView { blockList(document) }
+        VStack(alignment: .leading, spacing: 0) {
+            if compact {
+                blockList(document)
+            } else {
+                ScrollView { blockList(document) }
+            }
+            if actions?.taskAccessory != nil, model.previewTab == .notes {
+                ActionFootnote(symbol: "cursorarrow", text: ActionStrings.hoverHint)
+                    .padding(.horizontal, gutter)
+                    .padding(.vertical, 8 * textSize.scale)
+            }
         }
+        .environment(\.noteTaskAccessory, actions?.taskAccessory)
     }
 
     private func blockList(_ document: NoteDocumentModel) -> some View {

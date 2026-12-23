@@ -341,7 +341,11 @@ private struct ActionChipsEditor: View {
 
     private var placeholder: String {
         if field.type == .people {
-            return presentation.item.kind == .event ? ActionStrings.fieldAddGuest : ActionStrings.fieldAddRecipient
+            switch presentation.item.kind {
+            case .event: return ActionStrings.fieldAddGuest
+            case .mail: return ActionStrings.fieldAddRecipient
+            default: return ActionStrings.fieldAdd
+            }
         }
         return ActionStrings.fieldAdd
     }

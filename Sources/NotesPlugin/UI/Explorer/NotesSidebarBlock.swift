@@ -2,6 +2,14 @@ import LintelKit
 import LintelUI
 import SwiftUI
 
+/// The sidebar's way into the actions of every meeting.
+struct NotesSidebarActions {
+    /// Actions waiting for the user; `nil` shows no number.
+    var waiting: Int?
+    var isSelected: Bool
+    var open: @MainActor () -> Void = {}
+}
+
 /// The Notes section's block of the main window's sidebar (spec "Layout"): All notes, Meetings and Dictations with
 /// their counts (none while content is hidden). The shell draws the sidebar and calls this through `WorkspaceSection.sidebar`; a click selects the
 /// Notes section and the collection. The Folders header stays hidden until phase 6 and the Dictionary row (phase 7)
@@ -9,6 +17,8 @@ import SwiftUI
 struct NotesSidebarBlock: View {
     let model: NotesWorkspaceModel
     let context: WorkspaceSidebarContext
+    /// The "Actions" row (the inbox); `nil` while actions are off (today: always).
+    var actions: NotesSidebarActions?
 
     /// The rows in the order the sidebar shows them.
     static let rows: [(collection: NoteCollection, symbol: String)] = [
@@ -21,12 +31,18 @@ struct NotesSidebarBlock: View {
                 SidebarRow(
                     title: NoteListView.title(of: row.collection), symbolName: row.symbol,
                     count: model.sidebarCount(of: row.collection),
-                    isSelected: context.isSelected && model.explorer.collection == row.collection
+                    isSelected: context.isSelected && actions?.isSelected != true
+                        && model.explorer.collection == row.collection
                 ) {
                     context.activate()
                     // The section shows its list again, whatever note was open.
                     Task { await model.showCollectionFromSidebar(row.collection) }
                 }
+            }
+            if let actions {
+                SidebarRow(
+                    title: ActionStrings.tabTitle, symbolName: "tray", count: actions.waiting,
+                    isSelected: context.isSelected && actions.isSelected, action: actions.open)
             }
         }
         .accessibilityElement(children: .contain)
