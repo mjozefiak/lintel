@@ -136,6 +136,9 @@ final class MeetingController {
     private(set) var meetingID: Int64?
     /// "Copy message" was pressed before the meeting had an id.
     private var pendingConsentCopy: Date?
+    /// Writes that time: a queue of its own, because the write can wait for the database for a moment and neither
+    /// the main thread nor a thread of Swift's pool may. `shutDown()` waits for it before the library can close.
+    private let consentWrites = DispatchQueue(label: "com.lintelapp.meetings.consent", qos: .userInitiated)
     /// The app of the suggestion the user accepted for the attempt that is running; set by `begin` once its
     /// guards have passed, so a refused start never leaves it behind.
     private var sourceBundleID: String?
@@ -290,11 +293,17 @@ final class MeetingController {
 
     private func storeConsentCopy(at date: Date, meetingID id: Int64) {
         pendingConsentCopy = nil
-        do {
-            try deps.library.store?.markConsentTextCopied(id, at: date)
-            deps.changed()
-        } catch {
-            deps.logger.error("Could not store the consent copy time")
+        let store = deps.library.store
+        let changed = deps.changed
+        let logger = deps.logger
+        // A recording that starts must not wait for the database.
+        consentWrites.async {
+            do {
+                try store?.markConsentTextCopied(id, at: date)
+                changed()
+            } catch {
+                logger.error("Could not store the consent copy time")
+            }
         }
     }
 
@@ -694,6 +703,10 @@ final class MeetingController {
 
     private func conclude(_ outcome: MeetingSessionOutcome) {
         guard session != nil else { return }
+        // A meeting that ended before `start()` answered still keeps the time of a copy made meanwhile.
+        if let copiedAt = pendingConsentCopy, let id = outcome.meetingID {
+            storeConsentCopy(at: copiedAt, meetingID: id)
+        }
         endSession()
         deps.library.refreshCount()
         deps.changed()
@@ -747,6 +760,7 @@ final class MeetingController {
                 phase = .idle
                 hideHUD()
             }
+            await consentWritten()
             return true
         }
         cancelWatchers()
@@ -755,6 +769,7 @@ final class MeetingController {
         if let runTask {
             await Self.wait(for: runTask, upTo: deps.shutdownTimeout, on: deps.clock)
         }
+        await consentWritten()
         if self.session != nil {
             deps.logger.notice("A meeting was still being finished at shutdown; it stays registered until it ends")
             return false
@@ -762,6 +777,11 @@ final class MeetingController {
         runTask = nil
         hideHUD()
         return true
+    }
+
+    /// Resolves when every consent copy time asked for so far is stored.
+    private func consentWritten() async {
+        await withCheckedContinuation { continuation in consentWrites.async { continuation.resume() } }
     }
 
     /// Resolves when the recording that is running (or being finished) is over.
