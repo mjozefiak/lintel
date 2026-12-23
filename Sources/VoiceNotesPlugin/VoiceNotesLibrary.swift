@@ -302,9 +302,12 @@ actor VoiceNotesLibrary {
         let known = try store.folders(entries.map(\.uuid))
         var deleted = 0
         for entry in entries {
-            if known.gone.contains(entry.uuid) || (known.unknown.contains(entry.uuid) && entry.isExpired(at: now())) {
+            if known.gone.contains(entry.uuid) {
                 if aside.remove(entry) { deleted += 1 }
-            } else if !known.unknown.contains(entry.uuid) {
+            } else if known.unknown.contains(entry.uuid) {
+                let entry = aside.looked(at: entry, now: now())
+                if entry.isExpired(at: now()), aside.remove(entry) { deleted += 1 }
+            } else {
                 _ = aside.putBack(entry)
             }
         }

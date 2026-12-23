@@ -319,8 +319,8 @@ An hourly job, the pattern of `RetentionJob` (`Sources/MeetingsPlugin/Storage/Re
 
 An audio folder with neither a row nor a tombstone (a database restored from an older copy, a crash before the row) may hold the only copy of a recording.
 
-- After one hour without writes it is moved, still encrypted and with the same permissions, from `Spool/<uuid>` to `SetAside/<uuid>~<seconds since 1970>`. A running recording is never moved. The date is part of the name, so moving and recording the date are one atomic rename; a move that fails leaves the folder where it is for the next pass.
-- **30 days** after that date it is deleted. A date that cannot be read, a date in the future and a clock that went back delete nothing. File dates are not used.
+- After one hour without writes it is moved, still encrypted and with the same permissions, from `Spool/<uuid>` to `SetAside/<uuid>~<set aside>~<last look>~<kept>` (seconds). A running recording is never moved. The record is part of the name, so moving and recording it are one atomic rename; a move that fails leaves the folder where it is for the next pass.
+- **30 days** after it was set aside it is deleted. One reading of the clock never decides it: `kept` grows only when a sweep looks at the folder, by 7 days at most, and both `kept` and the time since it was set aside must have reached 30 days. A record that cannot be read and a clock that went back delete nothing. File dates are not used. The rule is `SetAsideAudio` in `LintelAudio`, the same for meetings.
 - A folder with a tombstone (the user removed the note) is deleted as before, set aside or not. A folder the database knows again goes back to `Spool`. Erase Data removes the set-aside folders with everything else.
 - While the database is missing, cannot be read or is of a newer build, nothing is moved or deleted. `Spool.orphaned-<date>`, the audio of a lost database, is a different thing and is still never deleted automatically.
 - **Not there yet:** the user does not see set-aside recordings in the app.

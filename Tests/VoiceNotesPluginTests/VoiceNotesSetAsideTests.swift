@@ -39,25 +39,34 @@ import Testing
         let mode = try FileManager.default.attributesOfItem(atPath: h.aside.root.path)[.posixPermissions] as? Int
         #expect(mode == 0o700)
 
-        h.advance(29 * day)
-        try await library.sweepFiles()
-        #expect(audio(h, entry), "29 days, whatever the dates of the files")
+        try await pass(h, library, days: 29)
+        let waiting = try #require(h.aside.entries().first)
+        #expect(audio(h, waiting), "29 days, whatever the dates of the files")
 
-        h.advance(2 * day)
+        try await pass(h, library, days: 1)
+        #expect(h.aside.entries().isEmpty, "30 days")
+    }
+
+    @Test func oneJumpOfTheClockDeletesNothing() async throws {
+        let (h, library, stray) = try await setUp()
         try await library.sweepFiles()
-        #expect(h.aside.entries().isEmpty, "31 days")
+
+        h.advance(400 * day)
+        try await library.sweepFiles()
+
+        #expect(h.aside.entries().map(\.uuid) == [stray])
     }
 
     @Test func aClockThatWentBackOrADateThatCannotBeReadDeletesNothing() async throws {
         let (h, library, stray) = try await setUp()
         try await library.sweepFiles()
-        let dated = try #require(h.aside.entries().first)
         // A date in the future, no date, and one that is not a number.
-        let others = ["~\(Int64(h.now.timeIntervalSince1970) + 90 * 86_400)", "", "~soon"].map { suffix in
-            SpoolStorage.name(of: UUID()) + suffix
+        let future = Int64(h.now.timeIntervalSince1970) + 90 * 86_400
+        let others = ["~\(future)~\(future)~0", "", "~soon~soon~0"].map { suffix in
+            (uuid: SpoolStorage.name(of: UUID()), suffix: suffix)
         }
-        for name in others {
-            let folder = h.aside.root.appending(path: name, directoryHint: .isDirectory)
+        for other in others {
+            let folder = h.aside.root.appending(path: other.uuid + other.suffix, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data([9]).write(to: folder.appending(path: "mic.spool"))
         }
@@ -66,10 +75,19 @@ import Testing
         try await library.sweepFiles()
         #expect(h.aside.entries().count == 4, "the clock went back")
 
-        h.advance(460 * day)
-        try await library.sweepFiles()
-        #expect(Set(h.aside.entries().map(\.folder)) == Set(others), "only the dated, expired one went")
-        #expect(dated.uuid == stray)
+        h.advance(400 * day)
+        try await pass(h, library, days: 31)
+        #expect(
+            Set(h.aside.entries().map(\.uuid)) == Set(others.map(\.uuid)), "only the dated, expired one went")
+        #expect(!h.aside.entries().map(\.uuid).contains(stray))
+    }
+
+    /// A sweep each day, as the hourly one of a running app does.
+    private func pass(_ h: VoiceHarness, _ library: VoiceNotesLibrary, days: Int) async throws {
+        for _ in 0..<days {
+            h.advance(day)
+            try await library.sweepFiles()
+        }
     }
 
     @Test func aRemovedNoteIsDeletedAtOnceAndNeverSetAside() async throws {

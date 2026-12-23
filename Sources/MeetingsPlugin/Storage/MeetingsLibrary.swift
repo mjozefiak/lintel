@@ -43,6 +43,8 @@ final class MeetingsLibrary {
     @ObservationIgnored private let runsRetentionJob: Bool
     @ObservationIgnored let retention: RetentionJob
     @ObservationIgnored let spoolStorage: SpoolStorage
+    /// Audio that no meeting owned, waiting out its thirty days.
+    @ObservationIgnored let setAside: SetAsideAudio
     @ObservationIgnored private let makeResumer:
         @MainActor (MeetingsStore, MeetingKeys, SpoolStorage) -> (any MeetingResuming)?
     @ObservationIgnored private var recovery: RecoveryJob?
@@ -90,6 +92,7 @@ final class MeetingsLibrary {
         }, logger: Logger, changed: @escaping @Sendable () -> Void = {}
     ) {
         spoolStorage = SpoolStorage(pluginDirectory: directory)
+        setAside = SetAsideAudio(pluginDirectory: directory, spool: spoolStorage)
         self.makeResumer = makeResumer
         self.directory = directory
         self.keychain = keychain
@@ -100,6 +103,7 @@ final class MeetingsLibrary {
         self.changed = changed
         retention = RetentionJob(clock: clock, now: now, spool: spool, logger: logger)
         retention.protectedMeetingIDs = { [weak self] in self?.protectedMeetingIDs ?? [] }
+        retention.orphans = OrphanSpoolSweep(spool: spoolStorage, aside: setAside)
     }
 
     /// Meetings that retention must skip: live sessions and those being finished or resumed.
@@ -191,6 +195,9 @@ final class MeetingsLibrary {
                 logger.notice("The Keychain key was recreated; the unreadable audio spools were deleted")
             }
             NotesRecovery.run(store: opened, logger: logger)
+            // Before recovery, which would mark a meeting whose folder is still set aside as having no audio.
+            // A failure leaves the folder where it is; the retention pass tries again.
+            _ = try? retention.orphans?.restore(store: opened)
             recoverInterruptedMeetings(store: opened, keys: openedKeys)
             refreshCount()
             startRetention()

@@ -1,0 +1,353 @@
+import Foundation
+import Testing
+
+@testable import LintelAudio
+@testable import MeetingsPlugin
+
+/// Audio folders no meeting owns, on a real `MeetingsLibrary`: kept aside, encrypted as they were, for thirty
+/// days, and back when the row is back. All data is synthetic.
+@MainActor
+@Suite struct UnknownSpoolTests {
+    private let now = RecoveryRig.now
+    private let day = RecoveryRig.day
+
+    private var long: Date { now.addingTimeInterval(-3 * day) }
+
+    /// A folder with audio and no row, last written at `written`.
+    private func orphan(_ rig: RecoveryRig, written: Date? = nil) throws -> UUID {
+        let uuid = UUID()
+        try folder(rig, uuid, written: written ?? long)
+        return uuid
+    }
+
+    private func folder(_ rig: RecoveryRig, _ uuid: UUID, written: Date) throws {
+        try rig.spool.prepare(meeting: uuid)
+        try Data("sealed".utf8).write(to: rig.spool.file(for: uuid, track: .mic))
+        try rig.age(uuid, to: written)
+    }
+
+    private func setAsideRoot(_ rig: RecoveryRig) -> URL {
+        rig.pluginDirectory.appending(path: "SetAside", directoryHint: .isDirectory)
+    }
+
+    /// The folders set aside for `uuid` that still hold their audio.
+    private func setAside(_ rig: RecoveryRig, _ uuid: UUID) -> [String] {
+        let root = setAsideRoot(rig)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.filter { name in
+            name.hasPrefix(SpoolStorage.name(of: uuid))
+                && (try? Data(contentsOf: root.appending(path: name).appending(path: "mic.spool")))
+                    == Data("sealed".utf8)
+        }
+    }
+
+    private func pass(_ library: MeetingsLibrary) async { _ = await library.applyRetention() }
+
+    private func opened(_ rig: RecoveryRig) -> MeetingsLibrary {
+        let library = rig.library()
+        library.open()
+        return library
+    }
+
+    private func row(_ library: MeetingsLibrary, _ uuid: UUID, _ status: MeetingStatus) throws -> Int64 {
+        try #require(library.store).insertMeeting(
+            uuid: SpoolStorage.name(of: uuid), startedAt: RecoveryRig.started, speechModelID: "m", status: status)
+    }
+
+    // MARK: Setting aside
+
+    @Test func anAbandonedOldFolderIsSetAsideAndAFreshOneStays() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let fresh = try orphan(rig, written: now.addingTimeInterval(-60))
+        let library = opened(rig)
+
+        await pass(library)
+
+        #expect(!rig.spoolExists(old))
+        #expect(setAside(rig, old).count == 1)
+        #expect(rig.spoolExists(fresh))
+        #expect(setAside(rig, fresh).isEmpty)
+        let mode = try FileManager.default.attributesOfItem(atPath: setAsideRoot(rig).path)[.posixPermissions]
+        #expect((mode as? NSNumber)?.intValue == 0o700)
+        let moved = setAsideRoot(rig).appending(path: try #require(setAside(rig, old).first))
+        #expect(try moved.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    }
+
+    @Test func theRetentionJobSweepsOnItsOwnAfterTheLibraryOpens() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = rig.library(retention: true)
+        library.open()
+
+        #expect(await pollUntil { !setAside(rig, old).isEmpty })
+        library.close()
+    }
+
+    /// The folders are listed before the rows are read: a meeting that starts in between is not looked at.
+    @Test func aFolderMadeBetweenTheListingAndTheRowsIsNotTouched() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        let started = UUID()
+        let spool = rig.spool
+        let written = long
+        library.retention.orphans?.knownMeetingUUIDs = { store in
+            let rows = try store.allMeetingUUIDs()
+            // Old by every file date, so only the order protects it.
+            let directory = try spool.prepare(meeting: started)
+            let inside = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+            for path in inside.map({ directory.appending(path: $0).path }) + [directory.path] {
+                try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: path)
+            }
+            return rows
+        }
+
+        await pass(library)
+
+        #expect(setAside(rig, old).count == 1)
+        #expect(rig.spoolExists(started))
+    }
+
+    @Test func aRecordingOfASecondCopyIsNeverTouched() async throws {
+        let rig = try RecoveryRig()
+        let first = opened(rig)
+        let second = opened(rig)
+        let recording = UUID()
+        // Its row protects it, also when nothing was written for a long time (paused, or a long silence).
+        _ = try row(second, recording, .recording)
+        try folder(rig, recording, written: long)
+
+        await pass(first)
+
+        #expect(rig.spoolExists(recording))
+        #expect(setAside(rig, recording).isEmpty)
+    }
+
+    @Test func meetingsWithARowStayWhateverTheirState() async throws {
+        let rig = try RecoveryRig()
+        let library = opened(rig)
+        let kept = UUID()
+        let interrupted = UUID()
+        let trashed = UUID()
+        let store = try #require(library.store)
+        try store.setAudioState(try row(library, kept, .ready), state: .kept)
+        _ = try row(library, interrupted, .incomplete)
+        _ = try row(library, trashed, .incomplete)
+        _ = try store.trash(uuid: SpoolStorage.name(of: trashed), at: now)
+        for uuid in [kept, interrupted, trashed] { try folder(rig, uuid, written: long) }
+
+        await pass(library)
+
+        for uuid in [kept, interrupted, trashed] {
+            #expect(rig.spoolExists(uuid))
+            #expect(setAside(rig, uuid).isEmpty)
+        }
+    }
+
+    @Test func aNewEmptyDatabaseDeletesNoRecording() async throws {
+        let rig = try RecoveryRig()
+        let meetings = [UUID(), UUID()]
+        var library = opened(rig)
+        for uuid in meetings {
+            _ = try row(library, uuid, .ready)
+            try folder(rig, uuid, written: long)
+        }
+        library.close()
+        try FileManager.default.removeItem(at: rig.pluginDirectory.appending(path: MeetingsStore.fileName))
+
+        library = opened(rig)
+        await pass(library)
+
+        #expect(try #require(library.store).meetingCount() == 0)
+        for uuid in meetings { #expect(setAside(rig, uuid).count == 1) }
+    }
+
+    @Test func anOlderCopyOfTheDatabaseSetsNewRecordingsAsideAndTheNewerOneBringsThemBack() async throws {
+        let rig = try RecoveryRig()
+        let database = rig.pluginDirectory.appending(path: MeetingsStore.fileName)
+        let older = rig.harness.directory.url.appending(path: "older.sqlite")
+        let newer = rig.harness.directory.url.appending(path: "newer.sqlite")
+        opened(rig).close()
+        try FileManager.default.copyItem(at: database, to: older)
+        var library = opened(rig)
+        let meeting = UUID()
+        // Interrupted, so its audio is what it can still be finished from.
+        _ = try row(library, meeting, .incomplete)
+        try folder(rig, meeting, written: long)
+        library.close()
+        try FileManager.default.copyItem(at: database, to: newer)
+        try FileManager.default.removeItem(at: database)
+        try FileManager.default.copyItem(at: older, to: database)
+
+        library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, meeting).count == 1)
+        library.close()
+
+        try FileManager.default.removeItem(at: database)
+        try FileManager.default.copyItem(at: newer, to: database)
+        library = opened(rig)
+        await pass(library)
+
+        #expect(rig.spoolExists(meeting))
+        #expect(setAside(rig, meeting).isEmpty)
+        #expect(try Data(contentsOf: rig.spool.file(for: meeting, track: .mic)) == Data("sealed".utf8))
+    }
+
+    /// Recovery reads the folders at open: what was set aside is back before it judges the meeting.
+    @Test func aFolderComesBackBeforeRecoveryLooksForIt() async throws {
+        let rig = try RecoveryRig()
+        let meeting = try orphan(rig)
+        let first = opened(rig)
+        await pass(first)
+        #expect(setAside(rig, meeting).count == 1)
+        // The newer database is back, with the meeting as it was when it was copied.
+        let id = try row(first, meeting, .recording)
+        first.close()
+
+        let second = opened(rig)
+
+        #expect(rig.spoolExists(meeting))
+        #expect(setAside(rig, meeting).isEmpty)
+        #expect(try #require(second.store).audioState(of: id) == .spool)
+    }
+
+    @Test func aDatabaseThatCannotBeReadMovesNothing() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        try #require(library.store).write { db in try db.execute(sql: "ALTER TABLE meeting RENAME TO gone") }
+
+        await pass(library)
+
+        #expect(rig.spoolExists(old))
+        #expect(setAside(rig, old).isEmpty)
+    }
+
+    @Test func symbolicLinksAreNeitherMovedNorFollowed() async throws {
+        let rig = try RecoveryRig()
+        let manager = FileManager.default
+        let elsewhere = rig.harness.directory.url.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try manager.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let old = try orphan(rig)
+        let linked = UUID()
+        try manager.createSymbolicLink(at: rig.spool.directory(for: linked), withDestinationURL: elsewhere)
+        try manager.createSymbolicLink(at: setAsideRoot(rig), withDestinationURL: elsewhere)
+        let library = opened(rig)
+
+        await pass(library)
+
+        #expect(rig.spoolExists(old))
+        #expect((try? manager.destinationOfSymbolicLink(atPath: rig.spool.directory(for: linked).path)) != nil)
+        #expect(try manager.contentsOfDirectory(atPath: elsewhere.path).isEmpty)
+    }
+
+    @Test func twoPassesAtOnceLoseNothing() async throws {
+        let rig = try RecoveryRig()
+        let old = (0..<20).map { _ in UUID() }
+        for uuid in old { try folder(rig, uuid, written: long) }
+        let library = opened(rig)
+
+        async let first: Void = pass(library)
+        async let second: Void = pass(library)
+        _ = await (first, second)
+
+        for uuid in old {
+            #expect(!rig.spoolExists(uuid))
+            #expect(setAside(rig, uuid).count == 1)
+        }
+    }
+
+    // MARK: Thirty days
+
+    /// A pass every day from `first` to `last` days after `now`.
+    private func live(_ rig: RecoveryRig, _ library: MeetingsLibrary, from first: Int, to last: Int) async {
+        for count in first...last {
+            rig.clock.set(now.addingTimeInterval(Double(count) * day))
+            await pass(library)
+        }
+    }
+
+    @Test func aFolderSetAsideGoesAfterThirtyDays() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+
+        await live(rig, library, from: 1, to: 29)
+        #expect(setAside(rig, old).count == 1)
+
+        await live(rig, library, from: 30, to: 30)
+        #expect(setAside(rig, old).isEmpty)
+        #expect(!rig.spoolExists(old))
+    }
+
+    @Test func oneWrongReadingOfTheClockDeletesNothing() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+
+        for moment in [400 * day, -400 * day, 3_600] {
+            rig.clock.set(now.addingTimeInterval(moment))
+            await pass(library)
+            #expect(setAside(rig, old).count == 1, "\(moment)")
+        }
+    }
+
+    @Test func aWrongClockWhenTheFolderWasSetAsideDeletesNothingAtOnce() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig, written: now.addingTimeInterval(-900 * day))
+        rig.clock.set(now.addingTimeInterval(-400 * day))
+        let library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, old).count == 1)
+
+        await live(rig, library, from: 0, to: 2)
+
+        #expect(setAside(rig, old).count == 1)
+    }
+
+    @Test func aFolderWhoseDateCannotBeReadStays() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let manager = FileManager.default
+        try manager.createDirectory(at: setAsideRoot(rig), withIntermediateDirectories: true)
+        try manager.moveItem(
+            at: rig.spool.directory(for: old),
+            to: setAsideRoot(rig).appending(path: SpoolStorage.name(of: old) + "~soon"))
+        let library = opened(rig)
+
+        await live(rig, library, from: 0, to: 40)
+
+        #expect(setAside(rig, old).count == 1)
+    }
+
+    // MARK: The user's own deletions
+
+    @Test func clearLibraryDeletesWhatWasSetAside() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, old).count == 1)
+
+        let report = try MeetingsPrivacyActions(library: library, spool: rig.spool, changed: {}).clearLibrary()
+
+        #expect(report.failed == 0)
+        #expect(setAside(rig, old).isEmpty)
+    }
+
+    @Test func eraseDataDeletesWhatWasSetAside() async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, old).count == 1)
+
+        try await library.eraseAfterOpens()
+
+        #expect(!FileManager.default.fileExists(atPath: setAsideRoot(rig).path))
+    }
+}
