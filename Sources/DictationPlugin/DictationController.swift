@@ -54,7 +54,7 @@ final class DictationController {
     /// the text went, even when the source is switched while the dictation runs.
     private var formatterModelAtStart: String?
     private var escapeClaim: EscapeKeyClaim?
-    private var finishTask: Task<Void, Never>?
+    private(set) var finishTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "com.lintelapp", category: "dictation")
 
     /// The raw transcript of the last dictation (before any formatting), kept in memory only, for "paste the
@@ -162,8 +162,8 @@ final class DictationController {
             try await session.start()
         } catch {
             logger.error("Recording could not start: \(String(describing: error), privacy: .public)")
-            // A dictation cancelled meanwhile has no pill to change.
-            guard self.session === session else { return }
+            // A dictation cancelled meanwhile, or a plugin switched off, has no pill to change.
+            guard self.session === session, !isShutDown else { return }
             fail(.noMicrophone)
         }
     }
@@ -338,16 +338,13 @@ final class DictationController {
         let token = claimToken
         claimToken = nil
         let previous = closing
-        let closed = Task {
+        closing = Task {
             await previous?.value
             await session.closeMicrophone()
             token?.release()
         }
-        closing = closed
-        Task {
-            await closed.value
-            await session.cancel()
-        }
+        // Next to it, not after it: the model is given back while the microphone may still be opening.
+        Task { await session.cancel() }
     }
 
     private func end(with problem: HUDState.Problem) {

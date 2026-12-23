@@ -108,7 +108,7 @@ actor DictationSession {
     /// The call that opens the microphone, from the moment it is made.
     private var opening: Task<AsyncStream<[Float]>, any Error>?
     private var started = false
-    private var finishing = false
+    private(set) var finishing = false
     private var cancelled = false
     private var warned = false
     private var limitSignalled = false
@@ -250,6 +250,8 @@ actor DictationSession {
         finishing = true
         startReleaseDeadline()
         defer { deadlineTimer?.cancel() }
+        // Ended while the microphone was still opening: the stop below has to come after that.
+        _ = await opening?.result
         await audio.stop()
         await consumeTask?.value
         if let start = speechStart {
@@ -343,17 +345,20 @@ actor DictationSession {
 
     /// Drops the recording: nothing is transcribed or kept.
     func cancel() async {
-        await closeMicrophone()
-        store = SampleStore()
-        segments = []
-        chunks = []
-        speechStart = nil
+        await drop()
+        // Given back first: a microphone that is slow to open does not hold the model.
         await releaseLease()
+        await closeLateOpening()
     }
 
-    /// The first part of `cancel()`: returns once nothing is captured, also when a `start()` is still opening the
-    /// microphone, and does not wait for the model.
+    /// Like `cancel()`, but only for the microphone: returns once nothing is captured, also when a `start()` is
+    /// still opening it, and never waits for the model. The model is `cancel()`'s to give back.
     func closeMicrophone() async {
+        await drop()
+        await closeLateOpening()
+    }
+
+    private func drop() async {
         cancelled = true
         deadlineTimer?.cancel()
         consumeTask?.cancel()
@@ -362,11 +367,17 @@ actor DictationSession {
         assembling?.cancel()
         for entry in chunks { entry.result.cancel() }
         await audio.stop()
-        // A start still under way opens the microphone after the stop above: closed again once it is over.
-        if let opening {
-            _ = await opening.result
-            await audio.stop()
-        }
+        store = SampleStore()
+        segments = []
+        chunks = []
+        speechStart = nil
+    }
+
+    /// A start still under way opens the microphone after the stop in `drop()`: closed again once it is over.
+    private func closeLateOpening() async {
+        guard let opening else { return }
+        _ = await opening.result
+        await audio.stop()
     }
 
     // MARK: Audio

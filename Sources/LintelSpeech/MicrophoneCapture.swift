@@ -147,6 +147,15 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
     private var generation = 0
     /// Counts `stop()` calls: a start that one of them overtakes opens nothing and leaves nothing running.
     private var stops = 0
+    /// Counts the starts that took over: a start that fails takes down only what is still its own.
+    private var starts = 0
+
+    /// What runs right now: the engine, the observer of its configuration and the stream it feeds.
+    private struct Running {
+        let engine: (any CaptureEngine)?
+        let observer: (any NSObjectProtocol)?
+        let continuation: AsyncStream<[Float]>.Continuation?
+    }
 
     /// - Parameters:
     ///   - deviceUID: the input device's UID from Settings, or `nil` for the system's input. A device that is
@@ -199,36 +208,39 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
         let used = try attach(engine, continuation: continuation, onLevel: onLevel)
         let token = installObserver(for: engine)
         // The engine is current before it starts, so a configuration change during the start is not lost.
-        let wanted = lock.withLock { () -> Bool in
-            guard stops == stopsBefore else { return false }
+        let taken = lock.withLock { () -> (start: Int, previous: Running)? in
+            guard stops == stopsBefore else { return nil }
+            let previous = takeRunning()
+            starts += 1
             generation += 1
             activeFallback = used
             self.engine = engine
             self.observer = token
             self.continuation = continuation
             self.onLevel = onLevel
-            return true
+            return (starts, previous)
         }
-        guard wanted else {
+        guard let taken else {
             engine.removeTap()
             notifications.removeObserver(token)
             continuation.finish()
             return stream
         }
+        // A start without a stop before it: the engine that still runs is closed, not forgotten.
+        close(taken.previous)
         do {
             try engine.start()
         } catch {
-            lock.withLock {
+            let left = lock.withLock { () -> Running? in
+                // A newer start owns what is there now.
+                guard starts == taken.start else { return nil }
                 // Also turns away a restart that a notification during the start began.
                 generation += 1
-                if self.engine === engine {
-                    self.engine = nil
-                    self.observer = nil
-                }
-                self.continuation = nil
-                self.onLevel = nil
                 activeFallback = nil
+                return takeRunning()
             }
+            // What is left may be the engine such a restart has already put in this one's place.
+            if let left { close(left) }
             engine.removeTap()
             notifications.removeObserver(token)
             throw error
@@ -243,23 +255,31 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
     }
 
     public func stop() async {
-        let (engine, observer, continuation) = lock.withLock {
-            () -> ((any CaptureEngine)?, (any NSObjectProtocol)?, AsyncStream<[Float]>.Continuation?) in
-            defer {
-                self.engine = nil
-                self.observer = nil
-                self.continuation = nil
-                self.onLevel = nil
-                // A restart that is under way notices and gives its new engine back.
-                self.generation += 1
-                self.stops += 1
-            }
-            return (self.engine, self.observer, self.continuation)
+        let running = lock.withLock { () -> Running in
+            // A restart that is under way notices and gives its new engine back.
+            generation += 1
+            stops += 1
+            return takeRunning()
         }
-        if let observer { notifications.removeObserver(observer) }
-        engine?.removeTap()
-        engine?.stop()
-        continuation?.finish()
+        close(running)
+    }
+
+    /// Takes what runs out of the capture's hands. Call with `lock` held, and `close` the result outside it.
+    private func takeRunning() -> Running {
+        defer {
+            engine = nil
+            observer = nil
+            continuation = nil
+            onLevel = nil
+        }
+        return Running(engine: engine, observer: observer, continuation: continuation)
+    }
+
+    private func close(_ running: Running) {
+        if let observer = running.observer { notifications.removeObserver(observer) }
+        running.engine?.removeTap()
+        running.engine?.stop()
+        running.continuation?.finish()
     }
 
     // MARK: Engine setup

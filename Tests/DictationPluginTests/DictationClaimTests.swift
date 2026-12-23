@@ -240,6 +240,44 @@ private final class FailingSlowInput: AudioInput {
         #expect(input.hasOpened && !input.isOpen)
     }
 
+    /// Both at once: the dropped dictation gives the model back without waiting for its slow microphone, and no
+    /// voice note starts before that microphone is closed.
+    @Test func aSlowMicrophoneKeepsTheClaimButNotTheModel() async throws {
+        let input = SlowOpeningInput()
+        let rig = try rig(opening: input)
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { input.isStarting && rig.engine.isLoaded }
+        controller.cancel()
+        for _ in 0..<1000 where rig.engine.isLoaded {
+            await rig.lease.evictIdle()
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(!rig.engine.isLoaded)
+        expectNoVoiceNote(rig)
+        input.gate.open()
+        await waitUntil { rig.claim.holder == nil }
+        #expect(throws: Never.self) { _ = try rig.claim.take(.voiceNote) }
+        #expect(input.hasOpened && !input.isOpen)
+    }
+
+    /// A model load cannot be interrupted: the claim does not wait for it, only for the microphone.
+    @Test func aSlowModelDoesNotKeepTheClaimOfAClosedMicrophone() async throws {
+        let rig = try Rig()
+        defer { rig.tearDown() }
+        let load = Gate()
+        rig.engine.loadGate = load
+        let controller = rig.controller()
+        controller.menu()
+        await waitUntil { isRecording(rig) }
+        controller.cancel()
+        await waitUntil { rig.claim.holder == nil }
+        #expect(rig.claim.holder == nil)
+        #expect(!rig.engine.isLoaded)
+        load.open()
+    }
+
     /// The old dictation's microphone and the new dictation hold a place each, whichever is over first.
     @Test(arguments: [true, false])
     func aCancelAndANewPressEachKeepTheirOwnPlace(newOneEndsFirst: Bool) async throws {
