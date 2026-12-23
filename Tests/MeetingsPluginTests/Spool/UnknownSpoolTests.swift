@@ -324,6 +324,136 @@ import Testing
         #expect(setAside(rig, old).count == 1)
     }
 
+    // MARK: Coming back
+
+    /// Sets one folder aside and then lets the meeting it belongs to be known again.
+    private func comeBack(_ rig: RecoveryRig, _ status: MeetingStatus) async throws -> (MeetingsLibrary, UUID) {
+        let meeting = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        #expect(setAside(rig, meeting).count == 1)
+        _ = try row(library, meeting, status)
+        return (library, meeting)
+    }
+
+    /// The folder is in `Spool` again with its audio, and the meeting can still be finished from it.
+    private func expectBack(_ rig: RecoveryRig, _ library: MeetingsLibrary, _ meeting: UUID) throws {
+        #expect(rig.spoolExists(meeting))
+        #expect(setAside(rig, meeting).isEmpty)
+        #expect((try? Data(contentsOf: rig.spool.file(for: meeting, track: .mic))) == Data("sealed".utf8))
+        let states = try #require(library.store).incompleteSpoolUUIDs()
+        #expect(states == [SpoolStorage.name(of: meeting)])
+    }
+
+    @Test(arguments: [MeetingStatus.incomplete, .failed])
+    func audioBackInAPassAfterAWeekStartsItsWeekAgain(status: MeetingStatus) async throws {
+        let rig = try RecoveryRig()
+        let (library, meeting) = try await comeBack(rig, status)
+
+        rig.clock.set(now.addingTimeInterval(10 * day))
+        await pass(library)
+        try expectBack(rig, library, meeting)
+
+        // Then the usual week of an interrupted meeting's audio, counted from its return.
+        rig.clock.set(now.addingTimeInterval(16 * day))
+        await pass(library)
+        #expect(rig.spoolExists(meeting))
+        rig.clock.set(now.addingTimeInterval(18 * day))
+        await pass(library)
+        #expect(!rig.spoolExists(meeting))
+    }
+
+    @Test(arguments: [MeetingStatus.incomplete, .failed])
+    func audioBackAtOpenAfterAWeekSurvivesTheFirstPass(status: MeetingStatus) async throws {
+        let rig = try RecoveryRig()
+        let (first, meeting) = try await comeBack(rig, status)
+        first.close()
+        rig.clock.set(now.addingTimeInterval(10 * day))
+
+        let second = opened(rig)
+        await pass(second)
+
+        try expectBack(rig, second, meeting)
+    }
+
+    @Test func audioWhoseDateCannotBeSetStaysAsideUntilItCan() async throws {
+        let rig = try RecoveryRig()
+        let (library, meeting) = try await comeBack(rig, .incomplete)
+        let stamp = try #require(library.retention.orphans).aside.stamp
+        library.retention.orphans?.aside.stamp = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+
+        for days in [10.0, 60] {
+            rig.clock.set(now.addingTimeInterval(days * day))
+            await pass(library)
+            #expect(setAside(rig, meeting).count == 1, "\(days)")
+        }
+
+        library.retention.orphans?.aside.stamp = stamp
+        await pass(library)
+        try expectBack(rig, library, meeting)
+    }
+
+    // MARK: A clock that moved
+
+    private func setAsideAt(_ library: MeetingsLibrary) -> Date? { library.setAside.entries().first?.setAsideAt }
+
+    @Test(arguments: [400.0, -400])
+    func jumpsThereAndBackTakeNoMoreThanAWeekOff(jump: Double) async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+
+        for hour in 1...6 {
+            rig.clock.set(now.addingTimeInterval(jump * day))
+            await pass(library)
+            rig.clock.set(now.addingTimeInterval(Double(hour) * 3600))
+            await pass(library)
+        }
+        #expect(setAside(rig, old).count == 1)
+
+        await live(rig, library, from: 1, to: 22)
+        #expect(setAside(rig, old).count == 1)
+        await live(rig, library, from: 23, to: 31)
+        #expect(setAside(rig, old).isEmpty)
+    }
+
+    @Test(arguments: [(5.0, false), (3_600, false), (86_400, false), (86_401, true)])
+    func onlyAMoveBackOfMoreThanADayStartsTheThirtyDaysAgain(back: TimeInterval, again: Bool) async throws {
+        let rig = try RecoveryRig()
+        let old = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+        await live(rig, library, from: 1, to: 20)
+
+        let moment = now.addingTimeInterval(20 * day - back)
+        rig.clock.set(moment)
+        await pass(library)
+
+        #expect(setAsideAt(library) == (again ? moment : now))
+        await live(rig, library, from: 21, to: 30)
+        #expect(setAside(rig, old).count == (again ? 1 : 0))
+        if again {
+            await live(rig, library, from: 31, to: 50)
+            #expect(setAside(rig, old).isEmpty)
+        }
+    }
+
+    /// Small steps back add up: more than a day before the folder was set aside starts again too.
+    @Test func aClockMoreThanADayBeforeTheFolderWasSetAsideStartsAgain() async throws {
+        let rig = try RecoveryRig()
+        _ = try orphan(rig)
+        let library = opened(rig)
+        await pass(library)
+
+        for hours in [-23.0, -46] {
+            rig.clock.set(now.addingTimeInterval(hours * 3600))
+            await pass(library)
+        }
+
+        #expect(setAsideAt(library) == now.addingTimeInterval(-46 * 3600))
+    }
+
     // MARK: The user's own deletions
 
     @Test func clearLibraryDeletesWhatWasSetAside() async throws {

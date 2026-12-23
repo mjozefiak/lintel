@@ -8,12 +8,16 @@ import Foundation
 ///
 /// One reading of the clock never decides the deadline: `kept` grows only when a pass looks at the folder, by the
 /// time since the last look and by `step` at most, and the folder goes when both `kept` and the time since it was
-/// set aside have reached `retention`.
+/// set aside have reached `retention`. A look that finds the clock more than `slip` before the last look, or before
+/// the day the folder was set aside, starts the thirty days again. So one move back that no look can tell from a long
+/// break can still cost up to a week (`step`), and a clock that jumps there and back after that costs nothing more.
 public struct SetAsideAudio: Sendable {
     public static let folderName = "SetAside"
     public static let retention: TimeInterval = 30 * 24 * 60 * 60
-    /// The most one look adds, so a clock that jumps costs a week and no more.
+    /// The most one look adds.
     public static let step: TimeInterval = 7 * 24 * 60 * 60
+    /// How far back a clock may be corrected without starting the thirty days again.
+    public static let slip: TimeInterval = 24 * 60 * 60
     private static let separator: Character = "~"
 
     public struct Entry: Equatable, Sendable {
@@ -44,6 +48,10 @@ public struct SetAsideAudio: Sendable {
 
     public let root: URL
     private let spool: SpoolStorage
+    /// Writes the date a folder that comes back counts as last written. Replaced in a test.
+    package var stamp: @Sendable (URL, Date) throws -> Void = { folder, date in
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: folder.path)
+    }
 
     public init(pluginDirectory: URL, spool: SpoolStorage) {
         root = pluginDirectory.appending(path: Self.folderName, directoryHint: .isDirectory)
@@ -92,10 +100,15 @@ public struct SetAsideAudio: Sendable {
     public func looked(at entry: Entry, now: Date) -> Entry {
         guard var record = entry.record else { return entry }
         let seconds = Int64(now.timeIntervalSince1970)
-        let passed = min(max(0, Double(seconds) - Double(record.seen)), Self.step)
-        let limit = Int64(Self.retention)
-        record.kept = min(min(max(0, record.kept), limit) + Int64(passed), limit)
-        record.seen = seconds
+        // In `Double`, so a number read from a damaged name cannot overflow.
+        if Double(seconds) < Double(max(record.seen, record.setAside)) - Self.slip {
+            record = Record(setAside: seconds, seen: seconds, kept: 0)
+        } else {
+            let passed = min(max(0, Double(seconds) - Double(record.seen)), Self.step)
+            let limit = Int64(Self.retention)
+            record.kept = min(min(max(0, record.kept), limit) + Int64(passed), limit)
+            record.seen = seconds
+        }
         let name = Self.name(entry.uuid, record, tie: entry.tie)
         guard name != entry.folder,
             (try? FileManager.default.moveItem(at: url(entry.folder), to: url(name))) != nil
@@ -107,9 +120,13 @@ public struct SetAsideAudio: Sendable {
         (try? FileManager.default.removeItem(at: url(entry.folder))) != nil
     }
 
-    /// Back to `Spool/<uuid>`, for a recording the database knows again. It stays aside when that folder exists.
-    public func putBack(_ entry: Entry) -> Bool {
-        guard let parsed = UUID(uuidString: entry.uuid) else { return false }
+    /// Back to `Spool/<uuid>`, for a recording the database knows again. It counts as written `now`, so a rule that
+    /// goes by that date (an interrupted meeting's `orphanAudioDays`) starts again. It stays aside when the date
+    /// cannot be written or the folder in `Spool` exists.
+    public func putBack(_ entry: Entry, now: Date) -> Bool {
+        guard let parsed = UUID(uuidString: entry.uuid), (try? stamp(url(entry.folder), now)) != nil else {
+            return false
+        }
         return (try? FileManager.default.moveItem(at: url(entry.folder), to: spool.directory(for: parsed))) != nil
     }
 

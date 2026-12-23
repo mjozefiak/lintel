@@ -30,11 +30,11 @@ struct OrphanSpoolSweep: Sendable {
 
     /// Only the way back: every folder set aside whose row the database has. Returns how many went back.
     @discardableResult
-    func restore(store: MeetingsStore) throws -> Int {
+    func restore(store: MeetingsStore, now: Date) throws -> Int {
         let entries = aside.entries()
         guard !entries.isEmpty else { return 0 }
         let known = Set(try knownMeetingUUIDs(store).map { $0.lowercased() })
-        return entries.filter { known.contains($0.uuid) && aside.putBack($0) }.count
+        return entries.filter { known.contains($0.uuid) && aside.putBack($0, now: now) }.count
     }
 
     @discardableResult
@@ -57,7 +57,7 @@ struct OrphanSpoolSweep: Sendable {
         }
         for entry in entries {
             if known.contains(entry.uuid) {
-                if aside.putBack(entry) { report.restored += 1 }
+                if aside.putBack(entry, now: now) { report.restored += 1 }
             } else {
                 let entry = aside.looked(at: entry, now: now)
                 if entry.isExpired(at: now), aside.remove(entry) { report.deleted += 1 }

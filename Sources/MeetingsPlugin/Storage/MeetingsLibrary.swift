@@ -197,7 +197,7 @@ final class MeetingsLibrary {
             NotesRecovery.run(store: opened, logger: logger)
             // Before recovery, which would mark a meeting whose folder is still set aside as having no audio.
             // A failure leaves the folder where it is; the retention pass tries again.
-            _ = try? retention.orphans?.restore(store: opened)
+            _ = try? retention.orphans?.restore(store: opened, now: now())
             recoverInterruptedMeetings(store: opened, keys: openedKeys)
             refreshCount()
             startRetention()

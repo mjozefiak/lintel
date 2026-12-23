@@ -57,7 +57,8 @@ import Testing
         #expect(h.aside.entries().map(\.uuid) == [stray])
     }
 
-    @Test func aClockThatWentBackOrADateThatCannotBeReadDeletesNothing() async throws {
+    /// A date in the future is a clock that moved: its thirty days start at the look that sees it.
+    @Test func aClockThatWentBackDeletesNothingAtOnceAndADateThatCannotBeReadNever() async throws {
         let (h, library, stray) = try await setUp()
         try await library.sweepFiles()
         // A date in the future, no date, and one that is not a number.
@@ -76,9 +77,11 @@ import Testing
         #expect(h.aside.entries().count == 4, "the clock went back")
 
         h.advance(400 * day)
-        try await pass(h, library, days: 31)
+        try await pass(h, library, days: 22)
+        #expect(h.aside.entries().count == 4, "nothing goes more than a week early")
+        try await pass(h, library, days: 9)
         #expect(
-            Set(h.aside.entries().map(\.uuid)) == Set(others.map(\.uuid)), "only the dated, expired one went")
+            Set(h.aside.entries().map(\.uuid)) == Set(others.dropFirst().map(\.uuid)), "the unreadable ones stay")
         #expect(!h.aside.entries().map(\.uuid).contains(stray))
     }
 

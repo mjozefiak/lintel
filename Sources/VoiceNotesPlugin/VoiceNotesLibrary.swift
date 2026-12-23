@@ -308,7 +308,7 @@ actor VoiceNotesLibrary {
                 let entry = aside.looked(at: entry, now: now())
                 if entry.isExpired(at: now()), aside.remove(entry) { deleted += 1 }
             } else {
-                _ = aside.putBack(entry)
+                _ = aside.putBack(entry, now: now())
             }
         }
         return deleted
