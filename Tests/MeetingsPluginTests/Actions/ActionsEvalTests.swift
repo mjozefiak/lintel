@@ -138,10 +138,12 @@ import Testing
         #expect(report.correctTakenBack == 1 && report.matched == 0, "\(report.summary)")
     }
 
+    /// The offer needs a file and the second mail does not.
     @Test func fileWarnings() throws {
-        let offers: (DetectedAction) -> Bool = { ActionsEval.text($0, ActionCardContent.subject) == "Oferta" }
-        let asked = try grade([offer(), review(), second], asksForFile: offers)
-        #expect(asked.falseWarnings == 1 && asked.missedWarnings == 0, "\(asked.summary)")
+        let right = try grade([offer(), review(), second], asksForFile: { $0.names("to") == ["Tomek"] })
+        #expect(right.falseWarnings == 0 && right.missedWarnings == 0, "\(right.summary)")
+        let wrong = try grade([offer(), review(), second], asksForFile: { $0.names("to") == ["Ola"] })
+        #expect(wrong.falseWarnings == 1 && wrong.missedWarnings == 1, "\(wrong.summary)")
         let never = try grade([offer(), second], asksForFile: { _ in false })
         #expect(never.falseWarnings == 0 && never.missedWarnings == 1)
     }
