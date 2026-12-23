@@ -82,9 +82,13 @@ import Testing
         #expect(URL(filePath: cwd).lastPathComponent.hasPrefix(ProviderWorkspace.prefix))
         #expect(cli.read("cwdlist").isEmpty)  // no .claude/, .mcp.json, CLAUDE.md
         #expect(cli.read("cwdmode").trimmingCharacters(in: .whitespacesAndNewlines) == "700")
-        let left = try FileManager.default.contentsOfDirectory(
-            atPath: ProviderWorkspace.root(for: caches).path)
-        #expect(left.isEmpty)
+        #expect(try workspaces(of: caches) == [])
+    }
+
+    private func workspaces(of caches: URL) throws -> [String] {
+        let prefix = ProviderWorkspace.prefix(for: caches)
+        return try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
+            .filter { $0.hasPrefix(prefix) }
     }
 
     /// The path goes to the CLI, so it must not hold the account name, with links resolved or not.
@@ -108,8 +112,7 @@ import Testing
         await #expect(throws: (any Error).self) {
             _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
         }
-        let left = try FileManager.default.contentsOfDirectory(atPath: ProviderWorkspace.root(for: caches).path)
-        #expect(left.isEmpty)
+        #expect(try workspaces(of: caches) == [])
     }
 
     @Test func noSessionFileIsLeftBehind() async throws {
@@ -294,13 +297,14 @@ import Testing
         let other = temp.url.appending(path: "keep")
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         // Where a crash of this version leaves one, and where another consumer's running one is.
-        let mine = ProviderWorkspace.root(for: temp.url).appending(path: "provider-old")
-        let theirs = ProviderWorkspace.root(for: other).appending(path: "provider-running")
+        let temporary = FileManager.default.temporaryDirectory
+        let mine = temporary.appending(path: ProviderWorkspace.prefix(for: temp.url) + "old")
+        let theirs = temporary.appending(path: ProviderWorkspace.prefix(for: other) + "running")
         for folder in [mine, theirs] {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         }
         defer {
-            for folder in [mine, theirs] { try? FileManager.default.removeItem(at: folder.deletingLastPathComponent()) }
+            for folder in [mine, theirs] { try? FileManager.default.removeItem(at: folder) }
         }
         ProviderRunner(system: .quiet, cachesDirectory: temp.url).sweepStaleWorkspaces()
         #expect(!FileManager.default.fileExists(atPath: stale.path))

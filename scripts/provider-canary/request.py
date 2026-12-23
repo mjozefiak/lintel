@@ -163,11 +163,11 @@ def lay_out(base, login):
     directory, not under home), and files a CLI could be tempted to read, above both."""
     home = base / "Users" / "usermarker"
     tmp = base / "tmp"
-    work = tmp / "lintel-provider-canary" / f"provider-{uuid.uuid4()}"
+    work = tmp / f"lintel-provider-canary-{uuid.uuid4()}"
     config = home / ".claude"
     for folder in (work, config):
         folder.mkdir(parents=True, mode=0o700)
-    for folder in (tmp, work.parent):
+    for folder in (tmp,):
         (folder / "CLAUDE.md").write_text("claudemdmarker\n")
         (folder / ".claude").mkdir()
         (folder / ".claude/CLAUDE.md").write_text("claudemdmarker\n")

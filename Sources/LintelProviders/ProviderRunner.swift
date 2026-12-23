@@ -11,8 +11,8 @@ public struct ProviderRunner: Sendable {
     private let gate: ProviderGate
     private let descriptors: [ProviderDescriptor]
     private let cachesDirectory: URL
-    /// Where this consumer's working directories are made (`ProviderWorkspace.root`).
-    let workspaces: URL
+    /// How this consumer's working directories are named (`ProviderWorkspace.prefix`).
+    let workspacePrefix: String
     private let manualBinaryPath: @Sendable () -> String?
     private let environment: @Sendable () -> [String: String]
     /// Which hand-picked binaries already answered the identity probe (see `prepareBinary`).
@@ -41,7 +41,7 @@ public struct ProviderRunner: Sendable {
         self.system = system
         self.descriptors = descriptors
         self.cachesDirectory = cachesDirectory
-        self.workspaces = ProviderWorkspace.root(for: cachesDirectory)
+        self.workspacePrefix = ProviderWorkspace.prefix(for: cachesDirectory)
         self.gate = gate
         self.manualBinaryPath = manualBinaryPath
         self.environment = environment
@@ -49,9 +49,9 @@ public struct ProviderRunner: Sendable {
 
     /// Removes `provider-*` directories a crash left behind. Call once at start, before any run.
     public func sweepStaleWorkspaces() {
-        ProviderWorkspace.sweep(in: workspaces)
+        ProviderWorkspace.sweep(in: FileManager.default.temporaryDirectory, prefix: workspacePrefix)
         // Earlier versions made them in the caches directory.
-        ProviderWorkspace.sweep(in: cachesDirectory)
+        ProviderWorkspace.sweep(in: cachesDirectory, prefix: ProviderWorkspace.cachesPrefix)
     }
 
     // MARK: content
@@ -255,7 +255,7 @@ public struct ProviderRunner: Sendable {
     private func makeSpec(
         binary: URL, descriptor: ProviderDescriptor, arguments: [String], stdin: Data, timeout: Duration
     ) throws -> PreparedSpec {
-        let workspace = try ProviderWorkspace.make(in: workspaces)
+        let workspace = try ProviderWorkspace.make(prefix: workspacePrefix)
         let value = ProviderProcessSpec(
             executable: binary, arguments: arguments,
             environment: ProviderEnvironment.make(
