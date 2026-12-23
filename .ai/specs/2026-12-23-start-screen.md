@@ -35,21 +35,35 @@ Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rule
 
 Everything is drawn from the approved mockup; this section only settles behaviour.
 
-1. **Heading.** "3 actions to review" / "3 akcje do sprawdzenia", with Hum at 84 pt. The number is the sum of `ActionSource.waitingCount()`, the same as the Actions row in the sidebar. With none: "All reviewed" / "Wszystko sprawdzone". Second line: the next event of today that has not started ("Pipeline review in 25 minutes"; from 60 minutes on "at 14:30"), else today's date.
+1. **Heading.** "3 actions to review" / "3 akcje do sprawdzenia", with Hum at 84 pt. The number is the sum of `ActionSource.waitingCount()`, the same as the Actions row in the sidebar. "All reviewed" / "Wszystko sprawdzone" appears only when `inbox` was read without an error and nothing waits: `waitingCount()` cannot throw, and Meetings answers 0 for a store that is closed or locked. After an error the heading is today's date alone, and the actions block says that it could not be read, with Try Again. Second line: the next event of today that has not started ("Pipeline review in 25 minutes"; from 60 minutes on "at 14:30"), else today's date.
 2. **Line of the day.** Recorded meetings of today (solid) and calendar events that have not ended (dashed), with a mark for now. The range is 8:00–16:00 and grows by whole hours to hold everything shown. Items that overlap use a second lane; a third becomes "+N". A click on a recorded meeting with waiting actions filters the list below to that meeting ("From the meeting: …", "Show all"); without waiting actions it opens the note. A calendar event is not a button.
-3. **Waiting for you.** The first three items of `ActionSource.inbox` that wait (no manual cards), then "Show all" → `WorkspaceRoute.showActions(nil)`. A click on a card opens it: `showActions(key)`. The button on the card follows S4 (an unknown kind or connector counts as not safe) and calls `approve(_:revision:shownAccountID:)` with the revision that is drawn; holds, Undo and errors are those of the source, and Start draws the state it is told. `needsYou` with an unsure speaker shows "Who said it?", which opens the card.
+3. **Waiting for you.** The first three actions that wait, then "Show all" → `WorkspaceRoute.showActions(nil)`. An action waits when it is not manual and its state is `ready`, `needsYou`, `failed`, `unknownOutcome`, `notConnected` or `signInExpired`, the set that `waitingCount()` counts; one tested function names it. `inbox` also returns finished and dismissed cards, so pages are read until three are found or it ends. A click on a card opens it: `showActions(key)`.
+
+   The button on the card:
+
+   | State | Button |
+   |---|---|
+   | `ready` and `oneClick` (S4, see Architecture) | the action itself ("Open Draft"): `approve(_:revision:shownAccountID:)` with the revision that is drawn |
+   | `needsYou`, only the speaker is unsure | the question the full card asks (one shared string); opens the card |
+   | everything else: `ready` without `oneClick`, any other `needsYou` (a mail without an address is common), `failed`, `unknownOutcome`, `notConnected`, `signInExpired` | "Review…"; opens the card |
+
+   Trying again after an unknown result could add an event twice, so it is never one click from Start. A card that was started from Start stays in its place, with Undo, while it is held or running and until its Undo ends; only then does the next one move up. Holds, Undo and errors are those of the source.
 4. **Last notes.** Three newest notes and meetings that have no waiting action. Dictations are not notes here. A click opens the note.
 5. **Numbers.** See below. Pointing at a bar shows that day; the wave has one VoiceOver summary.
 
-**States:** normal day; no calendar (the "Show today's meetings" row above Last notes); all reviewed; first day; Meetings off (no actions column, no recorded meetings, no "Record a meeting" row; Last notes takes the full width); a source that fails (its block says so with Try Again, the others stay). Loading never shows a zero.
+**States:** normal day; no calendar (the "Show today's meetings" row above Last notes); all reviewed; first day; Meetings off (no actions column, no recorded meetings, no "Record a meeting" row; Last notes takes the full width); Dictation off (no numbers, no dictation row); a source that fails (its block says so with Try Again, the others stay). Loading never shows a zero.
 
 **First day:** no notes, no meetings and no dictated words. "Where shall we start?" with one row per feature that is on, showing the shortcut the user really has.
 
 **Narrow window (< 640 pt):** one column; the line of the day becomes a list.
 
-**Hide content (⌘⇧H)** also covers Start: titles, quotes and event names are masked. The mode lives in the Notes section, one more reason to build Start there.
+**Hide content (⌘⇧H)** also covers Start: titles, quotes and event names are masked. The mode lives in the Notes section, one more reason to build Start there. The menu shows only the items of the section on screen, so Start contributes the item too.
 
 **Hum** is not drawn while something records.
+
+**Record button.** In the mockup it is above "Start". The shell draws it above all section blocks (LIN-144, part 2), not the Notes block, which comes after Start.
+
+**What opens (S5).** Only the first opening after launch is changed, and only when nothing asked for a place: a route or an explicit "Settings…" (⌘,) wins and uses the first opening up. A stored Settings mode does not win: a plain first opening shows Start.
 
 ## Numbers
 
@@ -61,9 +75,14 @@ CREATE TABLE activity_day (
     words INTEGER NOT NULL DEFAULT 0,
     recorded_ms INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE activity_meta (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    created_at REAL NOT NULL,         -- when the file was made
+    fill TEXT NOT NULL                -- 'done' or 'skipped'
+);
 ```
 
-**When:** where a finished dictation is handed to the history, before the history decides whether to keep it. The words are counted as in the notes list (`DictationNoteSource.wordCount`, the text that was pasted). A cancelled or empty dictation counts nothing. Pasting from the history again counts nothing.
+**When:** where a finished dictation is handed to the history, before the history decides whether to keep it. The words are counted as in the notes list (`DictationNoteMapping.wordCount`, the text that was pasted). A cancelled or empty dictation counts nothing. Pasting from the history again counts nothing.
 
 **Formulas** (pure functions in `LintelCore`; day and calendar are arguments):
 
@@ -72,17 +91,17 @@ CREATE TABLE activity_day (
 - **Days in a row:** consecutive calendar days with at least one word, ending today, or yesterday when today has none yet. Weekends count as days. Shown from 2.
 - **Wave:** the last 30 calendar days with today last; the height is relative to the largest day; a day without words is a dot.
 
-Days are compared as calendar dates, never as 24 hours, so a clock change does not break a row. A stored day is never moved when the time zone changes. A dictation that crosses midnight belongs to the day it ended.
+Days are compared as calendar dates, never as 24 hours, so a clock change does not break a row. A stored day is never moved when the time zone changes; after a flight west a stored day can be "tomorrow", and such a day is left out of every formula until it comes. A dictation that crosses midnight belongs to the day it ended.
 
-**Existing users:** once, when the file is created and the history is open, the days are filled from the entries the history still has. The marker is written in the same transaction, and only entries from before that moment are read, so nothing counts twice. If the history is locked, the numbers start from zero.
+**Existing users:** the file and its `activity_meta` row are made in one transaction, together with the days filled from the live history entries (not the ones in Recently deleted) with `created_at` before that moment. `fill` is `skipped` when the history is off or locked then, or counting is off, and it is never tried again. So a dictation is counted either by the fill or when it ends, never by both, and an install whose history was locked starts from zero.
 
-**Control:** Settings → Dictation, next to the history settings: "Count dictated words" (`plugins.dictation.countsWords`, Bool, default `true`) and "Clear Numbers…". Off means nothing is counted and the row is not drawn; the numbers already stored stay until Clear. "Clear History" keeps the numbers, and its confirmation says so. Erase Data removes them with the folder. Days older than 400 are deleted when a day is written.
+**Control:** Settings → Dictation, next to the history settings: "Count dictated words" (`plugins.dictation.countsWords`, Bool, default `true`) and "Clear Numbers…". Off means nothing is counted and the row is not drawn; the numbers already stored stay until Clear. "Clear History" keeps the numbers, and its confirmation says so. Clear deletes the days and keeps `activity_meta`, so the numbers do not come back from the history. Erase Data removes everything with the folder; `DictationPlugin.eraseData()` closes this file first. Days older than 400 are deleted when a day is written.
 
 ## Calendar
 
 ### What changes
 
-Until now Lintel could only add events. After C1 there is **one** reader, for **today**, and the write path stays as it is.
+Until now Lintel could only add events. After C1 there is **one** reader, for **today**. The code that adds events does not change, but **both share one macOS consent**, so an answer given on Start also decides about adding.
 
 | | Adding an approved event | Showing today |
 |---|---|---|
@@ -92,7 +111,19 @@ Until now Lintel could only add events. After C1 there is **one** reader, for **
 | Reads | nothing | title, start, end of today's events |
 | Switch | approving | `plugins.notes.showsCalendar` (Bool, default `false`) |
 
-Apple's documentation says that an app with write-only access must ask for full access separately, and that the store must be `reset()` after the answer when it was used before it. Therefore the reader has a store of its own, made only after consent. After the user allows full access, adding events works without another question (`.fullAccess` is already `allowed` in `EventKitCalendarStore`).
+What "Show…" does depends on what macOS already knows:
+
+| Status | Row on Start | "Show…" | Adding approved events |
+|---|---|---|---|
+| `notDetermined` | shown | macOS asks for full access | allowed after a yes; **refused after a no** |
+| `writeOnly` | shown | macOS asks for full access | works now; after a no, to be measured (step 3) |
+| `fullAccess` | shown while the switch is off | turns the switch on, no question | works |
+| `denied` | shown until used once | macOS does not ask again: opens System Settings and says so | refused |
+| `restricted` | not shown | | refused |
+
+**The cost of a no.** Someone who refuses full access on Start can no longer add approved events to Calendar on this Mac either, although nobody asked about that. macOS has one status for both, so Lintel cannot prevent it; it must not hide it. The connector then answers `notConnected` or `forbidden`, as after any refusal today, and the card's sentence has to lead to System Settings.
+
+Apple's documentation says that an app with write-only access must ask for full access separately, and that a store which was asked for events before the consent must be `reset()`. The question is a method of `EKEventStore`, so the reader makes its store on "Show…", asks with it, and resets it before the first read. `EventKitCalendarStore` keeps its own store and already treats `.fullAccess` as `allowed`.
 
 macOS calls this "full access" in its own question. Our text there must say what Lintel does with it: "Lintel shows today's events on its Start screen. It reads them on this Mac and doesn't store them." / "Lintel pokazuje dzisiejsze wydarzenia na ekranie startowym. Czyta je na tym Macu i ich nie zapisuje."
 
@@ -102,8 +133,8 @@ macOS calls this "full access" in its own question. Our text there must say what
 2. The predicate is today, from local midnight to the next midnight. Left out: all-day events, cancelled ones, and ones the user declined. To know the last, the reader looks at the current user's own answer; it reads no other participant.
 3. The reader returns values with a title, start and end. No guests, notes, address, link, calendar name or event id leaves the reader.
 4. Values live in memory while the window is open. They are never written to a file, setting, `ranking.sqlite` or log, never searched, and never given to a model, a provider, a connector or another plugin.
-5. It reads again when the window opens or Lintel becomes active, on `EKEventStoreChanged`, and at midnight. No timer.
-6. Lintel never changes or deletes an event through the reader. The one delete stays the Undo of an event Lintel just added.
+5. It reads again when the window opens or Lintel becomes active, on `EKEventStoreChanged`, and at midnight. It observes only while the switch is on and the window is open. No polling.
+6. Lintel never changes or deletes an event through the reader. The only delete will be the Undo of an event Lintel just added (planned in the actions spec, not built yet).
 7. **After a refusal** the row on Start goes away and does not return. Settings → Notes has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. If consent is taken away later, the events disappear and the switch turns off.
 8. A QA run (`--qa…`) uses a fake reader and never EventKit.
 
@@ -116,31 +147,35 @@ macOS calls this "full access" in its own question. Our text there must say what
 - `Resources/Info.plist`, `Resources/InfoPlist.xcstrings` (en, pl): the new usage text. The write-only text stays.
 - `Tests/LintelAppTests/ShellTests.swift`: today it asserts that there is no full-access text; it will pin the new one in both languages.
 - `CalendarEventStore.swift`: the comment "it never reads one" gets its scope (the connector).
+- `.ai/specs/2026-12-09-post-meeting-actions.md` and `2026-11-25-meeting-speaker-names.md`: "whichever lands first" now has three candidates; both get a pointer here.
 - `Resources/Lintel.entitlements`, `Resources/Lintel-adhoc.entitlements`: comments only. The entitlement is already there, so the designated requirement does not change (checked with `codesign -dr -`).
-- `AGENTS.md`, `.claude/rules/connectors.md`, `BACKWARD_COMPATIBILITY.md` section 4, the README permissions table, release notes.
+- `AGENTS.md`, `.claude/rules/connectors.md`, `BACKWARD_COMPATIBILITY.md` section 4, `docs/qa.md` if the QA run gets an argument, the README permissions table, release notes.
 - The privacy text on the website, which lives in its own repository: before the release that contains the reader, not after.
 
 ## Architecture
 
-- **Start is a second `WorkspaceSection` of `NotesPlugin`** (id `start`, ordered before Notes). Cards, opening notes, the recorder and Hide content are already there, and `PluginContext` already gives it `noteSources`, `actionSources` and `liveRecorder`. The shell gets no new knowledge. With Notes off there is no Start, as there is no Notes section today. *Rejected:* Start in `LintelApp`; it would need copies of the card and of Hide content.
+- **Start is a second `WorkspaceSection` of `NotesPlugin`** (id `start`, ordered before Notes). Opening notes, the recorder and Hide content are there today; the action card and the inbox will be there when the actions spec is built (today `NotesPlugin` uses neither `ActionItem` nor `ActionSource`, and the shell does not fill `PluginContext.actionSources` yet). Notes cannot be turned off, so Start is always there. *Rejected:* Start in `LintelApp`; it would need copies of the card and of Hide content.
 - **`LintelKit`, additive, with defaults:**
-  - `DictationActivity` (a day's words and milliseconds) and `LintelPlugin.activitySource: (any ActivitySource)?` (default `nil`) with `PluginContext.activitySources` (default none). Active plugins only, like `noteSources`.
-  - port `TodayEvents` (`access`, `requestAccess()`, `events(on:)`, `changes()`), default "unavailable". The EventKit implementation is in `LintelApp/Ports/`, so no plugin imports EventKit for it.
-  - `Permission.calendars` (from the speaker-names spec). Every `switch` over `Permission` and the row in Settings → Permissions follow.
-- **Settings keys** (protected): `plugins.notes.showsCalendar`, `plugins.notes.calendarAsked` (Bool: the row on Start was answered), `plugins.dictation.countsWords`. `app.mainWindow.section` can hold `start`; its meaning does not change.
-- **Order of the first section:** with nothing stored the window opens on the first section, so new users get Start without new code. S5 adds one check at the first opening after launch; a route (open this note, show actions) always wins.
+  - **`ActionItem.oneClick: Bool`** (init default `false`). The kind and the connector do not tell whether an action is safe: a mail is a draft through one connector and is sent through another, and an event card of this Mac can have guests. `NotesPlugin` must not know connector ids. So the connector answers for the exact draft (`ActionConnectors.isOneClick(_:)`, default `false`), the source copies the answer, and it is part of `revision`: a card that gets a guest is a new revision and loses the button.
+  - **`PluginContext.openRoute: (WorkspaceRoute) -> Bool`** (default `false`). Today a plugin can only ask for `openNote`, and `NotesWorkspaceModel.handle` refuses every other route. The actions spec needs `showActions` too (steps 2.7 and 2.8); whichever lands first adds it.
+  - **`ActivitySource`**: `days(from:to:) async throws -> [ActivityDay]` (day, words, milliseconds) and `changes() -> AsyncStream<Void>`, offered through `LintelPlugin.activitySource` (default `nil`) and read through `PluginContext.activitySources` (active plugins only, default none).
+  - **port `TodayEvents`** (`access()`, `requestAccess()`, `events()`, `changes()`), default "unavailable". The EventKit implementation is in `LintelApp/Ports/`. **The shell hands the real one only to the plugin `notes`**; every other plugin gets the default, tested for each registered plugin.
+  - **`Permission.calendars`** (from the speaker-names spec). Notes lists it in `requiredPermissions` only while `showsCalendar` is on, and always in `acknowledgedPermissions`, so a refusal of an optional calendar is no warning banner. `PermissionStatus` has no write-only: with that access the row in Settings → Permissions reads "not asked", with the line "Lintel can add events, not read them".
+- **Settings keys** (protected): `plugins.notes.showsCalendar`, `plugins.notes.calendarAsked` (Bool: the row on Start was answered), `plugins.dictation.countsWords`. `app.mainWindow.section` can hold `start`; an older build falls back to the first section.
+- **Documents that change with the code:** `BACKWARD_COMPATIBILITY.md` sections 1 (contracts), 2 (`activity.sqlite`), 3 (keys and `start`), 4 (calendar) and 5 (what the window opens on; today "restores its mode, section and pane"); `SECURITY.md`, which says the dictation store is encrypted: the new file is not, and holds only numbers; `.claude/rules/dictation-history.md` and `notes-plugin.md`.
+- **Order of the first section:** with nothing stored the window opens on the first section, so new users get Start without new code. S5 adds one check at the first opening after launch.
 
 ## Steps
 
 Each is one PR on a `feat/` branch. They depend on LIN-144 (buttons, titles) and Hum's drawing (LIN-145).
 
 1. **Screen with actions and notes.** The section, heading, line of the day with recorded meetings, waiting actions, last notes, all states without the numbers and the calendar, narrow window, Hide content, gallery scenes. *Entry condition:* the actions are released in the app and their card is merged.
-   Tests: which three actions and notes are shown; routes of every click; the revision passed to `approve`; S4 per action kind and connector, an unknown one included; S5 with and without a route; Meetings off; a failing source leaves the others; overlapping meetings.
+   Tests: which three actions and notes are shown; routes of every click; the revision passed to `approve`; the button for every `ActionState`; `oneClick` for a mail draft, a mail sent through an account, an event without and with guests, `dynamic`, `zapierSuggestion` and an unknown connector; the card stays until its Undo ends; a locked store never reads "All reviewed"; more than one page of finished cards; S5 with a route, with "Settings…" and with a stored Settings mode; ⌘⇧H on Start; Meetings off; a failing source leaves the others; overlapping meetings.
 2. **Numbers.** The store, counting, one-time fill, formulas, the row on Start, switch and Clear.
-   Tests: history off still counts; text never reaches the file (its bytes are searched for a sentinel); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; the fill runs once and does not double; Clear, Erase Data, retention; file mode 0600.
+   Tests: history off still counts; text never reaches the file (the bytes of the file and its `-wal` are searched for a short sentinel and for the app's bundle id); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; a day that is still "tomorrow"; the fill with the history open, off and locked, with counting off, with trashed entries, and with a dictation right after it; no fill after Clear; Clear, Erase Data, retention; file mode 0600.
 3. **Calendar.** Port, reader, consent, dashed events, "in 25 minutes", settings row, every place listed above.
-   Tests: no EventKit call before the click (counting fake); refusal hides the row for good; consent withdrawn; write-only → full; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
-   Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install, an install that already allowed adding events, a refusal, and withdrawal in System Settings, with screenshots.
+   Tests: no EventKit call before the click (counting fake); every row of the status table; refusal hides the row for good; consent withdrawn; no observer while the switch is off; the port is "unavailable" for every plugin but `notes`; no banner after a refusal; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
+   Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install; a refusal there followed by approving an event; an install that already allowed adding events, with a yes and with a no (which status is left is not documented); withdrawal in System Settings while the window is open. With screenshots. If a no takes away an existing write-only access, the owner is told before the step is merged.
 
 Every step: light and dark, English and Polish, text sizes M and XL, keyboard and VoiceOver, golden pictures recorded by CI and looked at before they are committed.
 
@@ -149,6 +184,7 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 | Risk | Answer |
 |---|---|
 | macOS asks for "full access" although Lintel only reads today | The usage text says what is read; the reader cannot write (source scan); the screen is complete without it. |
+| A refusal on Start also stops adding events | Said in the table above; the card leads to System Settings; the question comes only after "Show…". |
 | Start becomes a dashboard nobody reads | Fixed content from the mockup; no settings for its layout; anything new needs an owner decision. |
 | Two places can approve one action | Already solved in the contract: a stale revision starts nothing. |
 | The numbers feel like tracking | Numbers only, on this Mac, a switch and Clear in one place, and the texts say it. |
@@ -158,3 +194,4 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 
 - 2026-12-23: first draft.
 - 2026-12-23: the owner answered the two open questions (S4, S5) and accepted the full-access question of macOS (C2).
+- 2026-12-23: independent review of `8b673666`: the cost of a refusal, `oneClick`, the button per state, the fill marker, missing contracts and documents.
