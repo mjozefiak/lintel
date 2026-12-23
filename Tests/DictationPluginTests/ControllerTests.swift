@@ -64,6 +64,12 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var ranges = [(1 * AudioFormat.sampleRate)..<(2 * AudioFormat.sampleRate)]
         var audioStarted = 0
         var inputFallback: InputFallback?
+        /// The next recording's microphone, instead of the scripted one.
+        var makeInput: (@MainActor () -> any AudioInput)?
+        /// Told when a recording reads its model package, right after the permission check.
+        var onPackage: (@MainActor () -> Void)?
+        /// How each recording's session tells the controller something, in the order they were made.
+        var sessionEvents: [@Sendable (DictationSession.Event) -> Void] = []
         var formatter: (any TextFormatter)?
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
@@ -101,12 +107,18 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
             let rig = self
             return DictationController(
                 .init(
-                    authorizer: authorizer, models: models, package: { [package] in package },
+                    authorizer: authorizer, models: models,
+                    package: { [package] in
+                        rig.onPackage?()
+                        return package
+                    },
                     customFolder: { nil },
                     makeSession: { folder, onEvent in
                         rig.audioStarted += 1
+                        rig.sessionEvents.append(onEvent)
                         return DictationSession(
-                            audio: ScriptedAudioInput(seconds: rig.audioSeconds, fallback: rig.inputFallback),
+                            audio: rig.makeInput?()
+                                ?? ScriptedAudioInput(seconds: rig.audioSeconds, fallback: rig.inputFallback),
                             vad: RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.formatter, replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,
