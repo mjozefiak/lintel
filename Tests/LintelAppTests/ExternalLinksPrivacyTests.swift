@@ -85,6 +85,17 @@ import Testing
             ],
             "Sources/DictationPlugin/DictationSettingsPane.swift": ["http://127.0.0.1:11434"],
             "Sources/DictationPlugin/DictationPlugin+Gallery.swift": ["http://127.0.0.1:11434"],
+            // Fictional sample data of the design gallery, in files that are wholly `#if DEBUG`: it is drawn in a field
+            // or a row and never opened. The two plain `http://` ones are the refused addresses of the "insecure"
+            // states.
+            "Sources/LintelApp/QA/Gallery/ConnectedAppsGalleryScenes.swift": [
+                "https://hooks.example/", "https://hooks.example/",
+            ],
+            "Sources/LintelApp/QA/Gallery/ConnectedAppsSheetGalleryScenes.swift": [
+                "http://brightline.atlassian.net", "https://hooks.example/abc", "http://hooks.example/abc",
+                "https://hooks.example/",
+            ],
+            "Sources/MeetingsPlugin/UI/MeetingActionsSettingsGallery.swift": ["http://127.0.0.1:11434"],
         ]
         #expect(found == expected)
     }

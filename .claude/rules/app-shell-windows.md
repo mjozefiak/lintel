@@ -16,7 +16,7 @@ paths:
 
 ## `Settings/`
 
-`Settings/` (SwiftUI panes shown by the main window's Settings mode; `SettingsPanes` lists the shell panes (`SettingsShellPane`) and the plugin panes (`SettingsPluginPane`, inactive plugins drawn dimmed): General, Features with the Result Order list, every active plugin's own pane, Permissions (the enabled plugins' `requiredPermissions`, their states and System Settings deep links) and Advanced (Reset Ranking); `AppSettings`, Launch at Login);
+`Settings/` (SwiftUI panes shown by the main window's Settings mode; `SettingsPanes` lists the shell panes (`SettingsShellPane`) and the plugin panes (`SettingsPluginPane`, inactive plugins drawn dimmed): General, Features with the Result Order list, every active plugin's own pane, Permissions (the enabled plugins' `requiredPermissions`, their states and System Settings deep links) and Advanced (Reset Ranking); `AppSettings`, Launch at Login); `Settings/ConnectedApps/` (spec `2026-12-09-post-meeting-actions`, LIN-57: the Connected apps page and its connect sheets, views over injected state whose controls only call an injected closure; drawn only in the design gallery, no pane in the running app yet);
 
 ## `Permissions/`
 
