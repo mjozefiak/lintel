@@ -81,6 +81,7 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         /// How each recording's session tells the controller something, in the order they were made.
         var sessionEvents: [@Sendable (DictationSession.Event) -> Void] = []
         var formatter: (any TextFormatter)?
+        var beforeFlush: @Sendable () async -> Void = {}
         /// A formatter made anew for each dictation, as the plugin makes it; wins over `formatter`.
         var makeFormatter: (() -> (any TextFormatter)?)?
         var takeOutsideNotice: () -> Bool = { false }
@@ -136,6 +137,7 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                                     endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
                             vad: rig.makeVAD?() ?? RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.makeFormatter?() ?? rig.formatter,
+                            beforeFlush: rig.beforeFlush,
                             replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,
                             keepWarm: { keepWarm }, onEvent: onEvent)

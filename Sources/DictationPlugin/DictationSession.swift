@@ -76,6 +76,8 @@ actor DictationSession {
     private let modelID: String
     private let keepWarm: @Sendable () -> Duration
     private let formatter: (any TextFormatter)?
+    /// Awaited before the last chunks are cut off: a test drops the dictation exactly there.
+    private let beforeFlush: @Sendable () async -> Void
     /// How long after the key release the session waits for formatting that is still out; `nil` waits as long as the
     /// formatter's own limits (the local sources). Set for the provider source only (`ProviderLevels.releaseDeadline`).
     private let releaseDeadline: Duration?
@@ -113,7 +115,10 @@ actor DictationSession {
     private var releasing: Task<Void, Never>?
     private var started = false
     private(set) var finishing = false
-    private var cancelled = false
+    /// Set when this dictation is dropped, and never cleared: nothing that takes its text starts from then on.
+    /// Set from outside the actor, so it holds at the moment of the drop, before `drop()` gets its turn.
+    private nonisolated let dropped = Flag()
+    private var cancelled: Bool { dropped.value }
     private var warned = false
     private var limitSignalled = false
 
@@ -126,6 +131,7 @@ actor DictationSession {
         engine: any SpeechEngine,
         formatter: (any TextFormatter)? = nil,
         releaseDeadline: Duration? = nil,
+        beforeFlush: @escaping @Sendable () async -> Void = {},
         clock: any Clock<Duration> = ContinuousClock(),
         replaceTerms: @escaping @Sendable (String) -> String = { $0 },
         modelFolder: URL,
@@ -147,6 +153,7 @@ actor DictationSession {
         self.keepWarm = keepWarm
         self.formatter = formatter
         self.releaseDeadline = releaseDeadline
+        self.beforeFlush = beforeFlush
         self.clock = clock
         self.replaceTerms = replaceTerms
         self.modelFolder = modelFolder
@@ -253,7 +260,7 @@ actor DictationSession {
     /// Gives the model back without touching the microphone: switching off does this before it waits for one that
     /// may never answer.
     func giveBackModel() async {
-        cancelled = true
+        abandon()
         loadTask?.cancel()
         await releaseLease()
     }
@@ -297,6 +304,8 @@ actor DictationSession {
         var summary = FormattingSummary()
         if formatter != nil {
             await assembling?.value
+            await beforeFlush()
+            if cancelled { throw Failure.cancelled }
             for chunk in segmenter.flush() { startFormatting(chunk) }
             let assembled = await assembleChunks()
             if cancelled { throw Failure.cancelled }
@@ -359,6 +368,11 @@ actor DictationSession {
         return (text, summary)
     }
 
+    /// From this call on no part of the dictation is sent or given to a model; `cancel()` does the rest.
+    nonisolated func abandon() {
+        dropped.set()
+    }
+
     /// Drops the recording: nothing is transcribed or kept.
     func cancel() async {
         await drop()
@@ -375,7 +389,7 @@ actor DictationSession {
     }
 
     private func drop() async {
-        cancelled = true
+        abandon()
         deadlineTimer?.cancel()
         consumeTask?.cancel()
         loadTask?.cancel()
@@ -487,7 +501,7 @@ actor DictationSession {
 
     /// Sends one chunk to the formatter now, with the end of the previous chunk as context.
     private func startFormatting(_ chunk: Segmenter.Chunk) {
-        guard let formatter else { return }
+        guard let formatter, !cancelled else { return }
         let context = lastChunkText.map { String($0.suffix(300)) }
         lastChunkText = chunk.text
         if deadlineReached {
@@ -496,9 +510,10 @@ actor DictationSession {
             chunks.append((chunk, late))
             return
         }
-        let result = Task<FormatResult, Never> {
+        let result = Task<FormatResult, Never> { [dropped] in
             do {
-                return try await formatter.format(chunk: chunk.text, previousContext: context)
+                return try await formatter.format(
+                    chunk: chunk.text, previousContext: context, mayStart: { !dropped.value })
             } catch {
                 // Cancelled: either the session is being dropped (the value is never used) or the limit after the key
                 // release ran out and this chunk goes in as spoken.

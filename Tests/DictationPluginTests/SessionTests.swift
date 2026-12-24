@@ -135,6 +135,11 @@ final class FakeEngine: SpeechEngine, @unchecked Sendable {
     /// Held until opened; the engine call does not react to cancellation while it waits.
     var loadGate: Gate?
     var transcribeGate: Gate?
+    /// Each segment has 70 words, so one that is transcribed cuts a chunk at once.
+    var longText = false
+    /// Calls from this one on are held at `holdGate`.
+    var holdsFrom = Int.max
+    var holdGate: Gate?
 
     var isLoaded: Bool { state.withLock { $0.loaded } }
 
@@ -157,6 +162,7 @@ final class FakeEngine: SpeechEngine, @unchecked Sendable {
             state.options.append(options)
         }
         await transcribeGate?.wait()
+        if state.withLock({ $0.calls }) >= holdsFrom { await holdGate?.wait() }
         do {
             try await Task.sleep(for: delays[key] ?? .zero)
         } catch {
@@ -165,7 +171,8 @@ final class FakeEngine: SpeechEngine, @unchecked Sendable {
         }
         if failingSeconds.contains(key) { throw CaptureError.noInputDevice }
         state.withLock { $0.finished += 1 }
-        return TranscriptSegment(text: "segment \(key)")
+        let long = Array(repeating: "słowo", count: 70).joined(separator: " ")
+        return TranscriptSegment(text: longText ? long : "segment \(key)")
     }
 
     func unload() async {

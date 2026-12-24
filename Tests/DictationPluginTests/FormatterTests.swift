@@ -13,7 +13,9 @@ struct StubFormatter: TextFormatter {
         self.body = body
     }
 
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    {
         try await body(chunk, previousContext)
     }
 }

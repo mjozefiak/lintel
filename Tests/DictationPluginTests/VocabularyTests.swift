@@ -140,7 +140,9 @@ private func makeDirectory() throws -> URL {
 @Suite struct VocabularySessionTests {
     /// Makes the formatted text differ from the raw one.
     private struct UppercasingFormatter: TextFormatter {
-        func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+        func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+            -> FormatResult
+        {
             FormatResult(text: chunk.replacingOccurrences(of: "segment", with: "Segment") + ".", outcome: .formatted)
         }
     }

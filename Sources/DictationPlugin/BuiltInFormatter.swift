@@ -54,16 +54,21 @@ struct BuiltInFormatter: TextFormatter {
         }
     }
 
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    {
         let raw = FormatResult.raw(chunk)
         let words = FormatterGuard.words(in: chunk)
         let messages = CleanupPrompt.messages(transcript: chunk, context: previousContext, level: level)
+        // Not even the model is taken for a dropped dictation.
+        guard mayStart() else { throw CancellationError() }
         let runtime = runtime
         let outcome: Result<String, any Error>?
         do {
             outcome = try await FirstResult.within(timeout(words), clock: clock) {
                 do {
-                    return .success(try await runtime.generate(messages: messages, maxTokens: words * 4 + 64))
+                    return .success(
+                        try await runtime.generate(messages: messages, maxTokens: words * 4 + 64, mayStart: mayStart))
                 } catch {
                     return .failure(error)
                 }

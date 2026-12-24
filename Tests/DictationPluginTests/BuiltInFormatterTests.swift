@@ -307,7 +307,9 @@ private actor Release {
 private actor PrepareSpy: TextFormatter {
     private(set) var prepared = 0
 
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult { .raw(chunk) }
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    { .raw(chunk) }
     func prepare() async { prepared += 1 }
 }
 
