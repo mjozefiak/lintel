@@ -69,6 +69,8 @@ public final class DictationPlugin: LintelPlugin {
     /// Internal for the tests (the pane's model of the tidy-up rows).
     let formattingModel: FormattingSettingsModel
     private let transport: any HTTPTransport
+    /// The line and the status for a server model that runs outside this Mac.
+    let outsideNotice: OutsideModelNotice
     /// The runner of the provider source, made on first use (`DictationProviders`).
     let providerRunner: ProviderRunnerHolder
     /// Whether the built-in formatting model is installed, as last read (`formatter(…)` is chosen synchronously when a
@@ -174,6 +176,8 @@ public final class DictationPlugin: LintelPlugin {
         historyModel.deleteKeptCopies = { await deleteKeptNoteCopies(Self.manifest.id, false) }
         let transport = LoopbackTransport()
         self.transport = transport
+        let probe = EndpointProbe(transport: transport)
+        outsideNotice = OutsideModelNotice { await probe.locality(of: $0.model, at: $0.baseURL) }
         let providerRunner = ProviderRunnerHolder(providers: .standard, cachesDirectory: context.cachesDirectory)
         self.providerRunner = providerRunner
         let installed = builtInInstalled
@@ -247,30 +251,46 @@ public final class DictationPlugin: LintelPlugin {
         settings: DictationSettings, transport: any HTTPTransport, builtIn: KeepWarmRuntime, logger: Logger,
         protectedWords: @escaping @Sendable () -> [String] = { [] },
         builtInInstalled: Bool = true, checksTerms: Bool = FormatterGuard.checksTerms,
-        providerRunner: ProviderRunnerHolder? = nil
+        providerRunner: ProviderRunnerHolder? = nil, sent: SentToServer? = nil
     ) -> (any TextFormatter)? {
         guard let level = settings.effectiveLevel else { return nil }
         if level == .light { return LightCleaner(protectedWords: protectedWords) }
         switch settings.effectiveSource(for: level, builtInInstalled: builtInInstalled) {
         case .server:
+            // Until a model of the server is chosen there is nothing to ask: the text is tidied as at Light.
+            guard settings.llmTarget != nil else { return LightCleaner(protectedWords: protectedWords) }
+            // Asked again for every chunk: Off, Light or another source chosen during a dictation sends nothing more.
             return LocalLLMFormatter(
-                transport: transport, target: { settings.llmTarget }, level: level, vocabulary: protectedWords,
-                checksTerms: checksTerms, logger: logger)
+                transport: transport, target: { serverTarget(settings, builtInInstalled) }, level: level,
+                vocabulary: protectedWords, checksTerms: checksTerms, sent: sent, logger: logger)
         case .builtIn:
             return BuiltInFormatter(
                 runtime: builtIn, level: level, vocabulary: protectedWords, checksTerms: checksTerms,
                 logger: logger)
         case .provider(let selection):
             guard let providerRunner else { return nil }
-            // The authorization re-reads the settings before every process: the source must still be the provider, and
-            // it must be the one this session started with.
+            // The authorization re-reads the settings before every process: the source must still be the provider, it
+            // must be the one this session started with, and the tidy-up must still use a model (Off or Light chosen
+            // during a dictation sends nothing more).
             return ProviderFormatter(
                 runner: providerRunner.runner, selection: selection, level: level,
-                currentSelection: { settings.llmSource == .provider ? settings.providerSelection : nil },
+                currentSelection: {
+                    settings.llmSource == .provider && settings.usesModel ? settings.providerSelection : nil
+                },
                 logger: logger)
         case .none:
             return nil
         }
+    }
+
+    /// The server model that tidies a dictation that starts now, `nil` when something else does, or nothing.
+    nonisolated static func serverTarget(
+        _ settings: DictationSettings, _ builtInInstalled: Bool
+    ) -> LocalLLMFormatter.Target? {
+        guard let level = settings.effectiveLevel,
+            settings.effectiveSource(for: level, builtInInstalled: builtInInstalled) == .server
+        else { return nil }
+        return settings.llmTarget
     }
 
     /// The status check of the Settings → Dictation row: the two content-free probes (`--version`, `auth status`) on
@@ -359,6 +379,7 @@ public final class DictationPlugin: LintelPlugin {
         let vocabulary = vocabulary
         let builtInInstalled = builtInInstalled
         let providerRunner = providerRunner
+        let outsideNotice = outsideNotice
         let speechLanguages = context.speechLanguages
         #if DEBUG
         let qaPlayback = qaPlayback
@@ -385,6 +406,8 @@ public final class DictationPlugin: LintelPlugin {
                     let audio: any AudioInput = MicrophoneCapture(
                         deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
                     #endif
+                    let server = Self.serverTarget(settings, builtInInstalled.value)
+                    let sent = outsideNotice.dictationBegins(server: server)
                     return DictationSession(
                         audio: audio,
                         vad: LazyVAD(modelFolder: folder.appending(path: ModelCatalog.sileroVADPath)),
@@ -392,7 +415,7 @@ public final class DictationPlugin: LintelPlugin {
                         formatter: Self.formatter(
                             settings: settings, transport: transport, builtIn: builtInLLM, logger: context.logger,
                             protectedWords: Self.protectedWords(settings: settings, vocabulary: vocabulary),
-                            builtInInstalled: builtInInstalled.value, providerRunner: providerRunner),
+                            builtInInstalled: builtInInstalled.value, providerRunner: providerRunner, sent: sent),
                         releaseDeadline: Self.releaseDeadline(
                             settings: settings, builtInInstalled: builtInInstalled.value),
                         replaceTerms: Self.termReplacement(settings: settings, vocabulary: vocabulary),
@@ -417,7 +440,8 @@ public final class DictationPlugin: LintelPlugin {
                 formatMode: { settings.effectiveLevel == nil ? .raw : .clean },
                 speechModelID: { settings.speechModelID },
                 formatterModel: { Self.formatterModel(settings: settings, builtInInstalled: builtInInstalled.value) },
-                providerName: { Self.providerName(settings: settings) }))
+                providerName: { Self.providerName(settings: settings) },
+                takeOutsideNotice: { outsideNotice.take() }))
         self.controller = controller
         relay.controller = controller
         history.open()
@@ -454,7 +478,10 @@ public final class DictationPlugin: LintelPlugin {
     /// Keychain item; the folder (`dictation.sqlite`) is deleted by the host. Downloaded models live in the
     /// shared `Models/` folder (ADR 0006) and stay; "Remove model" in Settings deletes them.
     public func eraseData() async throws {
-        // The vocabulary first: a history that cannot be erased must not keep the user's terms alive.
+        // The choices of a model first: a file that cannot be erased must not keep them.
+        settings.forgetModelsOutside()
+        formattingModel.modelsForgotten()
+        // The vocabulary next: a history that cannot be erased must not keep the user's terms alive.
         try vocabulary.erase()
         vocabularyModel.reload()
         try history.erase()
@@ -619,8 +646,17 @@ public final class DictationPlugin: LintelPlugin {
         return Self.settingsStatus(
             location: model.location, microphone: model.microphone, history: history.status,
             modelTitle: model.package.title, packageID: model.package.id, deniedPermissions: denied,
+            modelOutside: tidiesOutside,
             allowMicrophone: { await model.requestMicrophoneAccess() },
             retryHistory: { history.open() })
+    }
+
+    /// The server model that would tidy the next dictation is known to run outside this Mac.
+    var tidiesOutside: Bool {
+        guard let target = Self.serverTarget(settings, builtInInstalled.value) else { return false }
+        return outsideNotice.isOutside(target)
+            || (formattingModel.selectedEndpoint == target.baseURL && formattingModel.selectedModel == target.model
+                && formattingModel.selectedLocality == .elsewhere)
     }
 
     /// The banner ids of the plugin's own actions.
@@ -638,6 +674,7 @@ public final class DictationPlugin: LintelPlugin {
         modelTitle: String,
         packageID: String,
         deniedPermissions: Int = 0,
+        modelOutside: Bool = false,
         allowMicrophone: @escaping @MainActor @Sendable () async -> Void,
         retryHistory: @escaping @MainActor @Sendable () async -> Void
     ) -> SettingsStatus? {
@@ -706,6 +743,13 @@ public final class DictationPlugin: LintelPlugin {
                 fix: [tryAgain])
         case .closed, .ready:
             break
+        }
+        if modelOutside {
+            return SettingsStatus(
+                level: .attention, title: ThingsToDo.title(1 + deniedPermissions),
+                detail: LocalizedStringResource(
+                    "This model runs outside this Mac. The text you dictate leaves it.",
+                    comment: "Settings → Dictation: under the chosen model of the user's server that runs elsewhere"))
         }
         return SettingsStatus(
             level: .ok,

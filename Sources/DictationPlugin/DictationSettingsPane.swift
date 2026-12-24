@@ -147,66 +147,11 @@ struct DictationPaneContent: View {
                 }
             }
         } else {
-            serverRows
+            ServerModelRows(formatting: formatting)
         }
         if formatting.hasTarget {
             tryRows
         }
-    }
-
-    @ViewBuilder private var serverRows: some View {
-        if formatting.endpoints.isEmpty {
-            LabeledContent {
-                if formatting.isProbing {
-                    ProgressView().controlSize(.small)
-                }
-            } label: {
-                Text(
-                    formatting.isProbing ? "Looking for a server…" : "No server found on this Mac",
-                    comment: "Dictation settings status of the formatting server"
-                )
-                .font(textSize.font(.body))
-            }
-        } else {
-            MenuPicker(
-                selection: Binding(
-                    get: { formatting.selectedEndpoint },
-                    set: { if let url = $0 { formatting.chooseEndpoint(url) } })
-            ) {
-                ForEach(formatting.endpoints) { endpoint in
-                    Text(endpoint.name).font(textSize.font(.body)).tag(Optional(endpoint.baseURL))
-                }
-            } label: {
-                Text("Server", comment: "Dictation settings label of the formatting server")
-                    .font(textSize.font(.body))
-            }
-            MenuPicker(selection: Binding(get: { formatting.selectedModel }, set: { formatting.chooseModel($0) })) {
-                ForEach(formatting.models, id: \.self) { name in
-                    Text(name).font(textSize.font(.body)).tag(Optional(name))
-                }
-            } label: {
-                Text("Model", comment: "Dictation settings label of the formatting model")
-                    .font(textSize.font(.body))
-            }
-        }
-        TextField(text: $formatting.address, prompt: Text(verbatim: "http://127.0.0.1:11434")) {
-            Text("Address", comment: "Dictation settings label of the formatting server address")
-                .font(textSize.font(.body))
-        }
-        .font(textSize.font(.body))
-        .onSubmit { formatting.checkAddress() }
-        if formatting.addressError {
-            Text(
-                "Only addresses on this Mac are allowed: localhost, 127.x.x.x or [::1].",
-                comment: "Dictation settings error for a server address that is not on this Mac"
-            )
-            .font(textSize.font(.callout))
-            .foregroundStyle(LintelBrand.statusError)
-        }
-        SettingsFooter(
-            LocalizedStringResource(
-                "Recommended: Qwen3.6-35B-A3B (4-bit). Best Polish: Bielik-11B-v3.0-Instruct. Light: Qwen3-4B-Instruct-2507.",
-                comment: "Dictation settings recommendation of formatting models"))
     }
 
     @ViewBuilder private var tryRows: some View {
@@ -332,6 +277,82 @@ struct DictationPaneContent: View {
             title.font(textSize.font(.body))
             help.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
         }
+    }
+}
+
+/// The rows of the user's own server in "Tidy up with": the server, its model, where that model runs and the
+/// address. A view of its own so the design gallery draws the real rows.
+struct ServerModelRows: View {
+    @Bindable var formatting: FormattingSettingsModel
+
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        if formatting.endpoints.isEmpty {
+            LabeledContent {
+                if formatting.isProbing {
+                    ProgressView().controlSize(.small)
+                }
+            } label: {
+                Text(
+                    formatting.isProbing ? "Looking for a server…" : "No server found on this Mac",
+                    comment: "Dictation settings status of the formatting server"
+                )
+                .font(textSize.font(.body))
+            }
+        } else {
+            MenuPicker(
+                selection: Binding(
+                    get: { formatting.selectedEndpoint },
+                    set: { if let url = $0 { formatting.chooseEndpoint(url) } })
+            ) {
+                ForEach(formatting.endpoints) { endpoint in
+                    Text(endpoint.name).font(textSize.font(.body)).tag(Optional(endpoint.baseURL))
+                }
+            } label: {
+                Text("Server", comment: "Dictation settings label of the formatting server")
+                    .font(textSize.font(.body))
+            }
+            MenuPicker(selection: Binding(get: { formatting.selectedModel }, set: { formatting.chooseModel($0) })) {
+                ForEach(formatting.models, id: \.self) { name in
+                    Text(name).font(textSize.font(.body)).tag(Optional(name))
+                }
+            } label: {
+                Text("Model", comment: "Dictation settings label of the formatting model")
+                    .font(textSize.font(.body))
+            }
+            if formatting.selectedModel == nil {
+                TidySourceText.noModel.font(textSize.font(.callout))
+                    .foregroundStyle(LintelBrand.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let line = TidySourceText.modelLocality(formatting.selectedLocality) {
+                line.font(textSize.font(.callout))
+                    .foregroundStyle(
+                        formatting.selectedLocality == .elsewhere
+                            ? LintelBrand.statusAttention : LintelBrand.secondaryText
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        TextField(text: $formatting.address, prompt: Text(verbatim: "http://127.0.0.1:11434")) {
+            Text("Address", comment: "Dictation settings label of the formatting server address")
+                .font(textSize.font(.body))
+        }
+        .font(textSize.font(.body))
+        .onSubmit { formatting.checkAddress() }
+        if formatting.addressError {
+            Text(
+                "Only addresses on this Mac are allowed: localhost, 127.x.x.x or [::1].",
+                comment: "Dictation settings error for a server address that is not on this Mac"
+            )
+            .font(textSize.font(.callout))
+            .foregroundStyle(LintelBrand.statusError)
+        }
+        SettingsFooter(
+            LocalizedStringResource(
+                "Recommended: Qwen3.6-35B-A3B (4-bit). Best Polish: Bielik-11B-v3.0-Instruct. Light: Qwen3-4B-Instruct-2507.",
+                comment: "Dictation settings recommendation of formatting models"))
     }
 }
 

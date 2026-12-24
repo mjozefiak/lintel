@@ -108,12 +108,14 @@ public final class MeetingsPlugin: LintelPlugin {
         let actionChanges = actionChanges
         let providerRelay = ProviderBoardRelay()
         let actionsRelay = ActionsServiceRelay()
+        let notesRelay = NotesServiceRelay()
         let changed: @Sendable () -> Void = {
             resultsChanged()
             noteChanges.notify()
             actionChanges.notify()
             providerRelay.notify()
             actionsRelay.notify()
+            notesRelay.notify()
         }
         self.changed = changed
         library = MeetingsLibrary(
@@ -152,6 +154,8 @@ public final class MeetingsPlugin: LintelPlugin {
                 notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
                 selectionChanged: { [weak actions] in actions?.selectionChanged() }))
         self.notes = notes
+        // A meeting deleted while its notes are written or waiting: that job ends.
+        notesRelay.connect { [weak notes] in notes?.libraryChanged() }
         // The live recorder reads the meeting's Notes key and asks the notes pipeline; `weak` so the library
         // and the service keep none of it.
         let liveRecorder = MeetingsLiveRecorder(

@@ -4,8 +4,8 @@ import LintelSpeech
 import Observation
 
 /// What the "Formatting" section of the Dictation pane shows and does: how much to tidy, the servers found on this
-/// Mac, the model to use, and a "Try it" button. Nothing here leaves the Mac: every address goes through
-/// `LoopbackPolicy`.
+/// Mac, the model to use, and a "Try it" button. Every address goes through `LoopbackPolicy`; a server on this Mac may
+/// still run a model elsewhere, so Lintel takes by itself only a model it knows runs here (`selectedLocality`).
 @MainActor @Observable
 final class FormattingSettingsModel {
     enum TryState: Equatable {
@@ -87,6 +87,7 @@ final class FormattingSettingsModel {
     /// provider is the consent (no window): it writes `provider` + `providerModel` and the source.
     var source: DictationSettings.LLMSource {
         didSet {
+            guard !isReadingStoredSource else { return }
             if source == .provider, settings.providerSelection == nil, let descriptor = Self.descriptor {
                 settings.setProvider(
                     DictationSettings.ProviderSelection(provider: descriptor.id, model: descriptor.defaultModelID))
@@ -118,6 +119,8 @@ final class FormattingSettingsModel {
     private(set) var builtInModel: LLMModel
     private(set) var builtInLocation = ModelLocation.missing
 
+    /// Set while `source` follows the stored value: nothing is written and nothing is probed.
+    @ObservationIgnored private var isReadingStoredSource = false
     @ObservationIgnored private let settings: DictationSettings
     @ObservationIgnored private let probe: EndpointProbe
     @ObservationIgnored private let transport: any HTTPTransport
@@ -187,6 +190,14 @@ final class FormattingSettingsModel {
         endpoints.first { $0.baseURL == selectedEndpoint }?.models ?? []
     }
 
+    /// Where the chosen model of the server runs; `nil` while no server that lists it has answered.
+    var selectedLocality: ModelLocality? {
+        guard let selectedModel, let server = endpoints.first(where: { $0.baseURL == selectedEndpoint }),
+            server.models.contains(selectedModel)
+        else { return nil }
+        return server.locality(of: selectedModel)
+    }
+
     var offersBuiltIn: Bool { llmModels != nil }
     var isBuiltIn: Bool { source == .builtIn && offersBuiltIn }
     var isBuiltInInstalled: Bool { builtInLocation.folder != nil }
@@ -194,6 +205,19 @@ final class FormattingSettingsModel {
     /// Whether the provider is a source here at all (a status probe is wired in).
     var offersProvider: Bool { providerStatus != nil && Self.descriptor != nil }
     var isProvider: Bool { source == .provider && offersProvider }
+
+    /// The stored choices of a model were taken back ("Erase Data"): the pane shows what is stored now.
+    func modelsForgotten() {
+        selectedModel = settings.llmModel
+        providerModelID = Self.descriptor?.defaultModelID ?? ""
+        providerCheck = .unknown
+        providerVersion = nil
+        lastProviderProbe = nil
+        guard source == .provider else { return }
+        isReadingStoredSource = true
+        source = settings.llmSource
+        isReadingStoredSource = false
+    }
 
     /// The status of the provider once a check finished; `nil` while it is unknown or running.
     var providerReadiness: ProviderStatus? {
@@ -244,11 +268,19 @@ final class FormattingSettingsModel {
             isProbing = true
             endpoints = await probe.discover(custom: settings.llmEndpoint)
             isProbing = false
-            // Nothing chosen yet: take the first server that has a model.
-            if settings.llmTarget == nil, let first = endpoints.first(where: { !$0.models.isEmpty }) {
-                chooseEndpoint(first.baseURL)
-            } else if let model = selectedModel, !models.isEmpty, !models.contains(model) {
-                chooseModel(models.first)
+            let chosen = endpoints.first { $0.baseURL == selectedEndpoint }
+            // Nothing chosen yet: the server already chosen when it has a model, else the first with a model on this
+            // Mac, else the first with any (its models are then picked by hand).
+            if settings.llmTarget == nil,
+                let server = chosen.flatMap({ $0.models.isEmpty ? nil : $0 })
+                    ?? endpoints.first(where: { $0.firstModelOnThisMac != nil })
+                    ?? endpoints.first(where: { !$0.models.isEmpty })
+            {
+                chooseEndpoint(server.baseURL)
+            } else if let model = selectedModel, !models.isEmpty, !models.contains(model),
+                let replacement = chosen?.firstModelOnThisMac
+            {
+                chooseModel(replacement)
             }
         }
         await providerProbe?.value
@@ -300,6 +332,13 @@ final class FormattingSettingsModel {
         providerVersion = version
         builtInLocation = builtInInstalled ? .installed(URL(filePath: "/gallery/model")) : .missing
     }
+
+    /// For the gallery: a server that has answered, with `model` chosen.
+    func galleryShow(server: LLMEndpoint, model: String?) {
+        endpoints = [server]
+        selectedEndpoint = server.baseURL
+        selectedModel = model
+    }
     #endif
 
     /// "Check Again" of the status line.
@@ -328,10 +367,12 @@ final class FormattingSettingsModel {
 
     func chooseEndpoint(_ url: URL) {
         guard LoopbackPolicy.isAllowed(url) else { return }
+        let again = url == selectedEndpoint && selectedModel != nil
         _ = settings.setLLMEndpoint(url.absoluteString)
         selectedEndpoint = url
         address = url.absoluteString
-        chooseModel(endpoints.first { $0.baseURL == url }?.models.first)
+        // The same server chosen once more keeps its model.
+        if !again { chooseModel(endpoints.first { $0.baseURL == url }?.firstModelOnThisMac) }
     }
 
     func chooseModel(_ model: String?) {

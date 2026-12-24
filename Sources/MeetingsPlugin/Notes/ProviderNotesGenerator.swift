@@ -6,9 +6,10 @@ import LintelSpeech
 /// "ProviderNotesGenerator"; owner decision 2026-11-20: choosing the provider in settings is the consent).
 ///
 /// Every request goes through `ProviderRunner.run`, which asks the authorization given here directly before the
-/// process starts. The authorization reads the settings again at that moment: it allows the start only while the
-/// user still has this provider chosen, so a switch back to the built-in model, a removed value or one that no
-/// longer parses stops the next process (a retry and the next part of a long meeting included). A change of the
+/// process starts. The authorization asks the job and reads the settings again at that moment: it allows the start
+/// only while the job may still send (its meeting is there, and an automatic job's switch is on) and the user still has
+/// this provider chosen, so a delete, a switch back to the built-in model, a removed value or one that no longer parses
+/// stops the next process (a retry and the next part of a long meeting included). A change of the
 /// model at the same provider is not asked about; this job keeps the model it started with, so notes are never
 /// put together from two models.
 ///
@@ -21,15 +22,18 @@ struct ProviderNotesGenerator: NotesGenerating {
     let selection: NotesProviderSelection
     private let runner: ProviderRunner
     private let currentSelection: @Sendable () -> NotesProviderSelection?
+    private let mayStillSend: @Sendable () async -> Bool
     private let timeout: Duration
     private let onFailure: @Sendable (ProviderJobFailure.Reason) -> Void
     private let onExactModel: @Sendable (String) -> Void
 
-    /// `currentSelection` is read at every authorization question, not once per job. `onFailure` gets the closed
+    /// `currentSelection` and `mayStillSend` (`false` also when the library cannot say) are asked at every
+    /// authorization question, not once per job. `onFailure` gets the closed
     /// reason of a failed attempt (the Settings banner shows it); it never carries text.
     init(
         runner: ProviderRunner, selection: NotesProviderSelection, inputBudgetTokens: Int,
-        currentSelection: @escaping @Sendable () -> NotesProviderSelection?, timeout: Duration = .seconds(600),
+        currentSelection: @escaping @Sendable () -> NotesProviderSelection?,
+        mayStillSend: @escaping @Sendable () async -> Bool, timeout: Duration = .seconds(600),
         onFailure: @escaping @Sendable (ProviderJobFailure.Reason) -> Void = { _ in },
         onExactModel: @escaping @Sendable (String) -> Void = { _ in }
     ) {
@@ -38,6 +42,7 @@ struct ProviderNotesGenerator: NotesGenerating {
         self.runner = runner
         self.selection = selection
         self.currentSelection = currentSelection
+        self.mayStillSend = mayStillSend
         self.timeout = timeout
         profile = NotesGeneratorProfile(
             strategy: .wholeTranscript, inputBudgetTokens: inputBudgetTokens,
@@ -60,10 +65,14 @@ struct ProviderNotesGenerator: NotesGenerating {
         let provider = selection.provider
         let model = selection.model
         let current = currentSelection
+        let maySend = mayStillSend
         let authorization: ProviderAuthorization = {
+            // The job's own question first, because the database may be busy: the consent is read after that wait.
+            let wanted = await maySend()
             guard let chosen = current() else { return .denied(.noConsent) }
             guard chosen.provider == provider else { return .denied(.otherProvider) }
-            return chosen.model == model ? .allowed : .denied(.otherModel)
+            guard chosen.model == model else { return .denied(.otherModel) }
+            return wanted ? .allowed : .denied(.withdrawn)
         }
         // The time limit of the pipeline counts from here (it counts only a request that is running).
         onPhase?(.running)

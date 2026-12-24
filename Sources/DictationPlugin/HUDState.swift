@@ -19,6 +19,8 @@ enum HUDState: Equatable, Sendable {
     /// One line, shown only when this happens: the normal state of a dictation on the provider looks like any other.
     case pastedAsSpoken(ProviderNotice)
     case copied(TextPaster.CopyReason)
+    /// Pasted, and the text of this dictation went to a model outside this Mac; said once per launch.
+    case sentOutside
     case problem(Problem)
 
     struct Recording: Equatable, Sendable {
@@ -159,6 +161,14 @@ extension HUDState {
             )
         case .pastedAsSpoken(let notice):
             return (.attention, Self.pastedAsSpokenLine(notice), nil)
+        case .sentOutside:
+            return (
+                .attention,
+                String(
+                    localized: "Text went to a model outside this Mac",
+                    comment: "HUD pill: pasted, and the dictated text was sent to a model that does not run on this Mac"
+                ), nil
+            )
         case .problem(let problem):
             return Self.messageLine(for: problem)
         case .recording, .finishing, .pasted, .pastedUnformatted(all: false):
@@ -297,7 +307,7 @@ extension HUDState {
     var hidesAfter: Duration? {
         switch self {
         case .pasted: .milliseconds(600)
-        case .pastedUnformatted, .pastedAsSpoken, .copied, .problem: .seconds(3)
+        case .pastedUnformatted, .pastedAsSpoken, .copied, .sentOutside, .problem: .seconds(3)
         default: nil
         }
     }
@@ -316,7 +326,7 @@ extension HUDState {
             accessibilityLabel()
         case .pastedUnformatted(all: false):
             nil
-        case .pastedUnformatted, .pastedAsSpoken, .copied, .problem:
+        case .pastedUnformatted, .pastedAsSpoken, .copied, .sentOutside, .problem:
             messageLine?.text
         default:
             nil

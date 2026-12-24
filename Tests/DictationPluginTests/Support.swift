@@ -149,6 +149,7 @@ final class MemoryKeychain: KeychainClient {
     struct State {
         var items: [String: Data] = [:]
         var readError: KeychainError?
+        var deleteError: KeychainError?
     }
 
     let state = Mutex(State())
@@ -169,6 +170,7 @@ final class MemoryKeychain: KeychainClient {
     }
 
     func deleteGenericPassword(service: String, account: String) throws(KeychainError) {
+        if let error = state.withLock({ $0.deleteError }) { throw error }
         let found = state.withLock { $0.items.removeValue(forKey: "\(service)/\(account)") != nil }
         if !found { throw .itemNotFound }
     }

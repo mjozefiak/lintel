@@ -278,8 +278,25 @@ import os
             if let level { values["plugins.dictation.cleanupLevel"] = .string(level) }
             #expect(try #require(await pick(values).formatter) is BuiltInFormatter)
             values["plugins.dictation.llmSource"] = .string("server")
+            values["plugins.dictation.llmEndpoint"] = .string("http://127.0.0.1:11434")
+            values["plugins.dictation.llmModel"] = .string("qwen")
             #expect(try #require(await pick(values).formatter) is LocalLLMFormatter)
         }
+    }
+
+    /// Until a model of the server is chosen, the text is tidied without one, as at Light: with no server stored yet,
+    /// and with a server whose "Model" menu is still empty.
+    @Test(arguments: [nil, "http://127.0.0.1:1234"])
+    func aServerWithNoModelChosenTidiesWithoutOne(endpoint: String?) async throws {
+        var values: [String: SettingValue] = [
+            "plugins.dictation.mode": .string("cleanup"), "plugins.dictation.llmSource": .string("server"),
+        ]
+        if let endpoint { values["plugins.dictation.llmEndpoint"] = .string(endpoint) }
+        let picked = await pick(values)
+        let formatter = try #require(picked.formatter)
+        let result = try await formatter.format(chunk: "Yyy, zadzwonię jutro.", previousContext: nil)
+        #expect(result == FormatResult(text: "Zadzwonię jutro.", outcome: .formatted))
+        #expect(picked.transport.requests.isEmpty)
     }
 
     @Test func fullSendsItsOwnPromptAndStandardKeepsTheOldOne() async throws {

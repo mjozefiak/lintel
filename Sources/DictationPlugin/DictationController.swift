@@ -33,6 +33,8 @@ final class DictationController {
         /// The provider's name in a HUD line ("Claude"); read when the line is shown.
         var providerName: () -> String = { "Claude" }
         var wallClock: () -> Date = { Date() }
+        /// `true` once: the line about a model outside this Mac is shown for this dictation (`OutsideModelNotice`).
+        var takeOutsideNotice: () -> Bool = { false }
         /// Who is recording, app-wide: a dictation does not start while a voice note records.
         var claim: RecordingClaim = .shared
         /// Measures `closeLimit`.
@@ -237,6 +239,11 @@ final class DictationController {
                     let notice = HUDState.ProviderNotice(reason: reason, name: deps.providerName())
                 {
                     deps.hud.show(.pastedAsSpoken(notice))
+                } else if deps.takeOutsideNotice() {
+                    // Once per launch, and ahead of "pasted without cleanup" (lead's decision): with a server that always
+                    // fails it would otherwise never be shown, while a failed cleanup shows in the text and at the next
+                    // dictation. A copy, a problem and the provider's line still come first.
+                    deps.hud.show(.sentOutside)
                 } else if output.formatting.isPartial {
                     deps.hud.show(
                         .pastedUnformatted(all: output.formatting.fellBack == output.formatting.chunks))

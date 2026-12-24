@@ -4968,6 +4968,24 @@
         }
       }
     },
+    "Choose a model. Until then Lintel tidies up without one." : {
+      "comment" : "Settings → Dictation: under the empty model menu of the user's server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a model. Until then Lintel tidies up without one."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz model. Do tego czasu Lintel porządkuje bez modelu."
+          }
+        }
+      }
+    },
     "Choose a note in the list." : {
       "comment" : "Notes: hint under the title when no tab is open",
       "extractionState" : "manual",
@@ -21546,6 +21564,24 @@
         }
       }
     },
+    "Text went to a model outside this Mac" : {
+      "comment" : "HUD pill: pasted, and the dictated text was sent to a model that does not run on this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text went to a model outside this Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekst trafił do modelu poza tym Makiem"
+          }
+        }
+      }
+    },
     "That comment is too long. Shorten it; nothing was saved." : {
       "comment" : "Notes: a comment was refused because it is longer than the limit",
       "extractionState" : "manual",
@@ -30146,6 +30182,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pobierz Whisper, aby transkrybować %@"
+          }
+        }
+      }
+    },
+    "This model runs outside this Mac. The text you dictate leaves it." : {
+      "comment" : "Settings → Dictation: under the chosen model of the user's server that runs elsewhere",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This model runs outside this Mac. The text you dictate leaves it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten model działa poza tym Makiem. Podyktowany tekst go opuszcza."
+          }
+        }
+      }
+    },
+    "Lintel can’t tell whether this model runs on this Mac." : {
+      "comment" : "Settings → Dictation: under the chosen model of a server that does not say where it runs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel can’t tell whether this model runs on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie wie, czy ten model działa na tym Macu."
           }
         }
       }

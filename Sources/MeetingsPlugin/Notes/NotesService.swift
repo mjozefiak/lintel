@@ -160,9 +160,14 @@ final class NotesService: ProviderNotesControl {
         /// Started by the user ("Regenerate"): runs even when automatic notes are off, and opens Settings when
         /// the model is missing.
         var requested: Bool
-        /// "Write on This Mac" (owner decision D7=C): this one job uses the built-in model and sends nothing, whatever
-        /// the setting says. The setting itself is not changed.
+        /// "Write on This Mac" (owner decision D7=C): this job, and every run that follows from it, uses the built-in
+        /// model and sends nothing, whatever the setting says. The setting itself is not changed.
         var local = false
+        /// Lintel queued these notes by itself too, under or after the request: with no model at their turn the wait
+        /// is recorded as if nobody had asked, so asking does not cost the notes that would have come later.
+        var alsoAutomatic = false
+
+        var isAutomatic: Bool { !requested || alsoAutomatic }
     }
 
     let board = NotesBoard()
@@ -176,9 +181,15 @@ final class NotesService: ProviderNotesControl {
     private var modelWatch: Task<Void, Never>?
     /// The provider choice the running job started with (`nil` for a built-in job).
     private var runningSelection: NotesProviderSelection?
-    /// Meetings whose notes must be written again right after the running job (a regenerate request, or a rename
-    /// that made the finished notes `stale`).
-    private var rerun: Set<Int64> = []
+    /// Meetings whose notes must be written again right after the running job (a regenerate request, a rename that
+    /// made the finished notes `stale`, a changed choice or "Write on This Mac").
+    private var rerun: [Int64: Rerun] = [:]
+
+    private struct Rerun {
+        var local = false
+        /// The user asked for it; else it follows from the running job and is automatic when that job is.
+        var asked = false
+    }
     /// Meetings that were waiting for the notes model when it arrived while they were the running job (#308): the
     /// job is written again right after this one as an automatic job, so a wait that ended while it was being saved
     /// is not lost. Not a request: the re-run obeys the notes switch and the provider choice.
@@ -221,7 +232,7 @@ final class NotesService: ProviderNotesControl {
     func shutDown() async {
         accepting = false
         queue = []
-        rerun = []
+        rerun = [:]
         rerunAutomatic = []
         epoch += 1
         modelWatch?.cancel()
@@ -250,7 +261,7 @@ final class NotesService: ProviderNotesControl {
             board.update { for id in dropped { $0.phases[id] = nil } }
             deps.changed()
         }
-        rerun = []
+        rerun = [:]
         rerunAutomatic = []
         jobTask?.cancel()
     }
@@ -278,6 +289,7 @@ final class NotesService: ProviderNotesControl {
     /// provider job runs), so the model watch stops at its next look.
     func refreshAvailability() async {
         let enabled = deps.settings.notesEnabled
+        if !enabled { stopAutomaticJobs() }
         // A chosen provider writes the notes, so the built-in model is not missing.
         let provider = deps.settings.notesProviderSelection != nil
         var installed = provider
@@ -299,6 +311,24 @@ final class NotesService: ProviderNotesControl {
         // The wait is over for good (notes off, or a provider writes them): forget it on disk too.
         if !waits, let store = deps.library.store { await AwaitingMarker.clear(store) }
         queueArrivals(arrived)
+    }
+
+    /// Automatic notes are off: the automatic jobs that wait are dropped and the one that sends to the provider is
+    /// stopped. A job the user asked for goes on, and so does a request made during the stopped one. Nothing comes back
+    /// by itself when the switch is turned on again.
+    private func stopAutomaticJobs() {
+        let waiting = queue.filter { !$0.requested }.map(\.meetingID)
+        queue.removeAll { !$0.requested }
+        for index in queue.indices { queue[index].alsoAutomatic = false }
+        rerunAutomatic = []
+        if let current, !current.requested {
+            if rerun[current.meetingID]?.asked != true { rerun[current.meetingID] = nil }
+            if runningSelection != nil { jobTask?.cancel() }
+        }
+        if !waiting.isEmpty {
+            board.update { for id in waiting { $0.phases[id] = nil } }
+            deps.changed()
+        }
     }
 
     /// The meetings that waited for the model get their notes, oldest first, as automatic jobs (so the switch is
@@ -350,6 +380,15 @@ final class NotesService: ProviderNotesControl {
         enqueue(Job(meetingID: id, requested: true, local: true))
     }
 
+    /// Writes the meeting of the running job again after it. A decision for this Mac and a request of the user are
+    /// never given back.
+    private func runAgain(_ id: Int64, local: Bool = false, asked: Bool = false) {
+        var again = rerun[id] ?? Rerun()
+        again.local = again.local || local
+        again.asked = again.asked || asked
+        rerun[id] = again
+    }
+
     /// The provider choice changed (Use Local, another model; spec: "Powrót na Lokalnie" and "Zmiana modelu w
     /// trakcie zadania"). The running provider job is cancelled (the process group gets SIGTERM), its result is
     /// dropped and the meeting is written again once, with the choice as it is now. Notes are never put together
@@ -359,18 +398,57 @@ final class NotesService: ProviderNotesControl {
         guard let started = runningSelection, let running = current,
             deps.settings.notesProviderSelection != started
         else { return }
-        rerun.insert(running.meetingID)
+        runAgain(running.meetingID)
         jobTask?.cancel()
+    }
+
+    /// A meeting may have been deleted or moved to Recently deleted: what runs or waits for it ends, and a job of
+    /// another meeting goes on. The delete does not wait for this. When the library cannot say, nothing is stopped
+    /// here; the authorization still asks before the next process.
+    func libraryChanged() {
+        guard accepting, isBusy, let store = deps.library.store else { return }
+        let ids = Set(queue.map(\.meetingID) + [current?.meetingID].compactMap { $0 })
+        Task { [weak self] in
+            guard let live = await NotesLiveness.live(ids, in: store), let self, self.deps.library.store === store
+            else { return }
+            self.drop(ids.subtracting(live))
+        }
+    }
+
+    private func drop(_ gone: Set<Int64>) {
+        let waiting = queue.map(\.meetingID).filter(gone.contains)
+        queue.removeAll { gone.contains($0.meetingID) }
+        for id in gone {
+            rerun[id] = nil
+            rerunAutomatic.remove(id)
+        }
+        if !waiting.isEmpty {
+            board.update { for id in waiting { $0.phases[id] = nil } }
+            deps.changed()
+        }
+        if let current, gone.contains(current.meetingID) { jobTask?.cancel() }
     }
 
     private func enqueue(_ job: Job) {
         guard accepting else { return }
         if current?.meetingID == job.meetingID {
             // The user asked while the job runs: it is not a no-op, the notes are written again right after.
-            if job.requested { rerun.insert(job.meetingID) }
+            if job.requested { runAgain(job.meetingID, local: job.local, asked: true) }
+            // "Write on This Mac" while the job may be sending: it stops here, and the run after it sends nothing.
+            if job.local, current?.local == false,
+                runningSelection != nil || deps.settings.notesProviderSelection != nil
+            {
+                jobTask?.cancel()
+            }
             return
         }
-        guard !queue.contains(where: { $0.meetingID == job.meetingID }) else { return }
+        if let waiting = queue.firstIndex(where: { $0.meetingID == job.meetingID }) {
+            // The waiting job keeps its place; what either of the two asked for holds.
+            queue[waiting].alsoAutomatic = queue[waiting].isAutomatic || job.isAutomatic
+            queue[waiting].requested = queue[waiting].requested || job.requested
+            queue[waiting].local = queue[waiting].local || job.local
+            return
+        }
         queue.append(job)
         setPhase(.queued, for: job.meetingID)
         if worker == nil { worker = Task { await self.drain() } }
@@ -405,10 +483,16 @@ final class NotesService: ProviderNotesControl {
             current = nil
             board.update { $0.phases[job.meetingID] = nil }
             deps.changed()
-            let requested = rerun.remove(job.meetingID) != nil
+            let again = rerun.removeValue(forKey: job.meetingID)
             let automatic = rerunAutomatic.remove(job.meetingID) != nil
-            if requested {
-                enqueue(Job(meetingID: job.meetingID, requested: true))
+            // What was decided for this Mac holds for every run that follows from this job.
+            let local = job.local || again?.local == true
+            if again != nil || (automatic && local) {
+                let requested = job.requested || again?.asked == true
+                enqueue(
+                    Job(
+                        meetingID: job.meetingID, requested: requested, local: local,
+                        alsoAutomatic: job.isAutomatic || automatic))
             } else if automatic {
                 enqueue(Job(meetingID: job.meetingID, requested: false))
             }
@@ -451,14 +535,16 @@ final class NotesService: ProviderNotesControl {
 
         let model = deps.settings.builtInLLMModel
         guard let file = await deps.modelFile(model) else {
-            // Nothing is written: the notes stay as they were, and the library offers the download.
+            // Nothing is written: the notes stay as they were, and the library offers the download. Not for "Write on
+            // This Mac": the run that follows an arrival goes by the setting.
+            let waits = !job.requested || (job.alsoAutomatic && !job.local)
             if board.update({
                 $0.modelMissing = true
-                if !job.requested { $0.awaitingModel.insert(id) }
+                if waits { $0.awaitingModel.insert(id) }
             }) {
                 deps.changed()
             }
-            if !job.requested { await deps.markAwaiting(store, id) }
+            if waits { await deps.markAwaiting(store, id) }
             if job.requested { deps.openModels(model.id) }
             if !board.snapshot.awaitingModel.isEmpty { watchForModel() }
             return
@@ -510,7 +596,7 @@ final class NotesService: ProviderNotesControl {
         if conclude(outcome, job: job, previous: previous, origin: .builtIn(model), store: store),
             epoch == self.epoch
         {
-            rerun.insert(id)
+            runAgain(id)
         }
     }
 
@@ -528,6 +614,14 @@ final class NotesService: ProviderNotesControl {
         runningSelection = selection
         defer { runningSelection = nil }
 
+        // Asked before every process of this job, the names pass included: the meeting is still there, and for an
+        // automatic job the switch is still on.
+        let requested = job.requested
+        let mayStillSend: @Sendable () async -> Bool = {
+            let live = await NotesLiveness.isLive(id, in: store)
+            return live && (requested || settings.notesEnabled)
+        }
+
         var document = loaded
         if let runner, let descriptor {
             // The speaker names first, through the provider the notes go to (the user chose it: that is the consent
@@ -536,7 +630,7 @@ final class NotesService: ProviderNotesControl {
             let namesGenerator = ProviderNotesGenerator(
                 runner: runner, selection: selection,
                 inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-                currentSelection: { settings.notesProviderSelection })
+                currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend)
             guard let named = await refreshNames(of: loaded, generator: namesGenerator, store: store) else { return }
             document = named
         }
@@ -561,7 +655,8 @@ final class NotesService: ProviderNotesControl {
         let generator = ProviderNotesGenerator(
             runner: runner, selection: selection,
             inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-            currentSelection: { settings.notesProviderSelection }, onFailure: { reasons.record($0) },
+            currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend,
+            onFailure: { reasons.record($0) },
             onExactModel: { reasons.recordModel($0) })
         var configuration = WholeNotesPipeline.Configuration()
         deps.configureWhole(&configuration)
@@ -582,7 +677,7 @@ final class NotesService: ProviderNotesControl {
         if let exact = reasons.exactModel { marked.model = exact }
         let origin = Origin.provider(chosen: selection, marked: marked, promptFormat: generator.profile.promptFormat)
         if conclude(outcome, job: job, previous: previous, origin: origin, store: store), epoch == self.epoch {
-            rerun.insert(id)
+            runAgain(id)
         }
         recordProviderFailure(outcome, reason: reasons.last, id: id, title: title, startedAt: startedAt, epoch: epoch)
     }
@@ -697,9 +792,9 @@ final class NotesService: ProviderNotesControl {
                 _ = try? store.settleNotes(id, status: previous)
                 logger.notice("Notes cancelled")
             } else if error is NotesGenerationRefusal {
-                // The provider is no longer chosen: no retry, no partial notes, the earlier text and mark stay.
+                // Sending is no longer allowed: no retry, no partial notes, the earlier text and mark stay.
                 _ = try? store.settleNotes(id, status: previous)
-                logger.notice("Notes stopped: the provider is not chosen")
+                logger.notice("Notes stopped: sending is no longer allowed")
             } else {
                 _ = try? store.settleNotes(id, status: .failed)
                 logger.error("Notes failed: \(String(describing: error), privacy: .public)")
@@ -750,6 +845,36 @@ final class NotesService: ProviderNotesControl {
         }
         deps.library.refreshCount()
         return again
+    }
+}
+
+/// Which meetings are there: not deleted and not in Recently deleted.
+private enum NotesLiveness {
+    /// `nil` when the library cannot say. The read waits on a queue of its own, not on a thread of the cooperative
+    /// pool: the database may be busy.
+    static func live(_ ids: Set<Int64>, in store: MeetingsStore) async -> Set<Int64>? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: try? store.liveMeetings(among: ids))
+            }
+        }
+    }
+
+    /// `false` also when the library cannot say.
+    static func isLive(_ id: Int64, in store: MeetingsStore) async -> Bool {
+        await live([id], in: store)?.contains(id) ?? false
+    }
+}
+
+/// `NotesService.libraryChanged` for a closure that is made before the service and may be called on any thread.
+final class NotesServiceRelay: Sendable {
+    private let target = Mutex<(@MainActor @Sendable () -> Void)?>(nil)
+
+    func connect(_ action: @escaping @MainActor @Sendable () -> Void) { target.withLock { $0 = action } }
+
+    func notify() {
+        guard let action = target.withLock({ $0 }) else { return }
+        Task { @MainActor in action() }
     }
 }
 

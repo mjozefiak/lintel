@@ -23,6 +23,10 @@ private final class FormattingLoopbackStub: LoopbackStub, @unchecked Sendable {}
         FormattingLoopbackStub.register(
             "127.0.0.1:11434/v1/models", .json(#"{"data":[{"id":"qwen"},{"id":"bielik"}]}"#))
         FormattingLoopbackStub.register("127.0.0.1:1234/v1/models", .json(#"{"data":[{"id":"lm"}]}"#))
+        for (host, names) in [("127.0.0.1:11434", ["qwen", "bielik"]), ("127.0.0.1:1234", ["lm"])] {
+            let entries = names.map { #"{"name":"\#($0)","size":100,"digest":"d"}"# }.joined(separator: ",")
+            FormattingLoopbackStub.register("\(host)/api/tags", .json(#"{"models":[\#(entries)]}"#))
+        }
         return LoopbackTransport(protocolClasses: [FormattingLoopbackStub.self])
     }
 
@@ -51,6 +55,16 @@ private final class FormattingLoopbackStub: LoopbackStub, @unchecked Sendable {}
         #expect(settings.llmTarget?.model == "lm")
         model.chooseModel(nil)
         #expect(settings.llmTarget == nil)
+    }
+
+    @Test func choosingTheSameServerAgainKeepsTheChosenModel() async throws {
+        let (model, settings) = model(transport: listing())
+        model.choice = .standard
+        await model.refresh()
+        model.chooseModel("bielik")
+        model.chooseEndpoint(try #require(URL(string: "http://127.0.0.1:11434")))
+        #expect(model.selectedModel == "bielik")
+        #expect(settings.llmTarget?.model == "bielik")
     }
 
     @Test func aModelThatDisappearedIsReplaced() async {
