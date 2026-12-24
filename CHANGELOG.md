@@ -34,7 +34,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - Meeting notes: when a recording ends because you quit Lintel or switch Meetings off, its notes are written the next time Lintel runs with Meetings and automatic notes on. With Claude, Lintel starts this only once (as with all notes, a request that fails is repeated once), only if Claude is still chosen, and not for a meeting you deleted.
 - Quitting while the language model on this Mac is working, for example on meeting notes, stops it and frees it first, waiting at most 5 seconds.
 - Dictation: once a dictation is interrupted (Escape while recording, quitting Lintel or switching Dictation off), Lintel starts no new send of its text.
-- Dictation gives your previous clipboard back, also when you copied it in Lintel, and pastes only into the app that was in front when the recording ended. Text that Lintel puts on the clipboard after a dictation, and transcripts copied with Lintel's copy buttons, stay out of Universal Clipboard.
+- Dictation gives your previous clipboard back about a second after it pastes, also when you copied it in Lintel. It does not come back when another app marked it as confidential (a password, for example), because Lintel never reads that, when it is larger than 20 MB, or when you quit Lintel within that second; the dictated text then stays on the clipboard. Dictation pastes only into the app that was in front when the recording ended. Text that Lintel puts on the clipboard after a dictation, and transcripts copied with Lintel's copy buttons, stay out of Universal Clipboard.
 - Dictation: Erase Data also forgets the choice of Claude and the model of your own server; choose them again to use them.
 
 ## [0.1.0-beta.2] - 2026-12-10
