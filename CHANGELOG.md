@@ -29,6 +29,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - Meetings: after "Clear Library", the number of meetings in Settings is correct also when a later step of the clean-up fails.
 - Notes: a copy that has your comments stays when its meeting or dictation is deleted, also when the comments are resolved.
 - Notes: Undoing a change in a note is now saved. Before, the note could be stored as it was before the undo.
+- Notes: Coming back to a note you are editing now shows its latest text.
 - Meetings: audio that no longer belongs to any meeting is no longer deleted at once; it is kept encrypted for at least 30 days (longer when Lintel is rarely open), unless you clear the library or erase the data, and then deleted.
 - Meetings and Dictation: Lintel stops sending to Claude when you delete the meeting, switch automatic notes off (notes you asked for are still written), or choose Off or Light during a dictation.
 - Meeting notes: "Write on This Mac" also holds when the same notes are written again right after.

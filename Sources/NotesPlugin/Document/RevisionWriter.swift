@@ -82,6 +82,10 @@ final class RevisionWriter: Sendable {
         var text: String?
         /// The newest text `submit` was given: buffered, being written or written. Kept after the write.
         var latest: String?
+        /// The document's newest text as this writer knows it: typed, or a head moved without typing. `changes`
+        /// counts both.
+        var newest: String?
+        var changes = 0
         var serial = 0
         var debounce: Task<Void, Never>?
         var idle: Task<Void, Never>?
@@ -160,6 +164,15 @@ final class RevisionWriter: Sendable {
     /// reconciliation can move after typing) starts from it, else from the head it reads in the same turn.
     var unsettledText: String? { pending.withLock { $0.text ?? ($0.writing != nil ? $0.latest : nil) } }
 
+    /// How many times the text changed through this writer, by typing or by a head-moving write.
+    var changes: Int { pending.withLock { $0.changes } }
+
+    /// The newest text when it changed after `changes`, else `nil`: what an editor made again in the middle of an
+    /// edit starts from.
+    func newestText(since changes: Int) -> String? {
+        pending.withLock { $0.changes == changes ? nil : $0.newest }
+    }
+
     /// Stops a document whose recording was detached before it had a row: it can never seed (its snapshot belongs
     /// to a recording that is gone), so a later flush throws instead of writing against the wrong note.
     func retire() { pending.withLock { $0.retired = true } }
@@ -171,6 +184,7 @@ final class RevisionWriter: Sendable {
             let all = [state.debounce, state.idle, state.maxWait, state.retry]
             state.text = nil
             state.latest = nil
+            state.newest = nil
             // A write still running that fails does not put its text back (`write`).
             state.serial += 1
             state.debounce = nil
@@ -197,6 +211,8 @@ final class RevisionWriter: Sendable {
             let old = state.debounce
             state.text = text
             state.latest = text
+            state.newest = text
+            state.changes += 1
             state.serial += 1
             state.debounce = timer
             // The max-wait timer runs from the first unsaved keystroke and is not restarted by later ones.
@@ -359,12 +375,33 @@ final class RevisionWriter: Sendable {
 
     // MARK: Other head-moving writes
 
+    /// Runs a write that can move the head without typing and takes its text as the newest, unless something was
+    /// typed meanwhile. `body` is the text it left, or `nil` when the head stayed.
+    private func moveHead<T: Sendable>(
+        _ move: () async throws -> T, body: (T) async -> String?
+    ) async throws -> T {
+        let serial = pending.withLock { $0.serial }
+        let result = try await move()
+        if let text = await body(result) {
+            pending.withLock { state in
+                guard state.serial == serial, state.text == nil else { return }
+                state.newest = text
+                state.changes += 1
+            }
+        }
+        return result
+    }
+
     /// Restore: a new applied `human` revision with the text and the authors of `revisionID`, recording
     /// `restored_from`. The buffer is flushed first.
     @discardableResult
     func restore(revisionID: Int64) async throws -> Int64 {
         try await flush(closingSession: true)
-        return try await core.restore(revisionID)
+        return try await moveHead {
+            try await core.restore(revisionID)
+        } body: { _ in
+            await core.headBody
+        }
     }
 
     /// An applied revision by `author` (a Revise result, an Apply). The buffer is flushed first; the head moves
@@ -379,9 +416,13 @@ final class RevisionWriter: Sendable {
     ) async throws -> Int64 {
         if expectingHead != nil, hasPendingText { throw NotesError.casConflict }
         try await flush(closingSession: true)
-        return try await core.append(
-            author: author.rawValue, body: body, summary: summary, metaJSON: metaJSON, state: .applied,
-            expectingHead: expectingHead)
+        return try await moveHead {
+            try await core.append(
+                author: author.rawValue, body: body, summary: summary, metaJSON: metaJSON, state: .applied,
+                expectingHead: expectingHead)
+        } body: { _ in
+            body
+        }
     }
 
     /// Apply: the proposal becomes an `applied` revision on top of `expectingHead`, the head the user compared it
@@ -390,7 +431,11 @@ final class RevisionWriter: Sendable {
     func applyProposal(id: Int64, expectingHead: Int64) async throws -> Int64 {
         if hasPendingText { throw NotesError.casConflict }
         try await flush(closingSession: true)
-        return try await core.applyProposal(id, expectingHead: expectingHead)
+        return try await moveHead {
+            try await core.applyProposal(id, expectingHead: expectingHead)
+        } body: { _ in
+            await core.headBody
+        }
     }
 
     /// Discard: the proposal is set aside for good (it stays in the store, hidden from History).
@@ -422,7 +467,11 @@ final class RevisionWriter: Sendable {
     /// `agent`/`stt` revision and a proposal.
     func reconcile(layer: NoteLayer) async throws -> Reconciliation {
         try await flush(closingSession: true)
-        return try await core.reconcile(layer)
+        return try await moveHead {
+            try await core.reconcile(layer)
+        } body: { outcome in
+            if case .applied = outcome { layer.markdown } else { nil }
+        }
     }
 
     // MARK: Timers
