@@ -113,7 +113,7 @@ import Testing
         await eventually("recording") { controller.phase == .recording }
 
         let deactivation = Task { @MainActor in await plugin.deactivate() }
-        await eventually("waiting on the shutdown timeout") { clock.sleepers == 1 }
+        await eventually("waiting on the shutdown timeout") { clock.sleepers(for: .seconds(5)) == 1 }
         clock.advance(by: .seconds(5))
         await deactivation.value
 
@@ -146,7 +146,7 @@ import Testing
         first.start()
         await eventually("recording") { first.phase == .recording }
         let deactivation = Task { @MainActor in await plugin.deactivate() }
-        await eventually("waiting on the shutdown timeout") { clock.sleepers == 1 }
+        await eventually("waiting on the shutdown timeout") { clock.sleepers(for: .seconds(5)) == 1 }
         clock.advance(by: .seconds(5))
         await deactivation.value
 

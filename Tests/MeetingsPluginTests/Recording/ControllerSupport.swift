@@ -38,6 +38,12 @@ final class ManualClock: Clock, @unchecked Sendable {
     /// How many tasks are waiting on the clock.
     var sleepers: Int { state.withLock { $0.waiters.count } }
 
+    /// How many tasks wait on the clock until `duration` from now. For one timer among others: the watchers of a
+    /// recording register one after another, so `sleepers` passes through every number on the way.
+    func sleepers(for duration: Duration) -> Int {
+        state.withLock { state in state.waiters.filter { $0.deadline == state.now + duration }.count }
+    }
+
     func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         try Task.checkCancellation()
         let id = state.withLock { state -> Int in
