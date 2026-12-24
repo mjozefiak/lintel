@@ -173,9 +173,8 @@ import Testing
         let gate = Gate()
         let process = provider(gate)
         let rig = try await plugin(process)
-        // One way with a meeting of several parts is enough: they all stop the job in one place. Preparing that much
-        // text keeps the main actor from every other test for most of a second.
-        let id = try addMeeting(rig.store, "gone", route == .trash ? Self.longMeeting : NotesFixtures.meeting())
+        // Several parts, so a job that goes on after its process was stopped shows as a second run.
+        let id = try addMeeting(rig.store, "gone", Self.longMeeting)
         rig.plugin.notes.regenerate(id)
         #expect(await gate.reached.wait())
         try await remove(route, rig, uuid: "gone", id: id)
@@ -183,6 +182,31 @@ import Testing
         #expect(await waitFor("the job to end") { !rig.plugin.notes.isBusy })
         #expect(process.contentRuns == 1)
         await rig.plugin.deactivate()
+    }
+
+    /// The test above can also pass on a signal that something else in the plugin sent. Here each way of deleting has a
+    /// signal of its own, so nothing else can count.
+    @Test(arguments: Route.allCases) func everyWayOfDeletingAnnouncesIt(_ route: Route) async throws {
+        let rig = try NotesServiceRig()
+        let id = try await rig.addMeeting(NotesFixtures.meeting())
+        let uuid = try #require(try rig.store.meetingUUID(id: id))
+        let signals = Shared(0)
+        let changed: @Sendable () -> Void = { signals.update { $0 += 1 } }
+        let source = MeetingNoteSource(
+            library: rig.library, board: nil, hub: NoteChangeHub(), regenerate: nil, openNotesModel: {},
+            changed: changed)
+        switch route {
+        case .trash: try await source.trash(key(uuid))
+        case .trashAll: _ = try await source.trashAll(at: .now)
+        case .delete: try await source.delete(key(uuid))
+        case .libraryDelete:
+            try await MeetingsLibraryActions(library: rig.library, pasteboard: InertPasteboard(), changed: changed)
+                .delete(id)
+        case .clearLibrary:
+            _ = try MeetingsPrivacyActions(library: rig.library, spool: rig.library.spoolStorage, changed: changed)
+                .clearLibrary()
+        }
+        #expect(signals.get() == 1)
     }
 
     @Test func theJobOfAnotherMeetingGoesOn() async throws {
