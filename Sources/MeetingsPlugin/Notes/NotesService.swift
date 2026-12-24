@@ -238,7 +238,7 @@ final class NotesService: ProviderNotesControl {
     /// process gets a transcript whose answer would be lost. What runs ends in `shutDown()`. An automatic job that is
     /// refused or dropped is marked and queued again at the next start.
     func stopAccepting() {
-        let dropped = queue.filter { !$0.requested }.map(\.meetingID)
+        let dropped = queue.filter { $0.isAutomatic && !$0.local }.map(\.meetingID)
         accepting = false
         isStopped = true
         queue = []

@@ -28,6 +28,12 @@ extension MeetingsStore {
         case missing
     }
 
+    /// A move to Recently deleted also ends the wait for a provider's notes (`NotesOwedMark`): a meeting put back
+    /// sends nothing by itself.
+    private static let endsOwedNotes = """
+        notes_awaiting_model = CASE WHEN notes_awaiting_model >= 2 THEN 0 ELSE notes_awaiting_model END
+        """
+
     /// Moves one meeting to Recently deleted in one transaction. The row moves only while it is not `recording`
     /// or `processing` and not in `protected` (a session or "Dokończ" holds it), so a "Dokończ" that claimed it a
     /// moment ago wins, exactly like `deleteMeeting`. A single trash never reuses another row's stamp (a bulk
@@ -55,7 +61,7 @@ extension MeetingsStore {
             }
             try db.execute(
                 sql: """
-                    UPDATE meeting SET deleted_at = ?
+                    UPDATE meeting SET deleted_at = ?, \(Self.endsOwedNotes)
                     WHERE id = ? AND deleted_at IS NULL AND status NOT IN ('recording', 'processing')
                     """,
                 arguments: [TrashStamp.column(micros: micros), id])
@@ -86,7 +92,7 @@ extension MeetingsStore {
                 guard !status.isActive, !protected.contains(id) else { continue }
                 try db.execute(
                     sql: """
-                        UPDATE meeting SET deleted_at = ?
+                        UPDATE meeting SET deleted_at = ?, \(Self.endsOwedNotes)
                         WHERE id = ? AND deleted_at IS NULL AND status NOT IN ('recording', 'processing')
                         """,
                     arguments: [value, id])

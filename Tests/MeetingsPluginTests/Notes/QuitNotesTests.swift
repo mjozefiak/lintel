@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import LintelKit
 import LintelSpeech
 import LintelTestSupport
 import Testing
@@ -148,35 +149,90 @@ import Testing
         #expect(rig.starts() == 1)
     }
 
-    enum Removal: CaseIterable { case trashedAndRestored, deletedForGood }
+    enum Removal: CaseIterable {
+        case trashed, trashedAndRestored, trashedAllAndRestored, trashedAllAndRestoredAsABatch,
+            restoredAfterAStart, deletedForGood
+    }
 
+    private static let key = NoteKey(pluginID: "meetings", id: "quit")
+
+    /// Removed before the next start, through the source Recently deleted in the app uses.
     @Test(arguments: Removal.allCases)
     func aMeetingRemovedBeforeTheNextStartIsNotSent(_ removal: Removal) async throws {
         let rig = try await Rig(.claude)
         await rig.plugin.stopCapture()
         await rig.ready.wait()
-        let store = try #require(rig.plugin.library.store)
-        let id = rig.meeting.get()
-        try store.write { db in
-            switch removal {
-            case .trashedAndRestored:
-                try db.execute(sql: "UPDATE meeting SET deleted_at = 1 WHERE id = ?", arguments: [id])
-            case .deletedForGood:
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
-            }
+        await rig.plugin.notes.owedMarksWritten()
+        let source = rig.plugin.noteSource
+        switch removal {
+        case .trashed, .restoredAfterAStart:
+            try await source.trash(Self.key)
+        case .trashedAndRestored:
+            try await source.trash(Self.key)
+            #expect(try await source.restore([Self.key]).isEmpty)
+        case .trashedAllAndRestored:
+            #expect(try await source.trashAll(at: .now).moved == 1)
+            #expect(try await source.restore([Self.key]).isEmpty)
+        case .trashedAllAndRestoredAsABatch:
+            let batch = try await source.trashAll(at: .now)
+            #expect(try await source.restoreBatch(deletedAt: batch.deletedAt) == 1)
+        case .deletedForGood:
+            try #require(rig.plugin.library.store).deleteMeetings([rig.meeting.get()])
         }
         await rig.plugin.deactivate()
 
         try await restart(rig)
-        await quitAgain(rig)
-        try await rig.plugin.activate()
-        try rig.plugin.library.store?.write { db in
-            try db.execute(sql: "UPDATE meeting SET deleted_at = NULL WHERE id = ?", arguments: [id])
+        if removal == .restoredAfterAStart {
+            #expect(try await rig.plugin.noteSource.restore([Self.key]).isEmpty)
         }
         await quitAgain(rig)
         try await restart(rig)
 
         #expect(rig.starts() == 0)
+        await rig.plugin.deactivate()
+    }
+
+    /// Removed after the start that sends it, and put back: it left once and does not leave again.
+    @Test(arguments: [false, true])
+    func aMeetingRemovedWhileItIsBeingSentIsNotSentAgain(_ all: Bool) async throws {
+        let rig = try await Rig(.claude, holdsProvider: true)
+        await rig.quit()
+        try await restart(rig)
+        #expect(await pollUntil("the provider to be writing") { rig.starts() == 1 })
+
+        let source = rig.plugin.noteSource
+        if all {
+            let batch = try await source.trashAll(at: .now)
+            #expect(await pollUntil("the job ends") { !rig.plugin.notes.isBusy })
+            #expect(try await source.restoreBatch(deletedAt: batch.deletedAt) == 1)
+        } else {
+            try await source.trash(Self.key)
+            #expect(await pollUntil("the job ends") { !rig.plugin.notes.isBusy })
+            #expect(try await source.restore([Self.key]).isEmpty)
+        }
+        await quitAgain(rig)
+        try await restart(rig)
+        await quitAgain(rig)
+        try await restart(rig)
+
+        #expect(rig.starts() == 1)
+        await rig.plugin.deactivate()
+    }
+
+    /// A job Lintel queued and the user then asked about is still owed; one moved to this Mac is not.
+    @Test(arguments: [false, true])
+    func aQueuedJobTheUserAskedAboutIsOwedUnlessItStaysOnThisMac(_ onThisMac: Bool) async throws {
+        let rig = try await Rig(.claude)
+        let id = rig.meeting.get()
+        let notes = rig.plugin.notes
+
+        // No suspension between these: the job is still waiting.
+        notes.meetingBecameReady(id)
+        if onThisMac { notes.writeOnThisMac(id) } else { notes.regenerate(id) }
+        notes.stopAccepting()
+        await notes.owedMarksWritten()
+
+        #expect(try marks(rig) == (onThisMac ? 0 : 1))
         await rig.plugin.deactivate()
     }
 

@@ -126,7 +126,10 @@ extension MeetingsStore {
     func markNotesOwed(_ id: Int64, mark: Int) throws {
         try write { db in
             try db.execute(
-                sql: "UPDATE meeting SET notes_awaiting_model = ? WHERE id = ? AND status = 'ready'",
+                sql: """
+                    UPDATE meeting SET notes_awaiting_model = ?
+                    WHERE id = ? AND status = 'ready' AND deleted_at IS NULL
+                    """,
                 arguments: [mark, id])
         }
     }
