@@ -7,6 +7,8 @@ import Testing
 
 /// `DatabaseFactory.skipDiskSyncForTests()`: what it changes, and that the app never calls it.
 struct SkipDiskSyncTests {
+    /// The switch is one way: the other suites of this process run with it on or off, depending on which test starts
+    /// first, so none of them may depend on the `synchronous` value.
     @Test func aDatabaseOpenedAfterwardsDoesNotWaitForTheDisk() throws {
         let folder = FileManager.default.temporaryDirectory.appending(
             path: "skip-sync-\(UUID().uuidString)", directoryHint: .isDirectory)

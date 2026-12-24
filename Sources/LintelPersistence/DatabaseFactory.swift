@@ -39,9 +39,10 @@ public enum DatabaseFactory {
     private static let diskSyncSkipped = Atomic<Bool>(false)
 
     /// Tests only, for throwaway databases: SQLite no longer waits for the disk (`PRAGMA synchronous = OFF`) on any
-    /// database opened from now on. The SQL, the journal files and what is in them are the same; only survival of a
-    /// power loss is not, which no test can see. Without it the test run spends most of its database time in `fsync`.
-    /// One way, for the whole process. No source file may call it (`SkipDiskSyncTests`).
+    /// database opened from now on. The SQL and what the database holds are the same. A live rollback journal is not
+    /// byte for byte (with sync off its header carries no record count), and a power loss may lose data: a test that
+    /// simulates a crash from the files must not use it. Without it the test run spends most of its database time in
+    /// `fsync`. One way, for the whole process. No source file may call it (`SkipDiskSyncTests`).
     public static func skipDiskSyncForTests() {
         diskSyncSkipped.store(true, ordering: .relaxed)
     }
