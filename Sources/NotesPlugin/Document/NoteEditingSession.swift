@@ -28,10 +28,15 @@ final class NoteEditingSession {
     private(set) var keptAsProposal = false
     /// The last write failed; the text is still buffered and `retry()` saves it.
     private(set) var saveFailed = false
-    /// The text the editor starts from, read by `make` / `makeMine` in the same main-actor turn as the registry
+    /// The text an editor made now starts from. The view is made again while the edit goes on (Settings and back,
+    /// the window closed and opened), so what was typed since, or a head moved without typing, comes before the text
+    /// the edit started from: the next keystroke would otherwise replace it.
+    var startText: String? { writer.newestText(since: changesAtStart) ?? firstText }
+    private let changesAtStart: Int
+    /// The text the first editor started from, read by `make` / `makeMine` in the same main-actor turn as the registry
     /// handed out the writer: the writer's unsaved text, else the stored head. `nil` when there is none to read (a
     /// layer that was never written) or it could not be read: the editor then takes the text the note was read with.
-    let startText: String?
+    private let firstText: String?
 
     /// Asked at every edit and save point, so `plugins.notes.readOnly` flipping while the editor is open is seen.
     private let readOnlyNow: (@MainActor () -> Bool)?
@@ -44,7 +49,8 @@ final class NoteEditingSession {
         documentID: NoteDocumentID, writer: RevisionWriter, model: NoteDocumentModel?, block: Block?,
         readOnlyNow: (@MainActor () -> Bool)? = nil, comments: CommentService? = nil, startText: String? = nil
     ) {
-        self.startText = startText
+        firstText = startText
+        changesAtStart = writer.changes
         self.comments = comments
         self.documentID = documentID
         self.writer = writer
