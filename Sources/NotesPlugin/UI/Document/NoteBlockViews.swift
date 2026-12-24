@@ -2,6 +2,16 @@ import LintelKit
 import LintelUI
 import SwiftUI
 
+/// What follows the text of a task that has a prepared action (the Actions mark). `nil` for every other task,
+/// and no accessory at all while there are no actions to offer (today: always).
+struct NoteTaskAccessory {
+    var view: @MainActor (_ taskText: String) -> AnyView?
+}
+
+extension EnvironmentValues {
+    @Entry var noteTaskAccessory: NoteTaskAccessory?
+}
+
 /// One block of a note (prototype `.blk`): the Markdown drawn as text. The notes are a summary, so a block shows
 /// no author bar, no mark and no time: who wrote what is in the History tab, and the times stay in the transcript.
 /// The attribution is still stored with every revision (`BlockAttribution`); it is only not drawn here.
@@ -42,6 +52,8 @@ struct NoteInlineText: View {
     let document: NoteDocumentModel
     let text: String
     var font: Font?
+    /// `false` keeps the text as wide as its words, so an accessory can follow it.
+    var fillsWidth = true
     @Environment(\.lintelTextSize) private var textSize
     /// `MeetingNoteLayers.notesLayerID`; NotesPlugin never imports MeetingsPlugin.
     static let meetingNotesLayerID = "notes"
@@ -53,7 +65,7 @@ struct NoteInlineText: View {
             .font(font ?? textSize.font(.callout))
             .foregroundStyle(LintelBrand.ink)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, alignment: .leading)
             .textSelection(.enabled)
     }
 }
@@ -104,6 +116,7 @@ struct NoteListLine: View {
     let document: NoteDocumentModel
     let line: NoteBlock.ListLine
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.noteTaskAccessory) private var taskAccessory
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -112,11 +125,22 @@ struct NoteListLine: View {
                 .foregroundStyle(LintelBrand.secondaryText)
                 .frame(minWidth: 14 * textSize.scale, alignment: .trailing)
                 .accessibilityHidden(true)
-            NoteInlineText(document: document, text: line.text)
+            if let accessory {
+                NoteInlineText(document: document, text: line.text, fillsWidth: false)
+                accessory
+                Spacer(minLength: 0)
+            } else {
+                NoteInlineText(document: document, text: line.text)
+            }
         }
         .padding(.leading, CGFloat(line.depth) * 18 * textSize.scale)
         .accessibilityElement(children: .contain)
         .accessibilityValue(Text(verbatim: taskState))
+    }
+
+    private var accessory: AnyView? {
+        guard case .task = line.marker else { return nil }
+        return taskAccessory?.view(line.text)
     }
 
     /// "Done" or "Not done" for a task, nothing for any other item.

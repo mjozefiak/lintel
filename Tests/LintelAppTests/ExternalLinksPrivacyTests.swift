@@ -77,6 +77,8 @@ import Testing
             // page), and the sample link of the QA clipboard seed.
             "Sources/LintelApp/QA/QAUpdateChecker.swift": ["https://lintelapp.com/appcast.xml"],
             "Sources/ClipboardPlugin/ClipboardQASeed.swift": ["https://example.com/lintel/release-notes"],
+            // The loopback address of the sample "my server" state in the design gallery (`#if DEBUG`); never opened.
+            "Sources/NotesPlugin/UI/Actions/NotesPlugin+ActionsGallery.swift": ["http://127.0.0.1:11434"],
             // Plain `http://` appears only for the loopback of this Mac (the local model servers of dictation: the
             // addresses the probe tries, and the example in the settings field and in the gallery). Nothing leaves
             // the Mac through them; any other `http://` address is new and fails the scan.

@@ -12,6 +12,7 @@ import SwiftUI
 extension NotesPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
         [NotesExplorerGallery.explorer, NotesExplorerGallery.preview, NotesExplorerGallery.sidebar]
+            + ActionsGallery.scenes
     }
 }
 
@@ -162,7 +163,7 @@ private enum GalleryManualNote {
     }
 }
 
-private struct GalleryPasteboard: PasteboardClient {
+struct GalleryPasteboard: PasteboardClient {
     @MainActor var changeCount: Int { 0 }
     @MainActor func string() -> String? { nil }
     @MainActor @discardableResult func setString(_ string: String) -> Int { 0 }
@@ -216,10 +217,11 @@ private struct NotesExplorerGalleryHost: View {
 private struct NotesSidebarGalleryHost: View {
     let model: NotesWorkspaceModel
     let collection: NoteCollection
+    var actions: NotesSidebarActions?
 
     var body: some View {
         NotesSidebarBlock(
-            model: model, context: WorkspaceSidebarContext(isSelected: true, activate: {})
+            model: model, context: WorkspaceSidebarContext(isSelected: true, activate: {}), actions: actions
         )
         .padding(8)
         .frame(width: 220)
@@ -404,7 +406,20 @@ private struct NotesSidebarGalleryHost: View {
                         NotesSidebarGalleryHost(
                             model: galleryModel(NotesExplorerGalleryCase()), collection: collection))
                 }
-            })
+            } + [actionsSidebar])
+    }
+
+    private static var actionsSidebar: GalleryState {
+        GalleryState(
+            id: "selected-actions",
+            summary: "The Actions row with the number waiting for you, selected (only while actions are on).",
+            presentation: .window(width: 240)
+        ) {
+            AnyView(
+                NotesSidebarGalleryHost(
+                    model: galleryModel(NotesExplorerGalleryCase()), collection: .all,
+                    actions: NotesSidebarActions(waiting: 3, isSelected: true)))
+        }
     }
 }
 #endif
