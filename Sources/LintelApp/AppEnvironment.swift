@@ -43,6 +43,8 @@ struct AppEnvironment {
     #endif
     /// What the plugins of this app instance share (`PluginContext.services`).
     let services = AppPluginServices()
+    /// Shared by every plugin's pasteboard client, so that Dictation knows what Notes or Meetings copied as Lintel's own.
+    let lastPasteboardWrite = LastPasteboardWrite()
     /// Wakes every plugin's `speechLanguages.changes` stream after an update, so all contexts share one setting.
     let speechLanguageChanges = SpeechLanguageChangeHub()
 
@@ -131,7 +133,8 @@ struct AppEnvironment {
             usage: usage,
             logger: Logger(subsystem: "com.lintelapp", category: manifest.id.rawValue),
             keychain: keychain,
-            pasteboard: SystemPasteboardClient(name: pasteboardName, accessOverride: pasteboardAccess),
+            pasteboard: SystemPasteboardClient(
+                name: pasteboardName, accessOverride: pasteboardAccess, lastWrite: lastPasteboardWrite),
             events: postsKeystrokes ? SystemEventPoster() : LoggingEventPoster(),
             workspace: SystemWorkspaceClient(),
             permissions: permissionsReader,

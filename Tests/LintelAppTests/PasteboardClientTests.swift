@@ -43,6 +43,26 @@ import Testing
         #expect(client.ownWriteOptions() == nil)
     }
 
+    /// Each plugin's context has a client of its own: what Notes or Meetings copied is Lintel's own for Dictation too.
+    @Test func whatOnePluginCopiedIsKnownAsOwnInTheContextOfAnother() throws {
+        let env = try TestEnvironment()
+        defer { env.tearDown() }
+        let copying = env.environment.makeContext(for: AlphaPlugin.manifest)
+        // As in QA mode, where the environment is copied before it is used.
+        let copied = env.environment
+        let pasting = copied.makeContext(for: StuckPlugin.manifest)
+        #expect(pasting.pasteboard.ownWriteOptions() == nil)
+
+        let item = PasteboardItem(representations: [
+            PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data("fake note".utf8)),
+            PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
+            PasteboardRepresentation(type: PasteboardRepresentation.concealedMarkerType, data: Data()),
+        ])
+        copying.pasteboard.write([item], options: .currentHostOnly)
+
+        #expect(pasting.pasteboard.ownWriteOptions() == [.currentHostOnly])
+    }
+
     @Test func writeWithEmptyOptionsReplacesThePreviousItem() {
         let client = SystemPasteboardClient(name: name)
         defer { NSPasteboard(name: name).releaseGlobally() }

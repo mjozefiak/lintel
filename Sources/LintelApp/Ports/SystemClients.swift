@@ -7,7 +7,7 @@ import LintelKit
 import os
 
 /// The change count and options of a client's last write; nothing of what was written.
-@MainActor private final class LastPasteboardWrite {
+@MainActor final class LastPasteboardWrite {
     private var changeCount: Int?
     private var options: PasteboardWriteOptions = []
 
@@ -31,12 +31,16 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
     let name: NSPasteboard.Name?
     /// QA mode only: reports this access behaviour instead of the system's.
     let accessOverride: PasteboardAccess?
-    /// The last write made here. Every plugin gets a copy of this client, and they share it.
-    private let lastWrite = LastPasteboardWrite()
+    /// The last write made here. Every plugin has a client of its own; `AppEnvironment` gives them all the same one.
+    private let lastWrite: LastPasteboardWrite
 
-    init(name: NSPasteboard.Name? = nil, accessOverride: PasteboardAccess? = nil) {
+    init(
+        name: NSPasteboard.Name? = nil, accessOverride: PasteboardAccess? = nil,
+        lastWrite: LastPasteboardWrite = LastPasteboardWrite()
+    ) {
         self.name = name
         self.accessOverride = accessOverride
+        self.lastWrite = lastWrite
     }
 
     @MainActor private var pasteboard: NSPasteboard {
