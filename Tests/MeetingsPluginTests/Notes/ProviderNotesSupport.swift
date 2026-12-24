@@ -57,9 +57,10 @@ enum ProviderFixtures {
     }
 
     /// A runner whose descriptor passed the isolation canary, over `process`. The app's own descriptor has not
-    /// (`isolationVerified == false`), so the real runner starts nothing yet.
+    /// (`isolationVerified == false`), so the real runner starts nothing yet. A gate of its own: the shared one gives
+    /// every test of the process one slot, and under load they waited in it past their 60 s guard.
     static func runner(
-        _ process: CountingProviderProcess, verified: Bool = true, gate: ProviderGate = .shared
+        _ process: CountingProviderProcess, verified: Bool = true, gate: ProviderGate = ProviderGate()
     ) -> ProviderRunner {
         let directory = (try? TestDirectory.make("provider-notes")) ?? TestDirectory.root
         return ProviderRunner(
