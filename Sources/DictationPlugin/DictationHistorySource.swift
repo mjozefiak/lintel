@@ -15,7 +15,7 @@ struct DictationHistorySource: PanelModeSource {
 
     let store: @Sendable () -> DictationStore?
     /// Pastes text into the app that was in front before the panel opened.
-    let paste: @Sendable (String) async -> Void
+    let paste: @Sendable (String, pid_t?) async -> Void
     let delete: @Sendable (Int64) async throws -> Void
     var now: @Sendable () -> Date = { Date() }
     /// Shows the entry in the Notes section of the main window (Notes workspace, step 3.2); `nil` adds no action.
@@ -60,9 +60,9 @@ struct DictationHistorySource: PanelModeSource {
                 id: "dictation.history.paste",
                 title: LocalizedStringResource("Paste", comment: "Dictation history action that pastes the text"),
                 symbolName: "doc.on.clipboard"
-            ) { _ in
+            ) { context in
                 guard let entry = try store()?.entry(id) else { return }
-                await paste(entry.bestText)
+                await paste(entry.bestText, context.previousApp)
             },
             ResultAction(
                 id: "dictation.history.pasteRaw",
@@ -70,9 +70,9 @@ struct DictationHistorySource: PanelModeSource {
                     "Paste Raw", comment: "Dictation history action that pastes the raw transcript"),
                 symbolName: "text.badge.minus",
                 shortcut: KeyShortcut(key: "\r", modifiers: .command)
-            ) { _ in
+            ) { context in
                 guard let entry = try store()?.entry(id) else { return }
-                await paste(entry.rawText)
+                await paste(entry.rawText, context.previousApp)
             },
             ResultAction(
                 id: "dictation.history.delete",

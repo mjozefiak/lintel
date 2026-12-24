@@ -5,8 +5,8 @@ import LintelSpeech
 /// The whole-transcript track's generator over an external provider's CLI (spec `2026-11-10-external-ai-providers`,
 /// "ProviderNotesGenerator"; owner decision 2026-11-20: choosing the provider in settings is the consent).
 ///
-/// Every request goes through `ProviderRunner.run`, which asks the authorization given here directly before the
-/// process starts. The authorization asks the job and reads the settings again at that moment: it allows the start
+/// Every request goes through `ProviderRunner.run`, which asks the authorization given here before the process
+/// starts and `mayStart` directly before it. The authorization asks the job and reads the settings again at that moment: it allows the start
 /// only while the job may still send (its meeting is there, and an automatic job's switch is on) and the user still has
 /// this provider chosen, so a delete, a switch back to the built-in model, a removed value or one that no longer parses
 /// stops the next process (a retry and the next part of a long meeting included). A change of the
@@ -23,6 +23,7 @@ struct ProviderNotesGenerator: NotesGenerating {
     private let runner: ProviderRunner
     private let currentSelection: @Sendable () -> NotesProviderSelection?
     private let mayStillSend: @Sendable () async -> Bool
+    private let mayStart: @Sendable () -> Bool
     private let timeout: Duration
     private let onFailure: @Sendable (ProviderJobFailure.Reason) -> Void
     private let onExactModel: @Sendable (String) -> Void
@@ -33,7 +34,8 @@ struct ProviderNotesGenerator: NotesGenerating {
     init(
         runner: ProviderRunner, selection: NotesProviderSelection, inputBudgetTokens: Int,
         currentSelection: @escaping @Sendable () -> NotesProviderSelection?,
-        mayStillSend: @escaping @Sendable () async -> Bool, timeout: Duration = .seconds(600),
+        mayStillSend: @escaping @Sendable () async -> Bool, mayStart: @escaping @Sendable () -> Bool = { true },
+        timeout: Duration = .seconds(600),
         onFailure: @escaping @Sendable (ProviderJobFailure.Reason) -> Void = { _ in },
         onExactModel: @escaping @Sendable (String) -> Void = { _ in }
     ) {
@@ -43,6 +45,7 @@ struct ProviderNotesGenerator: NotesGenerating {
         self.selection = selection
         self.currentSelection = currentSelection
         self.mayStillSend = mayStillSend
+        self.mayStart = mayStart
         self.timeout = timeout
         profile = NotesGeneratorProfile(
             strategy: .wholeTranscript, inputBudgetTokens: inputBudgetTokens,
@@ -77,7 +80,8 @@ struct ProviderNotesGenerator: NotesGenerating {
         // The time limit of the pipeline counts from here (it counts only a request that is running).
         onPhase?(.running)
         do {
-            return try await runner.run(request, authorization: authorization, onExactModel: onExactModel)
+            return try await runner.run(
+                request, authorization: authorization, onExactModel: onExactModel, mayStart: mayStart)
         } catch let error as ProviderError {
             if let reason = Self.reason(of: error) { onFailure(reason) }
             throw Self.map(error)

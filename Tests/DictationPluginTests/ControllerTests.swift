@@ -653,11 +653,33 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         #expect(rig.recorded.isEmpty)
     }
 
+    @Test func pastingTheRawVersionAndFromTheHistoryGiveTheClipboardBack() async throws {
+        let rig = try Rig()
+        defer { rig.tearDown() }
+        rig.paste.pasteboard.writeTypes(["public.utf8-plain-text": Data("X".utf8)])
+        let controller = rig.controller()
+        controller.menu()
+        await recording(rig)
+        controller.menu()
+        await settle(rig)
+        await waitUntil { rig.paste.pasteboard.string() == "X" }
+        #expect(rig.paste.pasteboard.string() == "X")
+
+        controller.pasteLastRaw()
+        await waitUntil { rig.paste.events.posts == 2 && rig.paste.pasteboard.string() == "X" }
+        #expect(rig.paste.pasteboard.string() == "X", "the raw version stayed on the clipboard")
+
+        await controller.pasteFromHistory("from the history", into: 501)
+        await waitUntil { rig.paste.pasteboard.string() == "X" }
+        #expect(rig.paste.events.posts == 3)
+        #expect(rig.paste.pasteboard.string() == "X", "the history paste stayed on the clipboard")
+    }
+
     @Test func pastingFromTheHistoryDoesNotRecordAgain() async throws {
         let rig = try Rig()
         defer { rig.tearDown() }
         let controller = rig.controller()
-        await controller.pasteFromHistory("from the history")
+        await controller.pasteFromHistory("from the history", into: 501)
         #expect(rig.paste.pasteboard.string() == "from the history")
         #expect(rig.recorded.isEmpty)
     }

@@ -111,6 +111,7 @@ final class ActionsService {
 
     let board = ActionsBoard()
 
+    private let starts = JobStartGate()
     private let deps: Dependencies
     private var queue: [Job] = []
     private var current: Job?
@@ -166,6 +167,7 @@ final class ActionsService {
 
     func start() async {
         accepting = true
+        starts.open()
         guard deps.isReleased, let store = deps.library.store else { return }
         let epoch = epoch
         let stored = await ActionsIO.statuses(in: store, asked: deps.settings.actionsWriterAsked)
@@ -173,6 +175,16 @@ final class ActionsService {
         // The library closed (or opened again) while the read ran: what the old store said belongs to no open one.
         guard epoch == self.epoch, deps.library.store === store else { return }
         board.fill(stored)
+    }
+
+    /// Nothing is queued or started from now on; what runs ends in `shutDown()`.
+    func stopAccepting() {
+        accepting = false
+        starts.close()
+        queue = []
+        again = nil
+        behindLateJob = [:]
+        endWaiting()
     }
 
     /// Queued jobs are dropped; the running one is cancelled and has put its status back when this returns. One that
@@ -533,7 +545,8 @@ final class ActionsService {
                 authorization: ActionsAuthorization(
                     writer: writer, isOn: { isReleased && settings.actionsEnabled },
                     currentWriter: { await resolver.writer(for: notes) },
-                    isMeetingLive: { await ActionsIO.isLive(id, in: store) }))
+                    isMeetingLive: { await ActionsIO.isLive(id, in: store) },
+                    mayStart: { [starts] in starts.isOpen }))
         }
         // Whether the result is still wanted is asked at the write, not here: it may wait for the database.
         let end = await ActionsIO.conclude(

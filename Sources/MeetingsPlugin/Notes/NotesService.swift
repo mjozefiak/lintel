@@ -44,6 +44,21 @@ enum AwaitingMarker {
     @concurrent static func clear(_ store: MeetingsStore, _ id: Int64? = nil) async {
         try? store.clearNotesAwaitingModel(id)
     }
+
+    @concurrent static func markOwed(_ store: MeetingsStore, _ id: Int64, mark: Int) async {
+        try? store.markNotesOwed(id, mark: mark)
+    }
+
+    /// Nothing when the marks could not be cleared.
+    @concurrent static func takeOwed(_ store: MeetingsStore, mark: Int?) async -> [Int64] {
+        (try? store.takeMeetingsOwedNotes(mark: mark)) ?? []
+    }
+}
+
+/// The value of `meeting.notes_awaiting_model` for notes a provider owes, one per provider: a mark is sent only to
+/// the provider that was chosen when it was made.
+enum NotesOwedMark {
+    static func value(for provider: ProviderID) -> Int? { provider == .claudeCode ? 2 : nil }
 }
 
 /// What the library list, its actions and the meeting windows may read from any thread: whether notes are on,
@@ -92,6 +107,41 @@ final class NotesBoard: Sendable {
     }
 }
 
+/// The one question before every start of a job: a provider's process, a lease or a call of a model on this Mac.
+/// Closed from the moment the app begins to quit or the plugin is switched off. Closing and counting a start are one
+/// step, so what had not been sent when it closed never is.
+final class JobStartGate: Sendable {
+    private struct State {
+        var closed = false
+        /// The meetings whose transcript a provider process was started with, since this object was made.
+        var sent: Set<Int64> = []
+    }
+
+    private let state = Mutex(State())
+
+    var isOpen: Bool { state.withLock { !$0.closed } }
+
+    /// Asked directly before a process with the transcript starts; `true` counts it as sent.
+    func send(_ meetingID: Int64) -> Bool {
+        state.withLock { state in
+            guard !state.closed else { return false }
+            state.sent.insert(meetingID)
+            return true
+        }
+    }
+
+    /// Returns the meetings already sent.
+    @discardableResult
+    func close() -> Set<Int64> {
+        state.withLock { state in
+            state.closed = true
+            return state.sent
+        }
+    }
+
+    func open() { state.withLock { $0.closed = false } }
+}
+
 /// Writes the notes of finished meetings in the background (spec: Proposed Solution, step 4, and Phase 2).
 ///
 /// - After a meeting becomes `ready` and only when `notesEnabled` was switched on by the user, the meeting is
@@ -133,6 +183,10 @@ final class NotesService: ProviderNotesControl {
         }
         var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         var now: @Sendable () -> Date = { Date() }
+        /// Reads the meeting a job is about; tests hold it to quit before and after the read.
+        var loadDocument: @Sendable (MeetingsStore, Int64) async throws -> MeetingDocument? = { store, id in
+            try await MeetingLibraryIO.document(store: store, id: id)
+        }
         /// How long `shutDown` waits for a job that does not stop (a model load cannot be cancelled).
         var shutdownLimit: Duration = .seconds(5)
         /// How often the model file is looked for while a meeting waits for it (a few file sizes are read).
@@ -197,6 +251,13 @@ final class NotesService: ProviderNotesControl {
     /// Bumped by `shutDown`: a job that did not stop in time must not touch the state of a later start.
     private var epoch = 0
     private var accepting = false
+    /// From `stopAccepting()` until the next `start()`: a meeting that becomes ready now is owed its notes.
+    private var isStopped = false
+    /// The marks of what is owed, one after another.
+    private var owing: Task<Void, Never>?
+    private let starts = JobStartGate()
+    /// The running job stored its notes: nothing is owed for it.
+    private var currentWrote = false
 
     init(_ dependencies: Dependencies) {
         deps = dependencies
@@ -207,10 +268,74 @@ final class NotesService: ProviderNotesControl {
     /// The plugin is active: jobs are accepted.
     func start() async {
         accepting = true
+        isStopped = false
+        starts.open()
         deps.providerRunner?.sweepStaleWorkspaces()
         await restoreAwaiting()
         await refreshAvailability()
+        await queueOwed()
         if !board.snapshot.awaitingModel.isEmpty { watchForModel() }
+    }
+
+    /// The app is quitting or the plugin is being switched off: nothing is queued or started from now on, so no
+    /// process gets a transcript whose answer would be lost. A process that already runs ends in `shutDown()`. An
+    /// automatic job that has sent nothing, waiting or taken, is marked and queued again at the next start.
+    func stopAccepting() {
+        accepting = false
+        modelWatch?.cancel()
+        modelWatch = nil
+        guard !isStopped else { return }
+        isStopped = true
+        let sent = starts.close()
+        var owed = queue.filter { $0.isAutomatic && !$0.local }.map(\.meetingID)
+        if let current, !currentWrote, current.isAutomatic || rerunAutomatic.contains(current.meetingID),
+            !current.local, rerun[current.meetingID]?.local != true
+        {
+            owed.insert(current.meetingID, at: 0)
+        }
+        queue = []
+        rerun = [:]
+        rerunAutomatic = []
+        for id in owed where !sent.contains(id) { owe(id) }
+    }
+
+    /// The mark follows the writer chosen now, so nothing meant for this Mac is later sent to a provider.
+    private func owe(_ id: Int64) {
+        guard deps.settings.notesEnabled, let store = deps.library.store else { return }
+        let provider = deps.settings.notesProviderSelection?.provider
+        let previous = owing
+        let markModel = deps.markAwaiting
+        owing = Task {
+            await previous?.value
+            guard let provider else { return await markModel(store, id) }
+            if let mark = NotesOwedMark.value(for: provider) { await AwaitingMarker.markOwed(store, id, mark: mark) }
+        }
+    }
+
+    /// A job that stored its notes after the mark was made: the mark goes.
+    private func forgetOwed(_ id: Int64) {
+        guard let store = deps.library.store else { return }
+        let previous = owing
+        owing = Task {
+            await previous?.value
+            await AwaitingMarker.clear(store, id)
+        }
+    }
+
+    /// Returns when the marks are written: the library must not close before.
+    func owedMarksWritten() async { await owing?.value }
+
+    /// What providers owe is taken once, before any of it is queued: neither a quit nor a crash while a job runs
+    /// sends a transcript a second time. Sent only while notes are on, to the provider that was chosen when the mark
+    /// was made: the choice as it is now is the consent.
+    private func queueOwed() async {
+        guard let store = deps.library.store else { return }
+        let provider = deps.settings.notesEnabled ? deps.settings.notesProviderSelection?.provider : nil
+        let owed = await AwaitingMarker.takeOwed(store, mark: provider.flatMap(NotesOwedMark.value))
+        for id in owed {
+            // Quitting came while the marks were read: what is not queued is owed again.
+            if isStopped { owe(id) } else { enqueueArrival(Job(meetingID: id, requested: false)) }
+        }
     }
 
     /// #295: the meetings that were waiting for the notes model when the app last ran wait again. Read before
@@ -365,6 +490,7 @@ final class NotesService: ProviderNotesControl {
     /// A meeting just became `ready`.
     func meetingBecameReady(_ id: Int64) {
         guard deps.settings.notesEnabled else { return }
+        guard !isStopped else { return owe(id) }
         enqueue(Job(meetingID: id, requested: false))
     }
 
@@ -471,6 +597,7 @@ final class NotesService: ProviderNotesControl {
         while !Task.isCancelled, epoch == self.epoch, !queue.isEmpty {
             let job = queue.removeFirst()
             current = job
+            currentWrote = false
             let task = Task { await self.process(job) }
             jobTask = task
             await withTaskCancellationHandler {
@@ -511,8 +638,9 @@ final class NotesService: ProviderNotesControl {
         await run(job)
         // A wait that this job did not end again is not kept on disk. Not after `shutDown`: the board was emptied
         // on purpose, the wait must survive the restart (#295). Not while this meeting is written again right after
-        // this job (the model arrived as the wait was being saved, #308): the re-run ends the wait.
-        guard epoch == self.epoch, !board.snapshot.awaitingModel.contains(job.meetingID),
+        // this job (the model arrived as the wait was being saved, #308): the re-run ends the wait. Not after
+        // `stopAccepting`: the mark it made is for the next start.
+        guard epoch == self.epoch, !isStopped, !board.snapshot.awaitingModel.contains(job.meetingID),
             !rerunAutomatic.contains(job.meetingID), let store = deps.library.store
         else { return }
         await AwaitingMarker.clear(store, job.meetingID)
@@ -522,7 +650,7 @@ final class NotesService: ProviderNotesControl {
         let id = job.meetingID
         guard let store = deps.library.store else { return }
         if !job.requested, !deps.settings.notesEnabled { return }
-        guard let loaded = try? await MeetingLibraryIO.document(store: store, id: id), loaded.status == .ready
+        guard let loaded = try? await deps.loadDocument(store, id), loaded.status == .ready
         else { return }
         guard !NotesUtterance.make(from: loaded, selfName: deps.settings.selfName).isEmpty else { return }
 
@@ -568,8 +696,10 @@ final class NotesService: ProviderNotesControl {
 
         // The speaker names first, on the notes' own model (a lease of its own, released before the notes take one:
         // the warm model is shared), so the notes see the names as speaker labels.
+        var names = NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file)
+        names.mayStart = { [starts] in starts.isOpen }
         let namesLease = NotesLease(
-            model: NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file),
+            model: names,
             configuration: configuration, sleep: deps.sleep,
             onEvent: { [weak self] event in Task { @MainActor in self?.apply(event, to: id) } })
         guard let document = await refreshNames(of: loaded, generator: namesLease, store: store) else { return }
@@ -579,8 +709,10 @@ final class NotesService: ProviderNotesControl {
         guard let previous = try? store.beginNotes(id) else { return }
         setPhase(.queued, for: id)
 
+        var notes = NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file)
+        notes.mayStart = { [starts] in starts.isOpen }
         let pipeline = NotesPipeline(
-            model: NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file),
+            model: notes,
             configuration: configuration, sleep: deps.sleep)
 
         let outcome: Result<NotesResult, any Error>
@@ -614,13 +746,15 @@ final class NotesService: ProviderNotesControl {
         runningSelection = selection
         defer { runningSelection = nil }
 
-        // Asked before every process of this job, the names pass included: the meeting is still there, and for an
-        // automatic job the switch is still on.
+        // Asked before every process of this job, the names pass and the check of a hand-picked binary included: the
+        // app is not quitting, the meeting is still there, and for an automatic job the switch is still on.
         let requested = job.requested
-        let mayStillSend: @Sendable () async -> Bool = {
+        let mayStillSend: @Sendable () async -> Bool = { [starts] in
             let live = await NotesLiveness.isLive(id, in: store)
-            return live && (requested || settings.notesEnabled)
+            return live && starts.isOpen && (requested || settings.notesEnabled)
         }
+
+        let mayStart: @Sendable () -> Bool = { [starts] in starts.send(id) }
 
         var document = loaded
         if let runner, let descriptor {
@@ -630,7 +764,8 @@ final class NotesService: ProviderNotesControl {
             let namesGenerator = ProviderNotesGenerator(
                 runner: runner, selection: selection,
                 inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-                currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend)
+                currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend,
+                mayStart: mayStart)
             guard let named = await refreshNames(of: loaded, generator: namesGenerator, store: store) else { return }
             document = named
         }
@@ -655,7 +790,7 @@ final class NotesService: ProviderNotesControl {
         let generator = ProviderNotesGenerator(
             runner: runner, selection: selection,
             inputBudgetTokens: descriptor.inputBudgetTokens(forModel: selection.model),
-            currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend,
+            currentSelection: { settings.notesProviderSelection }, mayStillSend: mayStillSend, mayStart: mayStart,
             onFailure: { reasons.record($0) },
             onExactModel: { reasons.recordModel($0) })
         var configuration = WholeNotesPipeline.Configuration()
@@ -830,6 +965,10 @@ final class NotesService: ProviderNotesControl {
                         id, markdown: result.markdown, status: status, promptVersion: promptVersion,
                         model: modelID, provider: provider, providerModel: providerModel,
                         droppedCount: result.droppedCount, generatedAt: deps.now())) ?? .discarded
+                if outcome != .discarded {
+                    currentWrote = true
+                    if isStopped { forgetOwed(id) }
+                }
                 switch outcome {
                 case .stored: deps.notesStored(id, origin.stored)
                 case .storedStale:

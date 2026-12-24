@@ -35,6 +35,10 @@ final class NotesStore: Sendable {
     let searchCleanup: DeferredRebuild
     private let database: DatabaseQueue
     private let closed = Mutex(false)
+    /// Accesses and the close run on it, in order (as in `MeetingsStore`).
+    private let gate = DispatchQueue(label: "com.lintelapp.notes.store")
+    /// Tests only: runs between the closed check and the access.
+    let onAdmitted = Mutex<(@Sendable () -> Void)?>(nil)
     /// When the last `VACUUM` of this session ran (`vacuumIfDue`); in memory, like Meetings' retention job.
     let lastVacuum = Mutex<Date?>(nil)
     /// Why writes are refused right now, or `nil`. Read on every write, so the setting applies at once.
@@ -91,17 +95,20 @@ final class NotesStore: Sendable {
         }
         guard !already else { return }
         searchCleanup.cancel()
-        try database.close()
+        try gate.sync { try database.close() }
     }
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
-        guard !isClosed else { throw NotesError.storeClosed }
-        searchCleanup.touch()
-        do {
-            return try body(database)
-        } catch {
-            if isClosed, error is DatabaseError { throw NotesError.storeClosed }
-            throw error
+        try gate.sync {
+            guard !isClosed else { throw NotesError.storeClosed }
+            onAdmitted.withLock { $0 }?()
+            searchCleanup.touch()
+            do {
+                return try body(database)
+            } catch {
+                if isClosed, error is DatabaseError { throw NotesError.storeClosed }
+                throw error
+            }
         }
     }
 

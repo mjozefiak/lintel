@@ -1,5 +1,6 @@
 import Foundation
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -149,12 +150,17 @@ private final class StatsInput: AudioInput, CaptureStatsProviding {
         }
         mic.silence(1)
         let sink = CounterSink()
-        let session = rig.session(mic: mic, system: nil, withSystem: false, recordCounters: sink.record)
+        let vad = HeardVAD(mic)
+        let session = rig.session(
+            mic: mic, system: nil, withSystem: false, recordCounters: sink.record, micVAD: vad)
         let log = SessionEventLog(session)
         _ = try await session.start()
         rig.mic.push(mic.samples)
         rig.mic.end()
         #expect(await log.wait { $0 == .trackLost(.mic) })
+        // The engine stays closed until detection has heard everything, so the backlog is as long as it gets.
+        #expect(await pollUntil("all of it heard") { vad.heard == mic.samples.count })
+        _ = await session.state
         rig.engine.gate.open()
         _ = await session.finish()
         let counters = try #require(sink.last)

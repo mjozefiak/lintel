@@ -12,6 +12,8 @@ struct NotesModel: Sendable {
     let runtime: any LLMRuntime
     let modelURL: URL
     let keepWarm: @Sendable () -> Duration
+    /// Asked directly before every lease and every call of the model; `false` ends the job as a cancellation.
+    var mayStart: @Sendable () -> Bool = { true }
 
     init(
         lease: LLMLease, runtime: any LLMRuntime, modelURL: URL,
@@ -740,6 +742,7 @@ final class NotesLease: Sendable {
         var yields = 0
         while true {
             let held = try await handle()
+            guard model.mayStart() else { throw CancellationError() }
             do {
                 return try await held.generateResult(messages: messages, maxTokens: maxTokens, onPhase: onPhase)
             } catch ModelLeaseError.yielded {
@@ -759,6 +762,7 @@ final class NotesLease: Sendable {
         if let existing = current.withLock({ $0 }) { return existing }
         while true {
             try Task.checkCancellation()
+            guard model.mayStart() else { throw CancellationError() }
             do {
                 let handle = try await model.lease.acquire(
                     key: model.key, runtime: model.runtime, modelURL: model.modelURL, priority: .background,

@@ -21,6 +21,8 @@ public final class SpoolWriter: Sendable {
         var pending: [Int16] = []
         var closed = false
         var failed = false
+        /// Between `deferSync()` and `syncDeferred()`.
+        var deferred = false
     }
 
     let url: URL
@@ -121,7 +123,8 @@ public final class SpoolWriter: Sendable {
         return writer
     }
 
-    /// Adds 16 kHz mono samples. Every full 2 s of audio is sealed, written and synced before this returns.
+    /// Adds 16 kHz mono samples. Every full 2 s of audio is sealed, written and (unless `deferSync()`) synced
+    /// before this returns.
     public func append(_ samples: [Int16]) throws {
         try state.withLock { state in
             try ensureWritable(state)
@@ -131,6 +134,25 @@ public final class SpoolWriter: Sendable {
                 state.pending.removeFirst(SpoolFormat.samplesPerFrame)
                 try writeFrame(chunk, final: false, state: &state)
             }
+        }
+    }
+
+    /// From here to `syncDeferred()` frames are written without being synced one by one: for a long run of
+    /// silence, where a sync every 2 s takes far longer than the writing. What is already in the file is on disk,
+    /// and appending does not touch it.
+    public func deferSync() {
+        state.withLock { $0.deferred = true }
+    }
+
+    /// Syncs what `deferSync()` held back and goes back to syncing every frame. A closed writer has nothing left
+    /// to sync: its final frame was synced with everything before it.
+    public func syncDeferred() throws {
+        try state.withLock { state in
+            guard state.deferred else { return }
+            state.deferred = false
+            if state.closed { return }
+            try ensureWritable(state)
+            try sync(&state)
         }
     }
 
@@ -184,7 +206,7 @@ public final class SpoolWriter: Sendable {
             frame.append(sealed.ciphertext)
             frame.append(sealed.tag)
             try writeAll(frame, to: &state)
-            try sync(&state)
+            if final || !state.deferred { try sync(&state) }
             state.frame += 1
         } catch {
             state.failed = true

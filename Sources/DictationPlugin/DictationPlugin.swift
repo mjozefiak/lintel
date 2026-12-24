@@ -530,7 +530,7 @@ public final class DictationPlugin: LintelPlugin {
         let relay = relay
         var source = DictationHistorySource(
             store: { history.storeBox.value },
-            paste: { text in await relay.pasteFromHistory(text) },
+            paste: { text, previousApp in await relay.pasteFromHistory(text, into: previousApp) },
             delete: { id in try await history.delete([id]) })
         let openNote = context.openNote
         source.openInNotes = { row in
@@ -781,8 +781,8 @@ public final class DictationPlugin: LintelPlugin {
 final class ControllerRelay {
     var controller: DictationController?
 
-    func pasteFromHistory(_ text: String) async {
-        await controller?.pasteFromHistory(text)
+    func pasteFromHistory(_ text: String, into previousApp: pid_t?) async {
+        await controller?.pasteFromHistory(text, into: previousApp)
     }
 }
 

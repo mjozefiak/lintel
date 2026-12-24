@@ -1,6 +1,7 @@
 import Foundation
 import LintelKit
 import LintelPersistence
+import LintelTestSupport
 import Synchronization
 import Testing
 import os
@@ -27,7 +28,7 @@ final class TemporaryDirectory: Sendable {
     let url: URL
 
     init() throws {
-        url = FileManager.default.temporaryDirectory
+        url = TestDirectory.root
             .appending(path: "lintel-meetings-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     }

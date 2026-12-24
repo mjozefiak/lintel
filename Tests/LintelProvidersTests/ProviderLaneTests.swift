@@ -49,7 +49,7 @@ import Testing
             system: ProviderSystem(locator: QuietProviderLocator(), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
             cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(path: "providers-lanes-\(UUID())"),
-            gate: ProviderGate())
+            gate: ProviderGate(), temporaryDirectory: TestDirectory.root)
     }
 
     private func request(_ lane: ProviderLane?) -> ProviderRequest {

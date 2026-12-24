@@ -308,6 +308,44 @@ import Testing
         #expect(throws: SpoolError.writerFailed) { try broken.append([1]) }
         #expect(throws: SpoolError.writerFailed) { try broken.close() }
     }
+
+    @Test func aDeferredRunOfFramesIsSyncedOnceAtItsEnd() throws {
+        let temp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let storage = SpoolStorage(pluginDirectory: temp)
+        let master = try keys()
+        let meeting = UUID()
+        let syncs = Mutex(0)
+        let failing = Mutex(false)
+        let sync: SpoolWriter.SyncFunction = { descriptor in
+            syncs.withLock { $0 += 1 }
+            if failing.withLock({ $0 }) {
+                errno = EIO
+                return false
+            }
+            return SpoolWriter.systemSync(descriptor)
+        }
+        let frame = SpoolFormat.samplesPerFrame
+        let writer = try SpoolWriter.create(
+            in: storage, meeting: meeting, track: .mic, keys: master, freeSpace: { _ in .max }, sync: sync)
+        try writer.append(Self.inventedSamples(frame))
+        #expect(syncs.withLock { $0 } == 2)
+
+        writer.deferSync()
+        try writer.append(Self.inventedSamples(frame * 5))
+        #expect(syncs.withLock { $0 } == 2)
+        try writer.syncDeferred()
+        #expect(syncs.withLock { $0 } == 3)
+        // Back to one sync a frame.
+        try writer.append(Self.inventedSamples(frame))
+        #expect(syncs.withLock { $0 } == 4)
+
+        writer.deferSync()
+        try writer.append(Self.inventedSamples(frame))
+        failing.withLock { $0 = true }
+        #expect(throws: SpoolError.ioFailure(errno: EIO)) { try writer.syncDeferred() }
+        #expect(throws: SpoolError.writerFailed) { try writer.append([1]) }
+    }
 }
 
 /// Frozen copy of the pre-move `MeetingsPlugin` `SpoolReader` + `SpoolFormat` logic (commit `29f62cb9`).

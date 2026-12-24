@@ -608,6 +608,9 @@ actor MeetingSession {
     /// length. Ending the recording waits for it like for any sound the reader holds.
     private func fillSilence(_ track: TrackState, _ count: Int) async {
         guard count > 0 else { return }
+        // A sync for every 2 s of it takes far longer than writing it: one, at its end.
+        let writer = track.spool
+        writer?.deferSync()
         let piece = [Float](repeating: 0, count: min(count, Self.silencePiece))
         var remaining = count
         while remaining > 0, tracks[track.channel] === track, track.alive {
@@ -616,6 +619,17 @@ actor MeetingSession {
             receive(track, length == piece.count ? piece : Array(piece[..<length]), silent: true)
             await Task.yield()
         }
+        do {
+            try writer?.syncDeferred()
+        } catch {
+            if !track.spoolFailed { noteSpoolFailure(track) }
+        }
+    }
+
+    private func noteSpoolFailure(_ track: TrackState) {
+        track.spoolFailed = true
+        logger.error("Spool of \(track.channel.rawValue, privacy: .public) failed")
+        continuation.yield(.spoolFailed(track.channel))
     }
 
     /// Takes a chunk in: into memory and onto disk. It never waits for speech detection, which follows in a task
@@ -631,9 +645,7 @@ actor MeetingSession {
             do {
                 try spoolAppend(writer, chunk.map(Self.int16))
             } catch {
-                track.spoolFailed = true
-                logger.error("Spool of \(channel.rawValue, privacy: .public) failed")
-                continuation.yield(.spoolFailed(channel))
+                noteSpoolFailure(track)
             }
         }
         if track.detectorFailed {
@@ -718,18 +730,13 @@ actor MeetingSession {
         while !track.detectorFailed, let task = track.detecting {
             let heard = track.judged
             if await withDeadline(Self.detectionLimit, clock: stopClock, { await task.value }) != nil { return }
-            if track.judged == heard, track.detecting != nil {
+            // Another wait on the same detector may have given up meanwhile: one report is enough.
+            if !track.detectorFailed, track.judged == heard, track.detecting != nil {
                 logger.error(
                     "Voice activity detection did not answer on \(track.channel.rawValue, privacy: .public)")
                 stopDetecting(track)
             }
         }
-    }
-
-    /// `catchUp` for a track about to be lost. A task of its own: this may run inside the track's reader, which
-    /// was just cancelled, and a cancelled wait would give the detector no time at all.
-    private func catchUpBeforeLoss(_ track: TrackState) async {
-        await Task { await self.catchUp(track) }.value
     }
 
     /// The detector of a track failed. It is not asked again (it would count the samples from the wrong place),
@@ -807,7 +814,6 @@ actor MeetingSession {
         guard attempts > 0, state == .recording else {
             track.resuming = true
             await track.audio.stop()
-            await catchUpBeforeLoss(track)
             track.resuming = false
             lose(track, reason: reason)
             return
@@ -861,13 +867,12 @@ actor MeetingSession {
                 )
             }
         }
-        await catchUpBeforeLoss(track)
         track.resuming = false
         lose(track, reason: "\(reason); \(attempts) restarts failed")
     }
 
-    /// A track is gone while recording (or while starting): its open speech is closed, the other track carries
-    /// on, and when none is left the meeting ends.
+    /// A track is gone while recording (or while starting): the other track carries on, and when none is left the
+    /// meeting ends. It is lost at once, so that a new input can take its place; detection may still be behind.
     private func lose(_ track: TrackState, reason: String) {
         logger.error(
             "Audio track \(track.channel.rawValue, privacy: .public) lost: \(reason, privacy: .public)")
@@ -875,10 +880,17 @@ actor MeetingSession {
         track.levelGate.close()
         counters[track.channel].lost += 1
         continuation.yield(.trackLost(track.channel))
-        closeOpenSpeech(track)
+        // The open speech is closed when detection has heard what the input gave; a new input that comes meanwhile
+        // goes on with it. A task of its own: this may run in the track's reader, which was just cancelled, and a
+        // cancelled wait would give the detector no time at all.
+        Task {
+            await self.catchUp(track)
+            guard !track.alive else { return }
+            self.closeOpenSpeech(track)
+            self.commitReady(force: false)
+        }
         // While starting, `start()` finishes the session once it knows no track is left.
         if state == .recording, !tracks.values.contains(where: \.alive) { requestFinish() }
-        commitReady(force: false)
     }
 
     /// Elapsed time, the 3 h limit and the free-space check, driven by the audio that arrives.
@@ -1589,7 +1601,11 @@ actor MeetingSession {
             }
             return true
         }
-        _ = spoolStorage.removeSpools(forMeetings: [SpoolStorage.name(of: meetingUUID)])
+        // `deleted` is recorded only when the removal is confirmed; otherwise the next launch tries again.
+        guard spoolStorage.removeConfirmed(meeting: meetingUUID, keys: keys) else {
+            logger.error("The spool could not be removed; it stays and is retried")
+            return true
+        }
         do {
             try store.setAudioState(id, state: .deleted)
         } catch {

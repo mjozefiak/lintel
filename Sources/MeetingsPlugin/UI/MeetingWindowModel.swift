@@ -349,13 +349,14 @@ final class MeetingWindowModel {
         guard canCopy, let text = markdown() else { return }
         // Marked transient and concealed: Lintel's own clipboard history (and other managers that honour
         // nspasteboard.org) skip it, so a meeting transcript is not stored a second time.
-        pasteboard.write([
-            PasteboardItem(representations: [
-                PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data(text.utf8)),
-                PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
-                PasteboardRepresentation(type: PasteboardRepresentation.concealedMarkerType, data: Data()),
-            ])
-        ])
+        pasteboard.write(
+            [
+                PasteboardItem(representations: [
+                    PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data(text.utf8)),
+                    PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
+                    PasteboardRepresentation(type: PasteboardRepresentation.concealedMarkerType, data: Data()),
+                ])
+            ], options: [.currentHostOnly])
         feedback = .copied
         announce(String(localized: "Copied Markdown", comment: "VoiceOver announcement after copying"))
     }

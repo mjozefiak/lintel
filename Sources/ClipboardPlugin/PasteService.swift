@@ -10,7 +10,7 @@ enum PasteDecision: Equatable, Sendable {
     enum CopyReason: Equatable, Sendable {
         /// Accessibility is not granted (or was lost with an update), so Command-V cannot be posted.
         case noAccessibility
-        /// The app that was frontmost before the panel opened has quit.
+        /// The app that was frontmost before the panel opened has quit or is no longer in front.
         case targetGone
         /// Secure Event Input is on (a password field, Terminal's Secure Keyboard Entry), so the
         /// keystroke would not arrive.
@@ -42,7 +42,7 @@ enum PasteDecision: Equatable, Sendable {
 
 /// Puts a history entry back on the pasteboard and, when it can, pastes it into the previous app with
 /// a synthetic Command-V (`EventPoster`). Without Accessibility, under Secure Event Input or when the
-/// previous app is gone, the entry stays on the pasteboard and the user sees "Copied".
+/// previous app is gone or not in front, the entry stays on the pasteboard and the user sees "Copied".
 ///
 /// Lintel's own write is reported to the watcher so it is not recorded again; the entry only moves to
 /// the top and counts one more use.
@@ -97,12 +97,17 @@ final class PasteService {
         )
         if decision == .paste {
             try? await clock.sleep(for: Self.pasteDelay)
-            do {
-                try events.postPaste()
-            } catch .secureEventInput {
-                decision = .copyOnly(.secureEventInput)
-            } catch .notPermitted {
-                decision = .copyOnly(.noAccessibility)
+            // Command-V goes to whatever is in front now: only the app the panel was opened over gets it.
+            if workspace.frontmostApplicationPID != context.previousApp {
+                decision = .copyOnly(.targetGone)
+            } else {
+                do {
+                    try events.postPaste()
+                } catch .secureEventInput {
+                    decision = .copyOnly(.secureEventInput)
+                } catch .notPermitted {
+                    decision = .copyOnly(.noAccessibility)
+                }
             }
         }
         if let message = decision.message {

@@ -57,6 +57,8 @@ final class PluginHost {
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored let sourceBudget: Duration
     @ObservationIgnored private var pending: [PluginID: Task<Void, Never>] = [:]
+    /// Set when the app begins to quit and never cleared (quitting is final): no plugin is activated from then on.
+    @ObservationIgnored private var isQuitting = false
     @ObservationIgnored let recoveryBudget: Duration
     /// How long a plugin's `activate()` may take before the host gives up on it (the plugin is then `failed`), so a
     /// stuck activation cannot hold up that plugin's later lifecycle steps, a quit among them.
@@ -262,6 +264,7 @@ final class PluginHost {
     /// The first step of quitting: every plugin stops taking sound in, all at once, so none waits for another's
     /// model, database or microphone. One that does not answer within `captureStopBudget` is left behind.
     func stopCapture() async {
+        closeForQuit()
         let stops = entries.map { entry in
             let plugin = entry.plugin
             return Task { await plugin.stopCapture() }
@@ -271,12 +274,17 @@ final class PluginHost {
 
     /// Deactivates every plugin, for app termination. The enabled setting is not changed.
     func stop() async {
+        closeForQuit()
         for entry in entries {
             await enqueue(entry.manifest.id) { host in await host.deactivateNow(entry.manifest.id) }
             // The plugin's shared services go with it (the app is quitting).
             entry.context.services.teardown(pluginID: entry.manifest.id)
         }
     }
+
+    /// What quitting does before its first wait: the launch, a toggle or the end of "Erase Data" may still be under
+    /// way, and none of them activates a plugin from here on.
+    func closeForQuit() { isQuitting = true }
 
     /// Persists the toggle and activates or deactivates the plugin without a restart. Switching off a plugin
     /// that cannot be disabled does nothing.
@@ -399,20 +407,28 @@ final class PluginHost {
     }
 
     private func activateNow(_ id: PluginID) async {
-        guard let entry = entries.first(where: { $0.manifest.id == id }) else { return }
+        guard !isQuitting, let entry = entries.first(where: { $0.manifest.id == id }) else { return }
         if case .active = entry.state { return }
         setState(.activating, for: id)
         do {
             try createStorageDirectory(entry.storageDirectory)
             let plugin = entry.plugin
-            let activation = Task { try await plugin.activate() }
+            // Asked again in the task: quitting may come between making it and its start. `false`: nothing started.
+            let activation = Task {
+                guard !self.isQuitting else { return false }
+                try await plugin.activate()
+                return true
+            }
             let budget = activationBudget
             let clock = clock
             guard let result = await withDeadline(budget, clock: clock, { await activation.result }) else {
                 activation.cancel()
                 throw PluginHostError.activationTimedOut
             }
-            try result.get()
+            guard try result.get() else {
+                setState(.disabled, for: id)
+                return
+            }
             setState(.active, for: id)
             logger.info("Activated plugin \(id.rawValue, privacy: .public)")
         } catch {

@@ -190,12 +190,13 @@ enum MeetingLibraryIO {
 enum MeetingPasteboard {
     @MainActor
     static func writeMarkdown(_ text: String, to pasteboard: any PasteboardClient) {
-        pasteboard.write([
-            PasteboardItem(representations: [
-                PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data(text.utf8)),
-                PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
-                PasteboardRepresentation(type: PasteboardRepresentation.concealedMarkerType, data: Data()),
-            ])
-        ])
+        pasteboard.write(
+            [
+                PasteboardItem(representations: [
+                    PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data(text.utf8)),
+                    PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
+                    PasteboardRepresentation(type: PasteboardRepresentation.concealedMarkerType, data: Data()),
+                ])
+            ], options: [.currentHostOnly])
     }
 }

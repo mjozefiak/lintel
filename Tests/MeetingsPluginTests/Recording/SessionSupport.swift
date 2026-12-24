@@ -604,3 +604,19 @@ struct SessionRig {
         }
     }
 }
+
+/// The scripted detector, counting what it has answered for. A track is lost before detection has caught up, so a
+/// test that needs everything heard waits for this count.
+final class HeardVAD: VoiceActivityDetector {
+    private let scripted: ScriptedVAD
+    private let count = Mutex(0)
+    var heard: Int { count.withLock { $0 } }
+
+    init(_ script: TrackScript) { scripted = script.vad }
+
+    func process(_ samples: [Float]) async throws -> [VADEvent] {
+        let events = try await scripted.process(samples)
+        count.withLock { $0 += samples.count }
+        return events
+    }
+}

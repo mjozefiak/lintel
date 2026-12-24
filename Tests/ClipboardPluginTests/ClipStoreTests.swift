@@ -162,12 +162,30 @@ import Testing
         #expect(representations == 0)
     }
 
-    @Test func theOrphanSweepRemovesFilesWithoutARow() throws {
+    @Test func clearHistoryLeavesTheFileOfACaptureOnItsWay() throws {
         let big = Data(repeating: 1, count: ClipStore.inlineLimit + 1)
         try store.insert(
             draft("x", kind: .image, items: [PasteboardItem(representations: [.init(type: "public.tiff", data: big)])]))
-        FileManager.default.createFile(atPath: store.blobURL(UUID().uuidString).path, contents: Data("stray".utf8))
+        // `insert` writes the file before the row: a capture caught between the two while the history is cleared.
+        let coming = store.blobURL(UUID().uuidString)
+        FileManager.default.createFile(atPath: coming.path, contents: Data("coming".utf8))
+        try store.deleteAll()
+        #expect(blobFiles.count == 1)
+        #expect(FileManager.default.fileExists(atPath: coming.path))
+    }
+
+    @Test func theOrphanSweepRemovesOldFilesWithoutARow() throws {
+        let big = Data(repeating: 1, count: ClipStore.inlineLimit + 1)
+        try store.insert(
+            draft("x", kind: .image, items: [PasteboardItem(representations: [.init(type: "public.tiff", data: big)])]))
+        let stray = store.blobURL(UUID().uuidString)
+        FileManager.default.createFile(atPath: stray.path, contents: Data("stray".utf8))
         #expect(blobFiles.count == 2)
+        // A fresh file may be a capture whose row is still on its way.
+        #expect(try store.sweepOrphans() == 0)
+        #expect(blobFiles.count == 2)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-2 * 3600)], ofItemAtPath: stray.path)
         #expect(try store.sweepOrphans() == 1)
         #expect(blobFiles.count == 1)
     }

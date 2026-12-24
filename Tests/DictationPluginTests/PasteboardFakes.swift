@@ -22,7 +22,19 @@ import LintelKit
     func setString(_ string: String) -> Int {
         pasteboard.clearContents()
         pasteboard.setString(string, forType: .string)
+        return remember(options: [])
+    }
+
+    /// The last write made through this client, as the app's client remembers it.
+    private var own: (changeCount: Int, options: PasteboardWriteOptions)?
+
+    private func remember(options: PasteboardWriteOptions) -> Int {
+        own = (pasteboard.changeCount, options)
         return pasteboard.changeCount
+    }
+
+    func ownWriteOptions() -> PasteboardWriteOptions? {
+        own.flatMap { $0.changeCount == pasteboard.changeCount ? $0.options : nil }
     }
 
     func types() -> [String] { pasteboard.types?.map(\.rawValue) ?? [] }
@@ -54,6 +66,10 @@ import LintelKit
     }
 
     func write(_ items: [PasteboardItem]) -> Int {
+        write(items, options: [])
+    }
+
+    func write(_ items: [PasteboardItem], options: PasteboardWriteOptions) -> Int {
         pasteboard.clearContents()
         pasteboard.writeObjects(
             items.map { item in
@@ -63,7 +79,7 @@ import LintelKit
                 }
                 return object
             })
-        return pasteboard.changeCount
+        return remember(options: options)
     }
 
     var accessBehavior: PasteboardAccess { access }

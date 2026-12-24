@@ -202,6 +202,41 @@ private func samplesOnDisk(_ rig: SessionRig, _ uuid: UUID, _ track: SpoolTrack)
         #expect(try rig.rows(id).map(\.text) == ["First thing said", "Second thing said"])
     }
 
+    @Test func aDetectorTwoWaitsGiveUpOnIsReportedOnce() async throws {
+        let rig = try SessionRig(texts: spoken)
+        let mic = twoSentences()
+        let vad = HungVAD(mic, hangingAt: 0)
+        let clock = LintelTestSupport.TestClock()
+        let device = ControlledInput()
+        var limits = rig.shortLimits
+        limits.resumeAttempts = 1
+        limits.resumeDelay = .milliseconds(1)
+        let session = rig.session(
+            mic: mic, system: nil, limits: limits, withSystem: false, micAudio: device, stopClock: clock, micVAD: vad)
+        let log = SessionEventLog(session)
+        _ = try await session.start()
+        device.push(mic.samples)
+        #expect(await pollUntil("the detector to be asked", guard: .seconds(30)) { vad.isAsked })
+        device.setFailStart(true)
+        device.end()
+        #expect(await pollUntil("the restart to fail", guard: .seconds(30)) { device.attempts == 2 })
+        // One wait is the input's that cannot start again, the other the end's.
+        let finished = Shared(false)
+        let finishing = Task {
+            _ = await session.finish()
+            finished.update { $0 = true }
+        }
+        #expect(await pollUntil("both to wait", guard: .seconds(30)) { clock.sleeperCount == 2 })
+        #expect(
+            await pollUntil("the finish while the detector hangs", guard: .seconds(30)) {
+                clock.advance(by: .seconds(5))
+                return finished.get()
+            })
+        vad.gate.open()
+        await finishing.value
+        #expect(log.all.filter { $0 == .detectionFailed(.mic) }.count == 1)
+    }
+
     @Test func aDetectorThatAnswersLateIsStillHeard() async throws {
         let rig = try SessionRig(texts: spoken)
         let uuid = UUID()

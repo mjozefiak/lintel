@@ -1,5 +1,6 @@
 import Foundation
 import LintelSpeech
+import LintelTestSupport
 import Testing
 
 @testable import LintelProviders
@@ -15,7 +16,7 @@ import Testing
             system: .quiet(process), descriptors: [base.with(isolationVerified: verified)],
             cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(
                 path: "providers-matrix-\(UUID().uuidString)"),
-            gate: ProviderGate())
+            gate: ProviderGate(), temporaryDirectory: TestDirectory.root)
     }
 
     private func descriptor(argv: @escaping @Sendable (String, String) throws -> [String]) -> ProviderDescriptor {
@@ -59,8 +60,9 @@ import Testing
     @Test func theShippedDescriptorStartsAfterAuthorization() async throws {
         let process = QuietProviderProcess()
         let shipped = ProviderRunner(
-            system: .quiet(process),
-            cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(path: "x-\(UUID())"))
+            system: .quiet(process), descriptors: [.claudeCode],
+            cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(path: "x-\(UUID())"),
+            temporaryDirectory: TestDirectory.root)
         _ = try await shipped.run(makeRequest(), authorization: allowed)
         #expect(process.contentRuns == 1)
         do {
@@ -166,6 +168,32 @@ import Testing
         }
         #expect(asked.value == 3)
         #expect(process.contentRuns == 1)
+    }
+
+    /// `mayStart` is the last question, after both of the authorization: a "no" starts nothing.
+    @Test(arguments: [true, false])
+    func mayStartIsAskedOnceDirectlyBeforeTheProcess(_ answer: Bool) async throws {
+        let process = QuietProviderProcess()
+        let asked = LockedCounter()
+        let starting = LockedCounter()
+        let auth: ProviderAuthorization = {
+            asked.increment()
+            return .allowed
+        }
+        let mayStart: @Sendable () -> Bool = {
+            #expect(asked.value == 2 && process.contentRuns == 0)
+            starting.increment()
+            return answer
+        }
+        if answer {
+            _ = try await runner(process).run(makeRequest(), authorization: auth, mayStart: mayStart)
+        } else {
+            await #expect(throws: ProviderError.notAuthorized(.withdrawn)) {
+                try await runner(process).run(makeRequest(), authorization: auth, mayStart: mayStart)
+            }
+        }
+        #expect(starting.value == 1)
+        #expect(process.contentRuns == (answer ? 1 : 0))
     }
 
     @Test func consentRevokedAfterTheFirstQuestionStartsNothing() async throws {

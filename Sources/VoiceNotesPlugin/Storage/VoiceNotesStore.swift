@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelPersistence
+import Synchronization
 
 /// The encrypted store of voice notes: `voicenotes.sqlite` (SQLCipher, 0600) in `Plugins/voicenotes/` (spec
 /// `2026-12-23-voice-notes`, "Data Model"). GRDB serialises access. Words, titles and template text never reach a log.
@@ -11,6 +12,11 @@ final class VoiceNotesStore: Sendable {
     static let fileName = "voicenotes.sqlite"
 
     private let database: DatabaseQueue
+    /// Accesses and the close run on it, in order (as in `MeetingsStore`).
+    private let gate = DispatchQueue(label: "com.lintelapp.voicenotes.store")
+    private let closed = Mutex(false)
+    /// Tests only: runs between the closed check and the access.
+    let onAdmitted = Mutex<(@Sendable () -> Void)?>(nil)
     let hasNewerSchema: Bool
 
     private init(database: DatabaseQueue, hasNewerSchema: Bool) {
@@ -38,17 +44,26 @@ final class VoiceNotesStore: Sendable {
     }
 
     func read<T>(_ value: (Database) throws -> T) throws -> T {
-        try database.read(value)
+        try access { try database.read(value) }
     }
 
     /// One transaction. Refused for a database of a newer Lintel.
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
         if hasNewerSchema { throw VoiceNotesError.newerSchema }
-        return try database.write(updates)
+        return try access { try database.write(updates) }
     }
 
     func close() throws {
-        try database.close()
+        closed.withLock { $0 = true }
+        try gate.sync { try database.close() }
+    }
+
+    private func access<T>(_ body: () throws -> T) throws -> T {
+        try gate.sync {
+            guard !closed.withLock({ $0 }) else { throw VoiceNotesError.closed }
+            onAdmitted.withLock { $0 }?()
+            return try body()
+        }
     }
 }
 

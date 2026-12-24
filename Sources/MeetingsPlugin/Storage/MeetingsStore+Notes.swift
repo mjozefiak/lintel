@@ -121,12 +121,47 @@ extension MeetingsStore {
         }
     }
 
-    /// Ends the wait of one meeting, or of every meeting when `id` is `nil`.
+    /// Marks a `ready` meeting whose automatic notes a provider still owes (`NotesOwedMark`). The values from 2 on
+    /// keep it apart from a wait for the model on this Mac, which never turns into a send to a provider.
+    func markNotesOwed(_ id: Int64, mark: Int) throws {
+        try write { db in
+            try db.execute(
+                sql: """
+                    UPDATE meeting SET notes_awaiting_model = ?
+                    WHERE id = ? AND status = 'ready' AND deleted_at IS NULL
+                    """,
+                arguments: [mark, id])
+        }
+    }
+
+    /// Takes what is owed, in one transaction: every mark of a provider is cleared (of meetings in Recently deleted
+    /// too), and the meetings with `mark` that still have no notes are returned, oldest first. So a mark is used at
+    /// most once, and nothing is returned unless it was cleared.
+    func takeMeetingsOwedNotes(mark: Int?) throws -> [Int64] {
+        try write { db in
+            var owed: [Int64] = []
+            if let mark {
+                owed = try Int64.fetchAll(
+                    db,
+                    sql: """
+                        SELECT id FROM meeting
+                        WHERE notes_awaiting_model = ? AND status = 'ready' AND deleted_at IS NULL
+                            AND notes_markdown IS NULL
+                        ORDER BY started_at, id
+                        """,
+                    arguments: [mark])
+            }
+            try db.execute(sql: "UPDATE meeting SET notes_awaiting_model = 0 WHERE notes_awaiting_model >= 2")
+            return owed
+        }
+    }
+
+    /// Ends the wait of one meeting, whichever it is, or every wait for the model when `id` is `nil`.
     func clearNotesAwaitingModel(_ id: Int64? = nil) throws {
         try write { db in
             if let id {
                 try db.execute(
-                    sql: "UPDATE meeting SET notes_awaiting_model = 0 WHERE id = ? AND notes_awaiting_model = 1",
+                    sql: "UPDATE meeting SET notes_awaiting_model = 0 WHERE id = ? AND notes_awaiting_model != 0",
                     arguments: [id])
             } else {
                 try db.execute(sql: "UPDATE meeting SET notes_awaiting_model = 0 WHERE notes_awaiting_model = 1")

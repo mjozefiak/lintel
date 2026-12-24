@@ -21,6 +21,8 @@ import Synchronization
 final class ClipStore: Sendable {
     static let fileName = "clipboard.sqlite"
     static let blobsDirectoryName = "blobs"
+    /// How old a file no row points at has to be before the sweep takes it.
+    static let orphanAge: TimeInterval = 60 * 60
     /// Representations above 1 MB go to blob files.
     static let inlineLimit = 1 << 20
     /// The longest preview text stored for search and shown in the preview pane.
@@ -246,16 +248,18 @@ final class ClipStore: Sendable {
         removeFiles(files.map(blobURL))
     }
 
-    /// "Clear History": an empty database and an empty `blobs/` folder.
+    /// "Clear History": an empty database, without the files its rows named. A file no row names yet belongs to
+    /// a capture that is still on its way, or is a leftover for `sweepOrphans`.
     func deleteAll() throws {
-        try queue.write { db in
+        let named = try queue.write { db -> [String] in
+            let named = try String.fetchAll(
+                db, sql: "SELECT blob_file FROM clip_representation WHERE blob_file IS NOT NULL")
             try db.execute(sql: "DELETE FROM clip_item")
             try Self.search.rebuild(db)
+            return named
         }
+        removeFiles(named.map(blobURL))
         try queue.vacuum()
-        let files =
-            (try? FileManager.default.contentsOfDirectory(at: blobsDirectory, includingPropertiesForKeys: nil)) ?? []
-        removeFiles(files)
     }
 
     /// Deletes entries last used before `cutoff` and everything beyond the `maximumCount` most recently
@@ -277,16 +281,24 @@ final class ClipStore: Sendable {
     }
 
     /// Removes blob files no row points at (a crash between writing a file and its row, or an
-    /// interrupted delete). Returns how many files were removed.
+    /// interrupted delete). A file written within the last hour stays: `insert` writes the file before its
+    /// row. Returns how many files were removed.
     @discardableResult
-    func sweepOrphans() throws -> Int {
+    func sweepOrphans(now: Date = Date()) throws -> Int {
         let referenced = Set(
             try queue.read { db in
                 try String.fetchAll(db, sql: "SELECT blob_file FROM clip_representation WHERE blob_file IS NOT NULL")
             })
         let files =
-            (try? FileManager.default.contentsOfDirectory(at: blobsDirectory, includingPropertiesForKeys: nil)) ?? []
-        let orphans = files.filter { !referenced.contains($0.lastPathComponent) }
+            (try? FileManager.default.contentsOfDirectory(
+                at: blobsDirectory, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let orphans = files.filter { file in
+            // A file whose date cannot be read stays.
+            guard !referenced.contains(file.lastPathComponent),
+                let written = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            else { return false }
+            return now.timeIntervalSince(written) >= Self.orphanAge
+        }
         removeFiles(orphans)
         return orphans.count
     }

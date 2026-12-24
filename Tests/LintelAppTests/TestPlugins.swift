@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LintelKit
+import LintelTestSupport
 import Synchronization
 
 @testable import LintelApp
@@ -246,7 +247,7 @@ struct TestEnvironment {
     init() throws {
         QuietMeetings.install()
         let name = "lintel-app-tests-\(UUID().uuidString)"
-        let root = FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
+        let root = TestDirectory.root.appending(path: name, directoryHint: .isDirectory)
         try AppEnvironment.createPrivateDirectory(root, fileManager: .default)
         settings = InMemorySettingsStore()
         environment = AppEnvironment(

@@ -13,6 +13,11 @@ import Testing
     nonisolated init() {}
     private(set) var strings: [String] = []
     private(set) var written: [[PasteboardItem]] = []
+    private(set) var options: [PasteboardWriteOptions] = []
+    func write(_ items: [PasteboardItem], options: PasteboardWriteOptions) -> Int {
+        self.options.append(options)
+        return write(items)
+    }
     var changeCount: Int { strings.count }
     func string() -> String? { strings.last }
     func setString(_ string: String) -> Int {
@@ -333,6 +338,7 @@ struct WindowHarness {
         #expect(types.contains(PasteboardRepresentation.transientMarkerType))
         #expect(types.contains(PasteboardRepresentation.concealedMarkerType))
         #expect(!PasteboardRepresentation.markerTypes.isDisjoint(with: types), "Lintel's history skips it")
+        #expect(harness.pasteboard.options == [.currentHostOnly], "the transcript stays on this Mac")
         #expect(harness.model.feedback == .copied)
     }
 

@@ -51,6 +51,8 @@ final class GateClock: Clock, @unchecked Sendable {
         await withCheckedContinuation { continuation in sleepers.withLock { $0.append(continuation) } }
     }
 
+    var sleeping: Int { sleepers.withLock { $0.count } }
+
     func waitForSleepers(_ count: Int) async {
         while sleepers.withLock({ $0.count }) < count { await Task.yield() }
     }
@@ -226,6 +228,34 @@ final class GateClock: Clock, @unchecked Sendable {
         let paster = rig.paster()
         #expect(await paster.paste("text") == .copied(.targetGone))
         #expect(rig.events.posts == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func anotherAppInFrontAfterTheWaitIsOnlyCopied(noApp: Bool) async {
+        let rig = Rig()
+        defer { rig.pasteboard.release() }
+        rig.modifiersHeldFor = 2
+        let workspace = rig.workspace
+        rig.clock.onSleep { _ in
+            workspace.frontmost = noApp ? nil : RunningApplication(processIdentifier: 777, name: "Other")
+        }
+        #expect(await rig.paster().paste("text") == .copied(.targetGone))
+        #expect(rig.events.posts == 0)
+        #expect(rig.pasteboard.string() == "text")
+    }
+
+    @Test func theSameAppBackInFrontOrInAnotherOfItsWindowsIsPastedInto() async {
+        let rig = Rig()
+        defer { rig.pasteboard.release() }
+        rig.modifiersHeldFor = 2
+        let workspace = rig.workspace
+        var polls = 0
+        rig.clock.onSleep { _ in
+            polls += 1
+            workspace.frontmost = RunningApplication(processIdentifier: polls == 1 ? 777 : 501, name: "Other window")
+        }
+        #expect(await rig.paster().paste("text") == .pasted)
+        #expect(rig.events.posts == 1)
     }
 
     @Test func noFrontmostAppMeansCopyOnly() async {

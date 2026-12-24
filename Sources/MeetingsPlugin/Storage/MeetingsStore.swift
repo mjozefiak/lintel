@@ -75,6 +75,12 @@ final class MeetingsStore: Sendable {
     private let isNewer: Bool
     private let database: DatabaseQueue
     private let closed = Mutex(false)
+    /// Every access runs on it from the closed check to its end, and so does the close, so the connection never closes
+    /// between the two. A serial queue serves in order: a run of short accesses does not keep another thread waiting,
+    /// as an unfair lock would. `isClosed` does not go through it: a long access (`VACUUM`) does not hold that up.
+    private let gate = DispatchQueue(label: "com.lintelapp.meetings.store")
+    /// Tests only: runs between the closed check and the access.
+    let onAdmitted = Mutex<(@Sendable () -> Void)?>(nil)
     /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
     /// process is settled by `recoverInterruptedDetection` before anyone has the store.
     let detectionHolds = Mutex<[Int64: DetectionHold]>([:])
@@ -115,9 +121,7 @@ final class MeetingsStore: Sendable {
         try access { try $0.vacuum() }
     }
 
-    /// Closes the database. `DatabaseQueue` serializes the close behind an access in progress; any later access
-    /// throws `MeetingsStoreError.closed`. No lock is held across an access, so a long one (`VACUUM`) blocks
-    /// only the queue, not `isClosed` or a second `close()`.
+    /// Closes the database after an access in progress; any later access throws `MeetingsStoreError.closed`.
     func close() throws {
         let alreadyClosed = closed.withLock { flag -> Bool in
             let was = flag
@@ -126,7 +130,7 @@ final class MeetingsStore: Sendable {
         }
         guard !alreadyClosed else { return }
         searchCleanup.cancel()
-        try database.close()
+        try gate.sync { try database.close() }
     }
 
     /// GRDB's errors describe the statement with its arguments, or the row: titles, quotes and names of other people.
@@ -134,7 +138,7 @@ final class MeetingsStore: Sendable {
     private func contentFree(_ error: any Error) -> any Error {
         switch error {
         case let error as DatabaseError:
-            // An access that lost the race with `close()` reports GRDB's misuse error; it is "closed" to callers.
+            // A store that is closing is "closed" to callers, whatever else went wrong.
             return isClosed
                 ? MeetingsStoreError.closed : MeetingsStoreError.database(code: error.extendedResultCode.rawValue)
         case is RowDecodingError: return MeetingsStoreError.unreadable
@@ -143,12 +147,15 @@ final class MeetingsStore: Sendable {
     }
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
-        guard !isClosed else { throw MeetingsStoreError.closed }
-        searchCleanup.touch()
-        do {
-            return try body(database)
-        } catch {
-            throw contentFree(error)
+        try gate.sync {
+            guard !isClosed else { throw MeetingsStoreError.closed }
+            onAdmitted.withLock { $0 }?()
+            searchCleanup.touch()
+            do {
+                return try body(database)
+            } catch {
+                throw contentFree(error)
+            }
         }
     }
 
@@ -552,6 +559,7 @@ extension MeetingsStore {
     /// `setStatus(.processing)` that suspends instead of holding its thread while another write is under way.
     func markProcessing(_ id: Int64) async throws {
         guard !isClosed else { throw MeetingsStoreError.closed }
+        onAdmitted.withLock { $0 }?()
         do {
             try await database.write { db in
                 try db.execute(

@@ -293,7 +293,8 @@ private func entry(
         let store = try DictationStore.open(in: directory.url, keys: keys())
         let log = PastedLog()
         let source = DictationHistorySource(
-            store: { store }, paste: { log.add($0) }, delete: { try store.delete([$0]) },
+            store: { store }, paste: { text, app in log.add(app.map { "\($0):\(text)" } ?? text) },
+            delete: { try store.delete([$0]) },
             now: { Date(timeIntervalSince1970: 1_000_100) })
         return (source, store, log, directory)
     }
@@ -349,6 +350,9 @@ private func entry(
         try await actions[0].perform(context)
         try await actions[1].perform(context)
         #expect(log.all == ["Czysty tekst.", "surowy tekst"])
+        // The app the panel was opened over goes with the text.
+        try await actions[0].perform(ActionContext(previousApp: 42, panel: NoPanel()))
+        #expect(log.all.last == "42:Czysty tekst.")
         try await actions[2].perform(context)
         #expect(try store.count() == 0)
     }

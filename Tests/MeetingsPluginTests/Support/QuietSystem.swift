@@ -1,8 +1,9 @@
 import Foundation
-import LintelProviders
 import LintelSpeech
+import LintelTestSupport
 import Testing
 
+@testable import LintelProviders
 @testable import MeetingsPlugin
 
 extension MeetingsSystem {
@@ -18,7 +19,9 @@ extension MeetingsSystem {
             microphoneAuthorizer: { FakeAuthorizer(.notDetermined) },
             makeSession: { _, _ in ScriptedSession() },
             makeProviderRunner: { directory, manual in
-                ProviderRunner(system: .quiet, cachesDirectory: directory, manualBinaryPath: manual)
+                ProviderRunner(
+                    system: .quiet, descriptors: [.claudeCode], cachesDirectory: directory, manualBinaryPath: manual,
+                    temporaryDirectory: TestDirectory.root)
             })
     }
 

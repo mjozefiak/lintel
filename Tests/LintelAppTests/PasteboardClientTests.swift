@@ -21,6 +21,48 @@ import Testing
         #expect(client.string() == "fake note")
     }
 
+    @Test func itsOwnWriteIsKnownByTheChangeCountAloneAndSharedByItsCopies() {
+        let client = SystemPasteboardClient(name: name)
+        let copy = client
+        defer { NSPasteboard(name: name).releaseGlobally() }
+        let item = PasteboardItem(representations: [
+            PasteboardRepresentation(type: "public.utf8-plain-text", data: Data("fake".utf8)),
+            PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
+        ])
+        #expect(client.ownWriteOptions() == nil)
+        _ = client.write([item], options: .currentHostOnly)
+        // Every plugin holds a copy of the client.
+        #expect(copy.ownWriteOptions() == [.currentHostOnly])
+        copy.setString("fake again")
+        #expect(client.ownWriteOptions() == [])
+        // Another app writes, the same marker and all.
+        let other = NSPasteboard(name: name)
+        other.clearContents()
+        other.setString("fake of another app", forType: .string)
+        other.setData(Data(), forType: .init(PasteboardRepresentation.transientMarkerType))
+        #expect(client.ownWriteOptions() == nil)
+    }
+
+    /// Each plugin's context has a client of its own: what Notes or Meetings copied is Lintel's own for Dictation too.
+    @Test func whatOnePluginCopiedIsKnownAsOwnInTheContextOfAnother() throws {
+        let env = try TestEnvironment()
+        defer { env.tearDown() }
+        let copying = env.environment.makeContext(for: AlphaPlugin.manifest)
+        // As in QA mode, where the environment is copied before it is used.
+        let copied = env.environment
+        let pasting = copied.makeContext(for: StuckPlugin.manifest)
+        #expect(pasting.pasteboard.ownWriteOptions() == nil)
+
+        let item = PasteboardItem(representations: [
+            PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data("fake note".utf8)),
+            PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
+            PasteboardRepresentation(type: PasteboardRepresentation.concealedMarkerType, data: Data()),
+        ])
+        copying.pasteboard.write([item], options: .currentHostOnly)
+
+        #expect(pasting.pasteboard.ownWriteOptions() == [.currentHostOnly])
+    }
+
     @Test func writeWithEmptyOptionsReplacesThePreviousItem() {
         let client = SystemPasteboardClient(name: name)
         defer { NSPasteboard(name: name).releaseGlobally() }

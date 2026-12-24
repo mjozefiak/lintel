@@ -133,6 +133,38 @@ private struct LateMicrophone {
         #expect(try meeting.rig.rows(meeting.id).map(\.text) == ["Other side", "Late words"])
     }
 
+    /// Writing a long silence can outlast what quitting waits for. What the next launch then finds is a meeting to
+    /// finish, never a finished one: it stays `recording` until the audio is on disk, and recovery resumes by itself
+    /// only what is `processing`.
+    @Test func theMeetingStaysARecordingWhileItsSilenceIsWritten() async throws {
+        let seen = Mutex<[MeetingStatus]>([])
+        let onSilence = Mutex<(@Sendable () -> Void)?>(nil)
+        let meeting = try await LateMicrophone(gap: 65) { writer, samples in
+            if samples.count == 10 * rate { onSilence.withLock { $0 }?() }
+            try writer.append(samples)
+        }
+        let ended = Mutex(false)
+        onSilence.withLock {
+            $0 = { [store = meeting.rig.store, id = meeting.id, session = meeting.session] in
+                // The end is asked for with the first piece; the session takes it before the second.
+                if ended.withLock({ done in
+                    defer { done = true }
+                    return !done
+                }) {
+                    Task { await session.stopCapture() }
+                }
+                if let status = try? store.status(of: id) { seen.withLock { $0.append(status) } }
+            }
+        }
+        _ = await meeting.joinAndSpeak(gap: 65, byRetry: false)
+        await meeting.session.stopCapture()
+        // One look per full piece of 65 s.
+        let statuses = seen.withLock { $0 }
+        #expect(statuses == Array(repeating: .recording, count: 6))
+        meeting.vad.gate.open()
+        _ = await meeting.session.finish()
+    }
+
     @Test func aDiskThatFailsInTheMiddleOfTheSilenceLeavesTheMicrophoneRead() async throws {
         let pieces = Mutex(0)
         let meeting = try await LateMicrophone(gap: 65) { writer, samples in
@@ -184,6 +216,42 @@ private struct LateMicrophone {
         #expect(outcome.result == .ready)
         // Both start in the first second: their order says nothing.
         #expect(try rig.rows(id).map(\.text).sorted() == ["Last words", "Other side"])
+    }
+
+    @Test func aLostMicrophoneCanBeTriedAgainWhileTheDetectorIsBehind() async throws {
+        let rig = try SessionRig(texts: [83: "Last words", 84: "Other side"])
+        var mic = TrackScript()
+        mic.silence(1)
+        mic.say(83, seconds: 3)
+        mic.silence(2)
+        let vad = BusyVAD(mic)
+        let device = ControlledInput()
+        var limits = rig.shortLimits
+        limits.resumeAttempts = 1
+        limits.resumeDelay = .milliseconds(1)
+        let uuid = UUID()
+        let session = rig.session(
+            mic: mic, system: other, limits: limits, uuid: uuid, micAudio: device, keepAudio: true, micVAD: vad)
+        let log = SessionEventLog(session)
+        let id = try await session.start()
+        rig.system.push(other.samples)
+        device.push(mic.samples)
+        #expect(await pollUntil("the detector to be asked") { vad.isAsked })
+        device.setFailStart(true)
+        device.end()
+        #expect(
+            await pollUntil("the microphone to be lost") {
+                log.contains { $0 == .trackLost(.mic) }
+            })
+        device.setFailStart(false)
+        #expect(await session.retryMicrophone())
+        device.push([Float](repeating: 0, count: rate))
+        vad.gate.open()
+        let outcome = await session.finish()
+        #expect(outcome.result == .ready)
+        #expect(!log.contains { $0 == .detectionFailed(.mic) })
+        #expect(try rig.rows(id).map(\.text).sorted() == ["Last words", "Other side"])
+        #expect(disk(rig, uuid, .mic).count >= mic.samples.count + rate)
     }
 
     /// The echo check needs what the system side said: a detector that lags there holds the microphone's sentence.

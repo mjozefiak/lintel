@@ -54,8 +54,8 @@ import Testing
 
     static func runner(_ process: ScriptedProcess, caches: URL) -> ProviderRunner {
         ProviderRunner(
-            system: ProviderSystem(locator: QuietProviderLocator(), process: process), cachesDirectory: caches,
-            gate: ProviderGate())
+            system: ProviderSystem(locator: QuietProviderLocator(), process: process), descriptors: [.claudeCode],
+            cachesDirectory: caches, gate: ProviderGate(), temporaryDirectory: caches)
     }
 
     static func temporaryFolder() throws -> URL {

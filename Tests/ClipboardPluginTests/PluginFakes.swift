@@ -77,7 +77,7 @@ struct PluginHarness {
     let usage = NoUsage()
     let plugin: ClipboardPlugin
 
-    init(settings initial: [String: SettingValue] = [:]) throws {
+    init(settings initial: [String: SettingValue] = [:], clock: any Clock<Duration> = ContinuousClock()) throws {
         directory = try TemporaryDirectory()
         settings = MemorySettingsStore(initial)
         let changes = changes
@@ -91,7 +91,7 @@ struct PluginHarness {
             events: events,
             workspace: workspace,
             permissions: permissions,
-            clock: ContinuousClock(),
+            clock: clock,
             resultsChanged: { changes.signal() }
         )
         plugin = ClipboardPlugin(context: context)
@@ -104,6 +104,21 @@ struct PluginHarness {
 
     func actionContext(_ panel: FakePanel, previousApp: pid_t? = 501) -> ActionContext {
         ActionContext(previousApp: previousApp, panel: panel)
+    }
+}
+
+/// A clock whose sleep runs what the world does meanwhile, on the main actor, and returns.
+struct ActingClock: Clock {
+    typealias Instant = ContinuousClock.Instant
+
+    let meanwhile: @MainActor @Sendable (Duration) -> Void
+
+    var now: Instant { ContinuousClock().now }
+    var minimumResolution: Duration { .zero }
+
+    func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+        let wait = now.duration(to: deadline)
+        await MainActor.run { meanwhile(wait) }
     }
 }
 

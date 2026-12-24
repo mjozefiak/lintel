@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelAudio
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -502,14 +503,17 @@ private let micOnly: TrackScript? = nil
             mic.say(code, seconds: 14)
         }
         mic.silence(1)
-        let session = rig.session(mic: mic, system: nil, withSystem: false)
+        let vad = HeardVAD(mic)
+        let session = rig.session(mic: mic, system: nil, withSystem: false, micVAD: vad)
         let log = SessionEventLog(session)
         let id = try await session.start()
         rig.mic.push(mic.samples)
         rig.mic.end()
-        // The track ends only after every chunk was processed. The engine is held, so the worker's backlog
-        // takes four segments (56 s) and the last two (28 s more would pass a minute) wait in the spool.
+        // The engine is held until detection has heard every chunk, so the worker's backlog takes four segments
+        // (56 s) and the last two (28 s more would pass a minute) wait in the spool.
         #expect(await log.wait { $0 == .trackLost(.mic) })
+        #expect(await pollUntil("all of it heard") { vad.heard == mic.samples.count })
+        _ = await session.state
         rig.engine.gate.open()
         let outcome = await session.finish()
         await log.drain()
