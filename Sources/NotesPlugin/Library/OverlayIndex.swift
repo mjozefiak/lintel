@@ -15,7 +15,7 @@ struct OverlayRecord: Sendable, Equatable {
     var startedAtMs: Int64?
     var createdAt: Date
     var updatedAt: Date
-    /// User writing or an open comment: the overlay is never deleted with its source.
+    /// `NotesStore.keptSQL`: the overlay is never deleted with its source.
     var isKept: Bool
 
     init(

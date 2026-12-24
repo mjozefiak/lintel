@@ -253,7 +253,7 @@ Verdigris only on the primary button, the selection and live states; links neutr
 | Search | results with highlighted snippet | "No notes match “x” in Meetings." + Search All Notes | ✓ | ✓ as explorer | – | ✓ | ✓ | – |
 | Preview: meeting (Notes / My notes / Transcript) | ✓ | My notes empty pad; Notes "Notes are off for this meeting" + Write Notes | ✓ | notes not written + Try Again | – | ✓ | ✓ | My notes: strip "Your notes weren't saved. Lintel keeps trying." + Try Now; text stays in the editor |
 | Preview: dictation, manual note | ✓ | manual note new | ✓ | ✓ locked | – | ✓ | ✓ | manual note as My notes |
-| Recording panel | ✓ hears everyone | – | starting | cannot start (one reason each, below) | microphone denied: "Lintel needs the microphone to record." + Allow Microphone; call audio missing: warning + Fix Call Audio | ✓ | ✓ | – (audio goes to the encrypted spool; disk problems use the existing `lowDisk` / `writeProblem` notices) |
+| Recording panel | ✓ hears everyone | – | starting | cannot start (one reason each, below) | microphone denied: "Lintel needs the microphone to record." + Allow Microphone; call audio missing: warning + Fix Call Audio | ✓ | ✓ | – (audio goes to the encrypted spool; disk problems use the existing `lowDisk` / `writeProblem` notices; 2026-12-23: a recording that ended because the disk is full is also said in the panel, an assumption, P5 in `2026-12-23-hum-pills.md`) |
 | Silence warning | ✓ | – | – | – | – | ✓ | ✓ | – |
 | Full window note | ✓ | – | ✓ | ✓ | – | ✓ | ✓ | as preview |
 | Recently Deleted | ✓ | n/a, row hidden when empty; if opened by route while empty: "Nothing here. Deleted notes stay for 30 days." | ✓ | restore failed: "Lintel couldn't restore “x”." + Try Again | – | ✓ | ✓ | – |
@@ -417,7 +417,7 @@ Phases 4, 5 and 7 are independent of each other once Phase 3b is in (7 needs onl
 
 1. **4.1 Gallery scenes**: Record button, live pill, "Now" row, recording panel (everyone / microphone only / silence / consent), processing rows, cannot-start states.
 2. **4.2 Toolbar Record button and live pill** over `PluginContext.liveRecorder` (absent when Meetings is off).
-3. **4.3 "Now" row and recording panel** with the My notes pad writing the meeting's `mine` layer; Stop and Write Notes / Stop Recording per `notesEnabled`; Fix Call Audio and Check Microphone routes.
+3. **4.3 "Now" row and recording panel** (2026-12-23: the owner approved its mockup and texts; four PRs: the data from Meetings, the panel, the end of a recording, the window and the pill; P3 to P6 in `2026-12-23-hum-pills.md`) with the My notes pad writing the meeting's `mine` layer; Stop and Write Notes / Stop Recording per `notesEnabled`; Fix Call Audio and Check Microphone routes.
 4. **4.4 Processing and failure**: closing ring with progress, ready transition, "Notes not written" + Try Again, discarded recording keeps My notes as a manual note. Tests over a fake `LiveRecorder` for every transition; manual QA with a real call and with call audio denied.
 
 ### Phase 5: Recently Deleted and Undo

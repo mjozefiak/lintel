@@ -5,6 +5,7 @@ import LintelPersistence
 import LintelTestSupport
 import Testing
 
+@testable import LintelAudio
 @testable import MeetingsPlugin
 
 private let day: TimeInterval = 86_400
@@ -127,13 +128,21 @@ private func trash(_ store: MeetingsStore, _ uuid: String, at date: Date = base)
     @Test func theOrphanSweepNeverTreatsATrashedMeetingsSpoolAsAnOrphan() throws {
         let (store, directory) = try openStore()
         defer { withExtendedLifetime(directory) {} }
-        try add(store, "gone", status: .incomplete, audio: .spool)
-        try trash(store, "gone")
-        let spool = RecordingSpool(existing: ["gone", "stray"])
-        let report = try OrphanSpoolSweep.run(
-            store: store, spool: spool, now: base.addingTimeInterval(10 * day), grace: 3_600)
-        #expect(report.removed == ["stray"])
-        #expect(spool.state.withLock { $0.existing } == ["gone"])
+        let trashed = UUID()
+        let stray = UUID()
+        let name = SpoolStorage.name(of: trashed)
+        try add(store, name, status: .incomplete, audio: .spool)
+        try trash(store, name)
+        let spool = SpoolStorage(pluginDirectory: directory.url)
+        try spool.prepare(meeting: trashed)
+        try spool.prepare(meeting: stray)
+        let sweep = OrphanSpoolSweep(spool: spool, aside: SetAsideAudio(pluginDirectory: directory.url, spool: spool))
+
+        // Long after both folders were made, by the clock of the test.
+        let report = try sweep.run(store: store, now: Date().addingTimeInterval(10 * day))
+
+        #expect(report == OrphanSpoolSweep.Report(setAside: 1))
+        #expect(spool.spoolFolderNames() == [name])
     }
 }
 

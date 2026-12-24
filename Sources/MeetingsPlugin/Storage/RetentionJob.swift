@@ -47,6 +47,8 @@ final class RetentionJob {
     /// main actor at the start of each pass; a finishing meeting is also `processing` in the library and its
     /// spool is freshly touched, which closes the gap between this snapshot and the deletes.
     var protectedMeetingIDs: @MainActor () -> Set<Int64> = { [] }
+    /// Audio folders no meeting owns, looked after on every pass. Set by the library, which knows where they are.
+    var orphans: OrphanSpoolSweep?
 
     init(
         clock: any Clock<Duration>, now: @escaping () -> Date = { Date() },
@@ -105,7 +107,22 @@ final class RetentionJob {
         let spool = spool
         let logger = logger
         let protected = protectedMeetingIDs()
+        let orphans = orphans
         let outcome = await Task.detached(priority: .utility) { () -> (deleted: Int, vacuumed: Bool) in
+            // On its own, so that neither a failed retention nor a failed sweep stops the other.
+            do {
+                if let report = try orphans?.run(store: store, liveMeetingIDs: protected, now: now),
+                    report != OrphanSpoolSweep.Report()
+                {
+                    logger.notice(
+                        "Audio without a meeting: \(report.setAside, privacy: .public) set aside, \(report.restored, privacy: .public) restored, \(report.deleted, privacy: .public) deleted, \(report.failed, privacy: .public) failed"
+                    )
+                }
+            } catch MeetingsStoreError.closed {
+                return (0, false)
+            } catch {
+                logger.error("The sweep of audio failed: \(String(describing: type(of: error)), privacy: .public)")
+            }
             do {
                 var uuids: [String] = []
                 if let cutoff = policy.cutoff(now: now) {

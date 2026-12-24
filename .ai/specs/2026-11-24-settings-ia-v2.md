@@ -1,5 +1,7 @@
 # Settings IA v2: seven pages, one home per setting
 
+> **Superseded on 2026-12-23 by `2026-12-23-settings-welcome.md`** for the pages, the names, the contract and the order of work. What stays here as background: the thinking behind one home per setting, and the migration cases.
+
 > Status: draft spec, 2026-11-24. Design-only. Inputs: the accepted UX direction (PR #247, `.ai/specs/research/2026-11-23-lintel-ux-direction.md` rev. 2, sketch `.ai/prototypes/lintel-direction/lintel.html`, owner decisions of 2026-11-24 on #247), the settings audit (`~/.lintel-agents/2026-11-23/report-settings-ux.md`), the research `research-settings-ia.md`, `research-foolproof-ui.md` and `research-competitors-ui.md` (`~/.lintel-agents/2026-11-24/`), PR #251 (core on, add-ons off) and spec PR #248 (SwiftUI design gallery). **Revised 2026-11-25** after the R1 review: Recently deleted is designed once, in `.ai/specs/2026-11-24-notes-explorer-main-window.md` (#255); this spec builds the clipboard's trash, Delete my data and Delete everything on that contract (owner decisions of 2026-11-24 and 2026-11-25 applied).
 
 ## 📝 TLDR

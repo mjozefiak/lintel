@@ -6,7 +6,7 @@ import Testing
 @testable import NotesPlugin
 
 /// Spec step 4.7, Retention: the leftover detached rows go on store open and in each sweep, and a `VACUUM` follows
-/// at most once a day. (Detach means delete for an overlay without user writing or an open comment: `OverlayDetachTests`.)
+/// at most once a day. (Detach means delete for an overlay that is not kept: `OverlayDetachTests`.)
 @MainActor
 @Suite(.finishesRigs, .timeLimit(.minutes(1))) struct NotesRetentionTests {
     private let day = NotesStore.vacuumInterval
