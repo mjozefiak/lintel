@@ -8,6 +8,7 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ### Changed
 
+- The welcome screen, About and Settings now say that everything runs on this Mac by default. The welcome screen adds that the text of meetings or dictations goes to Anthropic if you choose Claude, and that audio never does.
 - Clipboard history and Settings → Permissions: the texts say more exactly which copied content is left out and what Accessibility is used for.
 - Claude for meeting notes and dictation: Lintel tells Claude Code to leave your system version, shell and the date out of its requests (Claude Code 2.1.353 or newer) and runs it from a temporary folder, so the folder's path does not hold your Mac account name. The Claude program still adds your Claude account's email and ID, installation and session IDs, its version, your system and processor, and the consent texts now say so.
 
@@ -28,12 +29,12 @@ section (pre-releases use `x.y.z-beta.N`).
 - Meetings: audio that no longer belongs to any meeting is no longer deleted at once; it is kept encrypted for at least 30 days (longer when Lintel is rarely open), unless you clear the library or erase the data, and then deleted.
 - Meetings and Dictation: Lintel stops sending to Claude when you delete the meeting, switch automatic notes off (notes you asked for are still written), or choose Off or Light during a dictation.
 - Meeting notes: "Write on This Mac" also holds when the same notes are written again right after.
-- Dictation with "My server": Lintel no longer picks by itself a model that does not run on this Mac, and says so when the one in use runs elsewhere; until a model is chosen, your text is tidied without one.
-- Meetings: quitting Lintel during a recording now closes the microphone at once and saves the audio first, and when speech detection fails, the audio is kept so you can finish the text later instead of the meeting passing as quiet or finished.
+- Dictation with "My server": Lintel no longer picks by itself a model that does not run on this Mac, and says so when the one in use runs elsewhere, also in the pill after a dictation; until a model is chosen, your text is tidied without one.
+- Meetings: quitting Lintel during a recording now closes the microphone at once and saves the audio first, and when speech detection fails, the recording goes on, the pill says "Still recording, finish the text later", and the meeting is left for you to finish instead of passing as quiet or finished.
 - Meeting notes: when a recording ends because you quit Lintel or switch Meetings off, its notes are written the next time Lintel starts; with Claude the transcript is sent at most once for this, only if Claude is still chosen, and not for a meeting you deleted.
-- Quitting while the model on this Mac is working stops it and frees it first.
+- Quitting while the model on this Mac is working, for example on meeting notes, stops it and frees it first.
 - Dictation: once a dictation is interrupted (Escape while recording, quitting Lintel or switching Dictation off), Lintel starts no new send of its text.
-- Dictation gives your previous clipboard back, pastes only into the app you dictated into, and keeps dictated text and copied transcripts on this Mac.
+- Dictation gives your previous clipboard back, also when you copied it in Lintel, pastes only into the app you dictated into, and keeps dictated text and copied transcripts on this Mac.
 - Dictation: Erase Data also forgets the choice of Claude and the model of your own server; choose them again to use them.
 
 ## [0.1.0-beta.2] - 2026-12-10
