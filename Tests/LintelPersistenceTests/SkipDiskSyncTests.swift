@@ -21,6 +21,27 @@ struct SkipDiskSyncTests {
         #expect(synchronous == 0)
     }
 
+    /// Only `synchronous` changes: the busy wait, the journal mode and `secure_delete`, which the stores turn on after
+    /// the open, stay as they are without the switch.
+    @Test func theOtherSettingsOfADatabaseStay() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(
+            path: "skip-sync-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        DatabaseFactory.skipDiskSyncForTests()
+        let key = try #require(DatabaseKey(rawBytes: Data(repeating: 7, count: 32)))
+        let queue = try DatabaseFactory.openQueue(
+            at: folder.appending(path: "a.sqlite"), key: key, migrator: DatabaseMigrator())
+        try queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
+        func value(_ pragma: String) throws -> String? {
+            try queue.read { db in try String.fetchOne(db, sql: "PRAGMA \(pragma)") }
+        }
+        #expect(try value("synchronous") == "0")
+        #expect(try value("busy_timeout") == "\(Int(DatabaseFactory.busyTimeout * 1000))")
+        #expect(try value("journal_mode") == "delete")
+        #expect(try value("secure_delete") == "1")
+    }
+
     @Test func noSourceFileCallsIt() throws {
         var root = URL(filePath: #filePath).deletingLastPathComponent()
         while root.path != "/", !FileManager.default.fileExists(atPath: root.appending(path: "Package.swift").path) {
