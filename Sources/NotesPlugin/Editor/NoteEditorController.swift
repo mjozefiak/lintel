@@ -46,6 +46,10 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
         textView.insertionPointColor = LintelBrand.accentColor
         textView.selectedTextAttributes = [.backgroundColor: LintelBrand.windowSelectionTintColor]
         self.isReadOnly = isReadOnly
+        for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(undoManagerDidChangeText), name: name, object: nil)
+        }
     }
 
     var isReadOnly: Bool {
@@ -62,6 +66,7 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
         storage.replaceCharacters(in: NSRange(location: 0, length: storage.length), with: text)
         styler.restyleAll(storage)
         isReplacingText = false
+        lastEdit = nil
         textView.undoManager?.removeAllActions()
         textView.typingAttributes = styler.theme.baseAttributes
     }
@@ -188,6 +193,15 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
             NoteEditorEdit(
                 text: textView.string, range: edit.range.location..<(edit.range.location + edit.range.length),
                 changeInLength: edit.delta))
+    }
+
+    /// A text view over TextKit 2 changes its text on Undo and Redo without `textDidChange`. The note is saved from
+    /// the reported edits, so a change that is still unreported (`lastEdit`) is reported here.
+    @objc nonisolated private func undoManagerDidChangeText(_ notification: Notification) {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated {
+            if lastEdit != nil { textView.didChangeText() }
+        }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
