@@ -164,6 +164,17 @@ private func waitForUnloads(_ stub: StubRuntime, _ count: Int) async {
         await runtime.unload()
     }
 
+    /// llama.cpp asks `progress_callback` on the loading thread, so it sees the loading task's cancellation.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LINTEL_LLAMA_MODEL"] != nil))
+    func aCancelledLoadOfARealModelStops() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["LINTEL_LLAMA_MODEL"])
+        let runtime = LlamaRuntime(contextLength: 2048)
+        let load = Task { try await runtime.load(modelAt: URL(fileURLWithPath: path)) }
+        load.cancel()
+        await #expect(throws: CancellationError.self) { try await load.value }
+        #expect(await runtime.isLoaded == false)
+    }
+
     @Test func aMissingFileIsReported() async {
         let runtime = LlamaRuntime()
         await #expect(throws: LlamaError.modelNotFound) {
