@@ -750,9 +750,9 @@ job builds the app itself instead of reusing the build of the tests. Only the ga
 so the Git LFS traffic is what it was. The measured times of the split run are in the pull
 request that introduced it.
 
-Caches: only a push to `main` saves `.build` and `.build-tsan` (about 1.4 and 1.5 GB), one pair per commit; GitHub
-evicts the least recently used over 10 GB. A pull request's copy was visible to that pull request alone and filled the
-repository's 10 GB.
+Caches: only a push to `main` saves `.build` and `.build-tsan` (1.46 and 1.59 GB in GitHub's cache list), one pair per
+commit; GitHub evicts the least recently used over 10 GB. A pull request's copy was visible to that pull request alone
+and filled the repository's 10 GB.
 
 ### Reuse of our own build products
 
@@ -762,8 +762,8 @@ content did not change, on pull requests only.
 
 **Every number in this table is local; none is measured on a runner.** The honest expectation for CI is a run 5 to 8
 minutes shorter, without queueing (an estimate from the compile times in `main`'s runs). Measured on 2026-12-23 on an
-M4 Max (load 15 to 35), `swift build
---build-tests` after a cache restored from a tar into rewritten sources; "objects" counts `.o` and `.swiftmodule` files:
+M4 Max (load 15 to 35), `swift build --build-tests` after a cache restored from a tar into rewritten sources; "objects"
+counts `.o` and `.swiftmodule` files:
 
 | Case | Objects rebuilt (of 2315) | Time |
 |---|---|---|
@@ -778,6 +778,9 @@ a changed C header with an older time was left out of a build that reported succ
 
 Only tracked files can be given a time. The headers of a downloaded XCFramework keep the times stored in its zip, so a
 newer one can look older than the cache (found in review: in a small package the old macro stayed in the built code).
-So a pull request compiles our own targets from nothing, and takes about as long as before, when `Package.swift`,
-`Package.resolved` or a `Packages/*/Package.swift` differs from what the cached build saw, when the cache holds no
-usable state, or when the runner's clock is not past the end of the cached build.
+So a pull request compiles our own targets from nothing, and takes about as long as before (an estimate), when
+`Package.resolved` or any `Package.swift` or `Package@swift-*.swift` differs from what the cached build saw, when the
+cache holds no usable state, or when the runner's clock is not past the end of the cached build. Compiling from nothing,
+there and on `main`, also removes the headers Swift compiled from the frameworks (`SwiftExplicitPrecompiledModules`): a
+build that kept them mixed the old values of a changed framework with the new ones, or failed on it. The dependencies'
+products and clang's own modules for C code stay.

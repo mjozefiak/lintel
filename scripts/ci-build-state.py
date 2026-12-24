@@ -15,10 +15,15 @@ checkout gives every file a new time, so every target of this repository was reb
   times stored in its zip, so a newer one can look older than the cache. Every such dependency is pinned in a
   manifest or in Package.resolved (or is a binary file of the repository). So our own code is compiled from
   nothing, as on main, when one of these differs from what the cached build saw or is known to only one of the two
-  (Package.swift and Package.resolved must be known to both), when there is no usable state, or when the clock is
-  not past the time the cached build ended.
+  (the root Package.swift and Package.resolved must be known to both), when there is no usable state, or when the
+  clock is not past the time the cached build ended.
 * anything else (a push to main): the build products of this repository's own code are removed, so they are compiled
   from nothing; the dependencies' products stay.
+
+"Compiled from nothing" also removes the modules the Swift side compiled from headers (MODULES), the binary
+dependencies' among them: a build that kept them mixed the old values of a changed framework with the new ones, or
+failed on it. What stays: the dependencies' products, and clang's own modules for C code (ExplicitPrecompiledModules,
+ModuleCache.noindex), which clang rebuilt by itself after such a change in a small package.
 
 Both write <scratch-dir>/ci-build-state.json, the state the next build is made from; "built" adds the time the build
 ended, and fails when our products are not where OWN says. The state is saved with the cache. A cache without it (or
@@ -36,9 +41,12 @@ import time
 
 # Under <scratch-dir>/out: what the repository's own code is built into. Dependencies have their own folders.
 OWN = ["Intermediates.noindex/Lintel.build", "Intermediates.noindex/GRDBCipher.build", "Products"]
+# Removed with OWN. A build need not leave it, so "built" does not ask for it.
+MODULES = ["Intermediates.noindex/SwiftExplicitPrecompiledModules"]
 # What pins everything that is built but not tracked here. The first two must be known to both builds.
 PINS = ("Package.swift", "Package.resolved")
-MANIFEST = re.compile(r"Package\.swift|Package\.resolved|Packages/[^/]+/Package\.swift")
+# Every manifest in the tree, submodules included, and the ones SwiftPM prefers for one tools version.
+MANIFEST = re.compile(r"(.*/)?Package(@swift-[^/]+)?\.swift|Package\.resolved")
 # A binary dependency kept in the repository would change with no manifest changed. There is none today.
 BINARY = re.compile(r".*\.(zip|xcframework|artifactbundle)(/.*)?")
 
@@ -102,7 +110,7 @@ def why_from_nothing(saved, built, state, now):
 
 
 def remove_own(scratch):
-    for name in OWN:
+    for name in OWN + MODULES:
         folder = os.path.join(scratch, "out", name)
         # Raises when it cannot be removed: a product left behind must fail the step.
         if os.path.lexists(folder):
