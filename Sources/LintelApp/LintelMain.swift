@@ -133,8 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let coordinator else { return .terminateNow }
         RebuildGate.shared.close()
         Task {
-            await coordinator.stop()
-            sender.reply(toApplicationShouldTerminate: true)
+            await ModelQuit.finish(after: coordinator.stop) { sender.reply(toApplicationShouldTerminate: true) }
         }
         return .terminateLater
     }

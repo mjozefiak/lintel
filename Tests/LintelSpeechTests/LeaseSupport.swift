@@ -229,6 +229,10 @@ final class LeaseLLM: LLMRuntime, @unchecked Sendable {
         var loadFails = false
         var loadGate: Latch?
         var loadsStarted = 0
+        /// A load llama.cpp cannot interrupt: it ends loaded although its task was cancelled.
+        var loadIgnoresCancellation = false
+        /// Holds a request as `llama_decode` waiting for the GPU does: cancellation does not end it.
+        var generateGate: Latch?
     }
 
     let state = Mutex(State())
@@ -253,12 +257,19 @@ final class LeaseLLM: LLMRuntime, @unchecked Sendable {
 
     var loadsStarted: Int { state.withLock { $0.loadsStarted } }
 
+    func gateGeneration() -> Latch {
+        let latch = Latch()
+        state.withLock { $0.generateGate = latch }
+        return latch
+    }
+
     func load(modelAt url: URL) async throws {
         let gate = state.withLock { state -> Latch? in
             state.loadsStarted += 1
             return state.loadGate
         }
         await gate?.wait()
+        if !state.withLock({ $0.loadIgnoresCancellation }) { try Task.checkCancellation() }
         if state.withLock({ $0.loadFails }) { throw LeaseEngine.LoadFailure() }
         state.withLock {
             $0.loaded = true
@@ -288,6 +299,7 @@ final class LeaseLLM: LLMRuntime, @unchecked Sendable {
             state.log.append("start \(label)")
             return state.attempts[label, default: 0]
         }
+        await state.withLock({ $0.generateGate })?.wait()
         if label == "bg", attempt == 1 {
             do {
                 try await Task.sleep(for: .seconds(3600))

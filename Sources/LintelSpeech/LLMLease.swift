@@ -47,6 +47,9 @@ public final class LLMLease: Sendable {
         var takingOver: [String: Int] = [:]
         /// The last `interactive` lease released per model file: its key and when.
         var interactiveIdle: [String: (key: Key, since: ContinuousClock.Instant)] = [:]
+        /// The request on the model now (the turnstile lets one through), and whether `shutDown` was called.
+        var running: Task<GenerationResult, any Error>?
+        var closed = false
     }
 
     public init(
@@ -163,6 +166,19 @@ public final class LLMLease: Sendable {
         await residency.evictIdle()
     }
 
+    /// For the app's quit only, there is no way back: llama.cpp wants every model and context freed before the
+    /// process exits. No new lease and no new request (`CancellationError`), the running request and
+    /// load are cancelled, and the model is unloaded whoever holds it. Returns when none is in memory; a step
+    /// llama.cpp cannot interrupt may take long, so the caller bounds the wait.
+    public func shutDown() async {
+        let running = registry.withLock { registry in
+            registry.closed = true
+            return registry.running
+        }
+        running?.cancel()
+        await residency.close()
+    }
+
     public var residentKey: Key? {
         get async { await residency.residentKey }
     }
@@ -217,7 +233,18 @@ public final class LLMLease: Sendable {
                 throw ModelLeaseError.yielded
             }
             onPhase?(.running)
-            let run = Task { try await runtime.generateResult(messages: messages, maxTokens: maxTokens) }
+            // Under one lock: `shutDown` cancels the request that runs, and none starts after it.
+            let started = registry.withLock { registry -> Task<GenerationResult, any Error>? in
+                guard !registry.closed else { return nil }
+                registry.running = Task {
+                    try await runtime.generateResult(messages: messages, maxTokens: maxTokens)
+                }
+                return registry.running
+            }
+            guard let run = started else {
+                turnstile.leave()
+                throw CancellationError()
+            }
             preemption.attach(run)
             let result = await withTaskCancellationHandler {
                 await run.result
