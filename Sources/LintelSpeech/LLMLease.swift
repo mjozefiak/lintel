@@ -218,7 +218,7 @@ public final class LLMLease: Sendable {
 
     fileprivate func generate(
         _ held: Held<any LLMRuntime>, ticket: LeaseTicket, messages: [ChatMessage], maxTokens: Int,
-        onPhase: (@Sendable (GenerationPhase) -> Void)?
+        mayStart: (@Sendable () -> Bool)?, onPhase: (@Sendable (GenerationPhase) -> Void)?
     ) async throws -> GenerationResult {
         let priority = ticket.priority
         // Already counted by the handle; the model is not unloaded before this call returns.
@@ -234,6 +234,10 @@ public final class LLMLease: Sendable {
             if ticket.yieldRequested {
                 turnstile.leave()
                 throw ModelLeaseError.yielded
+            }
+            if let mayStart, !mayStart() {
+                turnstile.leave()
+                throw CancellationError()
             }
             onPhase?(.running)
             // Under one lock: `shutDown` cancels the request that runs, and none starts after it.
@@ -327,7 +331,8 @@ public final class LLMHandle: Sendable {
     /// `ModelLeaseError.yielded` when an `interactive` request took the model over from this `background`
     /// lease: the lease is gone, the caller takes a new one later and repeats the request.
     public func generateResult(
-        messages: [ChatMessage], maxTokens: Int, onPhase: (@Sendable (GenerationPhase) -> Void)? = nil
+        messages: [ChatMessage], maxTokens: Int, mayStart: (@Sendable () -> Bool)? = nil,
+        onPhase: (@Sendable (GenerationPhase) -> Void)? = nil
     ) async throws -> GenerationResult {
         let allowed = released.withLock { released -> Bool in
             guard !released else { return false }
@@ -336,7 +341,7 @@ public final class LLMHandle: Sendable {
         }
         guard allowed else { throw ModelLeaseError.released }
         return try await owner.generate(
-            runtime, ticket: ticket, messages: messages, maxTokens: maxTokens, onPhase: onPhase)
+            runtime, ticket: ticket, messages: messages, maxTokens: maxTokens, mayStart: mayStart, onPhase: onPhase)
     }
 
     /// Whether the lease was taken away for an `interactive` request (every request now throws `yielded`).

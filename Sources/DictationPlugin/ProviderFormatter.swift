@@ -58,7 +58,9 @@ struct ProviderFormatter: TextFormatter {
         .seconds(LocalLLMFormatter.timeout(forWords: words))
     }
 
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    {
         let raw = FormatResult.raw(chunk)
         let words = FormatterGuard.words(in: chunk)
         let request = ProviderRequest(
@@ -75,7 +77,7 @@ struct ProviderFormatter: TextFormatter {
         }
         let result: GenerationResult
         do {
-            result = try await runner.run(request, authorization: authorization)
+            result = try await runner.run(request, authorization: authorization, mayStart: mayStart)
         } catch let error as ProviderError {
             if error == .cancelled { throw CancellationError() }
             let reason = Self.reason(for: error)

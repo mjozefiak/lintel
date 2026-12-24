@@ -29,7 +29,9 @@ struct LightCleaner: TextFormatter {
         self.protectedWords = protectedWords
     }
 
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    {
         FormatResult(text: Self.clean(chunk, protecting: protectedWords()), outcome: .formatted)
     }
 
