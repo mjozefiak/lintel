@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LintelCore
 import LintelKit
 import LintelProviders
 import LintelSpeech
@@ -461,6 +462,10 @@ public final class DictationPlugin: LintelPlugin {
         }
     }
 
+    public func stopCapture() async {
+        await controller?.stopCapture()
+    }
+
     public func deactivate() async {
         // The streams end when this method returns, after the history is closed: a read that started earlier may
         // still answer, a read after the history closed throws.
@@ -468,7 +473,9 @@ public final class DictationPlugin: LintelPlugin {
         activationObserver?.stop()
         activationObserver = nil
         await controller?.shutDown()
-        await builtInLLM.unload()
+        // Waits for a generation that is under way; that goes on by itself.
+        let llm = builtInLLM
+        _ = await withDeadline(DictationController.closeLimit, clock: ContinuousClock()) { await llm.unload() }
         history.close()
         controller = nil
         relay.controller = nil

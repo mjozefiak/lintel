@@ -3,6 +3,7 @@ import GRDB
 import LintelAudio
 import LintelKit
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 import Testing
 import os
@@ -250,16 +251,24 @@ final class TestClock: Sendable {
 
 /// A voice activity detector that knows where the speech is (sample ranges) and reports it as the samples pass.
 final class ScriptedVAD: VoiceActivityDetector {
+    struct Failure: Error {}
+
     private let spans: [Range<Int>]
+    /// The chunk holding this sample throws, once: asked again, the detector would answer as before.
+    private let failsAt: Int?
     private let position = Mutex(0)
 
-    init(_ spans: [Range<Int>]) { self.spans = spans }
+    init(_ spans: [Range<Int>], failsAt: Int? = nil) {
+        self.spans = spans
+        self.failsAt = failsAt
+    }
 
     func process(_ samples: [Float]) async throws -> [VADEvent] {
         let (from, to) = position.withLock { position -> (Int, Int) in
             defer { position += samples.count }
             return (position, position + samples.count)
         }
+        if let failsAt, (from..<to).contains(failsAt) { throw Failure() }
         var events: [VADEvent] = []
         for span in spans {
             if (from..<to).contains(span.lowerBound) {
@@ -278,6 +287,10 @@ final class ScriptedVAD: VoiceActivityDetector {
 struct TrackScript {
     private(set) var samples: [Float] = []
     private(set) var spans: [Range<Int>] = []
+    private(set) var detectorFailsAt: Int?
+
+    /// Speech detection fails at this moment of the track.
+    mutating func failDetector(at seconds: Double) { detectorFailsAt = Int(seconds * Double(rate)) }
 
     mutating func silence(_ seconds: Double) {
         samples += [Float](repeating: 0, count: Int(seconds * Double(rate)))
@@ -293,7 +306,7 @@ struct TrackScript {
     /// A raw detector span over samples already scripted (overlapping spans make an unmatched end).
     mutating func span(_ range: Range<Int>) { spans.append(range) }
 
-    var vad: ScriptedVAD { ScriptedVAD(spans) }
+    var vad: ScriptedVAD { ScriptedVAD(spans, failsAt: detectorFailsAt) }
 }
 
 /// A gate the fake engine waits at while closed.
@@ -353,6 +366,8 @@ final class ScriptedEngine: SpeechEngine {
     var loads: Int { state.withLock { $0.loads } }
     var unloads: Int { state.withLock { $0.unloads } }
     var heard: [Int] { state.withLock { $0.heard } }
+    /// What this utterance says from now on.
+    func say(_ code: Int, _ text: String) { state.withLock { $0.texts[code] = text } }
     /// The next `times` transcriptions of this utterance throw (all of them by default).
     func fail(_ code: Int, times: Int = .max) { state.withLock { $0.failures[code] = times } }
     let unloaded = Signal()
@@ -527,7 +542,10 @@ struct SessionRig {
         keepAudio: Bool = false, systemAudio: (any AudioInput)? = nil,
         recordCounters: @escaping @Sendable (CaptureCounters) -> Void = { _ in }, retriesMicrophone: Bool = true,
         defaultInputChanges: (@Sendable () -> AsyncStream<Void>)? = nil, micStartsLate: Bool = false,
-        language: MeetingLanguage? = nil
+        language: MeetingLanguage? = nil,
+        spoolAppend: @escaping @Sendable (SpoolWriter, [Int16]) throws -> Void = { try $0.append($1) },
+        stopClock: any Clock<Duration> = NeverClock(), micVAD: (any VoiceActivityDetector)? = nil,
+        systemVAD: (any VoiceActivityDetector)? = nil
     ) -> MeetingSession {
         // Every session runs on a clock of its own that only the test moves, so a loaded machine cannot make the
         // heartbeat see a stalled stream; `realTime: true` is for a test that needs the wall clock.
@@ -540,8 +558,9 @@ struct SessionRig {
         }
         // The detectors are handed out in the order the tracks are created: a microphone that starts late is
         // created after the system track.
-        let scripted = [micScript.vad] + (systemScript.map { [$0.vad] } ?? [])
-        let vads = Mutex<[ScriptedVAD]>(micStartsLate ? scripted.reversed() : scripted)
+        let scripted: [any VoiceActivityDetector] =
+            [micVAD ?? micScript.vad] + (systemScript.map { [systemVAD ?? $0.vad] } ?? [])
+        let vads = Mutex<[any VoiceActivityDetector]>(micStartsLate ? scripted.reversed() : scripted)
         return MeetingSession(
             store: store, keys: keys, spool: spool, mic: micAudio ?? micInput ?? mic,
             system: withSystem ? (systemAudio ?? systemInput ?? system) : nil,
@@ -554,7 +573,8 @@ struct SessionRig {
             keepAudio: { keepAudio }, recordCounters: recordCounters, retriesMicrophone: retriesMicrophone,
             inputDiagnostics: { "name=#test-name, uid=#test-uid, sampleRate=48000, channels=1" },
             defaultInputChanges: defaultInputChanges,
-            language: language ?? MeetingLanguage(settings: FixedSpeechLanguageSettings()))
+            language: language ?? MeetingLanguage(settings: FixedSpeechLanguageSettings()), spoolAppend: spoolAppend,
+            stopClock: stopClock)
     }
 
     var shortLimits: MeetingSessionLimits {

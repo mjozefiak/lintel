@@ -61,18 +61,43 @@ import Testing
 
     /// A plugin whose controller records with scripted sessions and a manual clock.
     private func scriptedPlugin(
-        _ harness: MeetingsHarness, behaviour: ScriptedSession.Behaviour, clock: ManualClock
+        _ harness: MeetingsHarness, behaviour: ScriptedSession.Behaviour, clock: ManualClock,
+        sessions: Shared<[ScriptedSession]> = Shared([])
     ) -> MeetingsPlugin {
         let plugin = MeetingsPlugin(context: harness.context)
         plugin.adjustControllerDependencies = { dependencies in
             dependencies.authorizer = FakeAuthorizer(.granted)
             dependencies.speechModel = { .ready(modelID: "parakeet-ultra", folder: URL(filePath: "/tmp/lintel-model")) }
-            dependencies.makeSession = { _ in ScriptedSession(behaviour) }
+            dependencies.makeSession = { _ in
+                let session = ScriptedSession(behaviour)
+                sessions.update { $0.append(session) }
+                return session
+            }
             dependencies.clock = clock
             dependencies.shutdownTimeout = .seconds(5)
             dependencies.stateChanged = { ChangeSignal.shared.fire() }
         }
         return plugin
+    }
+
+    @Test(arguments: [true, false])
+    func quittingAndSwitchingOffCloseTheInputsOfARecording(quitting: Bool) async throws {
+        let harness = try MeetingsHarness()
+        let sessions = Shared([ScriptedSession]())
+        let plugin = scriptedPlugin(harness, behaviour: .init(), clock: ManualClock(), sessions: sessions)
+        try await plugin.activate()
+        let controller = try #require(plugin.controller)
+        controller.start()
+        await eventually("recording") { controller.phase == .recording }
+
+        if quitting {
+            await plugin.stopCapture()
+        } else {
+            await plugin.deactivate()
+        }
+
+        #expect(sessions.get().map(\.captureStopCount) == [1])
+        if quitting { await plugin.deactivate() }
     }
 
     @Test func deactivatingWhileASessionOutlivesTheTimeoutKeepsTheLibraryOpenUntilItEnds() async throws {

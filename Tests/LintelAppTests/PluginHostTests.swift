@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import LintelCore
 import LintelKit
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -122,6 +123,56 @@ import Testing
         env.environment.services.value(
             StuckActivationGateKey.self, for: env.environment.makeContext(for: StuckActivationPlugin.manifest)
         ).open()
+    }
+
+    @Test func quittingStopsEveryCaptureAtOnceAndLeavesAHungOneBehind() async {
+        defer { env.tearDown() }
+        let clock = LintelTestSupport.TestClock()
+        let host = env.makeHost([HungCapturePlugin.self, CapturingPlugin.self], clock: clock)
+        await host.start()
+        let gate = env.environment.services.value(
+            CaptureStopGateKey.self, for: env.environment.makeContext(for: HungCapturePlugin.manifest))
+        var done = false
+        let stopping = Task { @MainActor in
+            await host.stopCapture()
+            done = true
+        }
+        // Asked although the one before it has not answered, and before anything is deactivated.
+        await pollUntil("the second plugin to be asked and the limit set") {
+            LifecycleLog.shared.events.contains("capturing.stopCapture") && clock.sleeperCount > 0
+        }
+        #expect(Set(LifecycleLog.shared.events) == ["hungcapture.stopCapture", "capturing.stopCapture"])
+        #expect(!done)
+        clock.advance(by: PluginHost.captureStopBudget)
+        #expect(
+            await pollUntil("quitting with a plugin that does not answer") { done },
+            "it waits for the plugin that does not answer")
+        gate.open()
+        await stopping.value
+    }
+
+    @Test func switchingOnePluginOffStopsNoOtherPluginsCapture() async {
+        defer { env.tearDown() }
+        let host = env.makeHost([AlphaPlugin.self, CapturingPlugin.self])
+        await host.start()
+        await host.setEnabled(false, for: "alpha")
+        #expect(!LifecycleLog.shared.events.contains("capturing.stopCapture"))
+        #expect(!LifecycleLog.shared.events.contains("capturing.deactivate"))
+    }
+
+    @MainActor
+    @Test func theAppStopsEveryCaptureBeforeItDeactivatesAnything() async {
+        defer { env.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: env.environment, pluginTypes: [AlphaPlugin.self, CapturingPlugin.self],
+            registrar: InMemoryHotkeyRegistrar(), occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+
+        await coordinator.stop()
+
+        let events = LifecycleLog.shared.events.filter { !$0.hasSuffix(".activate") }
+        #expect(events.first == "capturing.stopCapture")
+        #expect(events.contains("alpha.deactivate"))
     }
 
     @Test func quittingTearsTheirServicesDown() async {

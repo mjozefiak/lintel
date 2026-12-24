@@ -143,7 +143,9 @@ private final class RepairRig: Sendable {
         var ids: [Int64] = []
         for (channel, start, end, text) in segments {
             ids.append(
-                try store.insertSegment(meetingID: meetingID, channel: channel, startMs: start, endMs: end, text: text))
+                try store.insertSegment(
+                    meetingID: meetingID, channel: channel, startMs: start, endMs: end, text: text,
+                    cutShort: start == end))
         }
         self.ids = ids
         let pair = try SpoolWriter.createPair(in: spool, meeting: uuid, keys: keys, freeSpace: { _ in .max })
@@ -202,6 +204,21 @@ private func samples(_ milliseconds: Int) -> Int { milliseconds * AudioFormat.sa
 /// Spec step 2.4: the language repair of `MeetingFinalizer`.
 @Suite struct LanguageRepairTests {
     // MARK: Selection and replacement
+
+    /// A row cut in mid-sentence has no length: there is no audio to read its text back from.
+    @Test func aRowWithNoLengthIsNeverRewritten() async throws {
+        let rig = try RepairRig([
+            (.mic, 0, 6_200, words("a")),
+            (.mic, 6_500, 6_500, "Thank you."),
+            (.mic, 7_800, 13_800, words("b")),
+        ])
+        let engine = RepairEngine()
+        let report = await rig.repair(engine: engine).run(meetingID: rig.meetingID, uuid: rig.uuid)
+
+        #expect(report.suspect == 0)
+        #expect(engine.calls.isEmpty)
+        #expect(try rig.text(1) == "Thank you.")
+    }
 
     @Test func aSuspectSegmentIsReplacedAndLongSegmentsAndOtherTracksAreNotTouched() async throws {
         // 3 s and 4 words, confidently English: outside the profile, but too long to be suspect.
@@ -600,6 +617,8 @@ private func samples(_ milliseconds: Int) -> Int { milliseconds * AudioFormat.sa
         let identifier = rig.identifier()
         let engine = RepairEngine()
         // The real spool this time: the stage reads it like after a crash.
+        // The stage's time limit is not what is tested: on a busy machine the real one ran out first.
+        let start = ContinuousClock.now
         let repair = LanguageRepair(
             store: rig.store,
             speech: {
@@ -607,7 +626,8 @@ private func samples(_ milliseconds: Int) -> Int { milliseconds * AudioFormat.sa
                     kind: .whisper, modelID: "whisper", folder: rig.directory.url.appending(path: "model"),
                     engine: engine)
             }, lease: rig.lease, identifier: identifier, hints: { ["pl", "en"] },
-            openTrack: LanguageRepair.spoolOpener(spool: rig.spool, keys: rig.keys))
+            openTrack: LanguageRepair.spoolOpener(spool: rig.spool, keys: rig.keys), now: { start },
+            loadTimer: { _ in try await Task.sleep(for: .seconds(86_400)) })
         let finalizer = rig.finalizer(enabled: false, folder: nil, diarizer: ScriptedDiarizer([]), repair: repair)
         let resumer = MeetingResumer(
             store: rig.store, keys: rig.keys, spool: rig.spool, makeVAD: { _ in ScriptedVAD([]) },

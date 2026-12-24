@@ -47,6 +47,8 @@ enum MeetingHUDState: Equatable, Sendable {
         var unavailable: Set<AudioChannel> = []
         /// The library could not take a segment or the spool failed; the transcript may be incomplete.
         var writeProblem = false
+        /// Speech detection stopped working: the audio is still recorded, the text is finished later.
+        var detectionFailed = false
         /// The microphone chosen in Settings is not available and the system's input is recorded instead.
         var microphoneFallback: MicrophoneFallback?
         /// "Try again" was pressed and the microphone is being started again.
@@ -61,6 +63,7 @@ enum MeetingHUDState: Equatable, Sendable {
             if lost.contains(.mic) { return .deviceDisconnected }
             if lost.contains(.system) { return .systemAudioLost }
             if unavailable.contains(.mic), recordsMicrophone { return .microphoneNotRecorded }
+            if detectionFailed { return .detectionFailed }
             if let microphoneFallback, recordsMicrophone, !showsConsent {
                 return .microphoneFallback(microphoneFallback)
             }
@@ -85,6 +88,7 @@ enum MeetingHUDState: Equatable, Sendable {
     enum Notice: Equatable, Sendable {
         case lowDisk
         case writeProblem
+        case detectionFailed
         case deviceDisconnected
         /// The microphone never started (and the automatic retries failed): only the system audio is recorded.
         case microphoneNotRecorded
@@ -232,6 +236,10 @@ extension MeetingHUDState {
             return String(
                 localized: "Some text could not be saved – you can finish it later",
                 comment: "Meeting HUD notice when the library or the spool failed")
+        case .detectionFailed:
+            return String(
+                localized: "Still recording, finish the text later",
+                comment: "HUD pill: meeting, text is no longer written while recording; it can be finished afterwards")
         case .deviceDisconnected:
             return String(
                 localized: "Microphone disconnected", comment: "Meeting HUD notice when the microphone track ended")

@@ -505,9 +505,16 @@ extension MeetingsStore {
 
     @discardableResult
     func insertSegment(
-        meetingID: Int64, channel: AudioChannel, startMs: Int, endMs: Int, text: String, speakerID: Int64? = nil
+        meetingID: Int64, channel: AudioChannel, startMs: Int, endMs: Int, text: String, speakerID: Int64? = nil,
+        cutShort: Bool = false, replacingCutShort: Bool = false
     ) throws -> Int64 {
-        try write { db in
+        // `end_ms = start_ms` means "only the beginning of its sentence": an ordinary row never has that shape.
+        let endMs = cutShort ? startMs : max(endMs, startMs + 1)
+        return try write { db in
+            // A cut beginning this row says in full goes with the same commit: never twice, never neither.
+            if replacingCutShort {
+                try deleteCutRows(db, meetingID: meetingID, channel: channel, startMs: startMs, endMs: endMs)
+            }
             try db.execute(
                 sql: """
                     INSERT INTO meeting_segment (meeting_id, channel, start_ms, end_ms, speaker_id, text)
@@ -540,6 +547,41 @@ extension MeetingsStore {
                     """,
                 arguments: [status.rawValue, endedAt?.timeIntervalSince1970, durationMs, id])
         }
+    }
+
+    /// `setStatus(.processing)` that suspends instead of holding its thread while another write is under way.
+    func markProcessing(_ id: Int64) async throws {
+        guard !isClosed else { throw MeetingsStoreError.closed }
+        do {
+            try await database.write { db in
+                try db.execute(
+                    sql: "UPDATE meeting SET status = ? WHERE id = ?",
+                    arguments: [MeetingStatus.processing.rawValue, id])
+            }
+        } catch {
+            throw contentFree(error)
+        }
+    }
+
+    /// The cut beginnings (rows with no length) of a sentence that was transcribed again and came to nothing of
+    /// its own.
+    func deleteCutShort(meetingID: Int64, channel: AudioChannel, startMs: Int, endMs: Int) throws {
+        try write { db in
+            try deleteCutRows(db, meetingID: meetingID, channel: channel, startMs: startMs, endMs: endMs)
+        }
+    }
+
+    private func deleteCutRows(
+        _ db: Database, meetingID: Int64, channel: AudioChannel, startMs: Int, endMs: Int
+    ) throws {
+        let cut = "meeting_id = ? AND channel = ? AND start_ms = end_ms AND start_ms >= ? AND start_ms < ?"
+        let arguments: StatementArguments = [meetingID, channel.rawValue, startMs, endMs]
+        // Most sentences were never cut: no row, no rebuild.
+        let found = try Bool.fetchOne(
+            db, sql: "SELECT EXISTS(SELECT 1 FROM meeting_segment WHERE \(cut))", arguments: arguments)
+        guard found == true else { return }
+        try queueSearchCleanup(in: db)
+        try db.execute(sql: "DELETE FROM meeting_segment WHERE \(cut)", arguments: arguments)
     }
 
     func setNotes(_ id: Int64, markdown: String?, status: NotesStatus) throws {

@@ -13,6 +13,8 @@ private final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     let startFails: Bool
     /// Runs inside `start()`, before the engine runs: a tap buffer or a `stop()` that comes while `start()` is busy.
     let onStart: (@Sendable (FakeCaptureEngine) -> Void)?
+    /// Runs inside `removeTap()`: a buffer that arrives while the engine is being stopped.
+    let onRemoveTap: (@Sendable (FakeCaptureEngine) -> Void)?
     private let state = Mutex<State>(State())
     private struct State {
         var tap: (@Sendable (AVAudioPCMBuffer) -> Void)?
@@ -24,12 +26,14 @@ private final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
 
     init(
         sampleRate: Double = 48_000, startFails: Bool = false,
-        onStart: (@Sendable (FakeCaptureEngine) -> Void)? = nil
+        onStart: (@Sendable (FakeCaptureEngine) -> Void)? = nil,
+        onRemoveTap: (@Sendable (FakeCaptureEngine) -> Void)? = nil
     ) {
         format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
         self.startFails = startFails
         self.onStart = onStart
+        self.onRemoveTap = onRemoveTap
     }
 
     var notificationSource: AnyObject { source }
@@ -44,7 +48,10 @@ private final class FakeCaptureEngine: CaptureEngine, @unchecked Sendable {
     func installTap(format: AVAudioFormat, _ block: @escaping @Sendable (AVAudioPCMBuffer) -> Void) {
         state.withLock { $0.tap = block }
     }
-    func removeTap() { state.withLock { $0.tap = nil } }
+    func removeTap() {
+        onRemoveTap?(self)
+        state.withLock { $0.tap = nil }
+    }
     func start() throws {
         if startFails { throw CaptureError.engineFailed("fake") }
         onStart?(self)
@@ -122,6 +129,20 @@ private final class Received: @unchecked Sendable {
     private func wait(_ condition: () -> Bool) async -> Bool {
         for _ in 0..<2_000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
         return condition()
+    }
+
+    @Test func nothingThatArrivesWhileTheEngineStopsIsDelivered() async throws {
+        let engines = Engines { _ in FakeCaptureEngine(onRemoveTap: { $0.deliver() }) }
+        let capture = capture(devices: { [builtIn] }, engines: engines, center: NotificationCenter())
+        let stream = try await capture.start(onLevel: { _ in })
+        let received = Received()
+        received.consume(stream)
+        engines.all[0].deliver()
+        #expect(await wait { received.count > 0 })
+        let before = received.count
+        await capture.stop()
+        #expect(await wait { received.finished })
+        #expect(received.count == before, "sound from after stop() was delivered")
     }
 
     @Test func aNewDefaultOutputRestartsTheEngineAndTheStreamGoesOn() async throws {

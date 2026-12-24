@@ -614,6 +614,33 @@ private final class CrashingSpool: SpoolMaintenance {
         }
     }
 
+    /// Finishing a meeting removes a cut beginning for good, so it queues the rebuild like any other delete. The
+    /// database marks the index by itself, so only the queue shows that this session will run it.
+    @Test(arguments: [false, true])
+    func removingACutBeginningQueuesTheRebuild(replacedByTheWholeSentence: Bool) async throws {
+        let directory = try TemporaryDirectory()
+        let clock = LintelTestSupport.TestClock()
+        let (store, rebuild) = try open(directory, clock: clock)
+        try await settle(store, rebuild, clock)
+        let meeting = try addSecond(store, uuid: "a")
+
+        // Nothing cut there: nothing removed, nothing to rebuild.
+        try store.deleteCutShort(meetingID: meeting, channel: .mic, startMs: 40_000, endMs: 50_000)
+        #expect(!rebuild.isWaiting)
+
+        try store.insertSegment(
+            meetingID: meeting, channel: .mic, startMs: 40_000, endMs: 40_000, text: "We meet", cutShort: true)
+        #expect(!rebuild.isWaiting)
+        if replacedByTheWholeSentence {
+            try store.insertSegment(
+                meetingID: meeting, channel: .mic, startMs: 40_000, endMs: 45_000, text: "We meet on Friday",
+                replacingCutShort: true)
+        } else {
+            try store.deleteCutShort(meetingID: meeting, channel: .mic, startMs: 40_000, endMs: 45_000)
+        }
+        #expect(rebuild.isWaiting)
+    }
+
     @Test func oneRebuildFollowsARunOfDeletesOnceTheLibraryIsQuiet() async throws {
         let directory = try TemporaryDirectory()
         let clock = LintelTestSupport.TestClock()

@@ -291,6 +291,13 @@ public final class MeetingsPlugin: LintelPlugin {
         }
     }
 
+    public func stopCapture() async {
+        await controller?.stopCapture()
+    }
+
+    /// How long switching off waits for the recording's inputs before it goes on to end the recording.
+    static let captureStopLimit: Duration = .seconds(3)
+
     /// Switches the plugin off. A recording in progress is finished first, for at most the controller's
     /// shutdown timeout (20 s). If its session is still processing after that, **the library stays open**: the
     /// meeting is registered as live (recovery, retention and "Dokończ" leave it alone) and the library is
@@ -316,6 +323,8 @@ public final class MeetingsPlugin: LintelPlugin {
         languageChanges?.cancel()
         languageChanges = nil
         stopDetector()
+        // Switched off: the microphone and the system audio stop before the jobs below are waited for.
+        await controller?.stopCapture(within: Self.captureStopLimit)
         // A running job is cancelled and puts its status back before the library can close. The actions go first:
         // notes stored while the notes job stops must not queue another one.
         await actions.shutDown()

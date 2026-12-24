@@ -187,4 +187,25 @@ private final class CountingCenter: NotificationCenter, @unchecked Sendable {
         await capture.stop()
         #expect(engines.all.allSatisfy { !$0.running })
     }
+
+    /// A restart runs in a task of its own. When a stop and a new start came first, the engine it finds belongs to
+    /// the new recording.
+    @Test func aRestartOfAnEarlierRecordingLeavesTheNewEngineAlone() async throws {
+        let center = CountingCenter()
+        let engines = Engines()
+        let capture = capture(engines: engines, center: center)
+        _ = try await capture.start(onLevel: { _ in })
+        await capture.stop()
+        _ = try await capture.start(onLevel: { _ in })
+        try #require(engines.all.count == 2)
+        // No recording has this token: it stands for the one of the first recording.
+        await capture.restart(-1, continuation: AsyncStream<[Float]>.makeStream().continuation, onLevel: { _ in })
+        #expect(engines.all.count == 2)
+        #expect(engines.all[1].running)
+        #expect(engines.all[1].hasTap)
+        #expect(center.observers == 1)
+        await capture.stop()
+        #expect(engines.all.allSatisfy { !$0.running && !$0.hasTap })
+        #expect(center.observers == 0)
+    }
 }

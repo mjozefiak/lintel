@@ -166,9 +166,11 @@ private final class Library {
     }
 }
 
-@Suite(.serialized) struct MeetingSearchIndexRandomHistoryTests {
+/// Seconds of computing per seed: on a thread of its own, so the rest of the run does not wait for it.
+@Suite(.serialized, .ownThread) struct MeetingSearchIndexRandomHistoryTests {
     @Test(arguments: [1, 2, 3, 5, 8, 13] as [UInt64])
     func noWordOfADeletedMeetingIsLeftInTheFile(seed: UInt64) throws {
+        #expect(OwnThreadTrait.isCurrent)
         var history = SeededHistory(seed: seed)
         let library = try Library(cleaning: true)
         for _ in 0..<20 { try library.add(&history) }

@@ -1,5 +1,6 @@
 import Foundation
 import LintelAudio
+import LintelCore
 import LintelKit
 import LintelSpeech
 import Synchronization
@@ -61,6 +62,7 @@ actor MeetingSession {
     private let logger: Logger
     private let inputs: [(channel: AudioChannel, audio: any AudioInput)]
     private let makeVAD: @Sendable () -> any VoiceActivityDetector
+    private let spoolAppend: @Sendable (SpoolWriter, [Int16]) throws -> Void
     /// The shared language setting and this meeting's profile; every segment is sent with its options.
     private let language: MeetingLanguage
     let meetingUUID: UUID
@@ -77,6 +79,13 @@ actor MeetingSession {
     private var leaseHandle: SpeechLease?
     private var started = false
     private var finishTask: Task<Outcome, Never>?
+    /// The inputs are closed and what they gave is in the spool (`stopCapture` waits for this).
+    private var audioSaved = false
+    /// `stopCapture` came while the inputs were still opening: no further one is opened.
+    private var captureStopped = false
+    private var audioSavedWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Measures how long an input may take to close.
+    private let stopClock: any Clock<Duration>
     private var nextSegmentID = 0
     /// Microphone text waiting for the system track, sorted by start.
     private var held: [TrackSegment] = []
@@ -148,8 +157,12 @@ actor MeetingSession {
         retriesMicrophone: Bool = true, inputDiagnostics: @escaping @Sendable () -> String = { "" },
         defaultInputChanges: (@Sendable () -> AsyncStream<Void>)? = nil,
         language: MeetingLanguage = MeetingLanguage(settings: FixedSpeechLanguageSettings()),
-        logger: Logger = Logger(subsystem: "com.lintelapp", category: "meetings")
+        logger: Logger = Logger(subsystem: "com.lintelapp", category: "meetings"),
+        spoolAppend: @escaping @Sendable (SpoolWriter, [Int16]) throws -> Void = { try $0.append($1) },
+        stopClock: any Clock<Duration> = ContinuousClock()
     ) {
+        self.stopClock = stopClock
+        self.spoolAppend = spoolAppend
         self.language = language
         self.retriesMicrophone = retriesMicrophone
         self.inputDiagnostics = inputDiagnostics
@@ -296,8 +309,18 @@ actor MeetingSession {
                 if levelGate.isOpen { _ = continuation.yield(.level(channel, level)) }
             }
             observeFallback(of: input.audio, channel: channel)
+            if captureStopped {
+                if let writer = writers[channel] { try? writer.abandon() }
+                continue
+            }
             do {
                 let stream = try await input.audio.start(onLevel: onLevel)
+                // Told to end while this one was opening: nothing from it is recorded.
+                if captureStopped {
+                    await input.audio.stop()
+                    if let writer = writers[channel] { try? writer.abandon() }
+                    continue
+                }
                 let track = TrackState(channel: channel, audio: input.audio, vad: makeVAD())
                 track.levelGate = levelGate
                 track.onLevel = onLevel
@@ -328,11 +351,20 @@ actor MeetingSession {
         lastDiskCheckAt = startedAt
     }
 
-    private func consume(_ track: TrackState, _ stream: AsyncStream<[Float]>) {
+    /// Reads a track's stream through a stream of the session's own, which ending the recording can close to new
+    /// audio: what is already in it is still read.
+    private func consume(_ track: TrackState, _ stream: AsyncStream<[Float]>, silence: Int = 0) {
         track.generation += 1
         let generation = track.generation
+        let (taken, intake) = AsyncStream<[Float]>.makeStream(bufferingPolicy: .unbounded)
+        track.intake = intake
+        Task.detached {
+            for await chunk in stream { intake.yield(chunk) }
+            intake.finish()
+        }
         track.consume = Task { [weak self] in
-            for await chunk in stream { await self?.receive(track, chunk) }
+            await self?.fillSilence(track, silence)
+            for await chunk in taken { await self?.receive(track, chunk) }
             await self?.streamEnded(track, generation: generation)
         }
     }
@@ -367,6 +399,7 @@ actor MeetingSession {
         gate.release()
         started = false
         pendingFinish = false
+        captureStopped = false
         nextSegmentID = 0
     }
 
@@ -475,7 +508,7 @@ actor MeetingSession {
                     await target.audio.stop()
                     return false
                 }
-                await adopt(target, stream: stream)
+                adopt(target, stream: stream)
                 let input = inputDiagnostics()
                 logger.notice(
                     "Audio track mic started after retry \(attempt, privacy: .public); default input: \(input, privacy: .public)"
@@ -493,7 +526,7 @@ actor MeetingSession {
     }
 
     /// Puts a started microphone into the recording, silence first for the time it was missing.
-    private func adopt(_ target: MicrophoneRevival, stream: AsyncStream<[Float]>) async {
+    private func adopt(_ target: MicrophoneRevival, stream: AsyncStream<[Float]>) {
         let channel = AudioChannel.mic
         let track: TrackState
         switch target {
@@ -509,28 +542,17 @@ actor MeetingSession {
         }
         micUnavailableAnnounced = false
         track.alive = true
-        // Blocks a stall check and `streamEnded` while the silence goes in.
-        track.resuming = true
         tracks[channel] = track
-        var remaining = Int(max(0, now().timeIntervalSince(track.lastAudioAt)) * Double(AudioFormat.sampleRate))
+        let missed = Int(max(0, now().timeIntervalSince(track.lastAudioAt)) * Double(AudioFormat.sampleRate))
         track.lastAudioAt = now()
-        if remaining > 0 {
-            counters[channel].gapFillSamples += remaining
+        if missed > 0 {
+            counters[channel].gapFillSamples += missed
             noteAudioGap()
         }
-        while remaining > 0, finishTask == nil, state == .recording {
-            let count = min(remaining, 10 * AudioFormat.sampleRate)
-            remaining -= count
-            await receive(track, [Float](repeating: 0, count: count))
-        }
-        track.resuming = false
-        guard finishTask == nil, state == .recording else {
-            await track.audio.stop()
-            return
-        }
-        track.lastAudioAt = now()
         track.levelGate.open()
-        consume(track, stream)
+        // Nothing waits between the start of the input and its reader: the silence goes in as the reader's first
+        // work, ahead of what the microphone has already given.
+        consume(track, stream, silence: missed)
         counters[channel].resumes += 1
         continuation.yield(.trackResumed(channel))
         // After `trackResumed`, which clears an earlier fallback notice: this input may be the chosen one again.
@@ -579,58 +601,151 @@ actor MeetingSession {
 
     // MARK: Audio
 
-    private func receive(_ track: TrackState, _ chunk: [Float]) async {
+    /// The piece a stretch of silence is written in: the session runs between two of them.
+    private static let silencePiece = 10 * AudioFormat.sampleRate
+
+    /// Time a track was not recording, as silence on the common timeline: onto disk in full, in memory as its
+    /// length. Ending the recording waits for it like for any sound the reader holds.
+    private func fillSilence(_ track: TrackState, _ count: Int) async {
+        guard count > 0 else { return }
+        let piece = [Float](repeating: 0, count: min(count, Self.silencePiece))
+        var remaining = count
+        while remaining > 0, tracks[track.channel] === track, track.alive {
+            let length = min(remaining, piece.count)
+            remaining -= length
+            receive(track, length == piece.count ? piece : Array(piece[..<length]), silent: true)
+            await Task.yield()
+        }
+    }
+
+    /// Takes a chunk in: into memory and onto disk. It never waits for speech detection, which follows in a task
+    /// of its own (`judge`), so a detector that is slow or does not answer costs no audio.
+    private func receive(_ track: TrackState, _ chunk: [Float], silent: Bool = false) {
         let channel = track.channel
         guard tracks[channel] === track, track.alive, !chunk.isEmpty else { return }
-        track.store.append(chunk)
+        if silent { track.store.appendSilence(chunk.count) } else { track.store.append(chunk) }
         track.received = track.store.count
         counters[channel].recordedSamples += chunk.count
         track.lastAudioAt = now()
         if let writer = track.spool, !track.spoolFailed {
             do {
-                try writer.append(chunk.map(Self.int16))
+                try spoolAppend(writer, chunk.map(Self.int16))
             } catch {
                 track.spoolFailed = true
                 logger.error("Spool of \(channel.rawValue, privacy: .public) failed")
                 continuation.yield(.spoolFailed(channel))
             }
         }
-        do {
-            let wasOpen = track.speechStart != nil
-            let events = try await track.vad.process(chunk)
-            let opened = events.contains { $0.kind == .speechStart }
-            recordProbabilities(await track.vad.drainProbabilities(), of: track, open: wasOpen || opened)
-            for event in events {
-                switch event.kind {
-                case .speechStart:
-                    if track.speechStart == nil {
-                        track.speechStart = event.sampleIndex
-                        counters[channel].vadSegmentsOpened += 1
-                    }
-                case .speechEnd:
-                    if track.speechStart != nil {
-                        counters[channel].vadSegmentsClosed += 1
-                        // A range that outgrew the window (the end is reported late) is cut first.
-                        cutWhileTooLong(track, upTo: event.sampleIndex)
-                        if let start = track.speechStart {
-                            closeSegment(track, start..<max(start, event.sampleIndex))
-                        }
-                        track.speechStart = nil
-                    } else {
-                        counters[channel].vadUnmatchedEnds += 1
-                    }
-                }
-            }
-        } catch {
-            logger.error("Voice activity detection failed on \(channel.rawValue, privacy: .public)")
+        if track.detectorFailed {
+            track.store.discard(before: track.store.count - Self.detectorLookback - preRollSamples)
+        } else {
+            track.unjudged.append(chunk.count)
+            if track.detecting == nil { track.detecting = Task { [weak self] in await self?.judge(track) } }
         }
-        // Never a segment longer than the model's window.
-        cutWhileTooLong(track, upTo: track.store.count)
-        // Keep what a later range can still be widened into: the pre-roll before its start, and when no speech is
-        // open the stretch the detector reports late.
-        track.store.discard(before: (track.speechStart ?? track.store.count - Self.detectorLookback) - preRollSamples)
         progress()
         commitReady(force: false)
+    }
+
+    /// Gives speech detection the chunks it has not heard, in order, and cuts the segments it reports. The store
+    /// holds every sample from the first one not judged yet.
+    private func judge(_ track: TrackState) async {
+        let channel = track.channel
+        while tracks[channel] === track, !track.detectorFailed, !track.unjudged.isEmpty {
+            let count = track.unjudged.removeFirst()
+            let chunk = track.store.slice(track.judged..<track.judged + count)
+            do {
+                let wasOpen = track.speechStart != nil
+                let events = try await track.vad.process(chunk)
+                let probabilities = await track.vad.drainProbabilities()
+                // Given up on while it was asked: what it says now is not used.
+                guard !track.detectorFailed else { break }
+                track.judged += count
+                let opened = events.contains { $0.kind == .speechStart }
+                recordProbabilities(probabilities, of: track, open: wasOpen || opened)
+                for event in events {
+                    switch event.kind {
+                    case .speechStart:
+                        if track.speechStart == nil {
+                            track.speechStart = event.sampleIndex
+                            counters[channel].vadSegmentsOpened += 1
+                        }
+                    case .speechEnd:
+                        if track.speechStart != nil {
+                            counters[channel].vadSegmentsClosed += 1
+                            // A range that outgrew the window (the end is reported late) is cut first.
+                            cutWhileTooLong(track, upTo: event.sampleIndex)
+                            if let start = track.speechStart {
+                                closeSegment(track, start..<max(start, event.sampleIndex))
+                            }
+                            track.speechStart = nil
+                        } else {
+                            counters[channel].vadUnmatchedEnds += 1
+                        }
+                    }
+                }
+            } catch {
+                guard !track.detectorFailed else { break }
+                track.judged += count
+                logger.error("Voice activity detection failed on \(channel.rawValue, privacy: .public)")
+                stopDetecting(track)
+            }
+            // Never a segment longer than the model's window.
+            cutWhileTooLong(track, upTo: track.judged)
+            // Keep what a later range can still be widened into: the pre-roll before its start, and when no speech
+            // is open the stretch the detector reports late.
+            track.store.discard(
+                before: (track.speechStart ?? track.judged - Self.detectorLookback) - preRollSamples)
+            commitReady(force: false)
+        }
+        track.detecting = nil
+    }
+
+    /// Speech still open where a track ends is closed there.
+    private func closeOpenSpeech(_ track: TrackState) {
+        guard let start = track.speechStart else { return }
+        counters[track.channel].forcedCloses += 1
+        closeSegment(track, start..<track.store.count)
+        track.speechStart = nil
+    }
+
+    /// How long speech detection may answer nothing before a recording that waits for it goes on without it.
+    static let detectionLimit: Duration = .seconds(5)
+
+    /// Waits while speech detection gets through what it was given. A slow one is waited for as long as it moves;
+    /// one that answers nothing for `detectionLimit` is given up on, as one that failed: what it did not judge is
+    /// never taken for silence.
+    private func catchUp(_ track: TrackState) async {
+        while !track.detectorFailed, let task = track.detecting {
+            let heard = track.judged
+            if await withDeadline(Self.detectionLimit, clock: stopClock, { await task.value }) != nil { return }
+            if track.judged == heard, track.detecting != nil {
+                logger.error(
+                    "Voice activity detection did not answer on \(track.channel.rawValue, privacy: .public)")
+                stopDetecting(track)
+            }
+        }
+    }
+
+    /// `catchUp` for a track about to be lost. A task of its own: this may run inside the track's reader, which
+    /// was just cancelled, and a cancelled wait would give the detector no time at all.
+    private func catchUpBeforeLoss(_ track: TrackState) async {
+        await Task { await self.catchUp(track) }.value
+    }
+
+    /// The detector of a track failed. It is not asked again (it would count the samples from the wrong place),
+    /// speech open at this moment ends here, and the meeting is left to be finished later from the spool.
+    private func stopDetecting(_ track: TrackState) {
+        track.detectorFailed = true
+        track.unjudged = []
+        cutWhileTooLong(track, upTo: track.judged)
+        if let start = track.speechStart {
+            counters[track.channel].vadSegmentsClosed += 1
+            // Its sentence goes on: `save` stores this row with no length, so a later run writes the whole of it.
+            let range = closeSegment(track, start..<max(start, track.judged))
+            track.cutShortStartMs = Int64(Self.milliseconds(range.lowerBound))
+            track.speechStart = nil
+        }
+        continuation.yield(.detectionFailed(track.channel))
     }
 
     /// Cuts the open speech at the model's window while it reaches more than that far (up to `end`), so no segment
@@ -690,7 +805,10 @@ actor MeetingSession {
         counters[channel].interruptions += 1
         let attempts = limits.resumeAttempts
         guard attempts > 0, state == .recording else {
+            track.resuming = true
             await track.audio.stop()
+            await catchUpBeforeLoss(track)
+            track.resuming = false
             lose(track, reason: reason)
             return
         }
@@ -726,15 +844,10 @@ actor MeetingSession {
                 if silence > 0 {
                     counters[channel].gapFillSamples += silence
                     noteAudioGap()
-                    await receive(track, [Float](repeating: 0, count: silence))
-                }
-                guard finishTask == nil, state == .recording else {
-                    await track.audio.stop()
-                    return
                 }
                 track.lastAudioAt = now()
                 track.levelGate.open()
-                consume(track, stream)
+                consume(track, stream, silence: silence)
                 logger.notice(
                     "Audio track \(channel.rawValue, privacy: .public) resumed after attempt \(attempt, privacy: .public)"
                 )
@@ -748,6 +861,7 @@ actor MeetingSession {
                 )
             }
         }
+        await catchUpBeforeLoss(track)
         track.resuming = false
         lose(track, reason: "\(reason); \(attempts) restarts failed")
     }
@@ -761,11 +875,7 @@ actor MeetingSession {
         track.levelGate.close()
         counters[track.channel].lost += 1
         continuation.yield(.trackLost(track.channel))
-        if let start = track.speechStart {
-            counters[track.channel].forcedCloses += 1
-            closeSegment(track, start..<track.store.count)
-            track.speechStart = nil
-        }
+        closeOpenSpeech(track)
         // While starting, `start()` finishes the session once it knows no track is left.
         if state == .recording, !tracks.values.contains(where: \.alive) { requestFinish() }
         commitReady(force: false)
@@ -833,7 +943,9 @@ actor MeetingSession {
     /// sliced, timed, deferred or replayed, so the transcript, the spool replay and the timeline agree.
     /// `endsInCut`: the range ends because the model's window is full and speech goes on; the next piece starts
     /// right there, so nothing is added after it.
-    private func closeSegment(_ track: TrackState, _ detected: Range<Int>, endsInCut: Bool = false) {
+    /// Returns the range the text of this segment is stored under.
+    @discardableResult
+    private func closeSegment(_ track: TrackState, _ detected: Range<Int>, endsInCut: Bool = false) -> Range<Int> {
         let range = SegmentWindow.widened(
             detected, notBefore: track.sentUntil, received: track.store.count, preRoll: preRollSamples,
             postRoll: endsInCut ? 0 : postRollSamples)
@@ -844,12 +956,12 @@ actor MeetingSession {
         let samples = track.store.slice(range)
         guard !samples.isEmpty else {
             counters[track.channel].emptyRanges += 1
-            return
+            return range
         }
         if track.backlogSamples > 0, track.backlogSamples + samples.count > SpeechEngineLease.backgroundLimit {
             counters[track.channel].backlogDeferred += 1
             track.deferred.append(range)
-            return
+            return range
         }
         counters[track.channel].segmentsSent += 1
         counters[track.channel].speechSamplesSent += samples.count
@@ -859,7 +971,7 @@ actor MeetingSession {
         track.backlogSamples += samples.count
         track.inflight[id] = Self.milliseconds(range.lowerBound)
         track.queue.append(Job(id: id, range: range, samples: samples))
-        guard track.worker == nil else { return }
+        guard track.worker == nil else { return range }
         let load = loadTask
         let logger = logger
         let language = language
@@ -869,6 +981,7 @@ actor MeetingSession {
                 await self.resolved(track, job, outcome)
             }
         }
+        return range
     }
 
     private func nextJob(_ track: TrackState) -> Job? {
@@ -954,7 +1067,10 @@ actor MeetingSession {
     /// end of what it received while it lives, and for ever once it is dead and finished.
     private func horizonMs(_ channel: AudioChannel) -> Int {
         guard let track = tracks[channel] else { return .max }
-        var horizon = track.alive ? Self.milliseconds(track.received) : .max
+        // What detection has not heard may still hold speech.
+        let unheard = !track.detectorFailed && track.judged < track.received
+        var horizon =
+            track.alive || unheard ? Self.milliseconds(track.detectorFailed ? track.received : track.judged) : .max
         if let start = track.speechStart { horizon = min(horizon, Self.milliseconds(start)) }
         for start in track.inflight.values { horizon = min(horizon, start) }
         for range in track.deferred { horizon = min(horizon, Self.milliseconds(range.lowerBound)) }
@@ -1009,10 +1125,12 @@ actor MeetingSession {
     private func save(_ segment: TrackSegment) {
         guard let id = meetingID else { return }
         let channel: AudioChannel = segment.track == .system ? .system : .mic
+        // A row cut in mid-sentence has no length: no build's resume counts it as covering the sentence.
+        let cutShort = tracks[channel]?.cutShortStartMs == segment.startMs
         do {
             try store.insertSegment(
                 meetingID: id, channel: channel, startMs: Int(segment.startMs), endMs: Int(segment.endMs),
-                text: segment.text)
+                text: segment.text, cutShort: cutShort)
             savedCount += 1
             continuation.yield(.segmentSaved(channel, total: savedCount))
         } catch {
@@ -1060,6 +1178,28 @@ actor MeetingSession {
         return await beginFinish().value
     }
 
+    /// Quitting, or the plugin being switched off: every input is closed at once and the audio it gave is written
+    /// to the spool. Returns then; the transcript is finished by `finish()`, which this starts, or by a later run.
+    func stopCapture() async {
+        guard started else { return }
+        if state == .idle {
+            // Still opening its inputs, which is not waited for: what already records is closed and written out,
+            // the rest is told to stop, and `start()` ends the recording when it returns.
+            captureStopped = true
+            pendingFinish = true
+            let saves = tracks.values.map { stopAndSave($0) }
+            for input in inputs where tracks[input.channel] == nil {
+                let audio = input.audio
+                Task { await audio.stop() }
+            }
+            for save in saves { await save.value }
+            return
+        }
+        guard finishTask != nil || state == .recording else { return }
+        _ = beginFinish()
+        if !audioSaved { await withCheckedContinuation { audioSavedWaiters.append($0) } }
+    }
+
     /// Asks a finish that is already running to stop at its next cancellation point (the app is quitting).
     /// Nothing is thrown away: the meeting ends `incomplete` and its spool stays for a later run. No effect
     /// before `finish()` has begun or after it is over.
@@ -1081,31 +1221,37 @@ actor MeetingSession {
             pendingMic = nil
         }
         setState(.finishing)
+        // Sound first, every input at once, then what each gave on disk: none of it waits for the database, the
+        // model or an input that does not answer.
+        let saves = tracks.values.map { stopAndSave($0) }
+        // One that never started may still hold the microphone open.
+        let late = waiting.map { pending in
+            let audio = pending.audio
+            return Task.detached { await audio.stop() }
+        }
+        for save in saves { await save.value }
+        audioSaved = true
+        for waiter in audioSavedWaiters { waiter.resume() }
+        audioSavedWaiters = []
+        // After the files are closed: a busy database does not hold the audio back.
         if let id = meetingID {
             do {
-                try store.setStatus(id, status: .processing)
+                try await store.markProcessing(id)
             } catch {
                 logger.error("The meeting could not be marked as processing")
             }
         }
-        for track in tracks.values { await track.audio.stop() }
-        // One that never started may still hold the microphone open.
-        await waiting?.audio.stop()
-        for track in tracks.values { await track.consume?.value }
+        for track in tracks.values { await catchUp(track) }
+        if let late { _ = await withDeadline(Self.stopLimit, clock: stopClock) { await late.value } }
         refreshCaptureStats()
         for track in tracks.values {
-            if let start = track.speechStart {
-                counters[track.channel].forcedCloses += 1
-                closeSegment(track, start..<track.store.count)
-                track.speechStart = nil
-            }
+            closeOpenSpeech(track)
             track.alive = false
         }
         for track in tracks.values {
             while let worker = track.worker { await worker.value }
         }
         commitReady(force: false)
-        for track in tracks.values { closeSpool(track) }
         sleepAssertion.release()
 
         setState(.processing)
@@ -1120,6 +1266,58 @@ actor MeetingSession {
         continuation.finish()
         return outcome
     }
+
+    /// How long an input may take to close before the recording goes on without it.
+    static let stopLimit: Duration = .seconds(2)
+
+    /// Tells the input to close now, not on this actor, so nothing the session does next holds it up. The returned
+    /// task reads what the input gave to the end and closes its file.
+    private func stopAndSave(_ track: TrackState) -> Task<Void, Never> {
+        // A stream that ends because the recording is being ended is not a lost input.
+        track.generation += 1
+        // Restarting after an interruption, its reader is in that start, which may not return; it has read
+        // everything the old stream gave.
+        let reader = track.resuming ? nil : track.consume
+        let audio = track.audio
+        let clock = stopClock
+        // Only the input has a limit: what it already gave is always read to the end, however long that takes.
+        let channel = track.channel
+        let intake = track.intake
+        let stopped = Task.detached { await audio.stop() }
+        // Nothing said after the end is kept, also by an input that does not answer.
+        let closingIntake = Task.detached { [weak self] in
+            do { try await clock.sleep(for: Self.intakeGrace) } catch { return }
+            intake?.finish()
+            await self?.noteClosedIntake(channel)
+        }
+        let closing = Task.detached {
+            let done = await withDeadline(Self.stopLimit, clock: clock) { await stopped.value } != nil
+            if done { closingIntake.cancel() }
+            return done
+        }
+        return Task {
+            if await closing.value {
+                await reader?.value
+            } else {
+                logger.error("An input did not close in time: \(track.channel.rawValue, privacy: .public)")
+                intake?.finish()
+                await reader?.value
+                track.alive = false
+            }
+            closeSpool(track)
+        }
+    }
+
+    /// How long an input may take to close before nothing more is taken from it.
+    static let intakeGrace: Duration = .milliseconds(200)
+
+    /// The inputs that did not close within `intakeGrace` (for tests).
+    private(set) var closedIntakes: Set<AudioChannel> = []
+
+    private func noteClosedIntake(_ channel: AudioChannel) { closedIntakes.insert(channel) }
+
+    /// The microphone's sentences that wait for the system track, for the echo check (for tests).
+    var heldMicSegments: Int { held.count }
 
     private func closeSpool(_ track: TrackState) {
         guard let writer = track.spool else { return }
@@ -1272,8 +1470,11 @@ actor MeetingSession {
             failedSegments: failedSegments, replayedSegments: replayedSegments, echoesDropped: echoesDropped,
             writeFailures: writeFailures, unfinishedSegments: deferredCount + keptSegments,
             echoesUnchecked: echoesUnchecked)
+        // A track whose detector failed was not heard in full: the recording is neither quiet nor finished.
+        let undetected = tracks.values.filter(\.detectorFailed)
         let silent =
-            savedCount == 0 && deferredCount == 0 && failedSegments == 0 && echoesDropped == 0 && writeFailures == 0
+            undetected.isEmpty && savedCount == 0 && deferredCount == 0 && failedSegments == 0 && echoesDropped == 0
+            && writeFailures == 0
         let shortest = Int(limits.discardBelow.components.seconds) * 1_000
         let discardedID = meetingID
         if silent, durationMs < shortest, discardMeeting() {
@@ -1294,7 +1495,7 @@ actor MeetingSession {
         publishCounters(id: id, durationMs: durationMs)
         let endedAt = now()
         let unresolved = deferredCount + failedSegments + writeFailures
-        if unresolved == 0 {
+        if unresolved == 0, undetected.isEmpty {
             await beforeReady?(id, meetingUUID)
             if Task.isCancelled {
                 // The hook was cut short (e.g. diarization on quit): the audio stays for a later run.
@@ -1306,7 +1507,9 @@ actor MeetingSession {
                 outcome.result = settleUnfinished(id, endedAt: endedAt, durationMs: durationMs, recoverable: true)
             }
         } else {
-            let recoverable = deferredCount + keptSegments > 0
+            // Audio the detector did not judge is worth a later run while its spool is whole.
+            let recoverable =
+                deferredCount + keptSegments > 0 || undetected.contains { $0.spool != nil && !$0.spoolFailed }
             outcome.result = settleUnfinished(id, endedAt: endedAt, durationMs: durationMs, recoverable: recoverable)
         }
         logger.notice(
@@ -1425,6 +1628,15 @@ private final class TrackState: @unchecked Sendable {
     let vad: any VoiceActivityDetector
     var spool: SpoolWriter?
     var spoolFailed = false
+    var detectorFailed = false
+    /// The lengths of the chunks in `store` that speech detection has not been given yet, oldest first.
+    var unjudged: [Int] = []
+    /// The samples speech detection has answered for.
+    var judged = 0
+    var detecting: Task<Void, Never>?
+    /// What the reader reads; finished to take nothing more from the input.
+    var intake: AsyncStream<[Float]>.Continuation?
+    var cutShortStartMs: Int64?
     var store = SampleStore()
     var speechStart: Int?
     var received = 0

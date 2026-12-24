@@ -11,8 +11,10 @@ public struct ProviderRunner: Sendable {
     private let gate: ProviderGate
     private let descriptors: [ProviderDescriptor]
     private let cachesDirectory: URL
-    /// How this consumer's working directories are named (`ProviderWorkspace.prefix`).
-    let workspacePrefix: String
+    /// Where this consumer's working directories are made (`ProviderWorkspace.folderName`).
+    let workspaceFolder: URL
+    /// The one way the sweep reads a directory.
+    private let directoryNames: @Sendable (URL) async -> [String]
     private let manualBinaryPath: @Sendable () -> String?
     private let environment: @Sendable () -> [String: String]
     /// Which hand-picked binaries already answered the identity probe (see `prepareBinary`).
@@ -36,22 +38,35 @@ public struct ProviderRunner: Sendable {
         cachesDirectory: URL,
         gate: ProviderGate = .shared,
         manualBinaryPath: @escaping @Sendable () -> String? = { nil },
-        environment: @escaping @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment }
+        environment: @escaping @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment },
+        temporaryDirectory: URL = FileManager.default.temporaryDirectory,
+        directoryNames: @escaping @Sendable (URL) async -> [String] = { ProviderWorkspace.names(in: $0) }
     ) {
         self.system = system
         self.descriptors = descriptors
         self.cachesDirectory = cachesDirectory
-        self.workspacePrefix = ProviderWorkspace.prefix(for: cachesDirectory)
+        self.workspaceFolder = temporaryDirectory.appending(
+            path: ProviderWorkspace.folderName(for: cachesDirectory), directoryHint: .notDirectory)
+        self.directoryNames = directoryNames
         self.gate = gate
         self.manualBinaryPath = manualBinaryPath
         self.environment = environment
     }
 
-    /// Removes `provider-*` directories a crash left behind. Call once at start, before any run.
+    /// Removes the working directories a crash left behind. Call at start. It returns at once: the sweep runs in the
+    /// background, and a run that comes before its end waits for it.
     public func sweepStaleWorkspaces() {
-        ProviderWorkspace.sweep(in: FileManager.default.temporaryDirectory, prefix: workspacePrefix)
-        // Earlier versions made them in the caches directory.
-        ProviderWorkspace.sweep(in: cachesDirectory, prefix: ProviderWorkspace.cachesPrefix)
+        let folder = workspaceFolder
+        let caches = cachesDirectory
+        let names = directoryNames
+        ProviderSweeps.shared.start(folder.path) {
+            await ProviderWorkspace.sweep(folder: folder, caches: caches, names: names)
+        }
+    }
+
+    /// Returns when the sweep of this consumer's folder is over.
+    func sweepEnded() async throws {
+        try await ProviderSweeps.shared.wait(workspaceFolder.path)
     }
 
     // MARK: content
@@ -71,7 +86,7 @@ public struct ProviderRunner: Sendable {
             try await Self.check(authorization, provider: id)
             try Task.checkCancellation()
             let binary = try await prepareBinary(descriptor)
-            let spec = try makeSpec(
+            let spec = try await makeSpec(
                 binary: binary.url, descriptor: descriptor, arguments: argv, stdin: stdin, timeout: request.timeout)
             defer { spec.workspace.remove() }
             // Directly before the start: the answer once more, because the probe of a hand-picked binary may have taken
@@ -139,7 +154,7 @@ public struct ProviderRunner: Sendable {
             let system = self.system
             let output: ProviderProcessOutput = try await gate.withSlot(provider) {
                 let binary = try await prepareBinary(descriptor)
-                let spec = try makeSpec(
+                let spec = try await makeSpec(
                     binary: binary.url, descriptor: descriptor, arguments: argv,
                     stdin: Data("Reply with the single word OK.".utf8), timeout: .seconds(120))
                 defer { spec.workspace.remove() }
@@ -215,7 +230,7 @@ public struct ProviderRunner: Sendable {
         }
         let binary = ResolvedBinary(url: url, identity: identity)
         if proven.contains(identity) { return binary }
-        let spec = try makeSpec(
+        let spec = try await makeSpec(
             binary: url, descriptor: descriptor, arguments: descriptor.versionArguments, stdin: Data(),
             timeout: .seconds(30))
         defer { spec.workspace.remove() }
@@ -254,8 +269,9 @@ public struct ProviderRunner: Sendable {
 
     private func makeSpec(
         binary: URL, descriptor: ProviderDescriptor, arguments: [String], stdin: Data, timeout: Duration
-    ) throws -> PreparedSpec {
-        let workspace = try ProviderWorkspace.make(prefix: workspacePrefix)
+    ) async throws -> PreparedSpec {
+        try await sweepEnded()
+        let workspace = try ProviderWorkspace.make(in: workspaceFolder)
         let value = ProviderProcessSpec(
             executable: binary, arguments: arguments,
             environment: ProviderEnvironment.make(
@@ -270,7 +286,7 @@ public struct ProviderRunner: Sendable {
         let system = self.system
         return try await gate.withSlot(descriptor.id, lane: lane) {
             let binary = try await prepareBinary(descriptor)
-            let spec = try makeSpec(
+            let spec = try await makeSpec(
                 binary: binary.url, descriptor: descriptor, arguments: arguments, stdin: stdin, timeout: .seconds(30))
             defer { spec.workspace.remove() }
             try binary.recheck()

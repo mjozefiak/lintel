@@ -317,7 +317,10 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
             let converter = AVAudioConverter(from: format, to: target)
         else { throw CaptureError.converterUnavailable }
 
-        engine.installTap(format: format) { buffer in
+        let stopsAtTap = lock.withLock { stops }
+        engine.installTap(format: format) { [weak self] buffer in
+            // Nothing from after `stop()`, also while the engine is still being stopped.
+            guard let self, self.lock.withLock({ self.stops == stopsAtTap }) else { return }
             let ratio = target.sampleRate / format.sampleRate
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 16
             guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return }
@@ -362,11 +365,14 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
         Task.detached { [self] in await restart(token, continuation: continuation, onLevel: onLevel) }
     }
 
-    private func restart(
+    /// Not private so a test can run a restart that comes late, after a stop and a new start.
+    func restart(
         _ token: Int, continuation: AsyncStream<[Float]>.Continuation, onLevel: @escaping @Sendable (Float) -> Void
     ) async {
         let began = ContinuousClock.now
         let old = lock.withLock { () -> ((any CaptureEngine)?, (any NSObjectProtocol)?) in
+            // It runs in a task of its own, so a stop and a new start may have come first: that engine is not its to stop.
+            guard generation == token else { return (nil, nil) }
             defer {
                 engine = nil
                 observer = nil

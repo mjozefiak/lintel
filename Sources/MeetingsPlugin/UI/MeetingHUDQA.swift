@@ -31,6 +31,7 @@ final class MeetingHUDQA {
         ("recording-no-microphone-audio", recording { $0.noMicrophoneAudio = true }),
         ("recording-low-disk", recording { $0.lowDisk = true }),
         ("recording-write-problem", recording { $0.writeProblem = true }),
+        ("recording-detection-failed", recording { $0.detectionFailed = true }),
         ("recording-device-disconnected", recording { $0.lost = [.mic] }),
         ("recording-microphone-not-recorded", recording { $0.unavailable = [.mic] }),
         (

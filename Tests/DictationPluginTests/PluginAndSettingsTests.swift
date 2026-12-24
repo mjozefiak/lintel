@@ -39,6 +39,19 @@ import Testing
         await plugin.deactivate()
     }
 
+    @Test func quittingReachesTheRecorderBeforeThePluginIsDeactivated() async throws {
+        let harness = try DictationHarness()
+        defer { harness.tearDown() }
+        let plugin = DictationPlugin(context: harness.context)
+        try await plugin.activate()
+        let controller = try #require(plugin.controller)
+
+        await plugin.stopCapture()
+
+        #expect(controller.isShutDown)
+        await plugin.deactivate()
+    }
+
     @Test func theRecordCommandRunsFromTheMenuAndTakesKeyEventsFromTheShortcut() async throws {
         let harness = try DictationHarness()
         defer { harness.tearDown() }

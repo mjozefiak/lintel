@@ -605,7 +605,7 @@ private let micOnly: TrackScript? = nil
         let finishing = Task { await session.finish() }
         #expect(await spin { await session.state == .finishing })
         // The engine is held mid-transcription: the meeting is not finished and nothing is stored yet.
-        #expect(try rig.store.status(of: id) == .processing)
+        #expect(await spin { (try? rig.store.status(of: id)) == .processing })
         #expect(try rig.rows(id).isEmpty)
         engine.gate.open()
         let outcome = await finishing.value

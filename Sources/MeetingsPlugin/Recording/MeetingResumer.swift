@@ -408,17 +408,29 @@ struct MeetingResumer: MeetingResuming {
                 state.lost += 1
                 return nil
             }
-            guard !text.isEmpty else { return nil }
+            let startMs = Int64(range.lowerBound * 1_000 / AudioFormat.sampleRate)
+            let endMs = Int64(range.upperBound * 1_000 / AudioFormat.sampleRate)
+            /// The sentence comes to nothing of its own: a cut beginning of it goes too.
+            func dropCutBeginning() -> ResumeOutcome? {
+                do {
+                    try store.deleteCutShort(
+                        meetingID: meeting.id, channel: channel, startMs: Int(startMs), endMs: Int(endMs))
+                    return nil
+                } catch {
+                    logger.error("A cut segment could not be removed")
+                    return .databaseUnwritable
+                }
+            }
+            guard !text.isEmpty else { return dropCutBeginning() }
             language.observe(text, duration: Double(to - from) / Double(AudioFormat.sampleRate))
             let segment = TrackSegment(
                 track: channel == .system ? .system : .microphone,
-                startMs: Int64(range.lowerBound * 1_000 / AudioFormat.sampleRate),
-                endMs: Int64(range.upperBound * 1_000 / AudioFormat.sampleRate), text: text)
-            if channel == .mic, echo.isEcho(segment, of: systemText) { return nil }
+                startMs: startMs, endMs: endMs, text: text)
+            if channel == .mic, echo.isEcho(segment, of: systemText) { return dropCutBeginning() }
             do {
                 try store.insertSegment(
                     meetingID: meeting.id, channel: channel, startMs: Int(segment.startMs), endMs: Int(segment.endMs),
-                    text: text)
+                    text: text, replacingCutShort: true)
             } catch {
                 logger.error("A recovered segment could not be saved")
                 return .databaseUnwritable
