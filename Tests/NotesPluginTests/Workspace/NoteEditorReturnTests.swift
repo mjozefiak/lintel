@@ -35,7 +35,19 @@ private struct Host: View {
 @Suite(.serialized, .finishesRigs, .timeLimit(.minutes(5)))
 struct NoteEditorReturnTests {
     enum Way: String, CaseIterable { case anotherPage, anotherWindow }
-    enum Kind: String, CaseIterable { case note, myNotes }
+    /// The last two are a source's text: the first key makes the user's copy of it.
+    enum Kind: String, CaseIterable {
+        case note, myNotes, writtenNotes, dictation
+
+        var layer: String {
+            switch self {
+            case .note: "body"
+            case .myNotes: NotesStore.mineLayer
+            case .writtenNotes: "notes"
+            case .dictation: "cleaned"
+            }
+        }
+    }
 
     private func model(_ r: ReconRig) -> NotesWorkspaceModel {
         var environment = NotesWorkspaceModel.Environment(library: r.library, pasteboard: RecordingPasteboard())
@@ -78,8 +90,7 @@ struct NoteEditorReturnTests {
         for (isWritten, saveFails) in [(true, false), (false, false), (false, true)] {
             let r = try ReconRig()
             let model = model(r)
-            r.publish([r.rig.layer("Ship it.", id: "notes", version: "n1")])
-            let key = kind == .myNotes ? r.key : try r.store.createManualNote(body: "Start.", now: Date())
+            let key = try publish(kind, r)
             await model.refresh()
             let id = NoteItemID.live(key)
             model.open(id)
@@ -94,32 +105,59 @@ struct NoteEditorReturnTests {
             var window = window(model, page)
             defer { window.close() }
 
-            let first = try await shownEditor(window)
-            type(" One.", atTheEndOf: first)
-            let typed = first.string
-            if saveFails { try r.rig.failNextInsert(body: typed) }
-            if isWritten || saveFails { await r.registry.flushAll() }
+            // The first round makes the copy of a source's text, the second one edits the copy.
+            for round in 1...2 {
+                let first = try await shownEditor(window)
+                type(" Round \(round).", atTheEndOf: first)
+                let typed = first.string
+                if kind != .myNotes { #expect(typed.hasPrefix("Start.")) }
+                if saveFails { try r.rig.failNextInsert(body: typed) }
+                if isWritten || saveFails { await r.registry.flushAll() }
 
-            switch way {
-            case .anotherPage:
-                page.showsNote = false
-                #expect(await pollUntil("the other page") { editor(in: window.contentView) == nil })
-                page.showsNote = true
-            case .anotherWindow:
-                window.contentView = nil
-                window.close()
-                window = self.window(model, page)
+                switch way {
+                case .anotherPage:
+                    page.showsNote = false
+                    #expect(await pollUntil("the other page") { editor(in: window.contentView) == nil })
+                    page.showsNote = true
+                case .anotherWindow:
+                    window.contentView = nil
+                    window.close()
+                    window = self.window(model, page)
+                }
+                let second = try await shownEditor(window)
+                #expect(second !== first)
+                #expect(second.string == typed, "round \(round), written \(isWritten), failed \(saveFails)")
+                if saveFails { try r.rig.clearFault() }
+                type("!", atTheEndOf: second)
+                await r.registry.flushAll()
+                let stored = try #require(try r.store.liveDocument(key: key, layer: kind.layer))
+                #expect(
+                    try r.rig.head(stored.id).body == typed + "!",
+                    "round \(round), written \(isWritten), failed \(saveFails)")
             }
-            let second = try await shownEditor(window)
-            #expect(second !== first)
-            #expect(second.string == typed, "written \(isWritten), failed \(saveFails)")
-            if saveFails { try r.rig.clearFault() }
-            type("!", atTheEndOf: second)
-            await r.registry.flushAll()
-            let layer = kind == .myNotes ? NotesStore.mineLayer : "body"
-            let stored = try #require(try r.store.liveDocument(key: key, layer: layer))
-            #expect(try r.rig.head(stored.id).body == typed + "!", "written \(isWritten), failed \(saveFails)")
         }
+    }
+
+    /// The note whose text starts with "Start.", in the source or in the store.
+    private func publish(_ kind: Kind, _ r: ReconRig) throws -> NoteKey {
+        switch kind {
+        case .note:
+            return try r.store.createManualNote(body: "Start.", now: Date())
+        case .myNotes:
+            r.publish([r.rig.layer("Ship it.", id: "notes", version: "n1")])
+        case .writtenNotes:
+            r.publish([r.rig.layer("Start.", id: "notes", version: "n1")])
+        case .dictation:
+            var content = r.rig.content(layers: [
+                r.rig.layer("Start.", id: "cleaned", version: "c1"),
+                r.rig.layer("start", id: "original", version: "o1", author: .stt),
+            ])
+            content.summary = NoteSummary(
+                id: r.key, kind: .dictation, title: "t", startedAt: r.rig.started, state: .ready)
+            r.source.contents[r.key] = content
+            r.source.items = [content.summary]
+        }
+        return r.key
     }
 
     private func session(_ r: ReconRig, _ doc: DocumentRecord) -> NoteEditingSession {
