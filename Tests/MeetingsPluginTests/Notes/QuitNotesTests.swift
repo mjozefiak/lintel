@@ -18,7 +18,7 @@ import Testing
     private struct Rig {
         let harness: MeetingsHarness
         let plugin: MeetingsPlugin
-        let ready = Latch()
+        let ready = LintelTestSupport.Latch()
         let starts: () -> Int
         let meeting = Shared<Int64>(0)
 
