@@ -13,8 +13,10 @@ import os
 
     nonisolated init() {}
 
-    func record(_ changeCount: Int, options: PasteboardWriteOptions) -> Int {
-        self.changeCount = changeCount
+    /// `changeCount` is what taking the pasteboard returned, never a later reading: another app may have copied by
+    /// then, and its copy would pass for Lintel's own. A write that failed (`wrote`) is nobody's.
+    func record(_ changeCount: Int, options: PasteboardWriteOptions, wrote: Bool) -> Int {
+        self.changeCount = wrote ? changeCount : nil
         self.options = options
         return changeCount
     }
@@ -55,9 +57,9 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
 
     @MainActor @discardableResult func setString(_ string: String) -> Int {
         let pasteboard = pasteboard
-        pasteboard.clearContents()
-        pasteboard.setString(string, forType: .string)
-        return lastWrite.record(pasteboard.changeCount, options: [])
+        let taken = pasteboard.clearContents()
+        let wrote = pasteboard.setString(string, forType: .string)
+        return lastWrite.record(taken, options: [], wrote: wrote)
     }
 
     @MainActor func ownWriteOptions() -> PasteboardWriteOptions? {
@@ -102,11 +104,9 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
 
     @MainActor @discardableResult func write(_ items: [PasteboardItem], options: PasteboardWriteOptions) -> Int {
         let pasteboard = pasteboard
-        if options.contains(.currentHostOnly) {
-            pasteboard.prepareForNewContents(with: .currentHostOnly)
-        } else {
-            pasteboard.clearContents()
-        }
+        let taken =
+            options.contains(.currentHostOnly)
+            ? pasteboard.prepareForNewContents(with: .currentHostOnly) : pasteboard.clearContents()
         let objects = items.map { item in
             let object = NSPasteboardItem()
             for representation in item.representations {
@@ -114,8 +114,8 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
             }
             return object
         }
-        pasteboard.writeObjects(objects)
-        return lastWrite.record(pasteboard.changeCount, options: options)
+        let wrote = pasteboard.writeObjects(objects)
+        return lastWrite.record(taken, options: options, wrote: wrote)
     }
 
     @MainActor var accessBehavior: PasteboardAccess {

@@ -63,6 +63,20 @@ import Testing
         #expect(pasting.pasteboard.ownWriteOptions() == [.currentHostOnly])
     }
 
+    /// The number a write returns and remembers comes from taking the pasteboard; it must be the one the write ends with.
+    @Test func everyKindOfWriteReturnsTheNumberThePasteboardHasAfterwards() {
+        let client = SystemPasteboardClient(name: name)
+        defer { NSPasteboard(name: name).releaseGlobally() }
+        let item = PasteboardItem(representations: [
+            PasteboardRepresentation(type: PasteboardRepresentation.plainTextType, data: Data("fake".utf8))
+        ])
+        #expect(client.setString("fake") == client.changeCount)
+        #expect(client.write([item, item], options: []) == client.changeCount)
+        #expect(client.ownWriteOptions() == [])
+        #expect(client.write([item], options: .currentHostOnly) == client.changeCount)
+        #expect(client.ownWriteOptions() == [.currentHostOnly])
+    }
+
     @Test func writeWithEmptyOptionsReplacesThePreviousItem() {
         let client = SystemPasteboardClient(name: name)
         defer { NSPasteboard(name: name).releaseGlobally() }
