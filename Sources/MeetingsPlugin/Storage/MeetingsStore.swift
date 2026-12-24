@@ -75,9 +75,10 @@ final class MeetingsStore: Sendable {
     private let isNewer: Bool
     private let database: DatabaseQueue
     private let closed = Mutex(false)
-    /// Held from the closed check to the end of an access, and while the database closes, so the connection never
-    /// closes between the two. `isClosed` does not take it: a long access (`VACUUM`) does not hold up its readers.
-    private let gate = NSRecursiveLock()
+    /// Every access runs on it from the closed check to its end, and so does the close, so the connection never closes
+    /// between the two. A serial queue serves in order: a run of short accesses does not keep another thread waiting,
+    /// as an unfair lock would. `isClosed` does not go through it: a long access (`VACUUM`) does not hold that up.
+    private let gate = DispatchQueue(label: "com.lintelapp.meetings.store")
     /// Tests only: runs between the closed check and the access.
     let onAdmitted = Mutex<(@Sendable () -> Void)?>(nil)
     /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
@@ -129,9 +130,7 @@ final class MeetingsStore: Sendable {
         }
         guard !alreadyClosed else { return }
         searchCleanup.cancel()
-        gate.lock()
-        defer { gate.unlock() }
-        try database.close()
+        try gate.sync { try database.close() }
     }
 
     /// GRDB's errors describe the statement with its arguments, or the row: titles, quotes and names of other people.
@@ -148,15 +147,15 @@ final class MeetingsStore: Sendable {
     }
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
-        gate.lock()
-        defer { gate.unlock() }
-        guard !isClosed else { throw MeetingsStoreError.closed }
-        onAdmitted.withLock { $0 }?()
-        searchCleanup.touch()
-        do {
-            return try body(database)
-        } catch {
-            throw contentFree(error)
+        try gate.sync {
+            guard !isClosed else { throw MeetingsStoreError.closed }
+            onAdmitted.withLock { $0 }?()
+            searchCleanup.touch()
+            do {
+                return try body(database)
+            } catch {
+                throw contentFree(error)
+            }
         }
     }
 

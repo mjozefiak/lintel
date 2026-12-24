@@ -12,8 +12,8 @@ final class VoiceNotesStore: Sendable {
     static let fileName = "voicenotes.sqlite"
 
     private let database: DatabaseQueue
-    /// Held from the closed check to the end of an access, and while the database closes (as in `MeetingsStore`).
-    private let gate = NSRecursiveLock()
+    /// Accesses and the close run on it, in order (as in `MeetingsStore`).
+    private let gate = DispatchQueue(label: "com.lintelapp.voicenotes.store")
     private let closed = Mutex(false)
     /// Tests only: runs between the closed check and the access.
     let onAdmitted = Mutex<(@Sendable () -> Void)?>(nil)
@@ -55,17 +55,15 @@ final class VoiceNotesStore: Sendable {
 
     func close() throws {
         closed.withLock { $0 = true }
-        gate.lock()
-        defer { gate.unlock() }
-        try database.close()
+        try gate.sync { try database.close() }
     }
 
     private func access<T>(_ body: () throws -> T) throws -> T {
-        gate.lock()
-        defer { gate.unlock() }
-        guard !closed.withLock({ $0 }) else { throw VoiceNotesError.closed }
-        onAdmitted.withLock { $0 }?()
-        return try body()
+        try gate.sync {
+            guard !closed.withLock({ $0 }) else { throw VoiceNotesError.closed }
+            onAdmitted.withLock { $0 }?()
+            return try body()
+        }
     }
 }
 
