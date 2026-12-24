@@ -669,6 +669,30 @@ import Testing
 @MainActor
 @Suite struct ActionsAuthorizationTests {
     /// A detector that sends one request, as part 2 will.
+    @Test func aDetectionUnderWayMayStartNothingAfterStopAccepting() async throws {
+        let release = LintelTestSupport.Latch()
+        let seen = Shared<ActionsAuthorization?>(nil)
+        let detector = FakeDetector { material, authorization throws(ActionsDetectionFailure) in
+            seen.update { $0 = authorization }
+            await release.wait("the quit")
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let rig = try ActionsRig(detector)
+        await rig.service.start()
+        let id = try await rig.meeting()
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1, "the detection to start")
+        let authorization = try #require(seen.get())
+        #expect(authorization.mayStart())
+
+        rig.service.stopAccepting()
+
+        #expect(!authorization.mayStart())
+        #expect(await authorization.isAllowed() == false)
+        release.open()
+        await rig.settle()
+    }
+
     private func detector(_ process: CountingProviderProcess, gate: ProviderGate = ProviderGate()) -> FakeDetector {
         let runner = ProviderFixtures.runner(process, gate: gate)
         return FakeDetector { material, authorization throws(ActionsDetectionFailure) in

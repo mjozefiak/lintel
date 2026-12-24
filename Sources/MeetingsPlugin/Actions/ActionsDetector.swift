@@ -82,8 +82,10 @@ struct ActionsDetector: ActionsDetecting {
         _ messages: [ChatMessage], on model: LLMModel, authorization: ActionsAuthorization
     ) async throws(ActionsDetectionFailure) -> GenerationResult {
         guard let file = await deps.modelFile(model) else { throw .writerMissing }
+        var actions = NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file)
+        actions.mayStart = authorization.mayStart
         let lease = NotesLease(
-            model: NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file),
+            model: actions,
             configuration: NotesPipeline.Configuration(), sleep: deps.sleep, onEvent: { _ in })
         let result: Result<GenerationResult, ActionsDetectionFailure>
         do {

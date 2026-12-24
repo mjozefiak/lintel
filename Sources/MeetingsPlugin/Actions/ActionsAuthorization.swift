@@ -16,6 +16,8 @@ struct ActionsAuthorization: Sendable {
     /// The meeting exists and is not in Recently deleted; `false` also when the library cannot say. It may wait for
     /// the database.
     let isMeetingLive: @Sendable () async -> Bool
+    /// `false` once the app begins to quit or the plugin is switched off: nothing starts from then on.
+    var mayStart: @Sendable () -> Bool = { true }
 
     /// The meeting is asked first, because the database may be busy: the choice is read after that wait, so it is
     /// the user's answer at the moment the decision returns.
@@ -29,7 +31,7 @@ struct ActionsAuthorization: Sendable {
             else { return .denied(.otherProvider) }
             return .denied(.otherModel)
         }
-        return isLive ? .allowed : .denied(.withdrawn)
+        return isLive && mayStart() ? .allowed : .denied(.withdrawn)
     }
 
     /// Asked by the writers on this Mac directly before a request or a generation.
@@ -49,7 +51,8 @@ struct ActionsProviderCall: Sendable {
         guard let request = request(messages) else { throw .writerUnavailable }
         let authorization = authorization
         do {
-            return try await runner.run(request, authorization: { await authorization.decision() })
+            return try await runner.run(
+                request, authorization: { await authorization.decision() }, mayStart: authorization.mayStart)
         } catch {
             throw Self.failure(of: error)
         }

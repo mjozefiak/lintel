@@ -170,6 +170,32 @@ import Testing
         #expect(process.contentRuns == 1)
     }
 
+    /// `mayStart` is the last question, after both of the authorization: a "no" starts nothing.
+    @Test(arguments: [true, false])
+    func mayStartIsAskedOnceDirectlyBeforeTheProcess(_ answer: Bool) async throws {
+        let process = QuietProviderProcess()
+        let asked = LockedCounter()
+        let starting = LockedCounter()
+        let auth: ProviderAuthorization = {
+            asked.increment()
+            return .allowed
+        }
+        let mayStart: @Sendable () -> Bool = {
+            #expect(asked.value == 2 && process.contentRuns == 0)
+            starting.increment()
+            return answer
+        }
+        if answer {
+            _ = try await runner(process).run(makeRequest(), authorization: auth, mayStart: mayStart)
+        } else {
+            await #expect(throws: ProviderError.notAuthorized(.withdrawn)) {
+                try await runner(process).run(makeRequest(), authorization: auth, mayStart: mayStart)
+            }
+        }
+        #expect(starting.value == 1)
+        #expect(process.contentRuns == (answer ? 1 : 0))
+    }
+
     @Test func consentRevokedAfterTheFirstQuestionStartsNothing() async throws {
         let process = QuietProviderProcess()
         let asked = LockedCounter()

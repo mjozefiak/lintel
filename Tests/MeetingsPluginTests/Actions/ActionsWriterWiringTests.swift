@@ -340,6 +340,25 @@ private let serverURL = URL(string: serverText) ?? URL(filePath: "/")
         }
     }
 
+    /// Quitting began while the job was under way: no writer starts, whichever it is.
+    @Test func noWriterStartsOnceTheJobMayNot() async {
+        let server = Server()
+        let process = CountingProviderProcess(answer: Server.answer)
+        let llm = ScriptedLLM { _, _, _ in .init(text: Server.answer, stoppedByTokenLimit: false) }
+        let detector = detector(transport: server, process: process, llm: llm)
+        let writers: [ActionsWriter] = [
+            .provider(ActionsFixtureSet.selection), .localModel(LLMModelCatalog.actionsModel), .server(serverURL),
+        ]
+        for writer in writers {
+            var stopped = authorization(writer)
+            stopped.mayStart = { false }
+            #expect(await failure(detector, stopped) != nil)
+        }
+        #expect(process.contentRuns == 0)
+        #expect(llm.calls.isEmpty && !llm.isLoaded)
+        #expect(server.paths.get().isEmpty)
+    }
+
     @Test func theServerIsAskedForItsModelAndThenForTheAnswer() async throws {
         let server = Server()
         let detection = try await detector(transport: server)

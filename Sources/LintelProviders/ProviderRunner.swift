@@ -72,9 +72,12 @@ public struct ProviderRunner: Sendable {
     // MARK: content
 
     /// `onExactModel` gets the model the CLI reports it used (the alias is not the exact version), when it reports one.
+    /// `mayStart` is asked directly before the process with the content starts, with nothing awaited in between, so
+    /// a consumer can make its last decision and the start one step; `false` refuses it as a denied authorization.
     public func run(
         _ request: ProviderRequest, authorization: ProviderAuthorization,
-        onExactModel: (@Sendable (String) -> Void)? = nil
+        onExactModel: (@Sendable (String) -> Void)? = nil,
+        mayStart: (@Sendable () -> Bool)? = nil
     ) async throws -> GenerationResult {
         let descriptor = try self.descriptor(for: request.provider)
         let (argv, stdin) = try prepare(request, descriptor: descriptor)
@@ -93,6 +96,10 @@ public struct ProviderRunner: Sendable {
             // half a minute, and the file is still the one that answered it.
             try await Self.check(authorization, provider: id)
             try binary.recheck()
+            if let mayStart, !mayStart() {
+                ProviderLog.record(.refusedNotAuthorized, provider: id)
+                throw ProviderError.notAuthorized(.withdrawn)
+            }
             ProviderLog.record(.contentProcessStarted, provider: id)
             return try await system.process.runContent(spec.value)
         }

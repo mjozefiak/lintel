@@ -121,10 +121,11 @@ import Testing
         }
     }
 
-    /// The next start of the app: what it queued has run, or is held by the fake, when this returns.
+    /// The next start of the app: what it queued has run, or one more process is held by the fake, when this returns.
     private func restart(_ rig: Rig) async throws {
+        let before = rig.starts()
         try await rig.plugin.activate()
-        #expect(await pollUntil("notes settled") { !rig.plugin.notes.isBusy || rig.starts() > 0 })
+        #expect(await pollUntil("notes settled") { !rig.plugin.notes.isBusy || rig.starts() > before })
     }
 
     private func quitAgain(_ rig: Rig) async {
@@ -138,15 +139,15 @@ import Testing
         await rig.quit()
         #expect(rig.starts() == 0)
 
-        try await restart(rig)
-        #expect(await pollUntil("the provider to be writing") { rig.starts() == 1 })
-        await quitAgain(rig)
-        for _ in 0..<3 {
+        var sent: [Int] = []
+        for start in 1...4 {
             try await restart(rig)
+            if start == 1 { #expect(await pollUntil("the provider to be writing") { rig.starts() == 1 }) }
+            sent.append(rig.starts())
             await quitAgain(rig)
         }
 
-        #expect(rig.starts() == 1)
+        #expect(sent == [1, 1, 1, 1])
     }
 
     enum Removal: CaseIterable {
