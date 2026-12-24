@@ -149,5 +149,7 @@ struct SettingsSidebar: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: accessibilityLabel ?? title))
         .accessibilityAddTraits(.isButton)
+        // The element above replaces the button's own, so it needs the press action itself (as in `SidebarRow`).
+        .accessibilityAction { action() }
     }
 }

@@ -15,6 +15,7 @@ section (pre-releases use `x.y.z-beta.N`).
 
 - Dictation: pressing Escape, switching Dictation off, or cancelling and pressing the shortcut again while a dictation was still starting now leaves the microphone off.
 - Meetings: the microphone is no longer left on after a meeting when starting the microphone had failed.
+- Settings: VoiceOver, Voice Control and Switch Control can switch pages in the Settings sidebar, and use "Back to Workspace".
 - Notes: the Comments and History tabs of a meeting that was interrupted no longer stay on their loading text.
 - Meetings, Notes, clipboard history and dictation history: text of deleted entries could stay in the encrypted search index on this Mac. The index is now rebuilt after deletes, once Lintel is not in use for a moment (never during a recording or a dictation), and the first start of this version rebuilds it for earlier deletions.
 - Meetings: speaker recognition now works for meetings up to 3 hours (it used to stop at 90 minutes and split speakers into you and others); if the Mac has too little free memory for the meeting's length (short recordings under 30 minutes are not checked, as before), or one track takes longer (about 3.5 minutes for short recordings, up to about 21 minutes for a 3-hour meeting) while the Mac is awake, the meeting still falls back to you and others instead of failing.
