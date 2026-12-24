@@ -81,10 +81,15 @@ public protocol VoiceActivityDetector: Sendable {
     /// The speech probabilities (0...1, one per 256 ms chunk) computed since the last call, oldest first; they
     /// are only kept when the detector was asked to record them. A detector that has none returns `[]`.
     func drainProbabilities() async -> [Float]
+
+    /// Whether the model is not loaded yet, so that no answer can be expected. Read while `process` runs, so it
+    /// must not wait for it.
+    var isLoading: Bool { get }
 }
 
 extension VoiceActivityDetector {
     public func drainProbabilities() async -> [Float] { [] }
+    public var isLoading: Bool { false }
 }
 
 /// The recording's samples in memory, dropping what has been handed to the engine. Indexes are counted from
