@@ -220,7 +220,8 @@ struct MeetingResumer: MeetingResuming {
         events(.finalizing)
         await finalize(meeting.id, uuid)
         if Task.isCancelled { return .cancelled }
-        return markReady(meeting, uuid: uuid, scans: scans, gap: gaps > 0)
+        let gap = gaps > 0 || scans.values.contains { $0.cutShort }
+        return markReady(meeting, uuid: uuid, scans: scans, gap: gap)
     }
 
     // MARK: Scan
@@ -233,6 +234,9 @@ struct MeetingResumer: MeetingResuming {
         var samples = 0
         /// The stream ended with a damaged frame (not just a truncated tail): audio beyond it is lost.
         var damaged = false
+        /// The file has no end marker or ends inside a frame: it was cut off while it was written, and what was
+        /// still on its way is not in it. Recorded on the meeting; it does not hold the meeting back.
+        var cutShort = false
     }
 
     /// Runs a voice activity detector over the whole track, a chunk at a time, and returns the speech ranges
@@ -289,6 +293,7 @@ struct MeetingResumer: MeetingResuming {
         } catch {
             throw ScanFailure()
         }
+        if let end = reader.endState, !end.isClean { scan.cutShort = true }
         if let begin = start { close(begin..<max(begin, scan.samples)) }
         return scan
     }
@@ -542,7 +547,9 @@ struct MeetingResumer: MeetingResuming {
         let duration = max(meeting.durationMs, scanned, stored)
         let endedAt = meeting.endedAt ?? meeting.startedAt.addingTimeInterval(Double(duration) / 1_000)
         do {
-            try store.setRecovered(meeting.id, status: .ready, endedAt: endedAt, durationMs: duration, gap: gap)
+            // `nil` leaves what was noted before, also while recording.
+            try store.setRecovered(
+                meeting.id, status: .ready, endedAt: endedAt, durationMs: duration, gap: gap ? true : nil)
         } catch {
             logger.error("The meeting could not be marked ready; the audio is kept")
             return .databaseUnwritable
