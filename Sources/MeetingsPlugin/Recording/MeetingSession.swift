@@ -83,6 +83,10 @@ actor MeetingSession {
     private var audioSaved = false
     /// `stopCapture` came while the inputs were still opening: no further one is opened.
     private var captureStopped = false
+    /// `stopCapture()` was called: the app is quitting or the plugin is being switched off.
+    private var shuttingDown = false
+    /// The waits a loading detector added, which quitting does not sit through.
+    private var loadingWaits: [Task<Bool, Never>] = []
     private var audioSavedWaiters: [CheckedContinuation<Void, Never>] = []
     /// Measures how long an input may take to close.
     private let stopClock: any Clock<Duration>
@@ -723,13 +727,27 @@ actor MeetingSession {
     /// How long speech detection may answer nothing before a recording that waits for it goes on without it.
     static let detectionLimit: Duration = .seconds(5)
 
-    /// Waits while speech detection gets through what it was given. A slow one is waited for as long as it moves;
-    /// one that answers nothing for `detectionLimit` is given up on, as one that failed: what it did not judge is
-    /// never taken for silence.
+    /// How long a detector that is still loading its model is waited for. A load can take many times longer than an
+    /// answer, the longest when the system has to prepare the models that were just stored.
+    static let loadingLimit: Duration = .seconds(90)
+
+    /// Waits while speech detection gets through what it was given. A slow one is waited for as long as it moves,
+    /// one that is still loading for `loadingLimit`; otherwise one that answers nothing for `detectionLimit` is
+    /// given up on, as one that failed: what it did not judge is never taken for silence.
     private func catchUp(_ track: TrackState) async {
+        var waited = Duration.zero
         while !track.detectorFailed, let task = track.detecting {
             let heard = track.judged
-            if await withDeadline(Self.detectionLimit, clock: stopClock, { await task.value }) != nil { return }
+            let wasLoading = track.vad.isLoading
+            let wait = Task { [stopClock] in
+                await withDeadline(Self.detectionLimit, clock: stopClock, { await task.value }) != nil
+            }
+            // Only what a load adds to the first wait is cut short by `stopCapture()`.
+            if waited > .zero, wasLoading { loadingWaits.append(wait) }
+            if await wait.value { return }
+            waited += Self.detectionLimit
+            // A model that is still being loaded is not a detector that stopped answering.
+            if wasLoading || track.vad.isLoading, !shuttingDown, waited < Self.loadingLimit { continue }
             // Another wait on the same detector may have given up meanwhile: one report is enough.
             if !track.detectorFailed, track.judged == heard, track.detecting != nil {
                 logger.error(
@@ -1194,6 +1212,8 @@ actor MeetingSession {
     /// to the spool. Returns then; the transcript is finished by `finish()`, which this starts, or by a later run.
     func stopCapture() async {
         guard started else { return }
+        shuttingDown = true
+        for wait in loadingWaits { wait.cancel() }
         if state == .idle {
             // Still opening its inputs, which is not waited for: what already records is closed and written out,
             // the rest is told to stop, and `start()` ends the recording when it returns.
@@ -1253,7 +1273,9 @@ actor MeetingSession {
                 logger.error("The meeting could not be marked as processing")
             }
         }
-        for track in tracks.values { await catchUp(track) }
+        // All at once: detectors that load the same model do not add their limits up.
+        let detections = tracks.values.map { track in Task { await self.catchUp(track) } }
+        for detection in detections { await detection.value }
         if let late { _ = await withDeadline(Self.stopLimit, clock: stopClock) { await late.value } }
         refreshCaptureStats()
         for track in tracks.values {

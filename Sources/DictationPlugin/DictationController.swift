@@ -355,6 +355,8 @@ final class DictationController {
     /// loading must not keep the microphone open.
     private func dropSession() {
         guard let session else { return }
+        // Before anything is awaited: the cancel below takes its turn later.
+        session.abandon()
         self.session = nil
         let token = claimToken
         claimToken = nil

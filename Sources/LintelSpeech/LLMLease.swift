@@ -47,6 +47,9 @@ public final class LLMLease: Sendable {
         var takingOver: [String: Int] = [:]
         /// The last `interactive` lease released per model file: its key and when.
         var interactiveIdle: [String: (key: Key, since: ContinuousClock.Instant)] = [:]
+        /// The request on the model now (the turnstile lets one through), and whether `shutDown` was called.
+        var running: Task<GenerationResult, any Error>?
+        var closed = false
     }
 
     public init(
@@ -163,6 +166,19 @@ public final class LLMLease: Sendable {
         await residency.evictIdle()
     }
 
+    /// For the app's quit only, there is no way back: llama.cpp wants every model and context freed before the
+    /// process exits. No new lease and no new request (`CancellationError`), the running request and
+    /// load are cancelled, and the model is unloaded whoever holds it. Returns when none is in memory; a step
+    /// llama.cpp cannot interrupt may take long, so the caller bounds the wait.
+    public func shutDown() async {
+        let running = registry.withLock { registry in
+            registry.closed = true
+            return registry.running
+        }
+        running?.cancel()
+        await residency.close()
+    }
+
     public var residentKey: Key? {
         get async { await residency.residentKey }
     }
@@ -182,6 +198,9 @@ public final class LLMLease: Sendable {
     /// Interactive takeovers in progress (for the tests).
     var takeovers: Int { registry.withLock { $0.takingOver.values.reduce(0, +) } }
 
+    /// Whether the task of a request is held (for the tests).
+    var holdsRequest: Bool { registry.withLock { $0.running != nil } }
+
     /// Gives the ticket's lease back once (a release after a yield does nothing more). Whoever gives it back
     /// also reports it finished, after the residency has it: a second caller (a release racing with a yield)
     /// returns at once and waits for nothing, so a waiter never sees the lease still held.
@@ -199,7 +218,7 @@ public final class LLMLease: Sendable {
 
     fileprivate func generate(
         _ held: Held<any LLMRuntime>, ticket: LeaseTicket, messages: [ChatMessage], maxTokens: Int,
-        onPhase: (@Sendable (GenerationPhase) -> Void)?
+        mayStart: (@Sendable () -> Bool)?, onPhase: (@Sendable (GenerationPhase) -> Void)?
     ) async throws -> GenerationResult {
         let priority = ticket.priority
         // Already counted by the handle; the model is not unloaded before this call returns.
@@ -216,14 +235,31 @@ public final class LLMLease: Sendable {
                 turnstile.leave()
                 throw ModelLeaseError.yielded
             }
+            if let mayStart, !mayStart() {
+                turnstile.leave()
+                throw CancellationError()
+            }
             onPhase?(.running)
-            let run = Task { try await runtime.generateResult(messages: messages, maxTokens: maxTokens) }
+            // Under one lock: `shutDown` cancels the request that runs, and none starts after it.
+            let started = registry.withLock { registry -> Task<GenerationResult, any Error>? in
+                guard !registry.closed else { return nil }
+                registry.running = Task {
+                    try await runtime.generateResult(messages: messages, maxTokens: maxTokens)
+                }
+                return registry.running
+            }
+            guard let run = started else {
+                turnstile.leave()
+                throw CancellationError()
+            }
             preemption.attach(run)
             let result = await withTaskCancellationHandler {
                 await run.result
             } onCancel: {
                 run.cancel()
             }
+            // The task holds the answer (dictated text, notes), so it is not kept until the next request.
+            registry.withLock { if $0.running == run { $0.running = nil } }
             turnstile.leave()
             onPhase?(.queued)
             switch result {
@@ -295,7 +331,8 @@ public final class LLMHandle: Sendable {
     /// `ModelLeaseError.yielded` when an `interactive` request took the model over from this `background`
     /// lease: the lease is gone, the caller takes a new one later and repeats the request.
     public func generateResult(
-        messages: [ChatMessage], maxTokens: Int, onPhase: (@Sendable (GenerationPhase) -> Void)? = nil
+        messages: [ChatMessage], maxTokens: Int, mayStart: (@Sendable () -> Bool)? = nil,
+        onPhase: (@Sendable (GenerationPhase) -> Void)? = nil
     ) async throws -> GenerationResult {
         let allowed = released.withLock { released -> Bool in
             guard !released else { return false }
@@ -304,7 +341,7 @@ public final class LLMHandle: Sendable {
         }
         guard allowed else { throw ModelLeaseError.released }
         return try await owner.generate(
-            runtime, ticket: ticket, messages: messages, maxTokens: maxTokens, onPhase: onPhase)
+            runtime, ticket: ticket, messages: messages, maxTokens: maxTokens, mayStart: mayStart, onPhase: onPhase)
     }
 
     /// Whether the lease was taken away for an `interactive` request (every request now throws `yielded`).

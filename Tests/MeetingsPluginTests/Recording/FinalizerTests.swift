@@ -708,6 +708,145 @@ private func span(_ cluster: String, _ start: Int, _ end: Int) -> DiarizedSpan {
         #expect(try rig.store.speakerCount(meetingID: rig.meetingID) == 2)
     }
 
+    // MARK: A later finalization that recognises nobody
+
+    /// The ways a later finalization ends without recognising anybody. All names are fictional.
+    enum Unrecognised: CaseIterable, Sendable {
+        case modelMissing, insufficientMemory, overBudget, failed, spoolUnavailable, disabled
+    }
+
+    @Test(arguments: Unrecognised.allCases)
+    func aLaterFinalizationThatRecognisesNobodyKeepsTheSpeakers(_ way: Unrecognised) async throws {
+        let rig = try Rig(system: [(5_000, 7_000), (7_500, 9_000)])
+        let before = try await recognisedAndNamed(rig)
+        let outcome: DiarizationOutcome
+        switch way {
+        case .modelMissing:
+            outcome = await rig.finalizer(folder: nil, diarizer: ScriptedDiarizer([])).run(
+                meetingID: rig.meetingID, uuid: rig.uuid)
+            #expect(outcome == .fallback(.modelMissing))
+        case .insufficientMemory:
+            outcome = await rig.finalizer(
+                diarizer: ScriptedDiarizer([]), budget: DiarizationBudget(minimumAvailableMemoryBytes: 2_000),
+                availableMemory: { 1_999 }
+            ).run(meetingID: rig.meetingID, uuid: rig.uuid)
+            #expect(outcome == .fallback(.insufficientMemory))
+        case .overBudget:
+            outcome = await rig.finalizer(
+                diarizer: ScriptedDiarizer([]),
+                budget: DiarizationBudget(maximumSamplesPerTrack: 5 * SpoolFormat.sampleRate)
+            ).run(meetingID: rig.meetingID, uuid: rig.uuid)
+            #expect(outcome == .fallback(.overBudget))
+        case .failed:
+            let failing = ScriptedDiarizer([.failure(DiarizationError.failed), .failure(DiarizationError.failed)])
+            outcome = await rig.finalizer(diarizer: failing).run(meetingID: rig.meetingID, uuid: rig.uuid)
+            #expect(outcome == .fallback(.failed))
+        case .spoolUnavailable:
+            try FileManager.default.removeItem(at: rig.spool.directory(for: rig.uuid))
+            outcome = await rig.finalizer(diarizer: ScriptedDiarizer([])).run(
+                meetingID: rig.meetingID, uuid: rig.uuid)
+            #expect(outcome == .fallback(.spoolUnavailable))
+        case .disabled:
+            outcome = await rig.finalizer(enabled: false, diarizer: ScriptedDiarizer([])).run(
+                meetingID: rig.meetingID, uuid: rig.uuid)
+            #expect(outcome == .disabled)
+        }
+        try expectUnchanged(rig, before)
+    }
+
+    @Test func aLaterFinalizationOverTheTimeLimitKeepsTheSpeakers() async throws {
+        let rig = try Rig(system: [(5_000, 7_000), (7_500, 9_000)])
+        let before = try await recognisedAndNamed(rig)
+        let clock = LintelTestSupport.TestClock()
+        let diarizer = StallingDiarizer(sleep: clock.sleeper)
+        let finalizer = MeetingFinalizer(
+            store: rig.store, keys: rig.keys, spool: rig.spool, isEnabled: { true },
+            modelFolder: { URL(filePath: "/models") }, makeDiarizer: { _ in diarizer },
+            budget: DiarizationBudget(maximumProcessingDuration: .milliseconds(50)), availableMemory: { .max },
+            sleep: clock.sleeper)
+        let task = Task { await finalizer.run(meetingID: rig.meetingID, uuid: rig.uuid) }
+        #expect(await clock.waitForSleepers(2))
+        clock.advance(by: .milliseconds(50))
+        #expect(await task.value == .fallback(.timedOut))
+        try expectUnchanged(rig, before)
+    }
+
+    /// What was said after the crash has no speaker when the earlier ones are kept; it stays in the transcript, the
+    /// export and what the notes are written from.
+    @Test func aSegmentAddedSinceStaysInTheTranscriptWithoutASpeaker() async throws {
+        let rig = try Rig(system: [(5_000, 7_000), (7_500, 9_000)])
+        _ = try await recognisedAndNamed(rig)
+        try rig.store.insertSegment(
+            meetingID: rig.meetingID, channel: .system, startMs: 9_500, endMs: 11_000, text: "added later")
+        _ = await rig.finalizer(folder: nil, diarizer: ScriptedDiarizer([])).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+
+        let document = try #require(try rig.store.loadDocument(id: rig.meetingID))
+        let added = try #require(document.segments.first { $0.text == "added later" })
+        #expect(added.speakerID == nil)
+        #expect(MarkdownExporter.export(document).contains("Unknown speaker: added later"))
+        let utterance = try #require(NotesUtterance.make(from: document).first { $0.text.contains("added later") })
+        #expect(utterance.speaker == "?")
+    }
+
+    /// The tracks' labels of an earlier finalization keep their names too when the recognition is off now.
+    @Test func turningRecognitionOffKeepsTheTrackNames() async throws {
+        let rig = try Rig()
+        _ = await rig.finalizer(folder: nil, diarizer: ScriptedDiarizer([])).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+        let tracks = try rig.store.speakers(meetingID: rig.meetingID)
+        try rig.store.renameSpeaker(tracks[1].id, label: "Zofia Wysocka")
+
+        _ = await rig.finalizer(enabled: false, diarizer: ScriptedDiarizer([])).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+
+        #expect(try rig.store.speakers(meetingID: rig.meetingID).map(\.label) == ["Ja", "Zofia Wysocka"])
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .channels)
+    }
+
+    /// A mode that cannot be read says nothing about the speakers, so nothing is written over them.
+    @Test func speakersWhoseModeCannotBeReadAreNotReplaced() async throws {
+        let rig = try Rig(system: [(5_000, 7_000), (7_500, 9_000)])
+        _ = try await recognisedAndNamed(rig)
+        let speakers = try rig.store.speakers(meetingID: rig.meetingID)
+        try rig.store.write { db in try db.execute(sql: "UPDATE meeting SET speaker_mode = 'unreadable'") }
+
+        _ = await rig.finalizer(folder: nil, diarizer: ScriptedDiarizer([])).run(
+            meetingID: rig.meetingID, uuid: rig.uuid)
+
+        #expect(try rig.store.speakers(meetingID: rig.meetingID) == speakers)
+    }
+
+    private struct Recognised {
+        let speakers: [MeetingsStore.SpeakerRow]
+        let states: [MeetingsStore.SpeakerNameState]
+        let links: [Int64: Int64]
+    }
+
+    /// A first finalization that recognised three speakers; the user then named two and marked the third "To ja".
+    private func recognisedAndNamed(_ rig: Rig) async throws -> Recognised {
+        let script: [Result<[DiarizedSpan], any Error>] = [
+            .success([span("S1", 0, 4_000)]), .success([span("S1", 5_000, 7_000), span("S2", 7_500, 9_000)]),
+        ]
+        _ = await rig.finalizer(diarizer: ScriptedDiarizer(script)).run(meetingID: rig.meetingID, uuid: rig.uuid)
+        let planned = try rig.store.speakers(meetingID: rig.meetingID)
+        #expect(try rig.store.markSelf(speakerID: planned[1].id))
+        try rig.store.renameSpeaker(planned[0].id, label: "Bogdan Testowy")
+        try rig.store.renameSpeaker(planned[2].id, label: "Zofia Wysocka")
+        return Recognised(
+            speakers: try rig.store.speakers(meetingID: rig.meetingID),
+            states: try rig.store.speakerNameStates(meetingID: rig.meetingID), links: try speakerLinks(rig))
+    }
+
+    private func expectUnchanged(_ rig: Rig, _ before: Recognised) throws {
+        #expect(before.speakers.map(\.label) == ["Bogdan Testowy", "Ja", "Zofia Wysocka"])
+        #expect(try rig.store.speakers(meetingID: rig.meetingID) == before.speakers)
+        #expect(try rig.store.speakerNameStates(meetingID: rig.meetingID) == before.states)
+        #expect(try speakerLinks(rig) == before.links)
+        #expect(try rig.store.speakerMode(of: rig.meetingID) == .diarized)
+        #expect(try rig.store.diarizationModelID(of: rig.meetingID) == "diarization-test")
+    }
+
     // MARK: Through the session hook
 
     @Test func theHookRunsInsideASessionBeforeTheMeetingIsReadyAndTheSpoolGoesAfterwards() async throws {

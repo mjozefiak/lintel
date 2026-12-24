@@ -90,6 +90,9 @@ actor Residency<Key: Hashable & Sendable, Model: Sendable> {
     private var resident: Resident?
     private var tail: Task<Void, Never>?
     private var generations = 0
+    /// The loads that have not ended, so `close` can cancel them.
+    private var loads: Set<Task<Void, any Error>> = []
+    private var closed = false
 
     init(ops: Ops, sleep: @escaping @Sendable (Duration) async throws -> Void) {
         self.ops = ops
@@ -108,6 +111,7 @@ actor Residency<Key: Hashable & Sendable, Model: Sendable> {
     /// Takes a lease on `key`. Returns the model to use: the resident one when the key is already held,
     /// otherwise `model` after `load` ran (skipped when it reports loaded).
     func acquire(key: Key, model: Model, load: @escaping @Sendable (Model) async throws -> Void) async throws -> Model {
+        guard !closed else { throw CancellationError() }
         var evicted: Model?
         let active: Model
         if var current = resident {
@@ -134,9 +138,12 @@ actor Residency<Key: Hashable & Sendable, Model: Sendable> {
         let work = Task<Void, any Error> { [evicted] in
             await previous?.value
             if let evicted { await ops.unload(evicted) }
+            try Task.checkCancellation()
             if await !ops.isLoaded(active) { try await load(active) }
         }
         tail = Task { _ = await work.result }
+        loads.insert(work)
+        defer { loads.remove(work) }
         do {
             try await work.value
         } catch {
@@ -166,6 +173,15 @@ actor Residency<Key: Hashable & Sendable, Model: Sendable> {
     /// Unloads the resident model now when nobody holds a lease; returns when the unload is done.
     func evictIdle() async {
         if let current = resident, current.leases == 0 { evict(current) }
+        await tail?.value
+    }
+
+    /// For good: no new lease, the running loads are cancelled and the resident model is unloaded, whoever still
+    /// holds it. Returns when the last unload is done.
+    func close() async {
+        closed = true
+        for load in loads { load.cancel() }
+        if let current = resident { evict(current) }
         await tail?.value
     }
 

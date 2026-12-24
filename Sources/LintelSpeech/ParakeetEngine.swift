@@ -1,6 +1,7 @@
 import CoreML
 import FluidAudio
 import Foundation
+import Synchronization
 
 /// Parakeet Ultra through FluidAudio. Loads only from the folder `ModelManager` gives it (`loadLocal` never
 /// touches the network), and keeps the model in memory until `unload()`.
@@ -160,6 +161,9 @@ public actor LazyVAD: VoiceActivityDetector {
     private let tuning: VADTuning
     private let recordsProbabilities: Bool
     private var detector: SileroVAD?
+    private nonisolated let loaded = Mutex(false)
+
+    public nonisolated var isLoading: Bool { !loaded.withLock { $0 } }
 
     public init(modelFolder: URL, tuning: VADTuning = .standard, recordsProbabilities: Bool = false) {
         self.modelFolder = modelFolder
@@ -171,6 +175,7 @@ public actor LazyVAD: VoiceActivityDetector {
         if detector == nil {
             detector = try SileroVAD(
                 modelFolder: modelFolder, tuning: tuning, recordsProbabilities: recordsProbabilities)
+            loaded.withLock { $0 = true }
         }
         return try await detector?.process(samples) ?? []
     }

@@ -120,6 +120,51 @@ private final class SteppedVAD: VoiceActivityDetector {
     }
 }
 
+/// Loading until `loaded()`: nothing is answered, and the detector says so. Answers can be held after that too.
+private final class LoadingVAD: VoiceActivityDetector {
+    private let load = Gate()
+    private let answers = Gate()
+    private let scripted: ScriptedVAD
+    private let state = Mutex((loading: true, asked: false, fails: false))
+    var isAsked: Bool { state.withLock { $0.asked } }
+    var isLoading: Bool { state.withLock { $0.loading } }
+
+    init(_ script: TrackScript) {
+        scripted = script.vad
+        load.close()
+    }
+
+    func loaded() {
+        state.withLock { $0.loading = false }
+        load.open()
+    }
+
+    /// The load ends with an error: the model never gets there, and the detector still says it is loading.
+    func failLoading() {
+        state.withLock { $0.fails = true }
+        load.open()
+    }
+
+    func holdAnswers() { answers.close() }
+    func answer() { answers.open() }
+
+    func process(_ samples: [Float]) async throws -> [VADEvent] {
+        state.withLock { $0.asked = true }
+        await load.pass()
+        if state.withLock({ $0.fails }) { throw ScriptedVAD.Failure() }
+        await answers.pass()
+        return try await scripted.process(samples)
+    }
+}
+
+/// Lets `count` waits on speech detection run out, one after another.
+private func runOut(_ count: Int, on clock: LintelTestSupport.TestClock, waiters: Int = 1) async throws {
+    for _ in 0..<count {
+        try #require(await clock.waitForSleepers(waiters))
+        clock.advance(by: MeetingSession.detectionLimit)
+    }
+}
+
 private let spoken: [Int: String] = [11: "First thing said", 12: "Second thing said"]
 
 /// 11 at 1-4 s, 12 at 8-11 s, silence up to 17 s.
@@ -568,5 +613,224 @@ private func talk() -> TrackScript {
         _ = await starting.value
         #expect(rig.system.starts == 0, "an input was opened after the end")
         #expect(slow.input.stops > 0)
+    }
+}
+
+/// A detector that is still loading its model is not one that stopped answering.
+@Suite(.timeLimit(.minutes(3))) struct LoadingDetectorTests {
+    /// A recording of two sentences that has ended while its detector still loads.
+    private struct Ended {
+        let rig: SessionRig
+        let uuid = UUID()
+        let script = twoSentences()
+        let vad: LoadingVAD
+        let clock = LintelTestSupport.TestClock()
+        let session: MeetingSession
+        let id: Int64
+        let done = CountLatch()
+        let finishing: Task<MeetingSessionOutcome, Never>
+
+        init(holdingAnswers: Bool = false) async throws {
+            rig = try SessionRig(texts: spoken)
+            vad = LoadingVAD(script)
+            if holdingAnswers { vad.holdAnswers() }
+            session = rig.session(
+                mic: script, system: nil, uuid: uuid, withSystem: false, stopClock: clock, micVAD: vad)
+            id = try await session.start()
+            feed(rig.mic, script)
+            let detector = vad
+            try #require(await pollUntil("the detector to be asked") { detector.isAsked })
+            let session = session
+            let done = done
+            finishing = Task {
+                let outcome = await session.finish()
+                done.increment()
+                return outcome
+            }
+            let store = rig.store
+            let id = id
+            try #require(await pollUntil("the sound to be saved") { (try? store.status(of: id)) == .processing })
+        }
+
+        /// The recording finished without its detector: nothing is lost, and finishing it later gives everything.
+        func expectFinishableLater() async throws {
+            #expect(await finishing.value.result == .incomplete)
+            #expect(try rig.store.audioState(of: id) == .spool)
+            #expect(samplesOnDisk(rig, uuid, .mic) == script.samples.count)
+            let meeting = try #require(try rig.store.recoverableMeeting(id: id))
+            let engine = rig.engine
+            let folder = rig.directory.url.appending(path: "model")
+            let spans = script.spans
+            let resumer = MeetingResumer(
+                store: rig.store, keys: rig.keys, spool: rig.spool, makeVAD: { _ in ScriptedVAD(spans) },
+                speech: { _ in ResumeSpeech(engine: engine, modelID: "test-model", folder: folder) },
+                lease: rig.lease, keepWarm: { .seconds(1) }, finalize: { _, _ in }, preRoll: .zero, postRoll: .zero)
+            #expect(await resumer.resume(meeting, acceptGap: false) { _ in } == .ready)
+            #expect(try rig.rows(id).map(\.text) == ["First thing said", "Second thing said"])
+        }
+    }
+
+    @Test func aDetectorThatLoadsLongAfterTheEndHearsEverything() async throws {
+        let ended = try await Ended()
+        #expect(ended.rig.mic.stops == 1, "the microphone waits for the detector")
+        // 35 s, and it is ready in the 37th.
+        try await runOut(7, on: ended.clock)
+        try #require(await ended.clock.waitForSleepers(1))
+        #expect(ended.done.count == 0, "a loading detector was given up on")
+        ended.vad.loaded()
+        #expect(await ended.finishing.value.result == .ready)
+        #expect(try ended.rig.store.status(of: ended.id) == .ready)
+        #expect(try ended.rig.rows(ended.id).map(\.text) == ["First thing said", "Second thing said"])
+    }
+
+    @Test func aDetectorThatNeverLoadsIsGivenUpOnAtTheLoadingLimit() async throws {
+        let ended = try await Ended()
+        let steps = Int(MeetingSession.loadingLimit / MeetingSession.detectionLimit)
+        try await runOut(steps - 1, on: ended.clock)
+        try #require(await ended.clock.waitForSleepers(1))
+        #expect(ended.done.count == 0, "given up on before the loading limit")
+        ended.clock.advance(by: MeetingSession.detectionLimit)
+        try #require(await ended.done.wait(atLeast: 1, "the end at the loading limit"))
+        try await ended.expectFinishableLater()
+        ended.vad.loaded()
+    }
+
+    @Test func aDetectorThatLoadedAndAnswersNothingHasTheShortLimit() async throws {
+        let rig = try SessionRig(texts: spoken)
+        let script = twoSentences()
+        let vad = LoadingVAD(script)
+        vad.holdAnswers()
+        vad.loaded()
+        let clock = LintelTestSupport.TestClock()
+        let session = rig.session(mic: script, system: nil, withSystem: false, stopClock: clock, micVAD: vad)
+        let id = try await session.start()
+        feed(rig.mic, script)
+        let done = CountLatch()
+        let finishing = Task {
+            let outcome = await session.finish()
+            done.increment()
+            return outcome
+        }
+        try #require(await pollUntil("the sound to be saved") { (try? rig.store.status(of: id)) == .processing })
+        try await runOut(1, on: clock)
+        try #require(await done.wait(atLeast: 1, "the end after one short wait"))
+        #expect(await finishing.value.result == .incomplete)
+        vad.answer()
+    }
+
+    /// The load ends inside a wait: the answer still gets a whole wait of its own.
+    @Test func aLoadThatEndsInsideAWaitIsFollowedByAWholeWaitForTheAnswer() async throws {
+        let ended = try await Ended(holdingAnswers: true)
+        try #require(await ended.clock.waitForSleepers(1))
+        ended.vad.loaded()
+        ended.clock.advance(by: MeetingSession.detectionLimit)
+        try #require(await ended.clock.waitForSleepers(1))
+        #expect(ended.done.count == 0)
+        ended.vad.answer()
+        #expect(await ended.finishing.value.result == .ready)
+    }
+
+    @Test func aLoadThatFailsIsNotWaitedFor() async throws {
+        let ended = try await Ended()
+        try await runOut(2, on: ended.clock)
+        try #require(await ended.clock.waitForSleepers(1))
+        // No time passes from here on.
+        ended.vad.failLoading()
+        try #require(await ended.done.wait(atLeast: 1, "the end after a failed load"))
+        #expect(ended.vad.isLoading)
+        try await ended.expectFinishableLater()
+    }
+
+    @Test func quittingDuringALoadDoesNotSitThroughIt() async throws {
+        let ended = try await Ended()
+        try await runOut(2, on: ended.clock)
+        try #require(await ended.clock.waitForSleepers(1))
+        #expect(ended.done.count == 0)
+        // No time passes from here on.
+        await ended.session.stopCapture()
+        try #require(await ended.done.wait(atLeast: 1, "the end once quitting"))
+        try await ended.expectFinishableLater()
+        ended.vad.loaded()
+    }
+
+    @Test func quittingAtTheStartOfALoadKeepsTheShortWaitAndNoMore() async throws {
+        let ended = try await Ended()
+        try #require(await ended.clock.waitForSleepers(1))
+        await ended.session.stopCapture()
+        #expect(ended.done.count == 0, "the first wait is the same as for any detector")
+        ended.clock.advance(by: MeetingSession.detectionLimit)
+        try #require(await ended.done.wait(atLeast: 1, "the end after the short wait"))
+        try await ended.expectFinishableLater()
+        ended.vad.loaded()
+    }
+
+    /// Slow but moving, in its second wait when the app quits.
+    @Test func quittingDoesNotCutADetectorThatHasItsModelAndMoves() async throws {
+        let rig = try SessionRig(texts: spoken)
+        let script = twoSentences()
+        let vad = SteppedVAD(script)
+        let clock = LintelTestSupport.TestClock()
+        let session = rig.session(mic: script, system: nil, withSystem: false, stopClock: clock, micVAD: vad)
+        let id = try await session.start()
+        feed(rig.mic, script)
+        try #require(await vad.asked.wait(atLeast: 1, "the detector to be asked"))
+        let finishing = Task { await session.finish() }
+        try #require(await pollUntil("the sound to be saved") { (try? rig.store.status(of: id)) == .processing })
+        try #require(await clock.waitForSleepers(1))
+        vad.permits.increment()
+        try #require(await vad.asked.wait(atLeast: 2, "the detector to move on"))
+        clock.advance(by: MeetingSession.detectionLimit)
+        try #require(await clock.waitForSleepers(1))
+        let cancelled = clock.cancelledSleeps
+        await session.stopCapture()
+        #expect(clock.cancelledSleeps == cancelled, "the wait was cut, with no time passed")
+        for _ in 0..<script.samples.count { vad.permits.increment() }
+        #expect(await finishing.value.result == .ready)
+        #expect(try rig.rows(id).map(\.text) == ["First thing said", "Second thing said"])
+    }
+
+    @Test func twoTracksThatNeverLoadShareOneLimit() async throws {
+        let rig = try SessionRig(texts: spoken)
+        let script = twoSentences()
+        let micVAD = LoadingVAD(script)
+        let systemVAD = LoadingVAD(script)
+        let clock = LintelTestSupport.TestClock()
+        let session = rig.session(
+            mic: script, system: script, stopClock: clock, micVAD: micVAD, systemVAD: systemVAD)
+        let id = try await session.start()
+        feed(rig.mic, script)
+        feed(rig.system, script)
+        try #require(await pollUntil("both detectors to be asked") { micVAD.isAsked && systemVAD.isAsked })
+        let done = CountLatch()
+        let finishing = Task {
+            let outcome = await session.finish()
+            done.increment()
+            return outcome
+        }
+        try #require(await pollUntil("the sound to be saved") { (try? rig.store.status(of: id)) == .processing })
+        let steps = Int(MeetingSession.loadingLimit / MeetingSession.detectionLimit)
+        try await runOut(steps, on: clock, waiters: 2)
+        try #require(await done.wait(atLeast: 1, "one limit for both"))
+        #expect(await finishing.value.result == .incomplete)
+        micVAD.loaded()
+        systemVAD.loaded()
+    }
+
+    /// The wait for a lost track's detector runs beside the recording, which goes on and ends as usual.
+    @Test func aTrackLostWhileItsDetectorLoadsKeepsItsSpeech() async throws {
+        let rig = try SessionRig(texts: spoken)
+        let script = twoSentences()
+        let vad = LoadingVAD(script)
+        let clock = LintelTestSupport.TestClock()
+        let session = rig.session(mic: script, system: TrackScript(), stopClock: clock, micVAD: vad)
+        let id = try await session.start()
+        feed(rig.mic, script)
+        try #require(await pollUntil("the detector to be asked") { vad.isAsked })
+        rig.mic.end()
+        try await runOut(7, on: clock)
+        try #require(await clock.waitForSleepers(1))
+        vad.loaded()
+        #expect(await session.finish().result == .ready)
+        #expect(try rig.rows(id).map(\.text) == ["First thing said", "Second thing said"])
     }
 }

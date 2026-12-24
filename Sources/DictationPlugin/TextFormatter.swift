@@ -35,18 +35,28 @@ enum FallbackReason: Equatable, Sendable {
 /// Turns the raw text of one chunk into clean text (spec: `TextFormatter`). Never throws for a bad server:
 /// a chunk that cannot be formatted comes back raw. Only cancellation throws.
 protocol TextFormatter: Sendable {
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult
+    /// `mayStart` is asked directly before anything that takes the text starts (a request to the user's server and its
+    /// retry, a provider's process, the model on this Mac): `false`, once the dictation is dropped, starts nothing.
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
     /// Called when a recording starts, so a formatter that has to load a model can do it while the user speaks.
     func prepare() async
 }
 
 extension TextFormatter {
+    /// For a text nothing takes back (the "try it" row in Settings).
+    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+        try await format(chunk: chunk, previousContext: previousContext, mayStart: { true })
+    }
+
     func prepare() async {}
 }
 
 /// Raw mode: the chunk as it is.
 struct RawFormatter: TextFormatter {
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    {
         FormatResult(text: chunk, outcome: .formatted)
     }
 }
@@ -91,7 +101,9 @@ struct LocalLLMFormatter: TextFormatter {
     /// 5 s plus 0.2 s a word (17 s for 60 words), spec and ADR 0004.
     static func timeout(forWords words: Int) -> TimeInterval { 5 + Double(words) * 0.1 * 2 }
 
-    func format(chunk: String, previousContext: String?) async throws -> FormatResult {
+    func format(chunk: String, previousContext: String?, mayStart: @escaping @Sendable () -> Bool) async throws
+        -> FormatResult
+    {
         let raw = FormatResult.raw(chunk)
         guard let target = target() else { return raw.falling(.notConfigured) }
         let words = FormatterGuard.words(in: chunk)
@@ -105,7 +117,7 @@ struct LocalLLMFormatter: TextFormatter {
 
         let data: Data
         do {
-            data = try await send(request, to: target)
+            data = try await send(request, to: target, mayStart: mayStart)
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as URLError where error.code == .cancelled {
@@ -130,18 +142,20 @@ struct LocalLLMFormatter: TextFormatter {
     }
 
     /// One try, and one more after a connection error (spec: no other retries in a session).
-    private func send(_ request: URLRequest, to target: Target) async throws -> Data {
+    private func send(_ request: URLRequest, to target: Target, mayStart: @Sendable () -> Bool) async throws -> Data {
         do {
-            return try await attempt(request, to: target)
+            return try await attempt(request, to: target, mayStart: mayStart)
         } catch let error as URLError where Self.isConnectionError(error) {
             try Task.checkCancellation()
             // The settings may have changed since the first try: the text goes again only where it still goes.
             guard self.target() == target else { throw error }
-            return try await attempt(request, to: target)
+            return try await attempt(request, to: target, mayStart: mayStart)
         }
     }
 
-    private func attempt(_ request: URLRequest, to target: Target) async throws -> Data {
+    private func attempt(_ request: URLRequest, to target: Target, mayStart: @Sendable () -> Bool) async throws -> Data
+    {
+        guard mayStart() else { throw CancellationError() }
         // Noted before the answer: the paste may not wait for it. Taken back only when the connection failed and
         // nothing reached the server. No status takes it back: a server may pass on another server's error, also a
         // "no such model", after the text has left.

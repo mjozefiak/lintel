@@ -87,7 +87,12 @@ public actor LlamaRuntime: LLMRuntime {
         Self.prepareBackend()
         var modelParameters = llama_model_default_params()
         modelParameters.n_gpu_layers = -1
-        guard let model = llama_model_load_from_file(url.path, modelParameters) else { throw LlamaError.loadFailed }
+        // llama.cpp asks between two tensors, on the loading thread: a cancelled load (the app quits) stops there.
+        modelParameters.progress_callback = { _, _ in !Task.isCancelled }
+        guard let model = llama_model_load_from_file(url.path, modelParameters) else {
+            try Task.checkCancellation()
+            throw LlamaError.loadFailed
+        }
         var contextParameters = llama_context_default_params()
         contextParameters.n_ctx = UInt32(max(1, contextLength))
         contextParameters.no_perf = true

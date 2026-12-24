@@ -47,14 +47,20 @@ public actor KeepWarmRuntime {
         await handle.release()
     }
 
-    public func generate(messages: [ChatMessage], maxTokens: Int) async throws -> String {
-        try await generateResult(messages: messages, maxTokens: maxTokens).text
+    /// `mayStart` is asked after the model is taken and its turn has come, directly before the generation: `false`
+    /// throws `CancellationError`.
+    public func generate(messages: [ChatMessage], maxTokens: Int, mayStart: (@Sendable () -> Bool)? = nil)
+        async throws -> String
+    {
+        try await generateResult(messages: messages, maxTokens: maxTokens, mayStart: mayStart).text
     }
 
-    public func generateResult(messages: [ChatMessage], maxTokens: Int) async throws -> GenerationResult {
+    public func generateResult(messages: [ChatMessage], maxTokens: Int, mayStart: (@Sendable () -> Bool)? = nil)
+        async throws -> GenerationResult
+    {
         let handle = try await acquire()
         do {
-            let result = try await handle.generateResult(messages: messages, maxTokens: maxTokens)
+            let result = try await handle.generateResult(messages: messages, maxTokens: maxTokens, mayStart: mayStart)
             await handle.release()
             return result
         } catch {

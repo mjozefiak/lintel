@@ -8,6 +8,7 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ### Changed
 
+- The welcome screen and About now say that everything runs on this Mac by default. The welcome screen adds that the text of meetings or dictations goes to Anthropic if you choose Claude, and that audio never does.
 - Clipboard history and Settings → Permissions: the texts say more exactly which copied content is left out and what Accessibility is used for.
 - Claude for meeting notes and dictation: Lintel tells Claude Code to leave your system version, shell and the date out of its requests (Claude Code 2.1.353 or newer) and runs it from a temporary folder, so the folder's path does not hold your Mac account name. The Claude program still adds your Claude account's email and ID, installation and session IDs, its version, your system and processor, and the consent texts now say so.
 
@@ -17,9 +18,24 @@ section (pre-releases use `x.y.z-beta.N`).
 - Meetings: the microphone is no longer left on after a meeting when starting the microphone had failed.
 - Settings: VoiceOver, Voice Control and Switch Control can switch pages in the Settings sidebar, and use "Back to Workspace".
 - Notes: the Comments and History tabs of a meeting that was interrupted no longer stay on their loading text.
-- Meetings, Notes, clipboard history and dictation history: text of deleted entries could stay in the encrypted search index on this Mac. The index is now rebuilt after deletes, once Lintel is not in use for a moment (never during a recording or a dictation), and the first start of this version rebuilds it for earlier deletions.
-- Meetings: speaker recognition now works for meetings up to 3 hours (it used to stop at 90 minutes and split speakers into you and others); if the Mac has too little free memory for the meeting's length (short recordings under 30 minutes are not checked, as before), or one track takes longer (about 3.5 minutes for short recordings, up to about 21 minutes for a 3-hour meeting) while the Mac is awake, the meeting still falls back to you and others instead of failing.
+- Meetings, Notes, clipboard history and dictation history: text of deleted entries could stay in the encrypted search index on this Mac. The index is now rebuilt after deletes, once Lintel is not in use for a moment (never during a recording or a dictation), and this version rebuilds it once for earlier deletions, the first time each history is opened (a history that is switched off is not opened).
+- Meetings: speaker recognition now works for meetings up to 3 hours (it used to stop at 90 minutes and split speakers into you and others); if the Mac has too little free memory for a meeting of 30 minutes or more, or recognising one track takes longer than about 3.5 minutes for a short recording (up to about 21 minutes for a 3-hour meeting) while the Mac is awake, the meeting is split into you and others instead. Unless "Keep recordings" is on, its audio is then deleted as usual, so the speakers cannot be recognised later.
 - Meetings: when Lintel finishes a meeting a second time (after a crash, or with "Finish" or "Finish Transcript") and recognises the speakers again, the speaker you marked with "This is me" stays marked and the names you gave stay, when it can match those speakers again; before, the mark went back to the speaker on your microphone.
+- Meetings: finishing a meeting again no longer removes the speakers it had already recognised or replaces them with you and others, also when speaker recognition is off by then.
+- Meeting notes written by Claude: a very large number in the meeting or in the notes no longer makes Lintel quit.
+- Meeting notes written by Claude: a point with a time said as a compound Polish hour ("wpół do dwudziestej pierwszej") is no longer removed.
+- Meetings: after "Clear Library", the number of meetings in Settings is correct also when a later step of the clean-up fails.
+- Notes: a copy that has your comments stays when its meeting or dictation is deleted, also when the comments are resolved.
+- Meetings: audio that no longer belongs to any meeting is no longer deleted at once; it is kept encrypted for at least 30 days (longer when Lintel is rarely open), unless you clear the library or erase the data, and then deleted.
+- Meetings and Dictation: Lintel stops sending to Claude when you delete the meeting, switch automatic notes off (notes you asked for are still written), or choose Off or Light during a dictation.
+- Meeting notes: "Write on This Mac" also holds when the same notes are written again right after.
+- Dictation with "My server": Lintel no longer picks by itself a model that does not run on this Mac, and says so when the one in use runs elsewhere, also in the pill after a dictation; until a model is chosen, your text is tidied without one.
+- Meetings: quitting Lintel during a recording now closes the microphone at once and saves the audio first, and when speech detection fails, the recording goes on, the pill says "Still recording, finish the text later", and the meeting is left for you to finish instead of passing as quiet or finished.
+- Meeting notes: when a recording ends because you quit Lintel or switch Meetings off, its notes are written the next time Lintel runs with Meetings and automatic notes on. With Claude, Lintel starts this only once (as with all notes, a request that fails is repeated once), only if Claude is still chosen, and not for a meeting you deleted.
+- Quitting while the language model on this Mac is working, for example on meeting notes, stops it and frees it first, waiting at most 5 seconds.
+- Dictation: once a dictation is interrupted (Escape while recording, quitting Lintel or switching Dictation off), Lintel starts no new send of its text.
+- Dictation gives your previous clipboard back about a second after it pastes, also when you copied it in Lintel. It does not come back when another app marked it as confidential (a password, for example), because Lintel never reads that, when it is larger than 20 MB, or when you quit Lintel within that second; the dictated text then stays on the clipboard. Dictation pastes only into the app that was in front when the recording ended. Text that Lintel puts on the clipboard after a dictation, and transcripts copied with Lintel's copy buttons, stay out of Universal Clipboard.
+- Dictation: Erase Data also forgets the choice of Claude and the model of your own server; choose them again to use them.
 
 ## [0.1.0-beta.2] - 2026-12-10
 
