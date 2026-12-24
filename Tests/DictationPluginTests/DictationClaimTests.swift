@@ -390,6 +390,9 @@ private final class SlowClosingInput: AudioInput {
         defer { rig.tearDown() }
         let clock = TestClock()
         rig.closeClock = clock
+        // The model stays warm for good, so nothing but `shutDown()` puts it out of memory.
+        let warm = NeverClock()
+        rig.lease = SpeechEngineLease(sleep: { try await warm.sleep(for: $0) })
         let controller = rig.controller()
         controller.menu()
         await waitUntil { input.isStarting && rig.engine.isLoaded }
@@ -401,11 +404,9 @@ private final class SlowClosingInput: AudioInput {
         }
         await waitUntil { clock.sleeperCount == 1 }
         #expect(clock.sleeperCount == 1, "shutDown() put no limit on its wait")
-        // A dictation still running gave its model back before the wait for the microphone began.
-        if !cancelledFirst {
-            await rig.lease.evictIdle()
-            #expect(!rig.engine.isLoaded)
-        }
+        // `shutDown()` itself puts the model out of memory, next to the wait for the microphone and not before it.
+        await waitUntil { !rig.engine.isLoaded }
+        #expect(!rig.engine.isLoaded)
         clock.advance(by: .seconds(1))
         await pause()
         #expect(!done)
