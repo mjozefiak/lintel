@@ -45,7 +45,7 @@ import Testing
             system: ProviderSystem(locator: FixedLocator(url: located), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
             cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(),
-            manualBinaryPath: { path })
+            manualBinaryPath: { path }, temporaryDirectory: dir.url)
         return (runner, process, dir)
     }
 
@@ -117,7 +117,8 @@ import Testing
         let runner = ProviderRunner(
             system: ProviderSystem(locator: FixedLocator(url: file), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
-            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(), manualBinaryPath: { file.path })
+            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(),
+            manualBinaryPath: { file.path }, temporaryDirectory: dir.url)
         let withdrawn = DoneFlag()
         let run = Task {
             try await runner.run(
@@ -129,9 +130,7 @@ import Testing
         await #expect(throws: ProviderError.notAuthorized(.withdrawn)) { try await run.value }
         #expect(process.probes == 1)
         #expect(process.content == 0)
-        let prefix = ProviderWorkspace.prefix(for: dir.url.appending(path: "caches"))
-        let left = try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
-            .filter { $0.hasPrefix(prefix) }
+        let left = ProviderWorkspace.names(in: workspaceFolder(for: dir.url.appending(path: "caches")))
         #expect(left == [], "the workspace of the run that did not start is gone")
     }
 
@@ -167,7 +166,8 @@ import Testing
         let runner = ProviderRunner(
             system: ProviderSystem(locator: FixedLocator(url: file), process: spy),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
-            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(), manualBinaryPath: { file.path })
+            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(),
+            manualBinaryPath: { file.path }, temporaryDirectory: dir.url)
         _ = try await runner.run(makeRequest(), authorization: allowed)
         let spec = try #require(spy.probeSpecs.first)
         #expect(spec.arguments == ["--version"])
@@ -228,7 +228,8 @@ import Testing
         ProviderRunner(
             system: ProviderSystem(locator: PathLocator(), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
-            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(), manualBinaryPath: path)
+            cachesDirectory: dir.url.appending(path: "caches"), gate: ProviderGate(),
+            manualBinaryPath: path, temporaryDirectory: dir.url)
     }
 
     @Test func aPathChangedDuringTheProbeNeverReceivesTheContent() async throws {

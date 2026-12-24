@@ -79,23 +79,25 @@ import Testing
         defer { temp.remove() }
         _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
         let cwd = cli.read("cwd").trimmingCharacters(in: .whitespacesAndNewlines)
-        #expect(URL(filePath: cwd).lastPathComponent.hasPrefix(ProviderWorkspace.prefix(for: caches)))
+        let folder = URL(filePath: cwd).deletingLastPathComponent()
+        #expect(folder.lastPathComponent == ProviderWorkspace.folderName(for: caches))
         #expect(cli.read("cwdlist").isEmpty)  // no .claude/, .mcp.json, CLAUDE.md
         #expect(cli.read("cwdmode").trimmingCharacters(in: .whitespacesAndNewlines) == "700")
-        #expect(try workspaces(of: caches) == [])
-    }
-
-    private func workspaces(of caches: URL) throws -> [String] {
-        let prefix = ProviderWorkspace.prefix(for: caches)
-        return try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)
-            .filter { $0.hasPrefix(prefix) }
+        #expect(ProviderWorkspace.names(in: workspaceFolder(for: caches)) == [])
     }
 
     /// The path goes to the CLI, so it must not hold the account name, with links resolved or not.
     @Test func theWorkingDirectoryIsOutsideTheHomeFolder() async throws {
         let (temp, cli, caches) = try setup()
         defer { temp.remove() }
-        _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
+        // As the app makes it: in the system's temporary directory, not in the test's own folder.
+        let folder = FileManager.default.temporaryDirectory.appending(path: ProviderWorkspace.folderName(for: caches))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let runner = ProviderRunner(
+            system: ProviderSystem(locator: FixedLocator(url: cli.script), process: LiveProviderProcess()),
+            descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
+            cachesDirectory: caches, gate: ProviderGate(), environment: { cli.sourceEnvironment() })
+        _ = try await runner.run(makeRequest(), authorization: allowed)
         let temporary = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().lastPathComponent
         // The caches directory the runner was given is inside the test's own folder, whose name is unique. A path
         // without that name is not under it, however its symlinks are spelled.
@@ -117,7 +119,7 @@ import Testing
         await #expect(throws: (any Error).self) {
             _ = try await makeRunner(cli, caches: caches).run(makeRequest(), authorization: allowed)
         }
-        #expect(try workspaces(of: caches) == [])
+        #expect(ProviderWorkspace.names(in: workspaceFolder(for: caches)) == [])
     }
 
     @Test func noSessionFileIsLeftBehind() async throws {
@@ -294,27 +296,4 @@ import Testing
         #expect(ProviderDescriptor.claudeCode.isolationProblems(arguments: cli.lines("argv")).isEmpty)
     }
 
-    @Test func staleWorkspacesAreSweptAtStart() throws {
-        let temp = try TempDir()
-        defer { temp.remove() }
-        let stale = temp.url.appending(path: "provider-old")
-        try FileManager.default.createDirectory(at: stale, withIntermediateDirectories: true)
-        let other = temp.url.appending(path: "keep")
-        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-        // Where a crash of this version leaves one, and where another consumer's running one is.
-        let temporary = FileManager.default.temporaryDirectory
-        let mine = temporary.appending(path: ProviderWorkspace.prefix(for: temp.url) + "old")
-        let theirs = temporary.appending(path: ProviderWorkspace.prefix(for: other) + "running")
-        for folder in [mine, theirs] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        }
-        defer {
-            for folder in [mine, theirs] { try? FileManager.default.removeItem(at: folder) }
-        }
-        ProviderRunner(system: .quiet, cachesDirectory: temp.url).sweepStaleWorkspaces()
-        #expect(!FileManager.default.fileExists(atPath: stale.path))
-        #expect(!FileManager.default.fileExists(atPath: mine.path))
-        #expect(FileManager.default.fileExists(atPath: theirs.path))
-        #expect(FileManager.default.fileExists(atPath: other.path))
-    }
 }

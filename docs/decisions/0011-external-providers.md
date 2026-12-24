@@ -574,7 +574,7 @@ kinds).
   feature-flag fetching (Claude Code's documentation of environment variables).
 - The working directory is a new empty `0700` folder in the system's temporary directory, no longer in the caches
   directory, so its path never holds the account name. It is removed after the process, and what a crash leaves is
-  swept at the next start.
+  swept at the next start. These folders are made in one folder per consumer, and the sweep reads only that one.
 - No switch removes these: with an account login the account's email address and id, and always an installation id, a
   session id, the CLI's version, the kind of system and the processor. A consent text has to name them: the notes
   provider's "Details" list and the dictation choice show `ClaudeProgramDisclosure` (`LintelUI`), and the short notes

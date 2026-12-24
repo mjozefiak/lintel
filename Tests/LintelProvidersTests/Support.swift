@@ -145,7 +145,14 @@ func makeRunner(_ cli: FakeCLI, caches: URL, gate: ProviderGate = ProviderGate()
     ProviderRunner(
         system: ProviderSystem(locator: FixedLocator(url: cli.script), process: LiveProviderProcess()),
         descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
-        cachesDirectory: caches, gate: gate, environment: { cli.sourceEnvironment() })
+        cachesDirectory: caches, gate: gate, environment: { cli.sourceEnvironment() },
+        temporaryDirectory: caches.deletingLastPathComponent())
+}
+
+/// Where `makeRunner` puts the working directories of the consumer with this caches directory: inside the test's own
+/// folder.
+func workspaceFolder(for caches: URL) -> URL {
+    caches.deletingLastPathComponent().appending(path: ProviderWorkspace.folderName(for: caches))
 }
 
 func makeRequest(model: String = "sonnet", timeout: Duration = .seconds(20)) -> ProviderRequest {
