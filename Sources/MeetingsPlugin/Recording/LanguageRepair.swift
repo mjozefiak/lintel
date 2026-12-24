@@ -209,8 +209,10 @@ struct LanguageRepair: Sendable {
             return report
         }
         let policy = SuspectSegmentPolicy(identifier: identifier)
+        // A row cut in mid-sentence has no length, so there is no audio to read its text back from.
         let suspects = Set(
-            segments.filter { policy.isSuspect(ProfileSegment(text: $0.text, duration: $0.duration), profile: profile) }
+            segments.filter { $0.endMs > $0.startMs }
+                .filter { policy.isSuspect(ProfileSegment(text: $0.text, duration: $0.duration), profile: profile) }
                 .map(\.id))
         report.suspect = suspects.count
         guard !suspects.isEmpty else { return report }

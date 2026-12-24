@@ -72,6 +72,12 @@ public protocol LintelPlugin: AnyObject {
     /// Stops watchers and closes databases. Must be idempotent.
     func deactivate() async
 
+    /// Stops taking sound in (microphone, system audio) and writes out what was recorded; nothing else. When the app
+    /// quits (also at logout, restart and update) the host calls it for every plugin at once, before any is
+    /// deactivated, and waits only briefly: it must not wait for a model, a network or another plugin. Idempotent;
+    /// the default does nothing.
+    func stopCapture() async
+
     var searchSources: [any SearchSource] { get }
     /// Global shortcuts and menu bar items.
     var commands: [PluginCommand] { get }
@@ -158,6 +164,7 @@ extension LintelPlugin {
     public func handleOpenedFile(_ url: URL) async -> Bool { false }
     public func activate() async throws {}
     public func deactivate() async {}
+    public func stopCapture() async {}
     public var searchSources: [any SearchSource] { [] }
     public var commands: [PluginCommand] { [] }
     public var panelModes: [PanelMode] { [] }

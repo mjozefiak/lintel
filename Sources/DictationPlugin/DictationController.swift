@@ -53,8 +53,10 @@ final class DictationController {
     private var claimToken: RecordingClaim.Token?
     /// The microphones of dropped dictations that are still closing.
     private var closing: Task<Void, Never>?
+    /// Over when every dropped session has given its model back. `shutDown()` waits.
+    private var releasing: Task<Void, Never>?
     /// Set by `shutDown()`: a start still running its checks must not open the microphone any more.
-    private var isShutDown = false
+    private(set) var isShutDown = false
     private var session: DictationSession?
     /// Counts the starts: one that a cancel and a new press overtook while it was checking gives up.
     private var attempt = 0
@@ -344,11 +346,11 @@ final class DictationController {
         gesture.finished()
     }
 
-    /// Cancels the session, if there is one. Its place in the claim is given back only when its microphone is closed.
-    /// Returns the session's `cancel()` under way.
-    @discardableResult
-    private func dropSession() -> Task<Void, Never>? {
-        guard let session else { return nil }
+    /// Ends the session without its text. Its place in the claim is given back only when its microphone is closed.
+    /// The model goes back on its own: a microphone that never answers must not keep it, and a model that is still
+    /// loading must not keep the microphone open.
+    private func dropSession() {
+        guard let session else { return }
         self.session = nil
         let token = claimToken
         claimToken = nil
@@ -358,8 +360,14 @@ final class DictationController {
             await session.closeMicrophone()
             token?.release()
         }
-        // Next to it, not after it: the model is given back while the microphone may still be opening.
-        return Task { await session.cancel() }
+        let released = releasing
+        let releaseNow = Task { await session.giveBackModel() }
+        releasing = Task {
+            await released?.value
+            await releaseNow.value
+        }
+        // Next to both, not after them: it drops what was recorded and heard.
+        Task { await session.cancel() }
     }
 
     private func end(with problem: HUDState.Problem) {
@@ -378,25 +386,39 @@ final class DictationController {
         claimToken = nil
     }
 
-    /// The plugin is being switched off: drop everything. A microphone that does not answer holds this up for
-    /// `closeLimit` only; it goes on closing, so one that opens later is closed again, and its place in the claim
-    /// comes back when it is.
+    /// Quitting: the microphone is closed now. A dictation is never written to disk, so nothing is left to save.
+    func stopCapture() async {
+        drop()
+        let closing = closing
+        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) { await closing?.value }
+    }
+
+    /// The plugin is being switched off: drop everything and put the speech model out of memory. A microphone or a
+    /// model that does not answer holds this up for `closeLimit` only; both go on, so a microphone that opens later
+    /// is closed again (and its place in the claim comes back then) and a model that loads later is given back and
+    /// evicted.
     func shutDown() async {
+        drop()
+        let releasing = releasing
+        let closing = closing
+        let lease = deps.lease
+        let evicted = Task {
+            await releasing?.value
+            await lease.evictIdle()
+        }
+        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) {
+            await closing?.value
+            await evicted.value
+        }
+    }
+
+    private func drop() {
         isShutDown = true
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()
-        let running = session
-        let cancelling = dropSession()
+        dropSession()
+        // For a start that has no session yet: nothing else gives its place back.
         releaseClaim()
-        // Given back before the wait: the microphone may never answer.
-        await running?.giveBackModel()
-        // One limit for both: the running dictation and the dropped ones whose microphone is still closing.
-        let closing = closing
-        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) {
-            await cancelling?.value
-            await closing?.value
-        }
-        await deps.lease.evictIdle()
     }
 }

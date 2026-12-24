@@ -337,6 +337,32 @@ import Testing
         #expect(rig.hud.last == .saved)
     }
 
+    @Test func quittingStopsTheCaptureWithoutWaitingForTheTranscript() async throws {
+        let rig = try ControllerRig()
+        let release = Latch()
+        rig.behaviour.finishLatch = release
+        await rig.startRecording()
+        await rig.controller.stopCapture()
+        #expect(rig.session?.captureStopCount == 1)
+        #expect(rig.controller.phase == .finishing)
+        await eventually { rig.session?.finishCount == 1 }
+        release.open()
+        await eventually("the recording is over") { rig.controller.phase == .idle }
+        // The shortcut pressed while the app is still quitting.
+        rig.controller.toggle()
+        #expect(rig.controller.phase == .idle)
+        #expect(rig.sessions.count == 1)
+    }
+
+    @Test func nothingStartsAfterTheCaptureWasStoppedWithNoRecording() async throws {
+        let rig = try ControllerRig()
+        await rig.controller.stopCapture()
+        rig.controller.start()
+        rig.controller.start(fromSuggestionOf: "us.zoom.xos")
+        #expect(rig.controller.phase == .idle)
+        #expect(rig.sessions.isEmpty)
+    }
+
     @Test func shutDownReportsTrueWhenTheSessionEndsInTime() async throws {
         let rig = try ControllerRig()
         await rig.startRecording()

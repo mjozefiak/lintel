@@ -88,36 +88,82 @@ extension VoiceActivityDetector {
 }
 
 /// The recording's samples in memory, dropping what has been handed to the engine. Indexes are counted from
-/// the first sample of the session and never shift.
+/// the first sample of the session and never shift. A stretch of silence put in with `appendSilence` is kept as
+/// its length only, so the time a microphone was missing costs no memory however long it was.
 public struct SampleStore {
+    /// A stretch of what is held: its samples, or `nil` for silence.
+    private struct Run {
+        var count: Int
+        var samples: [Float]?
+    }
+
     public private(set) var base = 0
-    private var samples: [Float] = []
+    private var runs: [Run] = []
+    /// Samples still held, silence included.
+    public private(set) var heldCount = 0
 
     public init() {}
 
     /// Samples received so far, including those already dropped.
-    public var count: Int { base + samples.count }
-
-    /// Samples still held.
-    public var heldCount: Int { samples.count }
+    public var count: Int { base + heldCount }
 
     public mutating func append(_ chunk: [Float]) {
-        samples.append(contentsOf: chunk)
+        guard !chunk.isEmpty else { return }
+        heldCount += chunk.count
+        if let last = runs.indices.last, runs[last].samples != nil {
+            runs[last].count += chunk.count
+            runs[last].samples?.append(contentsOf: chunk)
+        } else {
+            runs.append(Run(count: chunk.count, samples: chunk))
+        }
+    }
+
+    public mutating func appendSilence(_ length: Int) {
+        guard length > 0 else { return }
+        heldCount += length
+        if let last = runs.indices.last, runs[last].samples == nil {
+            runs[last].count += length
+        } else {
+            runs.append(Run(count: length, samples: nil))
+        }
     }
 
     /// The samples of `range`, clamped to what is still held.
     public func slice(_ range: Range<Int>) -> [Float] {
-        let lower = max(range.lowerBound, base) - base
-        let upper = min(range.upperBound, count) - base
+        let lower = max(range.lowerBound, base)
+        let upper = min(range.upperBound, count)
         guard lower < upper else { return [] }
-        return Array(samples[lower..<upper])
+        var result: [Float] = []
+        result.reserveCapacity(upper - lower)
+        var start = base
+        for run in runs where start < upper {
+            let from = max(lower, start)
+            let to = min(upper, start + run.count)
+            if from < to {
+                if let samples = run.samples {
+                    result.append(contentsOf: samples[(from - start)..<(to - start)])
+                } else {
+                    result.append(contentsOf: repeatElement(0, count: to - from))
+                }
+            }
+            start += run.count
+        }
+        return result
     }
 
     /// Drops everything before `index`.
     public mutating func discard(before index: Int) {
-        let drop = min(max(index - base, 0), samples.count)
-        guard drop > 0 else { return }
-        samples.removeFirst(drop)
+        var drop = min(max(index - base, 0), heldCount)
         base += drop
+        heldCount -= drop
+        while drop > 0 {
+            if runs[0].count <= drop {
+                drop -= runs.removeFirst().count
+            } else {
+                runs[0].count -= drop
+                runs[0].samples?.removeFirst(drop)
+                drop = 0
+            }
+        }
     }
 }

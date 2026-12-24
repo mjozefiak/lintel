@@ -61,6 +61,8 @@ final class PluginHost {
     /// How long a plugin's `activate()` may take before the host gives up on it (the plugin is then `failed`), so a
     /// stuck activation cannot hold up that plugin's later lifecycle steps, a quit among them.
     @ObservationIgnored let activationBudget: Duration
+    /// How long quitting waits for the plugins to close their inputs before it goes on to deactivate them.
+    static let captureStopBudget: Duration = .seconds(3)
     @ObservationIgnored private var recoveries: [PluginID: Task<Void, Never>] = [:]
     /// The `recoverAtLaunch` call of each plugin that has not returned yet, even when its bound passed: a retry
     /// never starts a second copy beside it.
@@ -255,6 +257,16 @@ final class PluginHost {
             _ = await work.value
             self?.recoveryWork[id] = nil
         }
+    }
+
+    /// The first step of quitting: every plugin stops taking sound in, all at once, so none waits for another's
+    /// model, database or microphone. One that does not answer within `captureStopBudget` is left behind.
+    func stopCapture() async {
+        let stops = entries.map { entry in
+            let plugin = entry.plugin
+            return Task { await plugin.stopCapture() }
+        }
+        _ = await withDeadline(Self.captureStopBudget, clock: clock) { for stop in stops { await stop.value } }
     }
 
     /// Deactivates every plugin, for app termination. The enabled setting is not changed.

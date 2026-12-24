@@ -207,6 +207,36 @@ final class StorageWritingPlugin: LintelPlugin {
     }
 }
 
+nonisolated enum CaptureStopGateKey: PluginServiceKey {
+    static func make(context: PluginContext) -> Gate { Gate() }
+}
+
+/// Does not come back from `stopCapture` until its gate opens.
+final class HungCapturePlugin: LintelPlugin {
+    static let manifest = PluginManifest(id: "hungcapture", displayName: "Hung", symbolName: "mic", order: 1)
+    private let gate: Gate
+
+    init(context: PluginContext) {
+        gate = context.services.value(CaptureStopGateKey.self, for: context)
+    }
+
+    func stopCapture() async {
+        LifecycleLog.shared.record("hungcapture.stopCapture")
+        await gate.wait()
+    }
+
+    func deactivate() async { LifecycleLog.shared.record("hungcapture.deactivate") }
+}
+
+final class CapturingPlugin: LintelPlugin {
+    static let manifest = PluginManifest(id: "capturing", displayName: "Capturing", symbolName: "mic", order: 2)
+
+    init(context: PluginContext) {}
+
+    func stopCapture() async { LifecycleLog.shared.record("capturing.stopCapture") }
+    func deactivate() async { LifecycleLog.shared.record("capturing.deactivate") }
+}
+
 /// A fresh, isolated environment per test: temporary data root, in-memory settings and Keychain, and
 /// a private pasteboard. Nothing is written to a `UserDefaults` domain.
 struct TestEnvironment {

@@ -53,7 +53,7 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         let hud = FakeHUD()
         let authorizer = FakeAuthorizer()
         let engine = FakeEngine()
-        let lease: SpeechEngineLease
+        var lease: SpeechEngineLease
         let directory: TemporaryDirectory
         let paste = TextPasterTests.Rig()
         let models: ModelManager
@@ -72,6 +72,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         let claim = RecordingClaim()
         /// The next recording's microphone, instead of the scripted one.
         var makeInput: (@MainActor () -> any AudioInput)?
+        /// The next recording's speech detector, instead of the scripted one.
+        var makeVAD: (@MainActor () -> any VoiceActivityDetector)?
         /// Measures how long switching off waits for a microphone; by default it waits until the microphone answers.
         var closeClock: any Clock<Duration> = NeverClock()
         /// Told when a recording reads its model package, right after the permission check.
@@ -132,7 +134,7 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                                 ?? ScriptedAudioInput(
                                     seconds: rig.audioSeconds, failsToStart: rig.microphoneFails,
                                     endsEarly: rig.microphoneEndsEarly, fallback: rig.inputFallback),
-                            vad: RangeVAD(rig.ranges),
+                            vad: rig.makeVAD?() ?? RangeVAD(rig.ranges),
                             engine: engine, formatter: rig.makeFormatter?() ?? rig.formatter,
                             replaceTerms: rig.replaceTerms,
                             modelFolder: folder, lease: lease,

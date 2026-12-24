@@ -1,5 +1,6 @@
 import Foundation
 import LintelAudio
+import LintelCore
 import LintelKit
 import LintelSpeech
 import Synchronization
@@ -10,12 +11,15 @@ protocol RecordingSession: Sendable {
     var events: AsyncStream<MeetingSessionEvent> { get }
     func start() async throws -> Int64
     func finish() async -> MeetingSessionOutcome
+    /// Closes every input and writes the audio out, without waiting for the transcript.
+    func stopCapture() async
     /// Starts a microphone that is not recording again. Returns whether it records now.
     @discardableResult func retryMicrophone() async -> Bool
 }
 
 extension RecordingSession {
     @discardableResult func retryMicrophone() async -> Bool { false }
+    func stopCapture() async {}
 }
 
 extension MeetingSession: RecordingSession {}
@@ -81,6 +85,8 @@ final class MeetingController {
         var silentSystemAfter: Duration = .seconds(20)
         /// How long the microphone track may deliver only digital silence before the HUD says so.
         var silentMicrophoneAfter: Duration = .seconds(10)
+        /// Measures how long switching off waits for the recording's inputs (`stopCapture(within:)`).
+        var captureStopClock: any Clock<Duration> = ContinuousClock()
         /// How long `shutDown()` waits for a running recording to finish.
         var shutdownTimeout: Duration = .seconds(20)
         /// How long a stop waits for the session's own `.finished` event after `finish()` returned, before it
@@ -126,6 +132,8 @@ final class MeetingController {
     /// returns late) must not touch the state of a later one.
     private var runToken = 0
     private var finishTask: Task<Void, Never>?
+    /// Set by `stopCapture()`: nothing is recorded any more.
+    private var isCaptureStopped = false
     /// How often a `start()` returned after its attempt was over (tests).
     private(set) var ignoredStaleStarts = 0
     /// How many watcher timers ran out (tests wait on it instead of sleeping).
@@ -355,6 +363,7 @@ final class MeetingController {
     // MARK: Start
 
     private func begin(systemOnly: Bool, source: String? = nil) {
+        guard !isCaptureStopped else { return }
         // The activity is held from here until the meeting is over: before the model check, the spool folder,
         // the row and any lease exist (the contract of `MeetingActivity`).
         guard !deps.activity.isRemovingModel else { return fail(.modelBeingRemoved) }
@@ -555,6 +564,9 @@ final class MeetingController {
         case .spoolFailed, .databaseWriteFailed:
             recording.writeProblem = true
             refresh()
+        case .detectionFailed:
+            recording.detectionFailed = true
+            refresh()
         case .lowDisk:
             recording.lowDisk = true
             refresh()
@@ -739,6 +751,26 @@ final class MeetingController {
     }
 
     // MARK: Shut down
+
+    /// Quitting: sound stops being taken now and what was recorded is written to disk. The transcript comes with
+    /// `shutDown()` or with the next launch.
+    func stopCapture() async {
+        // For good: the app is quitting, or this controller is about to be let go.
+        isCaptureStopped = true
+        guard let session else {
+            // Nothing records yet: whatever was about to is called off.
+            _ = await shutDown()
+            return
+        }
+        enterFinishing()
+        requestFinish(session, token: runToken)
+        await session.stopCapture()
+    }
+
+    /// `stopCapture()` for a caller that has to go on: an input that does not answer holds it for `limit` at most.
+    func stopCapture(within limit: Duration) async {
+        _ = await withDeadline(limit, clock: deps.captureStopClock) { await self.stopCapture() }
+    }
 
     /// The plugin is switched off or the app quits: a running recording is finished, bounded by
     /// `shutdownTimeout`; anything else is dropped. Returns whether nothing is left running.

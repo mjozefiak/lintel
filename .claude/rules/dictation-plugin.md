@@ -18,7 +18,9 @@ The dictation HUD is a `LintelPill` in a fixed transparent 580 × 56 pt non-acti
 
 ## Recording, models and paste
 
-`RecordingGesture` (tap/hold/menu/Esc state machine), `DictationController` (glue: microphone permission asked only on the key press, model check, Esc claim, HUD, paste), `DictationSession` (actor; VAD segments go to the engine while recording, the model loads in the background), `SpeechEngine` (`ParakeetEngine` through FluidAudio `AsrModels.loadLocal`, never `downloadAndLoad`), `SileroVAD`, `MicrophoneCapture`, `TextPaster` (transient marker, guarded clipboard restore), `DictationHUDPanel` + `HUDState`, `ModelCatalog`/`ModelManager` (the only code that downloads: HTTPS to the Hugging Face allow list, pinned revisions, SHA-256 per file, resumable, atomic rename).
+`RecordingGesture` (tap/hold/menu/Esc state machine), `DictationController` (glue: microphone permission asked only on the key press, model check, Esc claim, HUD, paste), `DictationSession` (actor; VAD segments go to the engine while recording, the model loads in the background; a detector that threw makes an empty result `Failure.engine`, never "nothing was heard"), `SpeechEngine` (`ParakeetEngine` through FluidAudio `AsrModels.loadLocal`, never `downloadAndLoad`), `SileroVAD`, `MicrophoneCapture`, `TextPaster` (transient marker, guarded clipboard restore), `DictationHUDPanel` + `HUDState`, `ModelCatalog`/`ModelManager` (the only code that downloads: HTTPS to the Hugging Face allow list, pinned revisions, SHA-256 per file, resumable, atomic rename).
+
+**Quitting and switching off.** `DictationController.stopCapture()` closes the microphone and drops the dictation (nothing of it is on disk); it waits for the microphone only (`DictationSession.closeMicrophone()`), never for the model. A dropped session (Esc, a failure, a quit) gives its model lease back apart from closing its microphone, so neither waits for the other. `shutDown()` waits for both and for `evictIdle()` at most `closeLimit`; a model that loads later is still given back and evicted.
 
 ## Settings pane
 

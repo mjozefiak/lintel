@@ -207,6 +207,12 @@ final class ScriptedSession: RecordingSession {
     func answerRetries(with value: Bool) { retryAnswer.withLock { $0 = value } }
     private let retryAnswer = Mutex(false)
 
+    private let captureStops = Mutex(0)
+    var captureStopCount: Int { captureStops.withLock { $0 } }
+    func stopCapture() async {
+        captureStops.withLock { $0 += 1 }
+    }
+
     func retryMicrophone() async -> Bool {
         counts.withLock { $0.retries += 1 }
         ChangeSignal.fireFromAnywhere()

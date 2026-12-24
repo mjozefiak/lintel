@@ -61,6 +61,8 @@ enum MeetingSessionEvent: Equatable, Sendable {
     case segmentSaved(AudioChannel, total: Int)
     /// The spool of a track failed; the transcript is still being written.
     case spoolFailed(AudioChannel)
+    /// Speech detection stopped working on a track: its audio is still recorded, its text comes with a later run.
+    case detectionFailed(AudioChannel)
     case databaseWriteFailed
     case lowDisk
     case limitApproaching(secondsLeft: Int)

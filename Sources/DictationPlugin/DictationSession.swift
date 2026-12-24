@@ -90,6 +90,8 @@ actor DictationSession {
 
     private var store = SampleStore()
     private var speechStart: Int?
+    /// The detector threw at least once: part of what was said may have gone unheard.
+    private var detectionFailed = false
     private var segments: [Task<String?, Never>] = []
     private var segmenter = Segmenter()
     private var lastSegmentEnd: Int?
@@ -285,9 +287,11 @@ actor DictationSession {
         await releaseLease()
         if cancelled { throw Failure.cancelled }
         if loadWasBusy.value { throw Failure.busy }
-        guard !tasks.isEmpty else { throw Failure.silence }
+        // With a failed detector, no text does not mean nothing was said.
+        let empty: Failure = detectionFailed ? .engine : .silence
+        guard !tasks.isEmpty else { throw empty }
         guard failed < tasks.count else { throw Failure.engine }
-        guard !parts.isEmpty else { throw Failure.silence }
+        guard !parts.isEmpty else { throw empty }
         let raw = parts.joined(separator: " ")
         var text = raw
         var summary = FormattingSummary()
@@ -416,6 +420,7 @@ actor DictationSession {
             }
         } catch {
             logger.error("Voice activity detection failed: \(String(describing: error), privacy: .public)")
+            detectionFailed = true
         }
         if let start = speechStart, store.count - start > Self.longestSegment {
             closeSegment(start..<store.count)

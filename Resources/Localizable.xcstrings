@@ -20808,6 +20808,23 @@
         }
       }
     },
+    "Still recording, finish the text later" : {
+      "comment" : "HUD pill: meeting, text is no longer written while recording; it can be finished afterwards",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still recording, finish the text later"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagrywam dalej, tekst dokończysz później"
+          }
+        }
+      }
+    },
     "Still stopping" : {
       "comment" : "Window Management: an earlier run has not finished",
       "extractionState" : "manual",

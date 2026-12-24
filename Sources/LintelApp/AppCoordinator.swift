@@ -383,8 +383,10 @@ final class AppCoordinator {
         return MainWindowRouter(targets: targets)
     }
 
-    /// Deactivates every plugin before the app exits.
+    /// Deactivates every plugin before the app exits. The inputs are closed before anything else: neither a window
+    /// that is slow to flush nor a plugin that is slow to stop leaves a microphone recording.
     func stop() async {
+        await host.stopCapture()
         // The visible workspace section flushes what it holds before the plugins stop.
         await mainWindow?.prepareForTermination()
         await host.stop()

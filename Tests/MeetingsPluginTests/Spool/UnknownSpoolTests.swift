@@ -521,8 +521,9 @@ import Testing
         try forgetKey(rig)
         let library = rig.library()
 
-        let open = Task { await library.openInBackground() }
-        while library.openLaunches == 0 { await Task.yield() }
+        // Started and closed without giving the main actor back, so the open cannot finish in between.
+        let open = Task.immediate { await library.openInBackground() }
+        #expect(library.openLaunches == 1)
         library.close()
         await open.value
         await library.settleOpens()
