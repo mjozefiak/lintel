@@ -4,7 +4,7 @@ Extends: `.ai/specs/2026-11-24-notes-explorer-main-window.md` (one more section 
 Extends: `.ai/specs/2026-12-09-post-meeting-actions.md` (a second place that shows waiting actions)
 Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rules/connectors.md`) for one reader, by the owner decision C1 below
 
-> Status: **design. All owner questions are decided (2026-12-23): S1–S5, C1 and C2.** Nothing is implemented.
+> Status: **design. The owner decided S1–S6, C1 and C2 (2026-12-23); S7 is an assumption.** Nothing is implemented.
 > Tracking: LIN-146. Look: owner-approved mockup 2 (2026-12-23), Figma "Lintel Design System".
 
 ## TLDR
@@ -23,6 +23,8 @@ Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rule
 | S3 | The calendar is optional: shown only after consent, and the screen is complete without it. |
 | S4 | From Start, one click runs **only safe actions**: those that stay on this Mac or open a draft (mail draft, event without guests, Reminders). Every other card has "Review…" / "Sprawdź…", which opens the full card. *Declined:* all actions from Start. |
 | S5 | Lintel opens on **Start the first time the window opens after Lintel starts**, then on the place where the user left it. *Declined:* always the last place, as before. |
+| S6 | Start is **built now, behind a switch that is off** (as voice notes were), so nobody sees it. It is turned on when the actions are on in the app and the owner agrees. |
+| S7 | ⌘N (new note) and ⌘P (go to a note) work on Start too and take the user to Notes, because Lintel opens on Start (S5). *Assumption of 2026-12-23, not the owner's decision; the owner is told and can change it until step 1 is merged.* |
 | C1 | Lintel may **read today's events** after the user asks for it (the two clicks in C2) and macOS consents, only on this Mac, and stores nothing of them. |
 | C2 | The macOS question asks for **full access**, as macOS has no read-only level. Accepted, with our explanation in that question and only after a click: "Show…" on Start, or turning on "Show today's meetings on Start" in Settings. |
 
@@ -57,7 +59,7 @@ Everything is drawn from the approved mockup; this section only settles behaviou
 
 **Narrow window (< 640 pt):** one column; the line of the day becomes a list.
 
-**Hide content (⌘⇧H)** also covers Start: titles, quotes and event names are masked. The mode lives in the Notes section, one more reason to build Start there. The menu shows only the items of the section on screen, so Start contributes the item too.
+**Hide content (⌘⇧H)** also covers Start: titles, quotes and event names are masked. The mode lives in the Notes section, one more reason to build Start there. The menu shows only the items of the section on screen, so Start contributes the item too, together with ⌘N and ⌘P (S7).
 
 **Hum** is not drawn while something records.
 
@@ -95,7 +97,7 @@ Days are compared as calendar dates, never as 24 hours, so a clock change does n
 
 **Existing users:** the file and its `activity_meta` row are made in one transaction, together with the days filled from the live history entries (not the ones in Recently deleted) with `created_at` before that moment. `fill` is `skipped` when the history is off or locked then, or counting is off, and it is never tried again. So a dictation is counted either by the fill or when it ends, never by both, and an install whose history was locked starts from zero.
 
-**Control:** Settings → Dictation, next to the history settings: "Count dictated words" (`plugins.dictation.countsWords`, Bool, default `true`) and "Clear Numbers…". Off means nothing is counted and the row is not drawn; the numbers already stored stay until Clear. "Clear History" keeps the numbers, and its confirmation says so. Clear deletes the days and keeps `activity_meta`, so the numbers do not come back from the history. Erase Data removes everything with the folder; `DictationPlugin.eraseData()` closes this file first. Days older than 400 are deleted when a day is written.
+**Control:** *(from step 2B of `2026-12-23-settings-welcome.md` on: the switch is "Count words and minutes" on General & privacy, and "Clear Numbers…" is a line of Erase Data; the key stays)* Settings → Dictation, next to the history settings: "Count dictated words" (`plugins.dictation.countsWords`, Bool, default `true`) and "Clear Numbers…". Off means nothing is counted and the row is not drawn; the numbers already stored stay until Clear. "Clear History" keeps the numbers, and its confirmation says so. Clear deletes the days and keeps `activity_meta`, so the numbers do not come back from the history. Erase Data removes everything with the folder; `DictationPlugin.eraseData()` closes this file first. Days older than 400 are deleted when a day is written.
 
 ## Calendar
 
@@ -152,7 +154,7 @@ macOS calls this "full access" in its own question. Our text there must say what
 4. Values live in memory while the window is open. They are never written to a file, setting, `ranking.sqlite` or log, never searched, and never given to a model, a provider, a connector or another plugin.
 5. It reads again when the window opens or Lintel becomes active, on `EKEventStoreChanged`, and at midnight. It observes only while rule 1 allows it and the window is open. No polling.
 6. Lintel never changes or deletes an event through the reader. What Undo does with an event Lintel just added belongs to the actions spec; note that with write-only access an app cannot delete even its own events (TN3153).
-7. **After a refusal** the row on Start goes away and does not return. Settings → Notes has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. A no in the system question leaves the switch off. If consent is taken away later, the events disappear, the switch stays on and Settings says what is missing, so they come back with the consent. macOS may apply a change made in System Settings only after Lintel is quit; step 3 measures it, and if so the sentences for `denied` and `writeOnly` say it.
+7. **After a refusal** the row on Start goes away and does not return. Settings → Notes (from step 2B of `2026-12-23-settings-welcome.md` on: Meetings & notes, More options) has "Show today's meetings on Start", and when macOS refuses, a button to System Settings. A no in the system question leaves the switch off. If consent is taken away later, the events disappear, the switch stays on and Settings says what is missing, so they come back with the consent. macOS may apply a change made in System Settings only after Lintel is quit; step 3 measures it, and if so the sentences for `denied` and `writeOnly` say it.
 8. A QA run (`--qa…`) uses a fake reader and never EventKit.
 
 ### Beside the planned meeting switch
@@ -186,7 +188,7 @@ macOS calls this "full access" in its own question. Our text there must say what
 
 Each is one PR on a `feat/` branch. They depend on LIN-144 (buttons, titles) and Hum's drawing (LIN-145).
 
-1. **Screen with actions and notes.** The section, heading, line of the day with recorded meetings, waiting actions, last notes, all states without the numbers and the calendar, narrow window, Hide content, gallery scenes. *Entry condition:* the actions are released in the app and their card is merged.
+1. **Screen with actions and notes.** The section, heading, line of the day with recorded meetings, waiting actions, last notes, all states without the numbers and the calendar, narrow window, Hide content, gallery scenes. It can be built in two parts: first without the actions column and Hum, then with them. *Condition for turning the switch on (S6):* the actions are released in the app, their card is merged, steps 1 and 2 are on `main`, and the owner agrees. With the switch off nothing of Start is visible and no file of its numbers is made.
    Tests: which three actions and notes are shown; routes of every click; the revision passed to `approve`; the button for every `ActionState`; `oneClick` for a mail draft, a mail sent through an account, an event without and with guests, `dynamic`, `zapierSuggestion` and an unknown connector; the card stays until its Undo ends; a locked store never reads "All reviewed"; more than one page of finished cards; S5 with a route, with "Settings…" and with a stored Settings mode; ⌘⇧H on Start; Meetings off; a failing source leaves the others; overlapping meetings.
 2. **Numbers.** The store, counting, one-time fill, formulas, the row on Start, switch and Clear.
    Tests: history off still counts; text never reaches the file (the bytes of the file and its `-wal` are searched for a short sentinel and for the app's bundle id); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; a day that is still "tomorrow"; the fill with the history open, off and locked, with counting off, with trashed entries, and with a dictation right after it; no fill after Clear; Clear, Erase Data, retention; file mode 0600.
@@ -214,3 +216,4 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 - 2026-12-23: the owner confirmed the second place that may bring up the macOS question: the switch "Show today's meetings on Start" in Settings (C2).
 - 2026-12-23: independent review of `8b673666`: the cost of a refusal, `oneClick`, the button per state, the fill marker, missing contracts and documents.
 - 2026-12-23: the sentence before the system's window (owner), and what a refused upgrade from write-only does (TN3153).
+- 2026-12-23: the owner agreed to build Start now behind a switch that is off (S6); ⌘N and ⌘P on Start as an assumption (S7).
