@@ -6,11 +6,12 @@ import os
 /// Puts dictated text into the app in front: through the pasteboard and a synthetic Command-V, like the
 /// clipboard history does (spec: `TextPaster`).
 ///
-/// - The text is written with the transient marker, so the clipboard history does not record it.
+/// - The text is written with the transient marker, so the clipboard history does not record it, and stays on
+///   this Mac (no Universal Clipboard). What is put back keeps the options it had.
 /// - The previous contents come back one second later, but only when that is safe: pasteboard access is
 ///   allowed, nothing on it is marked concealed/transient (a password manager's copy is left alone, since
-///   writing again would stop its automatic clearing), it was read completely, and nobody copied anything
-///   since the paste.
+///   writing again would stop its automatic clearing) unless Lintel wrote it itself, it was read completely,
+///   and nobody copied anything since the paste. What comes back keeps the markers and write options it had.
 /// - Without Accessibility, under Secure Event Input, when the target is gone or is Lintel itself, the text
 ///   is only copied and nothing is restored.
 @MainActor
@@ -43,6 +44,16 @@ final class TextPaster {
     private let ownBundleID: String?
     private let modifiersHeld: () -> Bool
     private let logger: Logger
+
+    /// What a restore puts back.
+    private struct Previous {
+        let items: [PasteboardItem]
+        let options: PasteboardWriteOptions
+    }
+
+    /// What the restore that is still waiting will put back, and the change count of the paste it waits on. Kept
+    /// only until that restore is over.
+    private var waiting: (after: Int, previous: Previous)?
 
     /// The scheduled restore of the last paste, for tests to wait on.
     private(set) var pendingRestore: Task<Void, Never>?
@@ -80,19 +91,35 @@ final class TextPaster {
         return !flags.intersection([.maskControl, .maskAlternate, .maskShift, .maskCommand]).isEmpty
     }
 
+    /// The app in front now.
+    var frontmostApplication: RunningApplication? { workspace.frontmostApplication }
+
+    /// The running app with this process identifier.
+    func runningApplication(processIdentifier: pid_t) -> RunningApplication? {
+        workspace.runningApplication(processIdentifier: processIdentifier)
+    }
+
     /// Writes `text` to the pasteboard and pastes it into the app in front now.
     @discardableResult
     func paste(_ text: String) async -> Outcome {
-        let target = workspace.frontmostApplication
-        let reason = copyOnlyReason(target: target)
-        let snapshot = reason == nil && restoresClipboard() ? readPreviousContents() : nil
+        await paste(text, into: workspace.frontmostApplication)
+    }
 
-        let written = pasteboard.write([Self.item(for: text)])
+    /// Writes `text` to the pasteboard and pastes it into `target`, which has to be in front when Command-V goes
+    /// out; otherwise the text is only copied.
+    @discardableResult
+    func paste(_ text: String, into target: RunningApplication?) async -> Outcome {
+        let reason = copyOnlyReason(target: target)
+        let snapshot = reason == nil && restoresClipboard() ? previousContents() : nil
+
+        let written = pasteboard.write([Self.item(for: text)], options: [.currentHostOnly])
         if let reason { return .copied(reason) }
         guard let target else { return .copied(.targetGone) }
 
         await waitForModifiers()
-        guard workspace.runningApplication(processIdentifier: target.processIdentifier) != nil else {
+        guard workspace.runningApplication(processIdentifier: target.processIdentifier) != nil,
+            workspace.frontmostApplicationPID == target.processIdentifier
+        else {
             return .copied(.targetGone)
         }
         do {
@@ -135,34 +162,51 @@ final class TextPaster {
 
     // MARK: Restoring the clipboard
 
-    private func readPreviousContents() -> [PasteboardItem]? {
+    private func previousContents() -> Previous? {
+        // The last paste is still there and its restore has not run: what it will put back is already in hand.
+        if let waiting, waiting.after == pasteboard.changeCount { return waiting.previous }
+        return readPreviousContents()
+    }
+
+    private func readPreviousContents() -> Previous? {
         guard pasteboard.accessBehavior == .alwaysAllow else { return nil }
-        let types = pasteboard.types()
+        let changeCount = pasteboard.changeCount
+        // What Lintel wrote itself may carry a marker and is still its to read.
+        let own = pasteboard.ownWriteOptions()
         // A password manager's copy, a transient or auto-generated one: do not read it and do not restore it.
-        guard types.allSatisfy({ !PasteboardRepresentation.markerTypes.contains($0) }) else { return nil }
+        if own == nil {
+            guard pasteboard.types().allSatisfy({ !PasteboardRepresentation.markerTypes.contains($0) }) else {
+                return nil
+            }
+        }
         let maximum = 20 << 20
         guard let contents = pasteboard.readContents(maxBytes: maximum, including: { _ in true }) else {
             return nil
         }
-        guard !contents.exceedsLimit, contents.changeCount == pasteboard.changeCount else { return nil }
+        guard !contents.exceedsLimit, contents.changeCount == changeCount, pasteboard.changeCount == changeCount
+        else { return nil }
         // `readContents` silently skips a type it cannot read, so compare each item's types with what was read
         // (dynamic types are not readable data and are left out of the comparison).
         let expected = pasteboard.itemTypes().map { Set($0.filter { !$0.hasPrefix("dyn.") }) }
         let read = contents.items.map { Set($0.types.filter { !$0.hasPrefix("dyn.") }) }
         guard !expected.isEmpty, expected == read else { return nil }
-        return contents.items
+        return Previous(items: contents.items, options: own ?? [])
     }
 
-    private func scheduleRestore(_ items: [PasteboardItem], expecting written: Int) {
+    private func scheduleRestore(_ previous: Previous, expecting written: Int) {
         let pasteboard = pasteboard
         let clock = clock
         let logger = logger
         restoreGeneration &+= 1
         let generation = restoreGeneration
         isRestorePending = true
+        waiting = (written, previous)
         pendingRestore = Task { @MainActor [weak self] in
             defer {
-                if let self, self.restoreGeneration == generation { self.isRestorePending = false }
+                if let self, self.restoreGeneration == generation {
+                    self.isRestorePending = false
+                    self.waiting = nil
+                }
             }
             try? await clock.sleep(for: Self.restoreDelay)
             guard !Task.isCancelled, pasteboard.changeCount == written else {
@@ -170,14 +214,14 @@ final class TextPaster {
                 return
             }
             // The restored write is marked transient too, so the clipboard history does not take it again.
-            var restored = items
-            if let first = restored.first {
+            var restored = previous.items
+            if let first = restored.first, !first.types.contains(PasteboardRepresentation.transientMarkerType) {
                 restored[0] = PasteboardItem(
                     representations: first.representations + [
                         PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data())
                     ])
             }
-            pasteboard.write(restored)
+            pasteboard.write(restored, options: previous.options)
         }
     }
 }

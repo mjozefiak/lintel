@@ -212,14 +212,18 @@ final class DictationController {
     // MARK: Finish
 
     private func finish() {
+        // The text belongs to the app in front when the recording ends (Q6), wherever the user goes while it is
+        // being transcribed.
+        let target = deps.paster.frontmostApplication
+        let targetBundleID = deps.frontmostBundleID()
         let previous = finishTask
         finishTask = Task { [weak self] in
             await previous?.value
-            await self?.produceAndPaste()
+            await self?.produceAndPaste(into: target, bundleID: targetBundleID)
         }
     }
 
-    private func produceAndPaste() async {
+    private func produceAndPaste(into target: RunningApplication?, bundleID: String?) async {
         guard let session else {
             gesture.finished()
             return
@@ -231,10 +235,9 @@ final class DictationController {
             logger.info(
                 "Dictated \(output.segmentCount, privacy: .public) segments, \(output.duration, privacy: .public) s")
             lastRawText = output.rawText
-            let target = deps.frontmostBundleID()
-            let outcome = await deps.paster.paste(output.text)
+            let outcome = await deps.paster.paste(output.text, into: target)
             self.session = nil
-            recordHistory(output, outcome: outcome, target: target)
+            recordHistory(output, outcome: outcome, target: bundleID)
             switch outcome {
             case .pasted:
                 if let reason = output.formatting.notableReason,
@@ -302,11 +305,12 @@ final class DictationController {
                 targetBundleID: pasted ? target : nil, pasteResult: pasted ? .pasted : .copied))
     }
 
-    /// Pastes text from the history into the app in front (the panel has just closed).
-    func pasteFromHistory(_ text: String) async {
+    /// Pastes text from the history into the app the panel was opened over (the panel has just closed).
+    func pasteFromHistory(_ text: String, into previousApp: pid_t?) async {
         guard !isBusy else { return }
         try? await deps.clock.sleep(for: .milliseconds(200))
-        switch await deps.paster.paste(text) {
+        let target = previousApp.flatMap { deps.paster.runningApplication(processIdentifier: $0) }
+        switch await deps.paster.paste(text, into: target) {
         case .pasted: deps.hud.show(.pasted)
         case .copied(let reason): deps.hud.show(.copied(reason))
         }

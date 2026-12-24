@@ -342,6 +342,7 @@ struct LibraryRig {
         #expect(item.types.contains(PasteboardRepresentation.transientMarkerType))
         #expect(item.types.contains(PasteboardRepresentation.concealedMarkerType))
         #expect(rig.pasteboard.written.count == 1)
+        #expect(rig.pasteboard.options == [.currentHostOnly], "the transcript stays on this Mac")
         #expect(rig.panel.confirmations == ["Copied Markdown"])
     }
 

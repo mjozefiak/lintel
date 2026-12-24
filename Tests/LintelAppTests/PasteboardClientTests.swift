@@ -21,6 +21,28 @@ import Testing
         #expect(client.string() == "fake note")
     }
 
+    @Test func itsOwnWriteIsKnownByTheChangeCountAloneAndSharedByItsCopies() {
+        let client = SystemPasteboardClient(name: name)
+        let copy = client
+        defer { NSPasteboard(name: name).releaseGlobally() }
+        let item = PasteboardItem(representations: [
+            PasteboardRepresentation(type: "public.utf8-plain-text", data: Data("fake".utf8)),
+            PasteboardRepresentation(type: PasteboardRepresentation.transientMarkerType, data: Data()),
+        ])
+        #expect(client.ownWriteOptions() == nil)
+        _ = client.write([item], options: .currentHostOnly)
+        // Every plugin holds a copy of the client.
+        #expect(copy.ownWriteOptions() == [.currentHostOnly])
+        copy.setString("fake again")
+        #expect(client.ownWriteOptions() == [])
+        // Another app writes, the same marker and all.
+        let other = NSPasteboard(name: name)
+        other.clearContents()
+        other.setString("fake of another app", forType: .string)
+        other.setData(Data(), forType: .init(PasteboardRepresentation.transientMarkerType))
+        #expect(client.ownWriteOptions() == nil)
+    }
+
     @Test func writeWithEmptyOptionsReplacesThePreviousItem() {
         let client = SystemPasteboardClient(name: name)
         defer { NSPasteboard(name: name).releaseGlobally() }

@@ -6,6 +6,24 @@ import Foundation
 import LintelKit
 import os
 
+/// The change count and options of a client's last write; nothing of what was written.
+@MainActor private final class LastPasteboardWrite {
+    private var changeCount: Int?
+    private var options: PasteboardWriteOptions = []
+
+    nonisolated init() {}
+
+    func record(_ changeCount: Int, options: PasteboardWriteOptions) -> Int {
+        self.changeCount = changeCount
+        self.options = options
+        return changeCount
+    }
+
+    func options(at current: Int) -> PasteboardWriteOptions? {
+        current == changeCount ? options : nil
+    }
+}
+
 /// Reads and writes one `NSPasteboard`: the general pasteboard normally, a named private pasteboard in
 /// QA mode and tests, so the user's real clipboard is never read or replaced there.
 nonisolated struct SystemPasteboardClient: PasteboardClient {
@@ -13,6 +31,8 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
     let name: NSPasteboard.Name?
     /// QA mode only: reports this access behaviour instead of the system's.
     let accessOverride: PasteboardAccess?
+    /// The last write made here. Every plugin gets a copy of this client, and they share it.
+    private let lastWrite = LastPasteboardWrite()
 
     init(name: NSPasteboard.Name? = nil, accessOverride: PasteboardAccess? = nil) {
         self.name = name
@@ -33,7 +53,11 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
         let pasteboard = pasteboard
         pasteboard.clearContents()
         pasteboard.setString(string, forType: .string)
-        return pasteboard.changeCount
+        return lastWrite.record(pasteboard.changeCount, options: [])
+    }
+
+    @MainActor func ownWriteOptions() -> PasteboardWriteOptions? {
+        lastWrite.options(at: pasteboard.changeCount)
     }
 
     @MainActor func types() -> [String] {
@@ -87,7 +111,7 @@ nonisolated struct SystemPasteboardClient: PasteboardClient {
             return object
         }
         pasteboard.writeObjects(objects)
-        return pasteboard.changeCount
+        return lastWrite.record(pasteboard.changeCount, options: options)
     }
 
     @MainActor var accessBehavior: PasteboardAccess {

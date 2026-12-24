@@ -117,7 +117,7 @@ struct DictationNoteSourceTrashContractTests {
         let id = try #require(rig.ids["cleaned"])
         let box = rig.history.storeBox
         let source = DictationHistorySource(
-            store: { box.value }, paste: { _ in }, delete: { _ in }, now: { started })
+            store: { box.value }, paste: { _, _ in }, delete: { _ in }, now: { started })
         #expect(try await source.search(query("jutro"), filter: nil, limit: 20).count == 1)
         try await rig.source.trash(try rig.key("cleaned"))
         #expect(try await source.search(query(""), filter: nil, limit: 20).count == 4)

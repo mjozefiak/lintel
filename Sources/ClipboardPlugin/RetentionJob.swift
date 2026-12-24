@@ -82,7 +82,7 @@ final class RetentionJob {
                 let deleted = try store.applyRetention(
                     cutoff: policy.cutoff(now: now), maximumCount: policy.maximumCount)
                 if sweeps {
-                    let orphans = try store.sweepOrphans()
+                    let orphans = try store.sweepOrphans(now: now)
                     if orphans > 0 {
                         logger.info("Removed \(orphans, privacy: .public) orphaned blob files")
                     }

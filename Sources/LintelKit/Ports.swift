@@ -158,11 +158,17 @@ public protocol PasteboardClient: Sendable {
     /// Like `write(_:)` with options. Added with the Notes workspace; the default ignores the options and calls
     /// `write(_:)`, so every conformer compiles unchanged.
     @MainActor @discardableResult func write(_ items: [PasteboardItem], options: PasteboardWriteOptions) -> Int
+    /// The options of the write that put the current contents there, when that write was made through this client;
+    /// `nil` when something else wrote last. Known by the change count alone, never by a marker. The default is
+    /// `nil`: nothing is recognised as Lintel's own.
+    @MainActor func ownWriteOptions() -> PasteboardWriteOptions?
     /// The pasteboard privacy setting for Lintel. Added in Phase 2; the default is `.alwaysAllow`.
     @MainActor var accessBehavior: PasteboardAccess { get }
 }
 
 extension PasteboardClient {
+    @MainActor public func ownWriteOptions() -> PasteboardWriteOptions? { nil }
+
     @MainActor public func types() -> [String] {
         string() == nil ? [] : [PasteboardRepresentation.plainTextType]
     }
