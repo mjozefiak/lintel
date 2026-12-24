@@ -197,6 +197,25 @@ struct NoteEditorReturnTests {
         #expect(session.startText == "agent, typed")
     }
 
+    @Test("an applied proposal and an agent's result win over the typed text, typing after them wins again")
+    func appliedTextThenTyping() async throws {
+        let r = try ReconRig()
+        let doc = try r.rig.seededDocument(r.rig.layer("agent", version: "n1"))
+        let session = session(r, doc)
+        session.handle(NoteEditorEdit(text: "typed", range: 0..<5, changeInLength: 0))
+        await session.flush()
+        let proposal = try await session.writer.appendProposal(author: .agent, body: "proposed")
+        #expect(session.startText == "typed")
+        try await session.writer.applyProposal(id: proposal, expectingHead: try r.rig.head(doc.id).id)
+        #expect(session.startText == "proposed")
+        session.handle(NoteEditorEdit(text: "proposed, typed", range: 8..<15, changeInLength: 7))
+        #expect(session.startText == "proposed, typed")
+        await session.flush()
+        try await session.writer.appendApplied(author: .agent, body: "revised")
+        #expect(session.startText == "revised")
+        #expect(try r.rig.head(doc.id).body == "revised")
+    }
+
     @Test("an edit a read-only note refused is not the text it comes back with")
     func aRefusedEditIsNotShownAgain() throws {
         let r = try ReconRig()
