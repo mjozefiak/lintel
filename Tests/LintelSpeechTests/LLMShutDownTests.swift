@@ -150,6 +150,21 @@ import Testing
         #expect(!runtime.isLoaded)
     }
 
+    /// The task of a request holds its answer: the lease drops it when the request returns.
+    @Test func aFinishedRequestIsNotKept() async throws {
+        let runtime = LeaseLLM(tracker: tracker)
+        let gate = runtime.gateGeneration()
+        let handle = try await take(runtime)
+        let request = ask(handle, "x")
+        await until { runtime.log == ["start x"] }
+        #expect(lease.holdsRequest)
+
+        gate.open()
+        _ = try await request.value
+        #expect(!lease.holdsRequest)
+        await handle.release()
+    }
+
     @Test func noNewLeaseIsGivenAfterwards() async throws {
         let runtime = LeaseLLM(tracker: tracker)
         await lease.shutDown()

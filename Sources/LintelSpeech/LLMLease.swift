@@ -198,6 +198,9 @@ public final class LLMLease: Sendable {
     /// Interactive takeovers in progress (for the tests).
     var takeovers: Int { registry.withLock { $0.takingOver.values.reduce(0, +) } }
 
+    /// Whether the task of a request is held (for the tests).
+    var holdsRequest: Bool { registry.withLock { $0.running != nil } }
+
     /// Gives the ticket's lease back once (a release after a yield does nothing more). Whoever gives it back
     /// also reports it finished, after the residency has it: a second caller (a release racing with a yield)
     /// returns at once and waits for nothing, so a waiter never sees the lease still held.
@@ -251,6 +254,8 @@ public final class LLMLease: Sendable {
             } onCancel: {
                 run.cancel()
             }
+            // The task holds the answer (dictated text, notes), so it is not kept until the next request.
+            registry.withLock { if $0.running == run { $0.running = nil } }
             turnstile.leave()
             onPhase?(.queued)
             switch result {
