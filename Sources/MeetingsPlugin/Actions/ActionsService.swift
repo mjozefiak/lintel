@@ -175,6 +175,15 @@ final class ActionsService {
         board.fill(stored)
     }
 
+    /// Nothing is queued or started from now on; what runs ends in `shutDown()`.
+    func stopAccepting() {
+        accepting = false
+        queue = []
+        again = nil
+        behindLateJob = [:]
+        endWaiting()
+    }
+
     /// Queued jobs are dropped; the running one is cancelled and has put its status back when this returns. One that
     /// does not stop within `shutdownLimit` finds the library closed and writes nothing; `ActionsRecovery` settles it.
     func shutDown() async {

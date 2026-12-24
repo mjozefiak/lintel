@@ -44,6 +44,21 @@ enum AwaitingMarker {
     @concurrent static func clear(_ store: MeetingsStore, _ id: Int64? = nil) async {
         try? store.clearNotesAwaitingModel(id)
     }
+
+    @concurrent static func markOwed(_ store: MeetingsStore, _ id: Int64, mark: Int) async {
+        try? store.markNotesOwed(id, mark: mark)
+    }
+
+    /// Nothing when the marks could not be cleared.
+    @concurrent static func takeOwed(_ store: MeetingsStore, mark: Int?) async -> [Int64] {
+        (try? store.takeMeetingsOwedNotes(mark: mark)) ?? []
+    }
+}
+
+/// The value of `meeting.notes_awaiting_model` for notes a provider owes, one per provider: a mark is sent only to
+/// the provider that was chosen when it was made.
+enum NotesOwedMark {
+    static func value(for provider: ProviderID) -> Int? { provider == .claudeCode ? 2 : nil }
 }
 
 /// What the library list, its actions and the meeting windows may read from any thread: whether notes are on,
@@ -197,6 +212,10 @@ final class NotesService: ProviderNotesControl {
     /// Bumped by `shutDown`: a job that did not stop in time must not touch the state of a later start.
     private var epoch = 0
     private var accepting = false
+    /// From `stopAccepting()` until the next `start()`: a meeting that becomes ready now is owed its notes.
+    private var isStopped = false
+    /// The marks of what is owed, one after another.
+    private var owing: Task<Void, Never>?
 
     init(_ dependencies: Dependencies) {
         deps = dependencies
@@ -207,10 +226,56 @@ final class NotesService: ProviderNotesControl {
     /// The plugin is active: jobs are accepted.
     func start() async {
         accepting = true
+        isStopped = false
         deps.providerRunner?.sweepStaleWorkspaces()
         await restoreAwaiting()
         await refreshAvailability()
+        await queueOwed()
         if !board.snapshot.awaitingModel.isEmpty { watchForModel() }
+    }
+
+    /// The app is quitting or the plugin is being switched off: nothing is queued or started from now on, so no
+    /// process gets a transcript whose answer would be lost. What runs ends in `shutDown()`. An automatic job that is
+    /// refused or dropped is marked and queued again at the next start.
+    func stopAccepting() {
+        let dropped = queue.filter { !$0.requested }.map(\.meetingID)
+        accepting = false
+        isStopped = true
+        queue = []
+        rerun = [:]
+        rerunAutomatic = []
+        modelWatch?.cancel()
+        modelWatch = nil
+        for id in dropped { owe(id) }
+    }
+
+    /// The mark follows the writer chosen now, so nothing meant for this Mac is later sent to a provider.
+    private func owe(_ id: Int64) {
+        guard deps.settings.notesEnabled, let store = deps.library.store else { return }
+        let provider = deps.settings.notesProviderSelection?.provider
+        let previous = owing
+        let markModel = deps.markAwaiting
+        owing = Task {
+            await previous?.value
+            guard let provider else { return await markModel(store, id) }
+            if let mark = NotesOwedMark.value(for: provider) { await AwaitingMarker.markOwed(store, id, mark: mark) }
+        }
+    }
+
+    /// Returns when the marks are written: the library must not close before.
+    func owedMarksWritten() async { await owing?.value }
+
+    /// What providers owe is taken once, before any of it is queued: neither a quit nor a crash while a job runs
+    /// sends a transcript a second time. Sent only while notes are on, to the provider that was chosen when the mark
+    /// was made: the choice as it is now is the consent.
+    private func queueOwed() async {
+        guard let store = deps.library.store else { return }
+        let provider = deps.settings.notesEnabled ? deps.settings.notesProviderSelection?.provider : nil
+        let owed = await AwaitingMarker.takeOwed(store, mark: provider.flatMap(NotesOwedMark.value))
+        for id in owed {
+            // Quitting came while the marks were read: what is not queued is owed again.
+            if isStopped { owe(id) } else { enqueueArrival(Job(meetingID: id, requested: false)) }
+        }
     }
 
     /// #295: the meetings that were waiting for the notes model when the app last ran wait again. Read before
@@ -365,6 +430,7 @@ final class NotesService: ProviderNotesControl {
     /// A meeting just became `ready`.
     func meetingBecameReady(_ id: Int64) {
         guard deps.settings.notesEnabled else { return }
+        guard !isStopped else { return owe(id) }
         enqueue(Job(meetingID: id, requested: false))
     }
 

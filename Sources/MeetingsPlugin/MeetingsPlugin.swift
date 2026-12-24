@@ -79,6 +79,8 @@ public final class MeetingsPlugin: LintelPlugin {
     /// Listens to the shared "Languages I speak" while active: a change may switch the engine of the next
     /// recording, so the banner and `modelUsage` are read again.
     private var languageChanges: Task<Void, Never>?
+    /// Set by `stopCapture()` until the next `activate()`: an activation under way starts no jobs.
+    private var isStopping = false
 
     /// The shell builds the plugin from its type; `MeetingsSystem.standard` is `live` in the app.
     public convenience init(context: PluginContext) {
@@ -91,7 +93,8 @@ public final class MeetingsPlugin: LintelPlugin {
     /// before the service is built (tests turn the release gate on); `nil` in the app.
     init(
         context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard,
-        adjustActionsDependencies: ((inout ActionsService.Dependencies) -> Void)? = nil
+        adjustActionsDependencies: ((inout ActionsService.Dependencies) -> Void)? = nil,
+        adjustNotesDependencies: ((inout NotesService.Dependencies) -> Void)? = nil
     ) {
         self.context = context
         let settings = MeetingsSettings(context.settings)
@@ -145,14 +148,15 @@ public final class MeetingsPlugin: LintelPlugin {
         self.actions = actions
         // With the gate off there is never a job, so a change of the library has nothing to tell the service.
         if actions.isReleased { actionsRelay.connect { [weak actions] in actions?.libraryChanged() } }
-        let notes = NotesService(
-            NotesService.Dependencies(
-                library: library, settings: settings,
-                modelFile: llmFile,
-                providerRunner: providerRunner,
-                openModels: context.openModels, changed: changed, logger: context.logger,
-                notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
-                selectionChanged: { [weak actions] in actions?.selectionChanged() }))
+        var notesDependencies = NotesService.Dependencies(
+            library: library, settings: settings,
+            modelFile: llmFile,
+            providerRunner: providerRunner,
+            openModels: context.openModels, changed: changed, logger: context.logger,
+            notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
+            selectionChanged: { [weak actions] in actions?.selectionChanged() })
+        adjustNotesDependencies?(&notesDependencies)
+        let notes = NotesService(notesDependencies)
         self.notes = notes
         // A meeting deleted while its notes are written or waiting: that job ends.
         notesRelay.connect { [weak notes] in notes?.libraryChanged() }
@@ -224,6 +228,7 @@ public final class MeetingsPlugin: LintelPlugin {
     // MARK: Lifecycle
 
     public func activate() async throws {
+        isStopping = false
         #if DEBUG
         // `--qa-hud meeting:<state>`: draws the HUD in that state, nothing else (docs/qa.md).
         if let name = context.settings.string(MeetingHUDQA.settingName) {
@@ -247,8 +252,8 @@ public final class MeetingsPlugin: LintelPlugin {
             }
         }
         #endif
-        await actions.start()
-        await notes.start()
+        if !isStopping { await actions.start() }
+        if !isStopping { await notes.start() }
         let detector = makeDetector()
         let workspace = context.workspace
         let runtime = runtime
@@ -292,7 +297,15 @@ public final class MeetingsPlugin: LintelPlugin {
     }
 
     public func stopCapture() async {
+        // Before the first wait: the meeting this ends may be ready at once.
+        isStopping = true
+        stopAcceptingJobs()
         await controller?.stopCapture()
+    }
+
+    private func stopAcceptingJobs() {
+        notes.stopAccepting()
+        actions.stopAccepting()
     }
 
     /// How long switching off waits for the recording's inputs before it goes on to end the recording.
@@ -323,6 +336,8 @@ public final class MeetingsPlugin: LintelPlugin {
         languageChanges?.cancel()
         languageChanges = nil
         stopDetector()
+        // A meeting that the end of its recording makes ready starts nothing.
+        stopAcceptingJobs()
         // Switched off: the microphone and the system audio stop before the jobs below are waited for.
         await controller?.stopCapture(within: Self.captureStopLimit)
         // A running job is cancelled and puts its status back before the library can close. The actions go first:
@@ -330,6 +345,7 @@ public final class MeetingsPlugin: LintelPlugin {
         await actions.shutDown()
         await notes.shutDown()
         guard let controller else {
+            await notes.owedMarksWritten()
             library.close()
             return
         }
@@ -338,6 +354,7 @@ public final class MeetingsPlugin: LintelPlugin {
         self.controller = nil
         libraryActions.closeWindows()
         if ended {
+            await notes.owedMarksWritten()
             library.close()
             return
         }
@@ -346,6 +363,7 @@ public final class MeetingsPlugin: LintelPlugin {
             await controller.waitUntilEnded()
             guard let self, self.lingeringController === controller else { return }
             self.lingeringController = nil
+            await self.notes.owedMarksWritten()
             if self.controller == nil { self.library.close() }
         }
     }
