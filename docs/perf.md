@@ -758,7 +758,11 @@ repository's 10 GB.
 
 A new checkout gives every file a new modification time, so every run rebuilt every target of this repository (the
 dependencies were already reused). `scripts/ci-build-state.py` puts the cached build's time back on every file whose
-content did not change, on pull requests only. Measured on 2026-12-23 on an M4 Max (load 15 to 35), `swift build
+content did not change, on pull requests only.
+
+**Every number in this table is local; none is measured on a runner.** The honest expectation for CI is a run 5 to 8
+minutes shorter, without queueing (an estimate from the compile times in `main`'s runs). Measured on 2026-12-23 on an
+M4 Max (load 15 to 35), `swift build
 --build-tests` after a cache restored from a tar into rewritten sources; "objects" counts `.o` and `.swiftmodule` files:
 
 | Case | Objects rebuilt (of 2315) | Time |
@@ -771,3 +775,9 @@ content did not change, on pull requests only. Measured on 2026-12-23 on an M4 M
 
 A changed file gets the time of now, never a commit time or a time made from its content: in a test with a small package
 a changed C header with an older time was left out of a build that reported success.
+
+Only tracked files can be given a time. The headers of a downloaded XCFramework keep the times stored in its zip, so a
+newer one can look older than the cache (found in review: in a small package the old macro stayed in the built code).
+So a pull request compiles our own targets from nothing, and takes about as long as before, when `Package.swift`,
+`Package.resolved` or a `Packages/*/Package.swift` differs from what the cached build saw, when the cache holds no
+usable state, or when the runner's clock is not past the end of the cached build.

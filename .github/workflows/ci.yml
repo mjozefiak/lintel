@@ -119,6 +119,11 @@ jobs:
         timeout-minutes: 15
         run: swift build --build-tests
 
+      # Into the cached build folder: when this build ended, and that our products are where the clean build looks.
+      - name: Record the build in the cache
+        timeout-minutes: 3
+        run: /usr/bin/python3 -I -B scripts/ci-build-state.py .build built
+
       # Before the tests, so a failed or cancelled test run on main does not lose the build (main is often
       # superseded by the next merge).
       - name: Save the build cache
@@ -334,6 +339,10 @@ jobs:
       - name: Test under Thread Sanitizer
         timeout-minutes: 28
         run: scripts/test-with-watchdog.sh --limit 1500 --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "PluginHostTests|RecoveryOrderingTests|PluginServicesTests|NotesPluginTests|FilesPluginTests|SpeechEngineLeaseTests|RecordingClaimTests|LLMLeaseTests|LLMShutDownTests|ModelManagerRegistryTests|ModelManagerQueueTests|DictationSessionLeaseTests|WindowEngineTests|WindowEngineConcurrencyTests|EventFlowTests|EngineStopTests|StopBudgetTests|EchoAndJournalOrderTests|RecoveryTests|StartStopRaceTests|WaiterLeakTests|LayoutStrategyTests|ToyStrategyTests|TilingEngineTests|ZoneEngineTests|ZoneDragControllerTests|ZoneDragSignalTests|LintelProvidersTests|ProviderNotesMatrixTests|ProviderNotesGeneratorTests|ConnectorTransportTests|LoopbackRedirectListenerTests|OAuthPKCEClientTests|OAuthPKCEReachTests|ConnectorTokenSessionTests|ConnectorTokenSessionGapTests|ConnectorTokenSessionRaceTests|ConnectorTokenSessionSpentTests|OAuthTokenRefresherTests|ActionsServiceTests|ActionsJobTests|ActionsAuthorizationTests|ActionsTriggerTests|ActionsQueueTests|ActionsRandomEventsTests|LintelTestSupportTests|VoiceNotesPluginTests"
+
+      - name: Record the build in the Thread Sanitizer cache
+        timeout-minutes: 3
+        run: /usr/bin/python3 -I -B scripts/ci-build-state.py .build-tsan built
 
       - name: Save the Thread Sanitizer build cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tsan-cache.outputs.cache-hit != 'true'

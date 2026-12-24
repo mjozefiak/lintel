@@ -342,6 +342,26 @@ import Testing
         #expect(own.contains("\"Products\""))
     }
 
+    /// The state a cache is saved with says when its build ended; without it a pull request reuses nothing.
+    @Test func theJobsThatSaveACacheRecordTheBuildFirst() throws {
+        for (id, build, record, save, scratch) in [
+            ("test", "Build tests", "Record the build in the cache", "Save the build cache", ".build"),
+            (
+                "tsan", "Test under Thread Sanitizer", "Record the build in the Thread Sanitizer cache",
+                "Save the Thread Sanitizer build cache", ".build-tsan"
+            ),
+        ] {
+            let names = try stepNames(id)
+            let recorded = try #require(names.firstIndex(of: "name: \(record)"))
+            #expect(names[recorded - 1] == "name: \(build)", "\(id)")
+            #expect(names[recorded + 1] == "name: \(save)", "\(id)")
+            let step = try step(id, named: record)
+            #expect(!step.contains("\n        if:"), "\(id)")
+            let command = "        run: /usr/bin/python3 -I -B scripts/ci-build-state.py \(scratch) built"
+            #expect(step.split(separator: "\n").contains(Substring(command)), "\(id)")
+        }
+    }
+
     @Test func onlyAPushToMainSavesABuildCache() throws {
         let text = try workflow()
         // The combined action saves at the end of every run, a pull request's too.
