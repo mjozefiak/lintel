@@ -101,7 +101,8 @@ jobs:
       # A new checkout gives every file a new modification time, so the build system would rebuild every target of this
       # repository. On a pull request, a file with the content the cached build saw gets that build's time back and every
       # other file the time of now; a push to main instead removes our own build products and compiles them from
-      # nothing (dependencies stay). Read scripts/ci-build-state.py before changing this: a wrong time is a false green.
+      # nothing (the dependencies' intermediates stay). Read scripts/ci-build-state.py before changing this: a wrong
+      # time is a false green.
       - name: Prepare the restored build
         timeout-minutes: 3
         run: /usr/bin/python3 -I -B scripts/ci-build-state.py .build "$GITHUB_EVENT_NAME"

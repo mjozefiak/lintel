@@ -27,6 +27,7 @@ for f in Package.swift Package.resolved Packages/Local/Package.swift; do print -
 for f in same edited moded gone; do print -r -- "$f" > "$repo/Sources/A/$f.swift"; done
 print -r -- h > "$repo/Sources/B/shim.h"
 ln -s shim.h "$repo/Sources/B/link.h"
+print -r -- '.build/' > "$repo/.gitignore"   # as in the repository: what a build leaves is not tracked
 git_in add -A
 
 git_in commit -qm base
@@ -35,7 +36,10 @@ git_in commit -qm base
 built_products() {
   mkdir -p "$repo/.build/out/Intermediates.noindex/Lintel.build" "$repo/.build/out/Intermediates.noindex/GRDBCipher.build" \
     "$repo/.build/out/Intermediates.noindex/Dependency.build" "$repo/.build/out/Products" "$repo/.build/checkouts" \
-    "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules"
+    "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules" \
+    "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules"
+  : > "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules/Vendor.pcm"
+  for f in Vendor.pcm Vendor.scan; do : > "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules/$f"; done
 }
 kept_products() {
   [[ -d "$repo/.build/out/Products" && -d "$repo/.build/out/Intermediates.noindex/Lintel.build" \
@@ -45,21 +49,37 @@ no_products() {
   [[ ! -e "$repo/.build/out/Products" && ! -e "$repo/.build/out/Intermediates.noindex/Lintel.build" \
     && ! -e "$repo/.build/out/Intermediates.noindex/GRDBCipher.build" ]]
 }
-# The compiled headers of the frameworks: they go whenever our own products do.
-no_modules() { [[ ! -e "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules" ]] }
+# The modules compiled from headers, Swift's and clang's: they go whenever our own products do.
+no_modules() {
+  [[ ! -e "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules" \
+    && ! -e "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules/Vendor.pcm" ]]
+}
+# clang does not make a scan again for a dependency that is not rebuilt.
+scans() { [[ -e "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules/Vendor.scan" ]] }
 
 # The build that fills the cache: a push to main.
 built_products
 run push
 assert_ok "main removes our own products, the local package's too" no_products
-assert_ok "main removes the compiled headers of the frameworks" no_modules
+assert_ok "main removes the modules compiled from headers" no_modules
+assert_ok "and leaves the scans of clang's folder" scans
 assert_ok "a dependency's intermediates stay" test -d "$repo/.build/out/Intermediates.noindex/Dependency.build"
 assert_ok "the checkouts stay" test -d "$repo/.build/checkouts"
 assert_ok "the state is written into the build folder" test -s "$repo/.build/ci-build-state.json"
 cp "$repo/.build/ci-build-state.json" "$tmp/unfinished.json"
 assert_fails "a build that left no products where they are looked for fails the record" run built
+record() { (cd "$repo" && /usr/bin/python3 -I -B "$tool" .build built) }
 built_products
-rm -rf "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules"
+output="$(record)"
+assert_eq "" "$output" "a build that left both module folders is recorded without a warning"
+for folder in SwiftExplicitPrecompiledModules ExplicitPrecompiledModules; do
+  built_products
+  rm -rf "$repo/.build/out/Intermediates.noindex/$folder"
+  output="$(record)"
+  assert_eq 0 $? "a build without $folder is still recorded"
+  assert_contains "$output" "::warning::the build left no Intermediates.noindex/$folder" "a missing $folder is said aloud"
+done
+rm -rf "$repo"/.build/out/Intermediates.noindex/*PrecompiledModules
 before_record="$(/usr/bin/python3 -I -c 'import time; print(time.time_ns())')"
 assert_ok "the end of the build is recorded, also when it left no precompiled modules" run built
 recorded="$(/usr/bin/python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["built"])' "$repo/.build/ci-build-state.json")"
@@ -81,7 +101,8 @@ before="$(/usr/bin/python3 -I -c 'import time; print(time.time_ns())')"
 built_products
 run pull_request
 assert_ok "a pull request with the same pins removes nothing" kept_products
-assert_ok "nor the compiled headers" test -d "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules"
+assert_ok "nor Swift's modules" test -d "$repo/.build/out/Intermediates.noindex/SwiftExplicitPrecompiledModules"
+assert_ok "nor clang's" test -e "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules/Vendor.pcm"
 assert_eq "$submodule" "$(mtime Sub/u.swift)" "an unchanged file of a submodule gets the cached time too"
 assert_eq "$same" "$(mtime Sources/A/same.swift)" "an unchanged file gets the cached build's time back"
 assert_eq "$header" "$(mtime Sources/B/shim.h)" "an unchanged header too"
@@ -117,7 +138,8 @@ edit_state() {
 }
 assert_from_nothing() {
   assert_ok "$1: our products are removed" no_products
-  assert_ok "$1: the compiled headers of the frameworks are removed" no_modules
+  assert_ok "$1: the modules compiled from headers are removed" no_modules
+  assert_ok "$1: the scans of clang's folder stay" scans
   assert_ok "$1: a dependency's intermediates stay" test -d "$repo/.build/out/Intermediates.noindex/Dependency.build"
   assert_ok "$1: an unchanged file counts as new" newer Sources/A/same.swift $start
 }
@@ -189,6 +211,10 @@ for event in pull_request push; do
   chmod 500 "$repo/.build/out/Products"
   assert_fails "$event: a failed removal fails the step" run $event
   chmod 700 "$repo/.build/out/Products"
+  as_cached; print -r -- changed >> "$repo/Package.swift"
+  chmod 500 "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules"
+  assert_fails "$event: a clang module that cannot be removed fails the step" run $event
+  chmod 700 "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules"
 done
 
 assert_fails "no arguments" /usr/bin/python3 -I -B "$tool"

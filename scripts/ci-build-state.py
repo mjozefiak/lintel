@@ -17,13 +17,13 @@ checkout gives every file a new time, so every target of this repository was reb
   nothing, as on main, when one of these differs from what the cached build saw or is known to only one of the two
   (the root Package.swift and Package.resolved must be known to both), when there is no usable state, or when the
   clock is not past the time the cached build ended.
-* anything else (a push to main): the build products of this repository's own code are removed, so they are compiled
-  from nothing; the dependencies' products stay.
+* anything else (a push to main): the build products of this repository's own code are removed (OWN; `Products` as a
+  whole, so the dependencies' modules, bundles and frameworks in it too), so our code is compiled from nothing. The
+  dependencies' intermediates stay.
 
-"Compiled from nothing" also removes the modules the Swift side compiled from headers (MODULES), the binary
-dependencies' among them: a build that kept them mixed the old values of a changed framework with the new ones, or
-failed on it. What stays: the dependencies' products, and clang's own modules for C code (ExplicitPrecompiledModules,
-ModuleCache.noindex), which clang rebuilt by itself after such a change in a small package.
+"Compiled from nothing" also removes every module compiled from a header ahead of a build (Swift's and clang's, of
+frameworks and of the dependencies' C targets). A build that kept them mixed the old values of a changed framework with
+the new ones, or failed on it. clang's implicit module cache (ModuleCache.noindex) stays.
 
 Both write <scratch-dir>/ci-build-state.json, the state the next build is made from; "built" adds the time the build
 ended, and fails when our products are not where OWN says. The state is saved with the cache. A cache without it (or
@@ -41,8 +41,12 @@ import time
 
 # Under <scratch-dir>/out: what the repository's own code is built into. Dependencies have their own folders.
 OWN = ["Intermediates.noindex/Lintel.build", "Intermediates.noindex/GRDBCipher.build", "Products"]
-# Removed with OWN. A build need not leave it, so "built" does not ask for it.
-MODULES = ["Intermediates.noindex/SwiftExplicitPrecompiledModules"]
+# The folders of the modules compiled from headers, removed with OWN. A build need not leave them, so "built" only warns
+# when one is missing: under a new name they would stay, old modules and all.
+SWIFT_MODULES = "Intermediates.noindex/SwiftExplicitPrecompiledModules"
+# clang's folder also holds the scans its precompile steps read, and a scan is not made again for a dependency that is not
+# rebuilt: with the whole folder gone, a push to main failed. So only the modules (*.pcm) go from this one.
+CLANG_MODULES = "Intermediates.noindex/ExplicitPrecompiledModules"
 # What pins everything that is built but not tracked here. The first two must be known to both builds.
 PINS = ("Package.swift", "Package.resolved")
 # Every manifest in the tree, submodules included, and the ones SwiftPM prefers for one tools version.
@@ -110,11 +114,16 @@ def why_from_nothing(saved, built, state, now):
 
 
 def remove_own(scratch):
-    for name in OWN + MODULES:
+    # Raises when something cannot be removed: a product left behind must fail the step.
+    for name in [*OWN, SWIFT_MODULES]:
         folder = os.path.join(scratch, "out", name)
-        # Raises when it cannot be removed: a product left behind must fail the step.
         if os.path.lexists(folder):
             shutil.rmtree(folder)
+    clang = os.path.join(scratch, "out", CLANG_MODULES)
+    if os.path.lexists(clang):
+        for entry in os.listdir(clang):
+            if entry.endswith(".pcm"):
+                os.remove(os.path.join(clang, entry))
 
 
 def record_end(scratch):
@@ -122,6 +131,9 @@ def record_end(scratch):
     missing = [name for name in OWN if not os.path.isdir(os.path.join(scratch, "out", name))]
     if missing:
         sys.exit(f"the build left nothing in {', '.join(missing)}: has SwiftPM moved its folders? See OWN.")
+    for name in (SWIFT_MODULES, CLANG_MODULES):
+        if not os.path.isdir(os.path.join(scratch, "out", name)):
+            print(f"::warning::the build left no {name}: has SwiftPM renamed it? A clean build would keep old modules.")
     with open(manifest) as handle:
         files = json.load(handle)["files"]
     save(manifest, files, time.time_ns())
