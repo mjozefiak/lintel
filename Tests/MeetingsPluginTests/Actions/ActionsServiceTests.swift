@@ -693,6 +693,22 @@ import Testing
         await rig.settle()
     }
 
+    /// Switched off and on again: what was closed for the old jobs is open for the new ones.
+    @Test func actionsStartProcessesAgainAfterBeingSwitchedOffAndOn() async throws {
+        let process = CountingProviderProcess()
+        let rig = try ActionsRig(detector(process))
+        await rig.service.start()
+        rig.service.stopAccepting()
+        await rig.service.shutDown()
+        await rig.service.start()
+        let id = try await rig.meeting()
+
+        rig.notesStored(id)
+        await rig.settle()
+
+        #expect(process.contentRuns == 1)
+    }
+
     private func detector(_ process: CountingProviderProcess, gate: ProviderGate = ProviderGate()) -> FakeDetector {
         let runner = ProviderFixtures.runner(process, gate: gate)
         return FakeDetector { material, authorization throws(ActionsDetectionFailure) in

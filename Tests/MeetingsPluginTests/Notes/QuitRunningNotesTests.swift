@@ -302,6 +302,20 @@ import Testing
         await plugin.deactivate()
     }
 
+    /// The names pass on this Mac: the model is neither loaded nor asked.
+    @Test func theNamesPassOnThisMacStartsNothingAfterQuitting() async throws {
+        let rig = try await Rig(.builtIn, hold: .afterRead, diarized: true)
+        rig.plugin.notes.meetingBecameReady(rig.subject)
+
+        await rig.quit()
+
+        #expect(rig.starts == 0)
+        #expect(!rig.llm.isLoaded)
+        #expect(try rig.row().mark == 1)
+        #expect(try rig.row().status == "none")
+        await rig.plugin.deactivate()
+    }
+
     /// A hand-picked binary that was not checked yet: the check is a process too.
     @Test func aBinaryPickedByHandIsNotCheckedAfterQuitting() async throws {
         let directory = try TestDirectory.make("picked-binary")
