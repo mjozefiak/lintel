@@ -43,6 +43,14 @@ import Testing
         #expect(rows == [1, 2])
     }
 
+    #if DEBUG
+    /// The tests' sync switch adds a pragma of its own to every connection. The wait for the other copy stays.
+    @Test func aWriteStillWaitsWithTheDiskSyncOff() async throws {
+        DatabaseFactory.skipDiskSyncForTests()
+        try await aWriteWaitsForTheOtherCopyOfTheApp()
+    }
+    #endif
+
     /// The wait covers the longest transaction, a rebuild of a big search index.
     @Test func everyConnectionWaitsTheWholeTimeout() throws {
         let directory = try temporaryDirectory()

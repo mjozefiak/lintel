@@ -290,6 +290,37 @@ import Testing
         }
     }
 
+    /// A look that read a meeting in Recently deleted says nothing of a job asked for since: the meeting came back and
+    /// its notes were stored again before the look applied. The job waits behind another one, or runs already.
+    @Test(arguments: [true, false])
+    func aLookOlderThanARequestDoesNotDropItsJob(behindAnother: Bool) async throws {
+        let held = LintelTestSupport.Latch()
+        let detector = FakeDetector.held(by: held)
+        let hold = LookHold()
+        let rig = try ActionsRig(detector) { $0.statusesReadPause = { await hold.pass() } }
+        defer { rig.library.close() }
+        await rig.service.start()
+        let other = try await rig.meeting()
+        let id = try await rig.meeting()
+        let uuid = try rig.uuid(id)
+        if behindAnother { rig.notesStored(other) }
+        rig.notesStored(id)
+        await detector.started.wait(atLeast: 1)
+
+        _ = try rig.store.trash(uuid: uuid, at: Date(timeIntervalSince1970: 1_800_000_000))
+        hold.arm()
+        rig.service.libraryChanged()  // reads the meeting in Recently deleted
+        await hold.reached.wait(atLeast: 1)
+        _ = try rig.store.restore(uuids: [uuid])
+        rig.notesStored(id)
+        hold.proceed.open()
+        #expect(await waitFor("the look to end") { !rig.service.isLookingAtTheLibrary })
+
+        held.open()
+        await rig.settle()
+        #expect(try rig.status(id) == .ok, "the job asked for after the look's reads was dropped")
+    }
+
     // MARK: A retry that meets new notes
 
     /// Codex C2: the retry is the running job before it has read the meeting, the notes are stored again meanwhile and

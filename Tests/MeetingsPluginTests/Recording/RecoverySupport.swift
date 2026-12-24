@@ -81,7 +81,7 @@ final class RecoveryRig {
     }
 
     /// The seed is written off the main actor: `SpoolWriter` flushes every frame with `F_FULLFSYNC` and the store
-    /// commits with a durable journal, and on the one main thread that every `@MainActor` test shares those waits
+    /// writes a journal, and on the one main thread that every `@MainActor` test shares those waits
     /// starved the library's own `@MainActor` resume task for tens of seconds under disk load (#165).
     @discardableResult
     func seed(

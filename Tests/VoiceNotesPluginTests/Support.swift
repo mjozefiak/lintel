@@ -65,6 +65,7 @@ final class VoiceHarness: Sendable {
     private let date = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
 
     init() throws {
+        DatabaseFactory.skipDiskSyncForTests()
         root = FileManager.default.temporaryDirectory
             .appending(path: "lintel-voice-\(UUID().uuidString)", directoryHint: .isDirectory)
         directory = root.appending(path: "voicenotes", directoryHint: .isDirectory)

@@ -217,5 +217,12 @@ for event in pull_request push; do
   chmod 700 "$repo/.build/out/Intermediates.noindex/ExplicitPrecompiledModules"
 done
 
+# The first run of all: no cache was restored, so there is no build folder.
+for event in pull_request push; do
+  as_cached; rm -rf "$repo/.build"
+  assert_ok "$event: a start without any cache succeeds" run $event
+  assert_ok "$event: and writes the state" test -s "$repo/.build/ci-build-state.json"
+done
+
 assert_fails "no arguments" /usr/bin/python3 -I -B "$tool"
 finish

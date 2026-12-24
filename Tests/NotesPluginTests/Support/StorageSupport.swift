@@ -66,6 +66,7 @@ final class NotesHarness {
     var holdsSearchRebuild = false
 
     init() throws {
+        DatabaseFactory.skipDiskSyncForTests()
         root = TestDirectory.root
             .appending(path: "lintel-notes-store-\(UUID().uuidString)", directoryHint: .isDirectory)
         directory = root.appending(path: "notes", directoryHint: .isDirectory)

@@ -24,6 +24,9 @@ checkout gives every file a new time, so every target of this repository was reb
 "Compiled from nothing" also removes every module compiled from a header ahead of a build (Swift's and clang's, of
 frameworks and of the dependencies' C targets). A build that kept them mixed the old values of a changed framework with
 the new ones, or failed on it. clang's implicit module cache (ModuleCache.noindex) stays.
+The kept *.scan files can fail a build that would pass from an empty folder: a framework header that changes which system
+header it includes, with the same size and file date, stops it on "include of non-modular header inside framework
+module", again on a re-run, until that cache is deleted.
 
 Both write <scratch-dir>/ci-build-state.json, the state the next build is made from; "built" adds the time the build
 ended, and fails when our products are not where OWN says. The state is saved with the cache. A cache without it (or

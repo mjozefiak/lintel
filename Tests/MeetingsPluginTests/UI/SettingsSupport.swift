@@ -88,6 +88,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer {
             state.requests += 1
             return state.gate
         }
+        // A test that waits for the prompt (`requests`) looks again now, not at its 60 s guard.
+        ChangeSignal.fireFromAnywhere()
         await gate?.wait()
         return state.withLock { state in
             state.access = state.grants ? .granted : .denied
