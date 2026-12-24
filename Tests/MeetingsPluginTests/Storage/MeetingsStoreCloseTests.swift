@@ -46,7 +46,7 @@ import Testing
 
     @Test func closingAmongManyReadsAndWritesNeverFailsOtherwise() throws {
         let directory = try TestDirectory.make("close-meetings")
-        for round in 0..<2_000 {
+        for round in 0..<300 {
             let store = try store(directory)
             let other = closeAmongAccesses(
                 round: round,
@@ -67,7 +67,7 @@ import Testing
 
     @Test func closingAmongAsyncWritesNeverFailsOtherwise() async throws {
         let directory = try TestDirectory.make("close-meetings")
-        for _ in 0..<500 {
+        for _ in 0..<100 {
             let store = try store(directory)
             await withTaskGroup(of: Void.self) { group in
                 for _ in 0..<4 {

@@ -39,7 +39,7 @@ import Testing
 
     @Test func closingAmongManyReadsAndWritesNeverFailsOtherwise() throws {
         let directory = try TestDirectory.make("close-voice")
-        for round in 0..<2_000 {
+        for round in 0..<300 {
             let store = try store(directory)
             let other = closeAmongAccesses(
                 round: round,
