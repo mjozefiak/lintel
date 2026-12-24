@@ -9,11 +9,10 @@ enum DiarizationOutcome: Equatable, Sendable {
     case diarized(speakers: Int)
     /// The recognition did not run or did not finish; the transcript got "Ja / Inni" by track, or the one
     /// neutral "Mówca 1" when only the microphone spoke (`speaker_mode = channels` either way; the meeting
-    /// window shows the banner for that mode). `reason` says why. One exception: when a recognised plan could not be
-    /// stored and the meeting already had speakers outside `channels` mode, they and `speaker_mode` stay as they
-    /// were (`failed`).
+    /// window shows the banner for that mode). `reason` says why. One exception: a meeting that already has speakers
+    /// outside `channels` mode keeps them and its `speaker_mode`.
     case fallback(Reason)
-    /// Diarization is off in Settings (`speaker_mode = none`).
+    /// Diarization is off in Settings (`speaker_mode = none`; speakers an earlier run left stay as they are).
     case disabled
     /// The task was cancelled (the app is quitting). Nothing was written; the meeting stays `processing` and
     /// its spool is kept so that a later run can finish the job.
@@ -37,8 +36,8 @@ enum DiarizationOutcome: Equatable, Sendable {
 /// transcript stays: a failure, a missing model, a track over the memory budget, a machine without enough free
 /// memory for the track's length or a track over the time limit end in a fallback plan, never
 /// in an error that would stop the meeting from becoming `ready`. The session deletes the spool afterwards, so
-/// the spool goes only after a success or a deliberate fallback. A recognised plan that cannot be stored never
-/// costs a meeting its recognised speakers; only track labels (`channels`) are written again, by the fallback. A
+/// the spool goes only after a success or a deliberate fallback. A later run that recognises nobody (a fallback, or
+/// diarization off) never costs a meeting the speakers it has; see `writeUnrecognised`. A
 /// cancelled task is neither: it returns `.cancelled`, writes nothing, and the session leaves the meeting
 /// `processing`/`incomplete` with its spool.
 /// A track that fails with `failed` is retried once (a transient Core ML error) before the fallback; the time
@@ -125,7 +124,7 @@ struct MeetingFinalizer: Sendable {
         }
         guard !segments.isEmpty else { return .nothingToLabel }
         guard isEnabled() else {
-            _ = apply(SpeakerAssigner.none(), meetingID: meetingID, modelID: nil)
+            writeUnrecognised(SpeakerAssigner.none(), meetingID: meetingID)
             return .disabled
         }
         guard let folder = await modelFolder() else {
@@ -181,18 +180,7 @@ struct MeetingFinalizer: Sendable {
 
         let plan = SpeakerAssigner.diarized(segments: segments, spans: spans)
         guard apply(plan, meetingID: meetingID, modelID: diarizer.modelID) else {
-            // The failed transaction rolled back, so the speakers of an earlier finalization are still there with
-            // the user's decisions; the fallback writes in a transaction of its own and would replace them. It is
-            // only for a meeting known to have none, or to be in `channels` mode already: there it writes the same
-            // kind of labels, carries the typed and refused names, and labels the segments added since.
-            guard
-                let speakers = try? store.speakerCount(meetingID: meetingID),
-                let mode = try? store.speakerMode(of: meetingID),
-                speakers == 0 || mode == .channels
-            else {
-                logger.error("Diarization: the new speakers could not be written; nothing was changed")
-                return .fallback(.failed)
-            }
+            logger.error("Diarization: the new speakers could not be written")
             return fallback(.failed, segments: segments, meetingID: meetingID)
         }
         // Speaker names (spec `2026-11-25-meeting-speaker-names`, order of the finalization): the names the user gave,
@@ -271,10 +259,27 @@ struct MeetingFinalizer: Sendable {
         -> DiarizationOutcome
     {
         logger.notice("Diarization fallback: \(reason.logCode.rawValue, privacy: .public)")
-        if !apply(SpeakerAssigner.channels(segments: segments), meetingID: meetingID, modelID: nil) {
+        writeUnrecognised(SpeakerAssigner.channels(segments: segments), meetingID: meetingID)
+        return .fallback(reason)
+    }
+
+    /// Writes a plan that recognised nobody: the track labels of a fallback, or no speakers with diarization off.
+    /// An earlier finalization may have left speakers with the user's decisions, and this one would replace them
+    /// (the audio goes afterwards). So it writes only where there are none, or track labels over track labels
+    /// (`channels`), which carries the typed and refused names and labels the segments added since. When that cannot
+    /// be read, nothing is written. A segment added since a kept run has no speaker.
+    private func writeUnrecognised(_ plan: SpeakerPlan, meetingID: Int64) {
+        guard
+            let speakers = try? store.speakerCount(meetingID: meetingID),
+            let mode = try? store.speakerMode(of: meetingID),
+            speakers == 0 || (mode == .channels && plan.mode == .channels)
+        else {
+            logger.notice("Diarization: the speakers the meeting has are left as they are")
+            return
+        }
+        if !apply(plan, meetingID: meetingID, modelID: nil) {
             logger.error("Diarization: the fallback labels could not be written")
         }
-        return .fallback(reason)
     }
 
     private func apply(_ plan: SpeakerPlan, meetingID: Int64, modelID: String?) -> Bool {
