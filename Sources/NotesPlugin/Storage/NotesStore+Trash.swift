@@ -58,6 +58,8 @@ extension NotesStore {
             {
                 micros += 1
             }
+            // A move takes the notes out of the search index; many at once are quicker with one rebuild after.
+            if keys.count > 1 { try queueSearchCleanup(in: db) }
             var moved = 0
             for part in Self.chunks(keys) {
                 var values: [any DatabaseValueConvertible] = [TrashStamp.column(micros: micros)]
@@ -87,6 +89,7 @@ extension NotesStore {
                     sql:
                         "SELECT COUNT(DISTINCT key) FROM note_doc WHERE \(Self.manualCondition) AND deleted_at IS NULL"
                 ) ?? 0
+            if count > 1 { try queueSearchCleanup(in: db) }
             try db.execute(
                 sql: "UPDATE note_doc SET deleted_at = ? WHERE \(Self.manualCondition) AND deleted_at IS NULL",
                 arguments: [value])
@@ -192,11 +195,9 @@ extension NotesStore {
                     db, sql: "SELECT id FROM note_doc WHERE \(Self.manualCondition) AND key IN (\(marks))",
                     arguments: StatementArguments(part))
                 try db.execute(
-                    sql: "DELETE FROM note_doc WHERE \(Self.manualCondition) AND key IN (\(marks))",
-                    arguments: StatementArguments(part))
-                try db.execute(
                     sql: "DELETE FROM note_folder_entry WHERE key IN (\(marks))", arguments: StatementArguments(part))
             }
+            try deleteRows(ids, in: db)
             return ids
         }
     }
@@ -217,11 +218,14 @@ extension NotesStore {
             var byKey: [String: [Int64]] = [:]
             for row in rows { byKey[row["key"], default: []].append(row["id"]) }
             var purged: [NoteKey] = []
+            var gone: [Int64] = []
             for (raw, ids) in byKey.sorted(by: { $0.key < $1.key }) where ids.allSatisfy({ !openDocIDs.contains($0) }) {
-                try db.execute(sql: "DELETE FROM note_doc WHERE \(Self.manualCondition) AND key = ?", arguments: [raw])
+                gone += try Int64.fetchAll(
+                    db, sql: "SELECT id FROM note_doc WHERE \(Self.manualCondition) AND key = ?", arguments: [raw])
                 try db.execute(sql: "DELETE FROM note_folder_entry WHERE key = ?", arguments: [raw])
                 if let key = NoteKey(rawValue: raw) { purged.append(key) }
             }
+            try deleteRows(gone, in: db)
             return purged
         }
     }
@@ -247,6 +251,18 @@ extension NotesStore {
     func markOverlaysTrashed(_ stamps: [NoteKey: Date]) throws -> Int {
         guard !stamps.isEmpty else { return 0 }
         return try writeMaintenance { db in
+            // Only documents that are not marked yet leave the search index.
+            var leaving = 0
+            for part in Self.chunks(Array(stamps.keys)) {
+                leaving +=
+                    try Int.fetchOne(
+                        db,
+                        sql: """
+                            SELECT COUNT(*) FROM note_doc WHERE \(Self.recordedLiveCondition) AND deleted_at IS NULL
+                                AND key IN (\(databaseQuestionMarks(count: part.count)))
+                            """, arguments: StatementArguments(part)) ?? 0
+            }
+            if leaving > 1 { try queueSearchCleanup(in: db) }
             var changed = 0
             for (key, date) in stamps.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
                 let micros = TrashStamp.micros(date)
@@ -304,7 +320,7 @@ extension NotesStore {
         _ key: NoteKey, alongside: (Database, [DetachedRow]) throws -> Void = { _, _ in }
     ) throws -> (moved: [DetachedRow], deleted: [Int64]) {
         try writeMaintenance { db in
-            let deleted = try Self.deleteMarkedOverlays(of: key, in: db)
+            let deleted = try deleteMarkedOverlays(of: key, in: db)
             let moved = try Row.fetchAll(
                 db,
                 sql: """
@@ -320,14 +336,14 @@ extension NotesStore {
         }
     }
 
-    static func deleteMarkedOverlays(of key: NoteKey, in db: Database) throws -> [Int64] {
+    func deleteMarkedOverlays(of key: NoteKey, in db: Database) throws -> [Int64] {
         let ids = try Int64.fetchAll(
             db,
             sql: """
-                SELECT id FROM note_doc WHERE key = ? AND \(recordedLiveCondition) AND deleted_at IS NOT NULL
+                SELECT id FROM note_doc WHERE key = ? AND \(Self.recordedLiveCondition) AND deleted_at IS NOT NULL
                 ORDER BY id
                 """, arguments: [key.rawValue])
-        for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+        try deleteRows(ids, in: db)
         return ids
     }
 

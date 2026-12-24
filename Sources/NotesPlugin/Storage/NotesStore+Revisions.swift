@@ -377,6 +377,8 @@ extension NotesStore {
                 items.filter { $0.state == "discarded" && !protected.contains($0.id) }
                 + items.filter { $0.state == "applied" && $0.author == "human" && !protected.contains($0.id) }
             let doomed = Array(candidates.prefix(excess))
+            // Their text goes for good: the index is rebuilt later, as after any delete.
+            if !doomed.isEmpty { try queueSearchCleanup(in: db) }
             let doomedIDs = Set(doomed.map(\.id))
             let survivors = items.filter { !doomedIDs.contains($0.id) }
             for candidate in doomed {

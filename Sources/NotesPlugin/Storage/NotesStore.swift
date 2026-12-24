@@ -27,7 +27,12 @@ enum NoteSourceState: String, Sendable {
 /// schema still does (nothing is touched in a database this build does not understand).
 final class NotesStore: Sendable {
     static let fileName = "notes.sqlite"
+    /// The full-text index (`FullTextErasure`).
+    static let search = FullTextErasure(
+        indexes: ["note_fts": ["note_revision"]], secureDelete: true)
 
+    /// The rebuild of the search index that follows deletes (`queueSearchCleanup`).
+    let searchCleanup: DeferredRebuild
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// When the last `VACUUM` of this session ran (`vacuumIfDue`); in memory, like Meetings' retention job.
@@ -39,8 +44,9 @@ final class NotesStore: Sendable {
 
     init(
         database: DatabaseQueue, hasNewerSchema: Bool = false,
-        writeBlock: @escaping @Sendable () -> NotesError? = { nil }
+        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchCleanup: DeferredRebuild = DeferredRebuild()
     ) {
+        self.searchCleanup = searchCleanup
         self.database = database
         self.hasNewerSchema = hasNewerSchema
         self.writeBlock = writeBlock
@@ -58,13 +64,18 @@ final class NotesStore: Sendable {
     /// One write transaction. Throws `schemaNewer` or `readOnly` without touching the database.
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
         if let reason = blockedReason { throw reason }
-        return try access { try $0.write(updates) }
+        return try access { try Self.search.write($0, updates) }
     }
 
     /// A delete, a retention delete or a detach. Refused only by a newer schema, never by `readOnly`.
     func writeMaintenance<T>(_ updates: (Database) throws -> T) throws -> T {
         if hasNewerSchema { throw NotesError.schemaNewer }
-        return try access { try $0.write(updates) }
+        return try access { try Self.search.write($0, updates) }
+    }
+
+    /// The queue itself, for the rebuild of the search index, which runs its own transactions.
+    func writeMaintenanceQueue<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
+        try access(body)
     }
 
     func vacuum() throws {
@@ -79,11 +90,13 @@ final class NotesStore: Sendable {
             return was
         }
         guard !already else { return }
+        searchCleanup.cancel()
         try database.close()
     }
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
         guard !isClosed else { throw NotesError.storeClosed }
+        searchCleanup.touch()
         do {
             return try body(database)
         } catch {
@@ -95,7 +108,7 @@ final class NotesStore: Sendable {
     /// Opens (or creates) the encrypted database in `directory` (mode 0700; the file is 0600).
     static func open(
         in directory: URL, keys: NotesKeys, fileManager: FileManager = .default,
-        writeBlock: @escaping @Sendable () -> NotesError? = { nil }
+        writeBlock: @escaping @Sendable () -> NotesError? = { nil }, searchCleanup: DeferredRebuild = DeferredRebuild()
     ) throws -> NotesStore {
         try fileManager.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -107,7 +120,13 @@ final class NotesStore: Sendable {
             let applied = try queue.read { db in try migrator.appliedIdentifiers(db) }
             let known = Set(migrator.migrations)
             let newer = !applied.isSubset(of: known)
-            return NotesStore(database: queue, hasNewerSchema: newer, writeBlock: writeBlock)
+            let store = NotesStore(
+                database: queue, hasNewerSchema: newer, writeBlock: writeBlock, searchCleanup: searchCleanup)
+            // A rebuild an earlier start left waiting, or the first one: after the first read, not before it.
+            if (try? queue.read { try !search.isClean($0) }) ?? true {
+                searchCleanup.scheduleAfterOpen { [weak store] in store?.finishSearchCleanup() }
+            }
+            return store
         } catch {
             try? queue.close()
             throw error

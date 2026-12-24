@@ -169,6 +169,8 @@ struct MeetingsHarness {
     /// How many times the plugin signalled `resultsChanged`.
     let changes = Shared(0)
     let context: PluginContext
+    /// The rebuild of the search indexes never starts by itself; a test runs it with `finishSearchCleanup`.
+    var holdsSearchRebuild = false
 
     /// `Plugins/meetings` inside the temporary folder.
     var pluginDirectory: URL { context.storageDirectory }
@@ -207,9 +209,11 @@ struct MeetingsHarness {
     func library(
         now: @escaping () -> Date = { Date() }, spool: any SpoolMaintenance = NoSpoolMaintenance()
     ) -> MeetingsLibrary {
-        MeetingsLibrary(
+        let holds = holdsSearchRebuild
+        return MeetingsLibrary(
             directory: pluginDirectory, keychain: keychain, settings: meetingsSettings, clock: ContinuousClock(),
-            now: now, spool: spool, runsRetentionJob: false, logger: context.logger)
+            now: now, spool: spool, runsRetentionJob: false, logger: context.logger,
+            isBusy: { holds ? true : await RebuildGate.shared.isBusy() })
     }
 }
 

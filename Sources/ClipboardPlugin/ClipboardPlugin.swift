@@ -384,6 +384,10 @@ public final class ClipboardPlugin: LintelPlugin {
     // MARK: State
 
     private func openHistory(_ opener: HistoryOpener) throws {
+        var opener = opener
+        opener.report = { [logger = context.logger] code in
+            logger.error("The clipboard search index could not be cleaned: \(code, privacy: .public)")
+        }
         switch try opener.open(now: Date()) {
         case .opened(let store, let archive):
             self.store = store

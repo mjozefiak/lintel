@@ -172,6 +172,7 @@ extension MeetingsStore {
                 let uuid = try String.fetchOne(
                     db, sql: "SELECT uuid FROM meeting WHERE id = ?", arguments: [id])
             else { return false }
+            try queueSearchCleanup(in: db)
             try db.execute(
                 sql: "DELETE FROM meeting WHERE id = ? AND status NOT IN ('recording', 'processing')",
                 arguments: [id])

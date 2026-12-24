@@ -61,6 +61,8 @@ final class NotesHarness {
     let keychain = MemoryKeychain()
     let log = RecordingNotesLog()
     let settingsStore = MemorySettings()
+    /// The rebuild of the search index never starts by itself; a test runs it with `finishSearchCleanup`.
+    var holdsSearchRebuild = false
 
     init() throws {
         root = FileManager.default.temporaryDirectory
@@ -76,8 +78,10 @@ final class NotesHarness {
 
     @MainActor
     func opener(now: @escaping @Sendable () -> Date = { Date() }) -> NotesLibraryOpener {
-        NotesLibraryOpener(
-            directory: directory, keychain: keychain, settings: notesSettings, now: now, log: log)
+        let holds = holdsSearchRebuild
+        return NotesLibraryOpener(
+            directory: directory, keychain: keychain, settings: notesSettings, now: now, log: log,
+            isBusy: { holds ? true : await RebuildGate.shared.isBusy() })
     }
 
     /// An open store with a fresh key.

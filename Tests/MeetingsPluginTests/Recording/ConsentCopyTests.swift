@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelKit
+import Synchronization
 import Testing
 
 @testable import MeetingsPlugin
@@ -30,11 +31,14 @@ import Testing
         rig.controller.perform(.copyConsentText)
         #expect(rig.pasteboard.string() == MeetingConsentText.sentence)
         #expect(rig.pasteboard.string()?.isEmpty == false)
-        let document = try #require(try store.loadDocument(id: id))
-        #expect(document.consentTextCopiedAt == Date(timeIntervalSince1970: 1_800_000_000))
+        await eventuallyPolling("the time is stored") {
+            (try? store.loadDocument(id: id))?.consentTextCopiedAt == Date(timeIntervalSince1970: 1_800_000_000)
+        }
         // A second click keeps the first time.
         rig.consentClock = Date(timeIntervalSince1970: 1_800_000_600)
         rig.controller.perform(.copyConsentText)
+        // `shutDown()` waits for the write, so this is what the second click left behind.
+        _ = await rig.controller.shutDown()
         #expect(try store.loadDocument(id: id)?.consentTextCopiedAt == Date(timeIntervalSince1970: 1_800_000_000))
     }
 
@@ -53,6 +57,60 @@ import Testing
         #expect(try store.loadDocument(id: id)?.consentTextCopiedAt == nil)
         startLatch.open()
         await eventually("recording") { rig.controller.phase == .recording }
+        await eventuallyPolling("the time is stored") {
+            (try? store.loadDocument(id: id))?.consentTextCopiedAt == Date(timeIntervalSince1970: 1_800_000_000)
+        }
+    }
+
+    /// A rebuild of the search index occupies the database the same way: the start does not wait for the write of
+    /// the time, and a quit does, so the time is not lost.
+    @Test func aBusyDatabaseDelaysNeitherTheStartNorLosesTheTimeAtAQuit() async throws {
+        let rig = try ControllerRig()
+        let store = try #require(rig.library.store)
+        let id = try store.insertMeeting(uuid: "u-busy", startedAt: Date(), speechModelID: "m")
+        rig.behaviour.meetingID = id
+        // The session does not finish in time, so the quit goes on without the end of the recording.
+        rig.behaviour.hangsOnFinish = true
+        let startLatch = Latch()
+        rig.behaviour.startLatch = startLatch
+        rig.controller.start()
+        await eventually("the session is starting") { rig.session?.startCount == 1 }
+        rig.controller.perform(.copyConsentText)
+
+        let database = HeldDatabase(store)
+        await eventuallyPolling("the database is held") { database.isHeld }
+        startLatch.open()
+        await eventually("recording") { rig.controller.phase == .recording }
+        #expect(!database.gaveUp, "the start waited for the database")
+
+        var returned = false
+        let quit = Task { @MainActor in
+            _ = await rig.controller.shutDown()
+            returned = true
+        }
+        await eventually("the shutdown timer") { rig.controller.phase == .finishing && rig.clock.sleepers >= 1 }
+        rig.clock.advance(by: .seconds(5))
+        // Long enough for a quit that does not wait to have returned.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!returned, "the quit did not wait for the write")
+        database.release()
+        await quit.value
+        #expect(try store.loadDocument(id: id)?.consentTextCopiedAt == Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
+    @Test func aCopyIsKeptWhenTheMeetingEndsBeforeItsStartAnswers() async throws {
+        let rig = try ControllerRig()
+        let store = try #require(rig.library.store)
+        let id = try store.insertMeeting(uuid: "u-short", startedAt: Date(), speechModelID: "m")
+        let startLatch = Latch()
+        rig.behaviour.startLatch = startLatch
+        rig.controller.start()
+        await eventually("the session is starting") { rig.session?.startCount == 1 }
+        rig.controller.perform(.copyConsentText)
+        rig.session?.send(.finished(MeetingSessionOutcome(result: .ready, meetingID: id)))
+        await eventually("the recording ended") { rig.controller.phase == .idle }
+        startLatch.open()
+        _ = await rig.controller.shutDown()
         #expect(try store.loadDocument(id: id)?.consentTextCopiedAt == Date(timeIntervalSince1970: 1_800_000_000))
     }
 
@@ -166,6 +224,28 @@ import Testing
         let localizations = try #require(consent["localizations"] as? [String: Any])
         #expect(localizations["en"] != nil && localizations["pl"] != nil)
     }
+}
+
+/// Holds the database in a write on a thread of its own, as a long rebuild does, until released. It gives up after
+/// two minutes, so a caller that waits for it fails the test instead of hanging it.
+private final class HeldDatabase: Sendable {
+    private let gate = DispatchSemaphore(value: 0)
+    private let state = Mutex((held: false, gaveUp: false))
+
+    var isHeld: Bool { state.withLock { $0.held } }
+    var gaveUp: Bool { state.withLock { $0.gaveUp } }
+
+    init(_ store: MeetingsStore) {
+        let gate = gate
+        Thread.detachNewThread { [self] in
+            try? store.write { _ in
+                state.withLock { $0.held = true }
+                if gate.wait(timeout: .now() + 120) == .timedOut { state.withLock { $0.gaveUp = true } }
+            }
+        }
+    }
+
+    func release() { gate.signal() }
 }
 
 private enum MeetingConsentTextKey {

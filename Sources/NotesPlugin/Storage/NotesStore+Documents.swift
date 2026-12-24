@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import LintelCore
 import LintelKit
+import LintelPersistence
 
 /// A new document (a manual note, or an overlaid layer of a recorded note) with its first revision.
 struct NewNoteDocument: Sendable {
@@ -174,17 +175,43 @@ extension NotesStore {
         return id
     }
 
+    /// The permanent delete of these documents inside a write transaction (their revisions and comments go with
+    /// them).
+    func deleteRows(_ ids: [Int64], in db: Database) throws {
+        guard !ids.isEmpty else { return }
+        try queueSearchCleanup(in: db)
+        for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+    }
+
+    /// Called inside every transaction that permanently deletes documents or revisions, or takes documents out of
+    /// the search index in number, before it does: the index is marked in that transaction and rebuilt later
+    /// (`DeferredRebuild`), or else after the next open.
+    func queueSearchCleanup(in db: Database) throws {
+        try searchCleanup.queue(in: db, Self.search) { [weak self] in self?.finishSearchCleanup() }
+    }
+
+    /// Rebuilds the search index when it waits for it. Returns SQLite's code when that failed; it stays marked.
+    /// A newer or read-only database is left as it is.
+    @discardableResult
+    func finishSearchCleanup() -> Int32? {
+        guard blockedReason == nil else { return nil }
+        // Closed meanwhile: the next open does it.
+        return (try? writeMaintenanceQueue { Self.search.prepare($0) }) ?? nil
+    }
+
     func deleteDocument(_ id: Int64) throws {
-        try writeMaintenance { db in try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+        try writeMaintenance { db in try deleteRows([id], in: db) }
     }
 
     /// Deletes every live overlay of a recorded note (after the source deleted it). Detached rows stay.
     @discardableResult
     func deleteLiveOverlays(of key: NoteKey) throws -> Int {
         try writeMaintenance { db in
-            try db.execute(
-                sql: "DELETE FROM note_doc WHERE key = ? AND source_state IS NOT 'detached'", arguments: [key.rawValue])
-            return db.changesCount
+            let ids = try Int64.fetchAll(
+                db, sql: "SELECT id FROM note_doc WHERE key = ? AND source_state IS NOT 'detached'",
+                arguments: [key.rawValue])
+            try deleteRows(ids, in: db)
+            return ids.count
         }
     }
 
@@ -194,7 +221,7 @@ extension NotesStore {
     @discardableResult
     func detach(_ key: NoteKey, alongside: (Database) throws -> Void = { _ in }) throws -> Int {
         try writeMaintenance { db in
-            _ = try Self.deleteMarkedOverlays(of: key, in: db)
+            _ = try deleteMarkedOverlays(of: key, in: db)
             try db.execute(
                 sql: """
                     UPDATE note_doc SET source_state = 'detached'
@@ -218,7 +245,7 @@ extension NotesStore {
                     SELECT d.id FROM note_doc d WHERE d.source_state = 'detached' AND NOT \(Self.keptSQL)
                     """
             ).filter { !openDocIDs.contains($0) }
-            for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+            try deleteRows(ids, in: db)
             return ids.count
         }
     }

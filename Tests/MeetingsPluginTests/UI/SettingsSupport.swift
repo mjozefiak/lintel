@@ -124,9 +124,11 @@ final class SettingsRig {
         settings: [String: SettingValue] = [:], access: MicrophoneAccess = .notDetermined,
         holdVerification: Bool = false,
         openURL: @escaping @MainActor (URL) -> Void = { _ in },
-        accountName: String = ""
+        accountName: String = "", holdsSearchRebuild: Bool = false
     ) throws {
-        harness = try MeetingsHarness(settings: settings)
+        var harness = try MeetingsHarness(settings: settings)
+        harness.holdsSearchRebuild = holdsSearchRebuild
+        self.harness = harness
         verificationRelease = holdVerification ? Latch() : nil
         models = try ModelRig(id: "rig-speech")
         diarizationModels = try ModelRig(id: "rig-diarization")

@@ -5,16 +5,23 @@ import LintelPersistence
 
 extension DictationStore {
     /// Opens (or creates) the encrypted database in `directory`.
-    static func open(in directory: URL, keys: MasterKeys, fileManager: FileManager = .default) throws
-        -> DictationStore
-    {
+    static func open(
+        in directory: URL, keys: MasterKeys, fileManager: FileManager = .default,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) throws -> DictationStore {
         try fileManager.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let queue = try DatabaseFactory.openQueue(
             at: directory.appending(path: fileName), key: keys.database, migrator: migrator, fileManager: fileManager)
         // Deleted rows are overwritten instead of lingering in free pages.
         try queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
-        return DictationStore(database: queue)
+        let newer = try queue.read { db in try migrator.hasBeenSuperseded(db) }
+        let store = DictationStore(database: queue, isNewer: newer, searchCleanup: searchCleanup)
+        // A rebuild an earlier start left waiting, or the first one: after the first read, not before it.
+        if (try? queue.read { try !search.isClean($0) }) ?? true {
+            searchCleanup.scheduleAfterOpen { [weak store] in store?.finishSearchCleanup() }
+        }
+        return store
     }
 
     var isClosed: Bool { closedFlag }
@@ -47,6 +54,7 @@ extension DictationStore {
     func delete(_ ids: [Int64]) throws {
         guard !ids.isEmpty else { return }
         try write { db in
+            try queueSearchCleanup(in: db)
             for id in ids {
                 try db.execute(sql: "DELETE FROM dictation_entry WHERE id = ?", arguments: [id])
             }
@@ -54,7 +62,24 @@ extension DictationStore {
     }
 
     func deleteAll() throws {
-        try write { db in try db.execute(sql: "DELETE FROM dictation_entry") }
+        try write { db in
+            try db.execute(sql: "DELETE FROM dictation_entry")
+            try Self.search.rebuild(db)
+        }
+    }
+
+    /// Called inside every transaction that deletes entries one by one, before it does: the search index is marked
+    /// in that transaction and rebuilt later (`DeferredRebuild`), or else after the next open.
+    func queueSearchCleanup(in db: Database) throws {
+        try searchCleanup.queue(in: db, Self.search) { [weak self] in self?.finishSearchCleanup() }
+    }
+
+    /// Rebuilds the search index when it waits for it. Returns SQLite's code when that failed; it stays marked.
+    @discardableResult
+    func finishSearchCleanup() -> Int32? {
+        guard !isNewer else { return nil }
+        // Closed meanwhile: the next open does it.
+        return (try? access { Self.search.prepare($0) }) ?? nil
     }
 
     /// Deletes entries older than `cutoff` (live and trashed alike, at once) and every live entry beyond the

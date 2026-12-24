@@ -212,9 +212,7 @@ extension MeetingsStore {
                     """,
                 arguments: [cutoff.timeIntervalSince1970]
             ).filter { !excluding.contains($0["id"] as Int64) }
-            for row in rows {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [row["id"] as Int64])
-            }
+            try deleteRows(rows.map { $0["id"] as Int64 }, in: db)
             return rows.map { $0["uuid"] as String }
         }
     }

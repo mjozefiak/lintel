@@ -1,5 +1,6 @@
 import AppKit
 import LintelKit
+import LintelPersistence
 import LintelSpeech
 import os
 
@@ -68,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             #endif
             // Before the plugins start, so a moved copy never runs next to a started one.
             guard await offerMoveToApplications(environment) else { return }
+            RebuildGate.shared.follow(coordinator.host)
             await coordinator.start()
             started = true
             // `UpdaterStartPolicy` decides; DEBUG and QA builds never start the real updater.
@@ -129,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let coordinator else { return .terminateNow }
+        RebuildGate.shared.close()
         Task {
             await coordinator.stop()
             sender.reply(toApplicationShouldTerminate: true)

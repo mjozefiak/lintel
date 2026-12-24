@@ -1,6 +1,7 @@
 import Foundation
 import LintelCore
 import LintelKit
+import LintelPersistence
 import Observation
 import os
 
@@ -441,5 +442,12 @@ extension PluginHost {
             if await !entry.plugin.deleteKeptNoteCopies(ofOwner: owner, ownerErased: ownerErased) { done = false }
         }
         return done
+    }
+}
+
+extension RebuildGate {
+    /// No search index is rebuilt while a plugin records, dictates or processes (`LintelPlugin.busyReason`).
+    func follow(_ host: PluginHost) {
+        follow { @MainActor [weak host] in host?.busyReason != nil }
     }
 }

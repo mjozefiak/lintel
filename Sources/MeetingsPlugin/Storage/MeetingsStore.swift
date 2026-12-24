@@ -65,7 +65,14 @@ enum AudioChannel: String, Sendable, CaseIterable {
 /// serialises access, so the store is safe to use from any task. Transcript text and notes never reach a log.
 final class MeetingsStore: Sendable {
     static let fileName = "meetings.sqlite"
+    /// The two full-text indexes (`FullTextErasure`).
+    static let search = FullTextErasure(
+        indexes: ["meeting_fts": ["meeting_segment"], "meeting_notes_fts": ["meeting"]], secureDelete: true)
 
+    /// The rebuild of the search indexes that follows deletes (`queueSearchCleanup`).
+    private let searchCleanup: DeferredRebuild
+    /// A newer Lintel migrated this database: its indexes are left as they are.
+    private let isNewer: Bool
     private let database: DatabaseQueue
     private let closed = Mutex(false)
     /// Who may end the detection of a meeting (`+Detection`). The table has no column for it: a run of an earlier
@@ -75,9 +82,14 @@ final class MeetingsStore: Sendable {
     /// it removed, so no counters outlive their meeting. `nil` for a store built on a bare queue.
     let captureCounters: CaptureCountersStore?
 
-    init(database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil) {
+    init(
+        database: DatabaseQueue, captureCounters: CaptureCountersStore? = nil, isNewer: Bool = false,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) {
+        self.searchCleanup = searchCleanup
         self.database = database
         self.captureCounters = captureCounters
+        self.isNewer = isNewer
     }
 
     /// Drops the capture counters of meetings that no longer exist (numbers only, so a failure is not an error of
@@ -96,7 +108,7 @@ final class MeetingsStore: Sendable {
     }
 
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
-        try access { try $0.write(updates) }
+        try access { try Self.search.write($0, updates) }
     }
 
     func vacuum() throws {
@@ -113,6 +125,7 @@ final class MeetingsStore: Sendable {
             return was
         }
         guard !alreadyClosed else { return }
+        searchCleanup.cancel()
         try database.close()
     }
 
@@ -131,6 +144,7 @@ final class MeetingsStore: Sendable {
 
     private func access<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
         guard !isClosed else { throw MeetingsStoreError.closed }
+        searchCleanup.touch()
         do {
             return try body(database)
         } catch {
@@ -139,21 +153,55 @@ final class MeetingsStore: Sendable {
     }
 
     /// Opens (or creates) the encrypted database in `directory` (mode 0700; the file is 0600).
-    static func open(in directory: URL, keys: MeetingKeys, fileManager: FileManager = .default) throws
-        -> MeetingsStore
-    {
+    static func open(
+        in directory: URL, keys: MeetingKeys, fileManager: FileManager = .default,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) throws -> MeetingsStore {
         try fileManager.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let queue = try DatabaseFactory.openQueue(
             at: directory.appending(path: fileName), key: keys.database, migrator: migrator, fileManager: fileManager)
         // Deleted rows are overwritten instead of lingering in free pages.
+        let newer: Bool
         do {
             try queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
+            newer = try queue.read { db in try migrator.hasBeenSuperseded(db) }
         } catch {
             try? queue.close()
             throw error
         }
-        return MeetingsStore(database: queue, captureCounters: CaptureCountersStore(directory: directory))
+        let store = MeetingsStore(
+            database: queue, captureCounters: CaptureCountersStore(directory: directory), isNewer: newer,
+            searchCleanup: searchCleanup)
+        // A rebuild an earlier start left waiting, or the first one: after the first read, not before it.
+        if (try? queue.read { try !search.isClean($0) }) ?? true {
+            searchCleanup.scheduleAfterOpen { [weak store] in store?.finishSearchCleanup() }
+        }
+        return store
+    }
+
+    /// The permanent delete of these meetings inside a write transaction (their speakers, segments and actions go
+    /// with them).
+    func deleteRows(_ ids: [Int64], in db: Database) throws {
+        guard !ids.isEmpty else { return }
+        try queueSearchCleanup(in: db)
+        for id in ids {
+            try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
+        }
+    }
+
+    /// Called inside every transaction that permanently deletes a meeting, before it does: the search indexes are
+    /// marked in that transaction and rebuilt later (`DeferredRebuild`), or else after the next open.
+    func queueSearchCleanup(in db: Database) throws {
+        try searchCleanup.queue(in: db, Self.search) { [weak self] in self?.finishSearchCleanup() }
+    }
+
+    /// Rebuilds the search indexes that wait for it. Returns SQLite's code when that failed; they stay marked.
+    @discardableResult
+    func finishSearchCleanup() -> Int32? {
+        guard !isNewer else { return nil }
+        // Closed meanwhile: the next open does it.
+        return (try? access { Self.search.prepare($0) }) ?? nil
     }
 
     /// The frozen folding expression of migration `v1-meetings`: nested `replace()` calls for ł, Ł, đ, Đ, ø, Ø
@@ -568,16 +616,12 @@ extension MeetingsStore {
     /// Deletes meetings; their speakers and segments go with them (`ON DELETE CASCADE`).
     func deleteMeetings(_ ids: [Int64]) throws {
         guard !ids.isEmpty else { return }
-        try write { db in
-            for id in ids {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [id])
-            }
-        }
+        try write { db in try deleteRows(ids, in: db) }
         pruneCaptureCounters()
     }
 
     func deleteAll() throws {
-        try write { db in try db.execute(sql: "DELETE FROM meeting") }
+        try write { db in try deleteRows(try Int64.fetchAll(db, sql: "SELECT id FROM meeting"), in: db) }
         pruneCaptureCounters(dropDiscarded: true)
     }
 
@@ -593,9 +637,7 @@ extension MeetingsStore {
                 sql: "SELECT id, uuid FROM meeting WHERE started_at < ? AND status NOT IN ('recording', 'processing')",
                 arguments: [cutoff.timeIntervalSince1970]
             ).filter { !excluding.contains($0["id"] as Int64) }
-            for row in rows {
-                try db.execute(sql: "DELETE FROM meeting WHERE id = ?", arguments: [row["id"] as Int64])
-            }
+            try deleteRows(rows.map { $0["id"] as Int64 }, in: db)
             return rows.map { $0["uuid"] as String }
         }
     }

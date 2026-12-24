@@ -36,7 +36,7 @@ extension NotesStore {
     @discardableResult
     func deleteDocuments(_ ids: [Int64]) throws -> Int {
         try writeMaintenance { db in
-            for id in ids { try db.execute(sql: "DELETE FROM note_doc WHERE id = ?", arguments: [id]) }
+            try deleteRows(ids, in: db)
             return ids.count
         }
     }
@@ -61,15 +61,16 @@ extension NotesStore {
     func deleteRemovedNotes(_ keys: [NoteKey]) throws -> Int {
         guard !keys.isEmpty else { return 0 }
         return try writeMaintenance { db in
-            var removed = 0
+            var ids: Set<Int64> = []
             for key in keys where key.pluginID != Self.manualPluginID {
-                try db.execute(
-                    sql: "DELETE FROM note_doc WHERE key = ? AND source_plugin_id != 'notes'",
-                    arguments: [key.rawValue])
-                removed += db.changesCount
+                ids.formUnion(
+                    try Int64.fetchAll(
+                        db, sql: "SELECT id FROM note_doc WHERE key = ? AND source_plugin_id != 'notes'",
+                        arguments: [key.rawValue]))
                 try db.execute(sql: "DELETE FROM note_folder_entry WHERE key = ?", arguments: [key.rawValue])
             }
-            return removed
+            try deleteRows(ids.sorted(), in: db)
+            return ids.count
         }
     }
 
@@ -77,10 +78,14 @@ extension NotesStore {
     @discardableResult
     func deleteDetachedOverlays(key: NoteKey, startedAtMs: Int64) throws -> Int {
         try writeMaintenance { db in
-            try db.execute(
-                sql: "DELETE FROM note_doc WHERE key = ? AND source_state = 'detached' AND source_started_at_ms IS ?",
+            let ids = try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT id FROM note_doc WHERE key = ? AND source_state = 'detached' AND source_started_at_ms IS ?
+                    """,
                 arguments: [key.rawValue, startedAtMs])
-            return db.changesCount
+            try deleteRows(ids, in: db)
+            return ids.count
         }
     }
 }

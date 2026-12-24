@@ -27,21 +27,35 @@ final class ClipStore: Sendable {
     static let maximumPreviewLength = 10_000
     /// List rows carry only the start of the preview text.
     static let summaryPreviewLength = 300
+    /// The preview text of an entry is never edited, so the index does without `secure-delete`.
+    static let search = FullTextErasure(indexes: ["clip_fts": ["clip_item"]], secureDelete: false)
 
     /// Every database access goes through this guard, so work still running in the background when the
     /// plugin deactivates fails with `ClipStoreError.closed` instead of using a closed connection.
     let queue: GuardedQueue
     let blobsDirectory: URL
     private let keys: ClipKeys
+    /// The rebuild of the search index that follows deletes.
+    private let searchCleanup: DeferredRebuild
+    /// A newer Lintel migrated this database: its index is left as it is.
+    private let isNewer: Bool
 
-    init(queue: DatabaseQueue, keys: ClipKeys, blobsDirectory: URL) {
-        self.queue = GuardedQueue(queue)
+    init(
+        queue: DatabaseQueue, keys: ClipKeys, blobsDirectory: URL, isNewer: Bool = false,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) {
+        self.isNewer = isNewer
+        self.searchCleanup = searchCleanup
+        self.queue = GuardedQueue(queue, onAccess: { searchCleanup.touch() })
         self.keys = keys
         self.blobsDirectory = blobsDirectory
     }
 
     /// Opens (or creates) the encrypted database in `directory` and its `blobs/` folder.
-    static func open(in directory: URL, keys: ClipKeys, fileManager: FileManager = .default) throws -> ClipStore {
+    static func open(
+        in directory: URL, keys: ClipKeys, fileManager: FileManager = .default,
+        searchCleanup: DeferredRebuild = DeferredRebuild()
+    ) throws -> ClipStore {
         let blobs = directory.appending(path: blobsDirectoryName, directoryHint: .isDirectory)
         try createPrivateDirectory(blobs, fileManager: fileManager)
         let queue = try DatabaseFactory.openQueue(
@@ -52,7 +66,14 @@ final class ClipStore: Sendable {
         )
         // Deleted rows are overwritten instead of lingering in free pages.
         try queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA secure_delete = ON") }
-        return ClipStore(queue: queue, keys: keys, blobsDirectory: blobs)
+        let newer = try queue.read { db in try migrator.hasBeenSuperseded(db) }
+        let store = ClipStore(
+            queue: queue, keys: keys, blobsDirectory: blobs, isNewer: newer, searchCleanup: searchCleanup)
+        // A rebuild an earlier start left waiting, or the first one: after the first read, not before it.
+        if (try? queue.read { try !search.isClean($0) }) ?? true {
+            searchCleanup.scheduleAfterOpen { [weak store] in store?.finishSearchCleanup() }
+        }
+        return store
     }
 
     /// `clipboard.sqlite`'s own migrator. Migrations are additive only and never edited once released
@@ -99,7 +120,16 @@ final class ClipStore: Sendable {
     /// Closes the database. Waits for an access in progress; any later access throws
     /// `ClipStoreError.closed`.
     func close() throws {
+        searchCleanup.cancel()
         try queue.close()
+    }
+
+    /// Rebuilds the search index when it waits for it. Returns SQLite's code when that failed; it stays marked.
+    @discardableResult
+    func finishSearchCleanup() -> Int32? {
+        guard !isNewer else { return nil }
+        // Closed meanwhile: the next open does it.
+        return (try? queue.withQueue { Self.search.prepare($0) }) ?? nil
     }
 
     // MARK: Writing
@@ -209,6 +239,7 @@ final class ClipStore: Sendable {
                     "SELECT blob_file FROM clip_representation WHERE blob_file IS NOT NULL AND item_id IN (\(placeholders))",
                 arguments: arguments
             )
+            try searchCleanup.queue(in: db, Self.search) { [weak self] in self?.finishSearchCleanup() }
             try db.execute(sql: "DELETE FROM clip_item WHERE id IN (\(placeholders))", arguments: arguments)
             return files
         }
@@ -219,7 +250,7 @@ final class ClipStore: Sendable {
     func deleteAll() throws {
         try queue.write { db in
             try db.execute(sql: "DELETE FROM clip_item")
-            try db.execute(sql: "INSERT INTO clip_fts(clip_fts) VALUES ('rebuild')")
+            try Self.search.rebuild(db)
         }
         try queue.vacuum()
         let files =
@@ -432,9 +463,11 @@ final class GuardedQueue: Sendable {
     private let database: DatabaseQueue
     private let lock = NSLock()
     private let closed = Mutex(false)
+    private let onAccess: @Sendable () -> Void
 
-    init(_ database: DatabaseQueue) {
+    init(_ database: DatabaseQueue, onAccess: @escaping @Sendable () -> Void = {}) {
         self.database = database
+        self.onAccess = onAccess
     }
 
     var isClosed: Bool { closed.withLock { $0 } }
@@ -444,7 +477,7 @@ final class GuardedQueue: Sendable {
     }
 
     func write<T>(_ updates: (Database) throws -> T) throws -> T {
-        try access { try $0.write(updates) }
+        try access { try ClipStore.search.write($0, updates) }
     }
 
     func writeWithoutTransaction<T>(_ updates: (Database) throws -> T) throws -> T {
@@ -453,6 +486,11 @@ final class GuardedQueue: Sendable {
 
     func vacuum() throws {
         try access { try $0.vacuum() }
+    }
+
+    /// The queue itself, for the rebuild of the search index, which runs its own transactions.
+    func withQueue<T>(_ body: (DatabaseQueue) throws -> T) throws -> T {
+        try access(body)
     }
 
     func close() throws {
@@ -467,6 +505,7 @@ final class GuardedQueue: Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard !isClosed else { throw ClipStoreError.closed }
+        onAccess()
         return try body(database)
     }
 }
