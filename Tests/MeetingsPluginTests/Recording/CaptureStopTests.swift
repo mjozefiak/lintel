@@ -125,7 +125,7 @@ private final class LoadingVAD: VoiceActivityDetector {
     private let load = Gate()
     private let answers = Gate()
     private let scripted: ScriptedVAD
-    private let state = Mutex((loading: true, asked: false))
+    private let state = Mutex((loading: true, asked: false, fails: false))
     var isAsked: Bool { state.withLock { $0.asked } }
     var isLoading: Bool { state.withLock { $0.loading } }
 
@@ -139,12 +139,19 @@ private final class LoadingVAD: VoiceActivityDetector {
         load.open()
     }
 
+    /// The load ends with an error: the model never gets there, and the detector still says it is loading.
+    func failLoading() {
+        state.withLock { $0.fails = true }
+        load.open()
+    }
+
     func holdAnswers() { answers.close() }
     func answer() { answers.open() }
 
     func process(_ samples: [Float]) async throws -> [VADEvent] {
         state.withLock { $0.asked = true }
         await load.pass()
+        if state.withLock({ $0.fails }) { throw ScriptedVAD.Failure() }
         await answers.pass()
         return try await scripted.process(samples)
     }
@@ -721,6 +728,17 @@ private func talk() -> TrackScript {
         #expect(ended.done.count == 0)
         ended.vad.answer()
         #expect(await ended.finishing.value.result == .ready)
+    }
+
+    @Test func aLoadThatFailsIsNotWaitedFor() async throws {
+        let ended = try await Ended()
+        try await runOut(2, on: ended.clock)
+        try #require(await ended.clock.waitForSleepers(1))
+        // No time passes from here on.
+        ended.vad.failLoading()
+        try #require(await ended.done.wait(atLeast: 1, "the end after a failed load"))
+        #expect(ended.vad.isLoading)
+        try await ended.expectFinishableLater()
     }
 
     @Test func quittingDuringALoadDoesNotSitThroughIt() async throws {
