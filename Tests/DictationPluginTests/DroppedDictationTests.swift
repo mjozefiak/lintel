@@ -47,8 +47,9 @@ import Testing
     private static let target = LocalLLMFormatter.Target(baseURL: URL(string: "http://127.0.0.1:11434")!, model: "m")
     private static let second = AudioFormat.sampleRate
 
-    private static func provider(gate: ProviderGate = ProviderGate()) -> Counted {
-        let process = FakeProviderProcess(answer: "Tekst.")
+    private static func provider(
+        _ process: FakeProviderProcess = FakeProviderProcess(answer: "Tekst."), gate: ProviderGate = ProviderGate()
+    ) -> Counted {
         let selection = selection
         let formatter = ProviderFormatter(
             runner: FakeProviderProcess.runner(process, gate: gate), selection: selection,
@@ -78,6 +79,22 @@ import Testing
         }
     }
 
+    /// A source whose start never answers: it ends only by being cancelled.
+    private static func hanging(_ source: Source, _ inFlight: InFlight) -> Counted {
+        switch source {
+        case .provider:
+            return provider(
+                FakeProviderProcess { _, _ in
+                    try await inFlight.hang()
+                    return FakeProviderProcess.output(answer: "Tekst.")
+                })
+        case .server:
+            let transport = HangingTransport(inFlight)
+            return server(transport, starts: { transport.requests })
+        case .builtIn: return builtIn(HeldRuntime(hanging: inFlight))
+        }
+    }
+
     private static func session(
         _ counted: Counted, engine: FakeEngine, beforeFlush: @escaping @Sendable () async -> Void = {}
     ) -> DictationSession {
@@ -92,7 +109,7 @@ import Testing
     @Test(arguments: Source.allCases)
     func aDropWhileTheTextIsPutTogetherStartsNothing(_ source: Source) async throws {
         let counted = Self.counted(source)
-        let reached = Gate()
+        let reached = LintelTestSupport.Latch()
         let hold = Gate()
         let session = Self.session(counted, engine: FakeEngine()) {
             reached.open()
@@ -121,10 +138,11 @@ import Testing
         let session = Self.session(counted, engine: engine)
         try await session.start()
         await counted.formatter.ended.wait(atLeast: 1, "the first chunk")
+        await engine.entered.wait(atLeast: 2, "the second segment to reach the engine")
 
         session.abandon()
         hold.open()
-        await eventually { engine.state.withLock { $0.finished } == 2 }
+        await engine.done.wait(atLeast: 2, "the second segment")
         for _ in 0..<1_000 {
             _ = await session.finishing
             await Task.yield()
@@ -140,7 +158,7 @@ import Testing
         let counted = Self.provider(gate: gate)
         let engine = FakeEngine()
         engine.longText = true
-        let busy = Gate()
+        let busy = LintelTestSupport.Latch()
         let free = Gate()
         let other = Task {
             try await gate.withSlot(.claudeCode, lane: .interactive) {
@@ -217,7 +235,7 @@ import Testing
             session.abandon()
             let before = await counted.starts()
             _ = try? await finishing.value
-            await eventually { counted.formatter.ended.count == counted.formatter.begun.count }
+            await counted.formatter.ended.wait(atLeast: counted.formatter.begun.count, "every chunk to end")
 
             #expect(await counted.starts() <= before + 1, "dropped after \(turns) turns")
         }
@@ -234,15 +252,18 @@ import Testing
             engine.holdsFrom = 1
             engine.holdGate = hold
         }
-        let vad = HeardVAD([Self.second..<(2 * Self.second), (5 * Self.second)..<(6 * Self.second)])
+        let audio = StopSignalInput(seconds: 8)
+        let vad = HeardVAD(
+            [Self.second..<(2 * Self.second), (5 * Self.second)..<(6 * Self.second)], all: 8 * Self.second)
         let session = DictationSession(
-            audio: ScriptedAudioInput(seconds: 8), vad: vad, engine: engine, modelFolder: URL(filePath: "/tmp/none"))
+            audio: audio, vad: vad, engine: engine, modelFolder: URL(filePath: "/tmp/none"))
         try await session.start()
         // Both segments are closed once all the audio has been heard.
-        await eventually { vad.heard == 8 * AudioFormat.sampleRate }
-        if !waitsForTheModel { await eventually { engine.state.withLock { $0.calls } == 1 } }
+        await vad.heardAll.wait("the audio to be heard")
+        if !waitsForTheModel { await engine.entered.wait(atLeast: 1, "the first segment to reach the engine") }
         let finishing = Task { try await session.finish() }
-        await eventually { await session.finishing }
+        // `finish()` stops the audio once it is past its first question about the drop.
+        await audio.stopped.wait("finish() to stop the audio")
 
         session.abandon()
         hold.open()
@@ -275,14 +296,14 @@ import Testing
     }
 
     private func record(_ rig: DictationControllerTests.Rig, _ controller: DictationController) async {
-        let shown = rig.hud.states.count
+        // This recording's own pill, not the one of a dictation before it.
+        let shown = LintelTestSupport.Latch()
+        rig.hud.onShow = { if case .recording = $0 { shown.open() } }
         controller.keyEvent(.down)
         rig.now += .milliseconds(100)
         controller.keyEvent(.up)
-        // This recording's own pill, not the one of a dictation before it.
-        await eventually { @MainActor in
-            rig.hud.states.dropFirst(shown).contains { if case .recording = $0 { true } else { false } }
-        }
+        await shown.wait("the recording to start")
+        rig.hud.onShow = nil
     }
 
     private func drop(_ how: Drop, _ controller: DictationController) async {
@@ -299,7 +320,7 @@ import Testing
         let counted = Self.counted(source)
         let rig = try rig(counted)
         defer { rig.tearDown() }
-        let reached = Gate()
+        let reached = LintelTestSupport.Latch()
         let hold = Gate()
         rig.beforeFlush = {
             reached.open()
@@ -344,7 +365,7 @@ import Testing
         let rig = try rig(counted)
         defer { rig.tearDown() }
         rig.engine.longText = true
-        let busy = Gate()
+        let busy = LintelTestSupport.Latch()
         let free = Gate()
         let other = Task {
             try await gate.withSlot(.claudeCode, lane: .interactive) {
@@ -363,6 +384,31 @@ import Testing
         await counted.formatter.ended.wait(atLeast: 1, "the chunk to end")
 
         #expect(await counted.starts() == 0)
+    }
+
+    /// A start that was allowed before the drop is stopped by it: the provider's process run and the server's
+    /// request are cancelled, the generation on this Mac is interrupted.
+    @Test(arguments: Source.allCases, Drop.allCases)
+    func aStartAllowedBeforeTheDropIsStopped(_ source: Source, _ how: Drop) async throws {
+        let inFlight = InFlight()
+        let counted = Self.hanging(source, inFlight)
+        let rig = try rig(counted)
+        defer { rig.tearDown() }
+        rig.engine.longText = true
+        rig.engine.holdsFrom = 2
+        let hold = Gate()
+        rig.engine.holdGate = hold
+        let controller = rig.controller()
+        await record(rig, controller)
+        await inFlight.started.wait("the first chunk to be started")
+
+        // Switching off also waits for the engine, which the held segment may still be using.
+        let dropping = Task { await drop(how, controller) }
+        await inFlight.stopped.wait("the start to be stopped")
+        hold.open()
+        await dropping.value
+
+        #expect(await counted.starts() == 1)
     }
 
     @Test(arguments: Source.allCases)
@@ -386,7 +432,7 @@ import Testing
 
 /// The server cannot be reached; the first request is held until the test lets it fail.
 private final class UnreachableTransport: HTTPTransport, Sendable {
-    let reached = Gate()
+    let reached = LintelTestSupport.Latch()
     let hold = Gate()
     private let count = Mutex(0)
 
@@ -405,15 +451,50 @@ private final class UnreachableTransport: HTTPTransport, Sendable {
     }
 }
 
-/// A model that counts generations; its load can be held.
+/// A start that is still out: it ends only by being cancelled.
+private struct InFlight: Sendable {
+    let started = LintelTestSupport.Latch()
+    let stopped = LintelTestSupport.Latch()
+
+    func hang() async throws {
+        started.open()
+        do {
+            try await Task.sleep(for: .seconds(3600))
+        } catch {
+            stopped.open()
+            throw error
+        }
+    }
+}
+
+private final class HangingTransport: HTTPTransport, Sendable {
+    private let inFlight: InFlight
+    private let count = Mutex(0)
+
+    init(_ inFlight: InFlight) { self.inFlight = inFlight }
+
+    var requests: Int { count.withLock { $0 } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        count.withLock { $0 += 1 }
+        try await inFlight.hang()
+        throw URLError(.cannotConnectToHost)
+    }
+}
+
+/// A model that counts generations; its load can be held, and its generation can hang.
 private actor HeldRuntime: LLMRuntime {
-    nonisolated let loading = Gate()
+    nonisolated let loading = LintelTestSupport.Latch()
     nonisolated let load = Gate()
     private let holdsLoad: Bool
+    private let hanging: InFlight?
     private(set) var generations = 0
     private(set) var isLoaded = false
 
-    init(holdsLoad: Bool = false) { self.holdsLoad = holdsLoad }
+    init(holdsLoad: Bool = false, hanging: InFlight? = nil) {
+        self.holdsLoad = holdsLoad
+        self.hanging = hanging
+    }
 
     func load(modelAt url: URL) async throws {
         if holdsLoad {
@@ -427,22 +508,47 @@ private actor HeldRuntime: LLMRuntime {
 
     func generate(messages: [ChatMessage], maxTokens: Int) async throws -> String {
         generations += 1
+        try await hanging?.hang()
         return "Tekst."
     }
 }
 
-/// `RangeVAD` that tells how much audio it has been given.
+/// `RangeVAD` that tells when it has been given all the audio.
 private final class HeardVAD: VoiceActivityDetector {
+    let heardAll = LintelTestSupport.Latch()
     private let base: RangeVAD
+    private let all: Int
     private let count = Mutex(0)
 
-    init(_ ranges: [Range<Int>]) { base = RangeVAD(ranges) }
-
-    var heard: Int { count.withLock { $0 } }
+    init(_ ranges: [Range<Int>], all: Int) {
+        base = RangeVAD(ranges)
+        self.all = all
+    }
 
     func process(_ samples: [Float]) async throws -> [VADEvent] {
         let events = try await base.process(samples)
-        count.withLock { $0 += samples.count }
+        let heard = count.withLock {
+            $0 += samples.count
+            return $0
+        }
+        if heard >= all { heardAll.open() }
         return events
+    }
+}
+
+/// `ScriptedAudioInput` that tells when it was stopped.
+private final class StopSignalInput: AudioInput {
+    let stopped = LintelTestSupport.Latch()
+    private let base: ScriptedAudioInput
+
+    init(seconds: Double) { base = ScriptedAudioInput(seconds: seconds) }
+
+    func start(onLevel: @escaping @Sendable (Float) -> Void) async throws -> AsyncStream<[Float]> {
+        try await base.start(onLevel: onLevel)
+    }
+
+    func stop() async {
+        stopped.open()
+        await base.stop()
     }
 }

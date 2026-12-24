@@ -1,4 +1,5 @@
 import Foundation
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -500,6 +501,28 @@ private let folder = URL(filePath: "/models/speech/a")
         sleeper.fire()
         await until { runtime.unloads == 1 }
         #expect(!runtime.isLoaded)
+    }
+
+    @Test func aRefusedGenerationGivesTheTurnBack() async throws {
+        let runtime = LeaseLLM(tracker: tracker)
+        let handle = try await take(runtime)
+        await #expect(throws: CancellationError.self) {
+            try await handle.generateResult(
+                messages: [ChatMessage(role: "user", content: "refused")], maxTokens: 8, mayStart: { false })
+        }
+
+        let done = LintelTestSupport.Latch()
+        let next = Task {
+            let result = try await ask(handle, "next")
+            done.open()
+            return result
+        }
+        await done.wait("the next generation")
+        // Without the turn given back it still waits for it; cancelling ends that wait, so the test ends.
+        next.cancel()
+        #expect(try await next.value.text == "next#1")
+        #expect(runtime.log == ["start next", "done next"])
+        await handle.release()
     }
 
     @Test func aRunningBackgroundGenerationIsCancelledForAnInteractiveOneAndRunsAgainAfterIt() async throws {

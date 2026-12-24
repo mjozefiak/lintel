@@ -12,7 +12,12 @@ import os
 @MainActor final class FakeHUD: HUDPresenter {
     private(set) var states: [HUDState] = []
     private(set) var hidden = 0
-    func show(_ state: HUDState) { states.append(state) }
+    /// Told about every state as it is shown.
+    var onShow: ((HUDState) -> Void)?
+    func show(_ state: HUDState) {
+        states.append(state)
+        onShow?(state)
+    }
     func hide() { hidden += 1 }
 
     var last: HUDState? { states.last }

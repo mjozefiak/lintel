@@ -1,4 +1,5 @@
 import Foundation
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -127,6 +128,9 @@ final class FakeEngine: SpeechEngine, @unchecked Sendable {
     }
 
     let state = Mutex(State())
+    /// Counts the calls that have begun, and the ones that have answered.
+    let entered = CountLatch()
+    let done = CountLatch()
     var loadDelay: Duration = .zero
     var loadFails = false
     /// Delay before answering, by the second of audio the segment starts in.
@@ -161,6 +165,7 @@ final class FakeEngine: SpeechEngine, @unchecked Sendable {
             state.lengths.append(samples.count)
             state.options.append(options)
         }
+        entered.increment()
         await transcribeGate?.wait()
         if state.withLock({ $0.calls }) >= holdsFrom { await holdGate?.wait() }
         do {
@@ -171,6 +176,7 @@ final class FakeEngine: SpeechEngine, @unchecked Sendable {
         }
         if failingSeconds.contains(key) { throw CaptureError.noInputDevice }
         state.withLock { $0.finished += 1 }
+        done.increment()
         let long = Array(repeating: "słowo", count: 70).joined(separator: " ")
         return TranscriptSegment(text: longText ? long : "segment \(key)")
     }
