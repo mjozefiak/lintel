@@ -40,7 +40,7 @@ import Testing
         @MainActor
         init(
             _ writer: Writer, hold: Hold, utterances: [NotesUtterance] = NotesFixtures.meeting(),
-            diarized: Bool = false, chunkTokens: Int? = nil,
+            diarized: Bool = false, chunkTokens: Int? = nil, pickedBinary: URL? = nil,
             stored: @escaping @MainActor (MeetingsPlugin) -> Void = { _ in }
         ) async throws {
             let reached = LintelTestSupport.Latch()
@@ -64,7 +64,15 @@ import Testing
                 writer == .claude ? ProviderFixtures.chosen : ["plugins.meetings.notesEnabled": .bool(true)]
             let harness = try MeetingsHarness(settings: chosen)
             var system = MeetingsSystem.quiet
-            system.makeProviderRunner = { _, _ in ProviderFixtures.runner(process, gate: providerGate) }
+            system.makeProviderRunner = { _, _ in
+                guard let pickedBinary else { return ProviderFixtures.runner(process, gate: providerGate) }
+                return ProviderRunner(
+                    system: ProviderSystem(locator: PickedLocator(), process: process),
+                    descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
+                    cachesDirectory: pickedBinary.deletingLastPathComponent(),
+                    gate: providerGate, manualBinaryPath: { pickedBinary.path },
+                    temporaryDirectory: TestDirectory.root)
+            }
             let read = Shared(false)
             let box = Shared<MeetingsPlugin?>(nil)
             let plugin = MeetingsPlugin(
@@ -245,6 +253,99 @@ import Testing
         await rig.plugin.deactivate()
     }
 
+    /// The quit comes while `activate()` is on its way to the notes: no process of any kind starts, neither for what
+    /// is owed nor to look at the provider's program.
+    @Test func quittingDuringActivationStartsNoProcess() async throws {
+        let harness = try MeetingsHarness(settings: ProviderFixtures.chosen)
+        let seeder = MeetingsPlugin(context: harness.context, authorizer: nil, system: .quiet)
+        try await seeder.activate()
+        let store = try #require(seeder.library.store)
+        let id = try store.insertMeeting(uuid: "owed", startedAt: .now - 3_600, speechModelID: "m", status: .ready)
+        try store.insertSegment(
+            meetingID: id, channel: .system, startMs: 1_000, endMs: 4_000,
+            text: "Zatwierdzamy budżet na marketing bez zmian.")
+        try store.markNotesOwed(id, mark: 2)
+        await seeder.deactivate()
+
+        let process = CountingProviderProcess()
+        var system = MeetingsSystem.quiet
+        let gate = ProviderGate()
+        system.makeProviderRunner = { _, _ in ProviderFixtures.runner(process, gate: gate) }
+        let reached = LintelTestSupport.Latch()
+        let release = LintelTestSupport.Latch()
+        let plugin = MeetingsPlugin(
+            context: harness.context, authorizer: nil, system: system,
+            adjustActionsDependencies: { dependencies in
+                dependencies.isReleased = true
+                dependencies.statusesReadPause = {
+                    reached.open()
+                    await release.wait("the quit")
+                }
+            })
+        let activation = Task { try await plugin.activate() }
+        await reached.wait("the activation to reach the actions")
+        await plugin.stopCapture()
+        release.open()
+        try await activation.value
+
+        #expect(await pollUntil("notes idle") { !plugin.notes.isBusy })
+        #expect(plugin.ui.model.provider.check == .unknown, "the provider's program was looked at")
+        #expect(process.contentRuns == 0 && process.probeRuns == 0)
+        let mark = try #require(plugin.library.store).read { db in
+            try Int.fetchOne(db, sql: "SELECT notes_awaiting_model FROM meeting WHERE id = ?", arguments: [id])
+        }
+        #expect(mark == 2)
+
+        await plugin.deactivate()
+        try await plugin.activate()
+        #expect(await pollUntil("the owed notes") { process.contentRuns == 1 && !plugin.notes.isBusy })
+        await plugin.deactivate()
+    }
+
+    /// A hand-picked binary that was not checked yet: the check is a process too.
+    @Test func aBinaryPickedByHandIsNotCheckedAfterQuitting() async throws {
+        let directory = try TestDirectory.make("picked-binary")
+        let binary = directory.appending(path: "claude")
+        try Data("#!/bin/sh\n".utf8).write(to: binary)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        let rig = try await Rig(.claude, hold: .nowhere, pickedBinary: binary)
+        // The look at the program at activation is over; its answer names no version, so the program stays unchecked.
+        #expect(await pollUntil("the status") { rig.plugin.ui.model.provider.status != nil })
+        let before = rig.process.probeRuns
+        let busy = LintelTestSupport.Latch()
+        let free = LintelTestSupport.Latch()
+        let other = Task {
+            try await rig.providerGate.withSlot(.claudeCode) {
+                busy.open()
+                await free.wait("the quit")
+            }
+        }
+        await busy.wait("the slot to be taken")
+        rig.plugin.notes.meetingBecameReady(rig.subject)
+        #expect(await pollUntil("the job to ask") { rig.plugin.notes.board.phase(of: rig.subject) != .queued })
+
+        await rig.plugin.stopCapture()
+        free.open()
+        try await other.value
+        await rig.idle()
+
+        #expect(rig.process.probeRuns == before && rig.process.contentRuns == 0)
+        #expect(try rig.row().mark == 2)
+        #expect(try rig.row().status == "none")
+        await rig.plugin.deactivate()
+    }
+
+    @Test func aClosedGateStartsNothingAndKeepsWhatWasSent() {
+        let gate = JobStartGate()
+        #expect(gate.send(1))
+        #expect(gate.close() == [1])
+        #expect(!gate.send(2))
+        #expect(!gate.isOpen)
+        gate.open()
+        #expect(gate.send(2))
+        #expect(gate.close() == [1, 2])
+    }
+
     /// The speaker names pass is under way: the notes' process, with the whole transcript, never starts.
     @Test(arguments: Writer.allCases)
     func nothingStartsAfterTheNamesPassThatRunsAtQuit(_ writer: Writer) async throws {
@@ -344,5 +445,12 @@ import Testing
         #expect(rig.starts == 0)
         #expect(try rig.row().mark == (onThisMac ? 0 : 2))
         await rig.plugin.deactivate()
+    }
+}
+
+/// Takes the path the user picked as it is; the runner still looks at the file.
+private struct PickedLocator: ProviderLocating {
+    func locate(_ descriptor: ProviderDescriptor, manualPath: String?) -> URL? {
+        manualPath.map { URL(filePath: $0) }
     }
 }

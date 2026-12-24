@@ -746,12 +746,12 @@ final class NotesService: ProviderNotesControl {
         runningSelection = selection
         defer { runningSelection = nil }
 
-        // Asked before every process of this job, the names pass included: the meeting is still there, and for an
-        // automatic job the switch is still on.
+        // Asked before every process of this job, the names pass and the check of a hand-picked binary included: the
+        // app is not quitting, the meeting is still there, and for an automatic job the switch is still on.
         let requested = job.requested
-        let mayStillSend: @Sendable () async -> Bool = {
+        let mayStillSend: @Sendable () async -> Bool = { [starts] in
             let live = await NotesLiveness.isLive(id, in: store)
-            return live && (requested || settings.notesEnabled)
+            return live && starts.isOpen && (requested || settings.notesEnabled)
         }
 
         let mayStart: @Sendable () -> Bool = { [starts] in starts.send(id) }

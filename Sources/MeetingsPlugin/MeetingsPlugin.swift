@@ -284,7 +284,8 @@ public final class MeetingsPlugin: LintelPlugin {
         // The banner's state is known before the shell first reads it; coming back from System Settings or from
         // a download in the Models pane reads it again.
         let model = ui.model
-        await model.refreshStatus()
+        // It may start the provider's program (`--version`), so not once quitting has begun.
+        if !isStopping { await model.refreshStatus() }
         activationObserver = AppActivationObserver(center: appActivationCenter) {
             Task { await model.refreshStatus() }
         }
