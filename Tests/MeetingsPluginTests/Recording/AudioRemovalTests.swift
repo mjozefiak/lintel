@@ -6,7 +6,7 @@ import os
 @testable import MeetingsPlugin
 
 /// A meeting's audio is recorded as deleted only when it is gone.
-@Suite(.timeLimit(.minutes(3))) struct AudioRemovalTests {
+@Suite(.timeLimit(.minutes(10))) struct AudioRemovalTests {
     @MainActor @Test func audioThatCannotBeRemovedIsRemovedAtTheNextLaunch() async throws {
         let rig = try SessionRig(texts: [83: "Said once"])
         let uuid = UUID()

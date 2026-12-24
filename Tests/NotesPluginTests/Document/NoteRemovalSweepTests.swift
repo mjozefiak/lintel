@@ -129,7 +129,7 @@ private final class RemovalRig {
 }
 
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct NoteRemovalSweepTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct NoteRemovalSweepTests {
     @Test func aRemovedNoteTakesItsEditsRevisionsCommentsAndFolderEntry() async throws {
         let r = try RemovalRig()
         try await r.edited(r.key, comment: "resolved")

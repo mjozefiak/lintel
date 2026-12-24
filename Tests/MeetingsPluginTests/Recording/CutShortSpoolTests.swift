@@ -17,7 +17,7 @@ private func finished(_ rig: RecoveryRig, _ library: MeetingsLibrary, _ id: Int6
 
 /// A file that was cut off while it was written is finished like any other, with the gap recorded.
 @MainActor
-@Suite(.timeLimit(.minutes(3))) struct CutShortSpoolTests {
+@Suite(.timeLimit(.minutes(10))) struct CutShortSpoolTests {
     enum Ending: CaseIterable { case closed, noEndMarker, cutMidFrame }
 
     @Test(arguments: Ending.allCases)

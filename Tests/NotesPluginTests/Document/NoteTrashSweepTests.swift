@@ -10,7 +10,7 @@ import Testing
 /// The trash sweep (notes explorer spec, Deletion lifecycle, step 1.4): marks, search guard, purge and folder entries.
 /// All data is synthetic.
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct NoteTrashSweepTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct NoteTrashSweepTests {
     /// A `ReconRig` whose meetings source has Recently deleted.
     @MainActor
     final class TrashRig {

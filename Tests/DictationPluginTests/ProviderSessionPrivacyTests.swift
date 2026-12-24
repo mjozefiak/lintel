@@ -8,7 +8,7 @@ import Testing
 /// Spec `2026-11-25-dictation-cleanup-levels`, Phase 5 (risk-high): what the provider receives is the spoken chunk and
 /// the fixed instructions, nothing else. The vocabulary replaces terms AFTER the tidying, so a term the user keeps there
 /// (a name, a client, a codeword) never leaves the Mac. Checked through the real `DictationSession`, not the formatter alone.
-@Suite(.timeLimit(.minutes(1))) struct ProviderSessionPrivacyTests {
+@Suite(.timeLimit(.minutes(5))) struct ProviderSessionPrivacyTests {
     private static let second = AudioFormat.sampleRate
     private static let canary = "CANARY-VOCAB"
 

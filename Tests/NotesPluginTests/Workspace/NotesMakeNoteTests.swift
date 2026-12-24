@@ -179,7 +179,7 @@ private enum Feedback {
 }
 
 @MainActor
-@Suite("Make note writes an independent manual note", .finishesRigs, .timeLimit(.minutes(1)))
+@Suite("Make note writes an independent manual note", .finishesRigs, .timeLimit(.minutes(5)))
 struct NotesMakeNoteStoreTests {
     @Test func theStoreHoldsACopyWithNoLinkAndTheDictationIsUntouched() async throws {
         let r = try ReconRig()

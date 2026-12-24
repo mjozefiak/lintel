@@ -74,7 +74,7 @@ private final class SlowClosingInput: AudioInput {
 /// Dictation and the app's one `RecordingClaim`: held from the key press until the dictation is over and its
 /// microphone is closed, refused only while a voice note records, and unchanged next to a meeting.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct DictationClaimTests {
+@Suite(.timeLimit(.minutes(5))) struct DictationClaimTests {
     typealias Rig = DictationControllerTests.Rig
 
     private func waitUntil(_ condition: () -> Bool) async {

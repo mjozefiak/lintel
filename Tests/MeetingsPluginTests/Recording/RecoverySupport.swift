@@ -3,6 +3,7 @@ import GRDB
 import LintelKit
 import LintelPersistence
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -31,7 +32,7 @@ final class FinalizeLog: Sendable {
 
 /// Polls every 10 ms and returns whether the condition held; the caller must assert the result. Named apart from
 /// `eventually` (ControllerSupport), which asserts by itself: a call without a message once resolved here silently.
-func pollUntil(timeout: Duration = .seconds(60), _ condition: @MainActor () -> Bool) async -> Bool {
+func pollUntil(timeout: Duration = HangGuard.limit, _ condition: @MainActor () -> Bool) async -> Bool {
     let deadline = ContinuousClock.now + timeout
     while ContinuousClock.now < deadline, !Task.isCancelled {
         if await condition() { return true }

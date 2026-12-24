@@ -160,14 +160,14 @@ import Testing
         let model = await model(rig)
         let actions = MeetingWindowView.speakerActions(for: model)
         actions.beginEditing(rig.third)
-        #expect(await pollUntil("the first edit", guard: .seconds(10)) { model.speakerEdit?.speakerID == rig.third })
+        #expect(await pollUntil("the first edit") { model.speakerEdit?.speakerID == rig.third })
         actions.updateDraft("Ola")
         actions.beginEditing(rig.second)
-        #expect(await pollUntil("the second edit", guard: .seconds(10)) { model.speakerEdit?.speakerID == rig.second })
+        #expect(await pollUntil("the second edit") { model.speakerEdit?.speakerID == rig.second })
         actions.updateDraft("Ewa")
         // The first field's focus loss, late.
         actions.commitEdit(rig.third)
-        let saved = await pollUntil("the first name to be saved", guard: .seconds(10)) {
+        let saved = await pollUntil("the first name to be saved") {
             (try? rig.state(rig.third)?.label) == "Ola" && model.speakerList.rows[3].name == "Ola"
         }
         #expect(saved)

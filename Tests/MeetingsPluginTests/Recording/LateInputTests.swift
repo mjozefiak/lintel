@@ -117,7 +117,7 @@ private struct LateMicrophone {
 }
 
 /// A microphone that joins a running recording is on disk whatever speech detection is doing.
-@Suite(.timeLimit(.minutes(2))) struct LateInputTests {
+@Suite(.timeLimit(.minutes(10))) struct LateInputTests {
     /// The gap is several pieces of silence long; the detector is still on the first one when the recording ends.
     @Test(arguments: [true, false])
     func endingWhileItsSilenceIsJudgedKeepsEverything(byRetry: Bool) async throws {

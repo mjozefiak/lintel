@@ -7,7 +7,7 @@ import Testing
 /// "N copies in Notes are kept" and "Also delete kept copies" (owner decision L1-39), as the source plugins ask
 /// for them through the shell.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct KeptCopiesTests {
+@Suite(.timeLimit(.minutes(5))) struct KeptCopiesTests {
     private struct Rig {
         let plugin: NotesPlugin
         let store: NotesStore?

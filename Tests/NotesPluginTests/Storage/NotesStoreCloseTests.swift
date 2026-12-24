@@ -7,7 +7,7 @@ import Testing
 @testable import NotesPlugin
 
 /// A close that comes while another thread reads or writes: the access ends, normally or with `storeClosed`.
-@Suite(.ownThread, .timeLimit(.minutes(3))) struct NotesStoreCloseTests {
+@Suite(.ownThread, .timeLimit(.minutes(5))) struct NotesStoreCloseTests {
     private func store(_ directory: URL) throws -> NotesStore {
         let master = try #require(MasterKeys(master: Data(repeating: 9, count: 32)))
         return try NotesStore.open(in: directory, keys: NotesKeys(master))

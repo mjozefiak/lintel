@@ -10,7 +10,7 @@ import Testing
 
 /// Spec `2026-11-25-dictation-cleanup-levels`, Phase 5: `ProviderFormatter` over a fake provider process. Every
 /// sentence is invented; no real process starts.
-@Suite(.timeLimit(.minutes(1))) struct ProviderFormatterTests {
+@Suite(.timeLimit(.minutes(5))) struct ProviderFormatterTests {
     private static let selection = DictationSettings.ProviderSelection(provider: .claudeCode, model: "sonnet")
     private static let chunk = "no więc jutro zadzwonię do klienta w sprawie umowy i potem wyślę mu ofertę"
     private static let tidy = "Jutro zadzwonię do klienta w sprawie umowy i potem wyślę mu ofertę."

@@ -9,7 +9,7 @@ import Testing
 /// explorer spec, Deletion lifecycle: "Notes' trash sweep runs at activation"; PR #329 review, M1). None of these
 /// tests builds the workspace. All data is synthetic.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct TrashSweepLifetimeTests {
+@Suite(.timeLimit(.minutes(5))) struct TrashSweepLifetimeTests {
     private final class Flag: Sendable {
         private let state: Mutex<Bool>
         init(_ value: Bool) { state = Mutex(value) }

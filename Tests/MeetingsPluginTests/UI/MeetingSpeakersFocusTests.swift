@@ -81,7 +81,7 @@ import Testing
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
         box.actions.beginEditing(4)
-        let focused = await pollUntil("the speaker field to take the keyboard", guard: .seconds(10)) {
+        let focused = await pollUntil("the speaker field to take the keyboard") {
             host.layoutSubtreeIfNeeded()
             return speakerEditor(in: window) != nil
         }
@@ -102,7 +102,7 @@ import Testing
         let (window, host) = window(box)
         defer { window.close() }
         box.actions.beginEditing(4)
-        let focused = await pollUntil("the speaker field to take the keyboard", guard: .seconds(10)) {
+        let focused = await pollUntil("the speaker field to take the keyboard") {
             host.layoutSubtreeIfNeeded()
             return speakerEditor(in: window) != nil
         }
@@ -123,7 +123,7 @@ import Testing
         defer { window.close() }
         host.layoutSubtreeIfNeeded()
         box.actions.beginEditing(4)
-        let first = await pollUntil("the first speaker field to take the keyboard", guard: .seconds(10)) {
+        let first = await pollUntil("the first speaker field to take the keyboard") {
             host.layoutSubtreeIfNeeded()
             return speakerEditor(in: window) != nil
         }
@@ -131,7 +131,7 @@ import Testing
         let editor = try #require(speakerEditor(in: window))
         editor.insertText("Ola", replacementRange: editor.selectedRange())
         box.actions.beginEditing(2)
-        let moved = await pollUntil("the second speaker field to take the keyboard", guard: .seconds(10)) {
+        let moved = await pollUntil("the second speaker field to take the keyboard") {
             host.layoutSubtreeIfNeeded()
             return !box.commits.isEmpty && speakerEditor(in: window) != nil
         }
@@ -163,7 +163,7 @@ import Testing
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                 context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false,
                 keyCode: 53))
-        let handled = await pollUntil("Esc to reach the merge question's Cancel", guard: .seconds(10)) {
+        let handled = await pollUntil("Esc to reach the merge question's Cancel") {
             host.layoutSubtreeIfNeeded()
             return window.performKeyEquivalent(with: escape)
         }

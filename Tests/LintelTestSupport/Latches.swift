@@ -24,7 +24,7 @@ public final class CountLatch: Sendable {
     @discardableResult
     public func wait(
         atLeast target: Int,
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         _ what: String = "the count to be reached",
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
@@ -48,7 +48,7 @@ public final class Latch: Sendable {
 
     @discardableResult
     public func wait(
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         _ what: String = "the latch to open",
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
@@ -78,7 +78,7 @@ public final class ChangeBell: Sendable {
     @discardableResult
     public func wait(
         isolation: isolated (any Actor)? = #isolation,
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         _ what: String = "the condition to hold",
         sourceLocation: SourceLocation = #_sourceLocation,
         until condition: () async throws -> Bool
@@ -110,7 +110,7 @@ public final class ChangeBell: Sendable {
 @discardableResult
 public func waitForObserved(
     _ what: String,
-    guard limit: Duration = .seconds(60),
+    guard limit: Duration = HangGuard.limit,
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () -> Bool
 ) async -> Bool {
@@ -138,7 +138,7 @@ public func waitForObserved(
 public func pollUntil(
     isolation: isolated (any Actor)? = #isolation,
     _ what: String,
-    guard limit: Duration = .seconds(60),
+    guard limit: Duration = HangGuard.limit,
     every interval: Duration = .milliseconds(10),
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: () async throws -> Bool

@@ -144,7 +144,7 @@ public final class TestClock: Clock, Sendable {
     public func waitForSleepers(
         _ count: Int,
         dueWithin horizon: Duration? = nil,
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
         await state.wait("\(count) sleeper(s) to be asleep", guard: limit, sourceLocation: sourceLocation) { state in
@@ -158,7 +158,7 @@ public final class TestClock: Clock, Sendable {
     @discardableResult
     public func waitForSleepCalls(
         _ count: Int,
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
         await state.wait("\(count) call(s) to sleep", guard: limit, sourceLocation: sourceLocation) {
@@ -170,7 +170,7 @@ public final class TestClock: Clock, Sendable {
     @discardableResult
     public func waitForCancelledSleeps(
         _ count: Int,
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
         await state.wait("\(count) sleep(s) to be cancelled", guard: limit, sourceLocation: sourceLocation) {
@@ -281,7 +281,7 @@ public struct NeverClock: Clock, Sendable {
     @discardableResult
     public func waitForSleepers(
         _ count: Int,
-        guard limit: Duration = .seconds(60),
+        guard limit: Duration = HangGuard.limit,
         sourceLocation: SourceLocation = #_sourceLocation
     ) async -> Bool {
         await inner.waitForSleepers(count, guard: limit, sourceLocation: sourceLocation)

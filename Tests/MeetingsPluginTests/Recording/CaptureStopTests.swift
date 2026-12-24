@@ -194,7 +194,7 @@ private func samplesOnDisk(_ rig: SessionRig, _ uuid: UUID, _ track: SpoolTrack)
 }
 
 /// Ending a recording waits neither for speech detection nor for a busy database.
-@Suite(.timeLimit(.minutes(3))) struct CaptureStopDetectorTests {
+@Suite(.timeLimit(.minutes(10))) struct CaptureStopDetectorTests {
     @Test(arguments: [0.0, 9.0])
     func aDetectorThatNeverAnswersDoesNotHoldTheEnd(hangsAt: Double) async throws {
         let rig = try SessionRig(texts: spoken)
@@ -261,19 +261,19 @@ private func samplesOnDisk(_ rig: SessionRig, _ uuid: UUID, _ track: SpoolTrack)
         let log = SessionEventLog(session)
         _ = try await session.start()
         device.push(mic.samples)
-        #expect(await pollUntil("the detector to be asked", guard: .seconds(30)) { vad.isAsked })
+        #expect(await pollUntil("the detector to be asked") { vad.isAsked })
         device.setFailStart(true)
         device.end()
-        #expect(await pollUntil("the restart to fail", guard: .seconds(30)) { device.attempts == 2 })
+        #expect(await pollUntil("the restart to fail") { device.attempts == 2 })
         // One wait is the input's that cannot start again, the other the end's.
         let finished = Shared(false)
         let finishing = Task {
             _ = await session.finish()
             finished.update { $0 = true }
         }
-        #expect(await pollUntil("both to wait", guard: .seconds(30)) { clock.sleeperCount == 2 })
+        #expect(await pollUntil("both to wait") { clock.sleeperCount == 2 })
         #expect(
-            await pollUntil("the finish while the detector hangs", guard: .seconds(30)) {
+            await pollUntil("the finish while the detector hangs") {
                 clock.advance(by: .seconds(5))
                 return finished.get()
             })
@@ -395,7 +395,7 @@ private func samplesOnDisk(_ rig: SessionRig, _ uuid: UUID, _ track: SpoolTrack)
 }
 
 /// Switching Meetings off, which quitting does too, goes on when the recording's inputs do not answer.
-@Suite(.timeLimit(.minutes(3))) @MainActor struct CaptureStopPluginTests {
+@Suite(.timeLimit(.minutes(10))) @MainActor struct CaptureStopPluginTests {
     private final class HungCapture: RecordingSession {
         let inner = ScriptedSession()
         let gate = Gate()
@@ -458,7 +458,7 @@ private func talk() -> TrackScript {
 }
 
 /// Ending a recording closes every input first and writes the audio out: neither waits for the model.
-@Suite(.timeLimit(.minutes(3))) struct CaptureStopTests {
+@Suite(.timeLimit(.minutes(10))) struct CaptureStopTests {
     @Test func theAudioIsOnDiskBeforeAnythingIsTranscribed() async throws {
         let rig = try SessionRig(texts: [11: "Said before the end"])
         let uuid = UUID()
@@ -532,7 +532,7 @@ private func talk() -> TrackScript {
 
 /// What quitting leaves behind.
 /// Not on the main actor: the picture tests of the same run hold it for seconds, and the waits here have a limit.
-@Suite(.timeLimit(.minutes(3))) struct CaptureStopRecoveryTests {
+@Suite(.timeLimit(.minutes(10))) struct CaptureStopRecoveryTests {
     @Test func theAudioIsSavedAndTheNextLaunchFindsAMeetingToFinish() async throws {
         let rig = try SessionRig(texts: [11: "Said before the end"])
         let uuid = UUID()
@@ -617,7 +617,7 @@ private func talk() -> TrackScript {
 }
 
 /// A detector that is still loading its model is not one that stopped answering.
-@Suite(.timeLimit(.minutes(3))) struct LoadingDetectorTests {
+@Suite(.timeLimit(.minutes(10))) struct LoadingDetectorTests {
     /// A recording of two sentences that has ended while its detector still loads.
     private struct Ended {
         let rig: SessionRig

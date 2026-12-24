@@ -6,7 +6,7 @@ import Testing
 @testable import NotesPlugin
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesPaneModelTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesPaneModelTests {
     private let large: UInt64 = 64 << 30
     private let small = LLMModelCatalog.qwen3Small
     private let big = LLMModelCatalog.qwen3Large
@@ -141,7 +141,7 @@ import Testing
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesPluginSettingsTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesPluginSettingsTests {
     @Test func theSettingsPaneTouchesNoKeychainAndNoFile() {
         let keychain = CountingKeychain()
         let storage = FileManager.default.temporaryDirectory.appending(

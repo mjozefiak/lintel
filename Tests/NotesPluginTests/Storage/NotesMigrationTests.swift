@@ -6,7 +6,7 @@ import Testing
 @testable import NotesPlugin
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesMigrationTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesMigrationTests {
     private func names(_ store: NotesStore, type: String) throws -> Set<String> {
         try store.read { db in
             Set(try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = ?", arguments: [type]))

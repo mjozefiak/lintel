@@ -38,6 +38,12 @@ final class ManualClock: Clock, @unchecked Sendable {
     /// How many tasks are waiting on the clock.
     var sleepers: Int { state.withLock { $0.waiters.count } }
 
+    /// How many tasks wait on the clock until `duration` from now. For one timer among others: the watchers of a
+    /// recording register one after another, so `sleepers` passes through every number on the way.
+    func sleepers(for duration: Duration) -> Int {
+        state.withLock { state in state.waiters.filter { $0.deadline == state.now + duration }.count }
+    }
+
     func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         try Task.checkCancellation()
         let id = state.withLock { state -> Int in
@@ -262,7 +268,7 @@ final class ScriptedSession: RecordingSession {
 /// keeps a broken test from hanging: it lets a starved runner finish the work that is still queued.
 @MainActor
 func eventually(
-    _ message: Comment = "condition", timeout: Duration = .seconds(60),
+    _ message: Comment = "condition", timeout: Duration = HangGuard.limit,
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () -> Bool
 ) async {
@@ -280,10 +286,10 @@ func eventually(
 }
 
 /// `eventually` for a condition nothing signals (the plugin lets a lingering controller go in a task of its
-/// own): it looks again every 10 ms instead of sleeping until the 60 s timeout.
+/// own): it looks again every 10 ms instead of sleeping until the timeout.
 @MainActor
 func eventuallyPolling(
-    _ message: Comment = "condition", timeout: Duration = .seconds(60),
+    _ message: Comment = "condition", timeout: Duration = HangGuard.limit,
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () -> Bool
 ) async {

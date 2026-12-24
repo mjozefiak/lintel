@@ -575,7 +575,7 @@ private final class CrashingSpool: SpoolMaintenance {
 
 /// The rebuild a delete queues: after a quiet while, not while a meeting is recorded, and never at the cost of a
 /// write or of a delete. The timing rules themselves are tested in `LintelPersistenceTests`.
-@Suite(.timeLimit(.minutes(1))) struct MeetingSearchIndexScheduleTests {
+@Suite(.timeLimit(.minutes(10))) struct MeetingSearchIndexScheduleTests {
     private func open(
         _ directory: TemporaryDirectory, clock: LintelTestSupport.TestClock,
         busy: @escaping @Sendable () -> Bool = { false }

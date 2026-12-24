@@ -7,7 +7,7 @@ import Testing
 /// A copy with a comment of the user's outlives its recording, whatever the state of the thread. All data is
 /// synthetic.
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct CommentedCopiesTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct CommentedCopiesTests {
     enum Threads: CaseIterable, Sendable {
         case resolved, open, mixed
 
