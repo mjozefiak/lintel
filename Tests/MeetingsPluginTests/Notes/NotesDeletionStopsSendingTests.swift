@@ -146,7 +146,7 @@ import Testing
     }
 
     private func addMeeting(
-        _ store: MeetingsStore, _ uuid: String, _ utterances: [NotesUtterance] = longMeeting
+        _ store: MeetingsStore, _ uuid: String, _ utterances: [NotesUtterance]
     ) throws -> Int64 {
         let id = try store.insertMeeting(uuid: uuid, startedAt: .now, speechModelID: "m", status: .ready)
         for utterance in utterances {
@@ -173,7 +173,9 @@ import Testing
         let gate = Gate()
         let process = provider(gate)
         let rig = try await plugin(process)
-        let id = try addMeeting(rig.store, "gone")
+        // One way with a meeting of several parts is enough: they all stop the job in one place. Preparing that much
+        // text keeps the main actor from every other test for most of a second.
+        let id = try addMeeting(rig.store, "gone", route == .trash ? Self.longMeeting : NotesFixtures.meeting())
         rig.plugin.notes.regenerate(id)
         #expect(await gate.reached.wait())
         try await remove(route, rig, uuid: "gone", id: id)
@@ -187,7 +189,7 @@ import Testing
         let gate = Gate()
         let process = provider(gate)
         let rig = try await plugin(process)
-        let gone = try addMeeting(rig.store, "gone")
+        let gone = try addMeeting(rig.store, "gone", NotesFixtures.meeting())
         let other = try addMeeting(rig.store, "other", NotesFixtures.meeting())
         rig.plugin.notes.regenerate(gone)
         #expect(await gate.reached.wait())
