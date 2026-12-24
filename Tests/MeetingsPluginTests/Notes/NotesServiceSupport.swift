@@ -41,7 +41,7 @@ final class ReadyEvents: Sendable {
     /// The next id told, as soon as it is. `nil` when the task is cancelled or `hangGuard` passes; the guard
     /// only ends a test whose event never comes. One wait per instance after a `nil`: cancelling the wait ends
     /// the stream for good, so a later `next` returns `nil` at once (#165).
-    func next(hangGuard: Duration = .seconds(60)) async -> Int64? {
+    func next(hangGuard: Duration = HangGuard.limit) async -> Int64? {
         await withTaskGroup(of: Int64?.self) { group in
             group.addTask { [stream] in
                 var iterator = stream.makeAsyncIterator()
@@ -192,12 +192,12 @@ final class NotesServiceRig {
         await service.start()
     }
 
-    /// Until `condition` holds, looked at again after every change the service reports; 60 s guard, the `Issue`
+    /// Until `condition` holds, looked at again after every change the service reports. The `Issue`
     /// lands on the caller's line.
     func wait(
         _ what: String, sourceLocation: SourceLocation = #_sourceLocation, until condition: @MainActor () -> Bool
     ) async -> Bool {
-        await bell.wait(guard: .seconds(60), what, sourceLocation: sourceLocation) { condition() }
+        await bell.wait(guard: HangGuard.limit, what, sourceLocation: sourceLocation) { condition() }
     }
 
     /// Until no job is queued or running.
