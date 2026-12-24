@@ -6,6 +6,8 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-27
+
 ### Changed
 
 - The welcome screen and About now say that everything runs on this Mac by default. The welcome screen adds that the text of meetings or dictations goes to Anthropic if you choose Claude, and that audio never does.
