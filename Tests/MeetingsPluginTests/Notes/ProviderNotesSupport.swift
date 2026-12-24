@@ -1,6 +1,7 @@
 import Foundation
 import LintelKit
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 
 @testable import LintelProviders
@@ -60,13 +61,11 @@ enum ProviderFixtures {
     static func runner(
         _ process: CountingProviderProcess, verified: Bool = true, gate: ProviderGate = .shared
     ) -> ProviderRunner {
-        let directory = FileManager.default.temporaryDirectory.appending(
-            path: "provider-notes-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = (try? TestDirectory.make("provider-notes")) ?? TestDirectory.root
         return ProviderRunner(
             system: ProviderSystem(locator: QuietProviderLocator(), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: verified)],
-            cachesDirectory: directory, gate: gate)
+            cachesDirectory: directory, gate: gate, temporaryDirectory: directory)
     }
 
     /// The settings that choose Claude Code with a model, as the DEBUG `--qa-setting` flag would write them.

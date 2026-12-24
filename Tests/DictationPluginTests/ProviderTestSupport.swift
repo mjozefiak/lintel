@@ -1,5 +1,6 @@
 import Foundation
 import LintelProviders
+import LintelTestSupport
 import Synchronization
 
 @testable import DictationPlugin
@@ -54,12 +55,10 @@ final class FakeProviderProcess: ProviderProcessRunning, @unchecked Sendable {
     /// A runner whose descriptor passed the isolation canary, over `process`, with its own gate (so a test never waits
     /// for another test's run).
     static func runner(_ process: FakeProviderProcess, verified: Bool = true) -> ProviderRunner {
-        let directory = FileManager.default.temporaryDirectory.appending(
-            path: "provider-dictation-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = (try? TestDirectory.make("provider-dictation")) ?? TestDirectory.root
         return ProviderRunner(
             system: ProviderSystem(locator: QuietProviderLocator(), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: verified)],
-            cachesDirectory: directory, gate: ProviderGate())
+            cachesDirectory: directory, gate: ProviderGate(), temporaryDirectory: directory)
     }
 }

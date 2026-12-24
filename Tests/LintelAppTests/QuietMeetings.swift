@@ -1,8 +1,9 @@
 import Foundation
-import LintelProviders
 import LintelSpeech
+import LintelTestSupport
 import Testing
 
+@testable import LintelProviders
 @testable import MeetingsPlugin
 
 /// The shell builds `MeetingsPlugin` from its type (`init(context:)`), so the tests cannot hand it fakes one
@@ -18,7 +19,9 @@ enum QuietMeetings {
             microphoneAuthorizer: { UnaskedMicrophone() },
             makeSession: { _, _ in RefusedSession() },
             makeProviderRunner: { directory, manual in
-                ProviderRunner(system: .quiet, cachesDirectory: directory, manualBinaryPath: manual)
+                ProviderRunner(
+                    system: .quiet, descriptors: [.claudeCode], cachesDirectory: directory, manualBinaryPath: manual,
+                    temporaryDirectory: TestDirectory.root)
             })
         #expect(
             MeetingsSystem.liveUses.isEmpty, "a test built the real \(MeetingsSystem.liveUses.sorted())")

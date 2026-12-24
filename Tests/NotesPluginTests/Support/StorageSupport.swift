@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import LintelKit
 import LintelPersistence
+import LintelTestSupport
 import Synchronization
 import Testing
 
@@ -65,7 +66,7 @@ final class NotesHarness {
     var holdsSearchRebuild = false
 
     init() throws {
-        root = FileManager.default.temporaryDirectory
+        root = TestDirectory.root
             .appending(path: "lintel-notes-store-\(UUID().uuidString)", directoryHint: .isDirectory)
         directory = root.appending(path: "notes", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

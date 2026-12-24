@@ -110,7 +110,7 @@ import Testing
         let runner = ProviderRunner(
             system: ProviderSystem(locator: QuietProviderLocator(), process: process),
             descriptors: [ProviderDescriptor.claudeCode.with(isolationVerified: true)],
-            cachesDirectory: directory, gate: ProviderGate())
+            cachesDirectory: directory, gate: ProviderGate(), temporaryDirectory: directory)
         let holder = ProviderRunnerHolder(
             providers: DictationProviders { _ in runner }, cachesDirectory: directory)
         // What Settings → Dictation asks while its source row is shown.

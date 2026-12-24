@@ -1,5 +1,6 @@
 import Foundation
 import LintelSpeech
+import LintelTestSupport
 import Testing
 
 @testable import LintelProviders
@@ -15,7 +16,7 @@ import Testing
             system: .quiet(process), descriptors: [base.with(isolationVerified: verified)],
             cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(
                 path: "providers-matrix-\(UUID().uuidString)"),
-            gate: ProviderGate())
+            gate: ProviderGate(), temporaryDirectory: TestDirectory.root)
     }
 
     private func descriptor(argv: @escaping @Sendable (String, String) throws -> [String]) -> ProviderDescriptor {
@@ -59,8 +60,9 @@ import Testing
     @Test func theShippedDescriptorStartsAfterAuthorization() async throws {
         let process = QuietProviderProcess()
         let shipped = ProviderRunner(
-            system: .quiet(process),
-            cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(path: "x-\(UUID())"))
+            system: .quiet(process), descriptors: [.claudeCode],
+            cachesDirectory: URL(filePath: NSTemporaryDirectory()).appending(path: "x-\(UUID())"),
+            temporaryDirectory: TestDirectory.root)
         _ = try await shipped.run(makeRequest(), authorization: allowed)
         #expect(process.contentRuns == 1)
         do {
