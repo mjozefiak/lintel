@@ -223,6 +223,47 @@ import Testing
         }
     }
 
+    /// A segment that waits, for the model or for the segment before it, is not handed to the engine after the drop.
+    @Test(arguments: [false, true])
+    func aWaitingSegmentIsNotTranscribedAfterTheDrop(_ waitsForTheModel: Bool) async throws {
+        let engine = FakeEngine()
+        let hold = Gate()
+        if waitsForTheModel {
+            engine.loadGate = hold
+        } else {
+            engine.holdsFrom = 1
+            engine.holdGate = hold
+        }
+        let vad = HeardVAD([Self.second..<(2 * Self.second), (5 * Self.second)..<(6 * Self.second)])
+        let session = DictationSession(
+            audio: ScriptedAudioInput(seconds: 8), vad: vad, engine: engine, modelFolder: URL(filePath: "/tmp/none"))
+        try await session.start()
+        // Both segments are closed once all the audio has been heard.
+        await eventually { vad.heard == 8 * AudioFormat.sampleRate }
+        if !waitsForTheModel { await eventually { engine.state.withLock { $0.calls } == 1 } }
+        let finishing = Task { try await session.finish() }
+        await eventually { await session.finishing }
+
+        session.abandon()
+        hold.open()
+
+        // `finish()` waits for every segment, so what was going to be transcribed has been.
+        await #expect(throws: DictationSession.Failure.cancelled) { try await finishing.value }
+        #expect(engine.state.withLock { $0.calls } == (waitsForTheModel ? 0 : 1))
+    }
+
+    @Test func theModelIsNotTakenForAChunkThatMayNotStart() async {
+        let runtime = HeldRuntime()
+        let counted = Self.builtIn(runtime)
+
+        await #expect(throws: CancellationError.self) {
+            try await counted.formatter.format(
+                chunk: "jutro dzwonię do klienta", previousContext: nil, mayStart: { false })
+        }
+
+        #expect(await runtime.isLoaded == false)
+    }
+
     // MARK: Through the controller
 
     private func rig(_ counted: Counted) throws -> DictationControllerTests.Rig {
@@ -387,5 +428,21 @@ private actor HeldRuntime: LLMRuntime {
     func generate(messages: [ChatMessage], maxTokens: Int) async throws -> String {
         generations += 1
         return "Tekst."
+    }
+}
+
+/// `RangeVAD` that tells how much audio it has been given.
+private final class HeardVAD: VoiceActivityDetector {
+    private let base: RangeVAD
+    private let count = Mutex(0)
+
+    init(_ ranges: [Range<Int>]) { base = RangeVAD(ranges) }
+
+    var heard: Int { count.withLock { $0 } }
+
+    func process(_ samples: [Float]) async throws -> [VADEvent] {
+        let events = try await base.process(samples)
+        count.withLock { $0 += samples.count }
+        return events
     }
 }

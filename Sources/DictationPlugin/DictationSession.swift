@@ -463,10 +463,12 @@ actor DictationSession {
         // The engine takes one segment at a time (the lease queue); asking in the order the segments were said
         // keeps the order in which they are transcribed the same as the order in which they were spoken.
         let previous = segments.last
-        let task = Task<String?, Never> {
+        let task = Task<String?, Never> { [dropped] in
             guard let handle = await load?.value else { return nil }
             _ = await previous?.value
             do {
+                // Asked after the waits for the model and for the segment before this one.
+                guard !dropped.value else { return nil }
                 guard case .transcript(let segment) = try await handle.transcribe(samples, options: options) else {
                     return nil
                 }
