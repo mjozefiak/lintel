@@ -743,7 +743,7 @@ actor MeetingSession {
                 await withDeadline(Self.detectionLimit, clock: stopClock, { await task.value }) != nil
             }
             // Only what a load adds to the first wait is cut short by `stopCapture()`.
-            if waited > .zero { loadingWaits.append(wait) }
+            if waited > .zero, wasLoading { loadingWaits.append(wait) }
             if await wait.value { return }
             waited += Self.detectionLimit
             // A model that is still being loaded is not a detector that stopped answering.

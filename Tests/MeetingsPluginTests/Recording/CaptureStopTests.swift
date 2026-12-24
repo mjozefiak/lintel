@@ -764,6 +764,31 @@ private func talk() -> TrackScript {
         ended.vad.loaded()
     }
 
+    /// Slow but moving, in its second wait when the app quits.
+    @Test func quittingDoesNotCutADetectorThatHasItsModelAndMoves() async throws {
+        let rig = try SessionRig(texts: spoken)
+        let script = twoSentences()
+        let vad = SteppedVAD(script)
+        let clock = LintelTestSupport.TestClock()
+        let session = rig.session(mic: script, system: nil, withSystem: false, stopClock: clock, micVAD: vad)
+        let id = try await session.start()
+        feed(rig.mic, script)
+        try #require(await vad.asked.wait(atLeast: 1, "the detector to be asked"))
+        let finishing = Task { await session.finish() }
+        try #require(await pollUntil("the sound to be saved") { (try? rig.store.status(of: id)) == .processing })
+        try #require(await clock.waitForSleepers(1))
+        vad.permits.increment()
+        try #require(await vad.asked.wait(atLeast: 2, "the detector to move on"))
+        clock.advance(by: MeetingSession.detectionLimit)
+        try #require(await clock.waitForSleepers(1))
+        let cancelled = clock.cancelledSleeps
+        await session.stopCapture()
+        #expect(clock.cancelledSleeps == cancelled, "the wait was cut, with no time passed")
+        for _ in 0..<script.samples.count { vad.permits.increment() }
+        #expect(await finishing.value.result == .ready)
+        #expect(try rig.rows(id).map(\.text) == ["First thing said", "Second thing said"])
+    }
+
     @Test func twoTracksThatNeverLoadShareOneLimit() async throws {
         let rig = try SessionRig(texts: spoken)
         let script = twoSentences()
