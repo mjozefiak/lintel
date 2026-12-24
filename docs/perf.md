@@ -722,3 +722,33 @@ it checks the engines only). WER %:
 No regression: the one jump (Whisper pinned `pl`, 38.4) is run-to-run variance of Whisper (English pinned to Polish and
 one empty output); the second run gives 34.0. Detection picked the spoken language on every FLEURS file (61/61 `pl`, 61/61 `en`; 60 of each are scored)
 clips. There is no Phase 1 FLEURS baseline.
+
+## CI time (`ci.yml`)
+
+Not a product budget: it limits how long a pull request waits. GitHub runs at most 5 macOS jobs of this repository at
+once, so both the longest path of one run and the total macOS minutes count.
+
+Until 2026-12-23 one job ran everything in a row. Measured on run 51431612907 (a pull request, both caches restored):
+
+| Step | Time |
+|---|---|
+| Setup (checkout, LFS, Xcode, toolchain) | 26 s |
+| Restore `.build` / `.build-tsan` | 51 s / 42 s |
+| `swift build` | 3 min 4 s |
+| Script tests | 2 min 56 s |
+| `swift build --build-tests` | 7 min 22 s |
+| `swift test` | 9 min 30 s |
+| Gallery snapshots | 9 min 4 s |
+| Thread Sanitizer (compile and run) | 13 min 48 s |
+| Format lint | 25 s |
+| **The job** | **48 min 13 s** |
+
+Since then the parts run side by side: "Build and test", "Gallery snapshots, script tests and lint", "Thread
+Sanitizer" (not for a docs-only pull request) and, after them, the required job "Build, test and lint" on a small Linux
+runner. The longest path is the longest of the three; the price is that the setup is done three times and the gallery
+job builds the app itself instead of reusing the build of the tests. Only the gallery job fetches the golden pictures,
+so the Git LFS traffic is what it was. The measured times of the split run are in the pull
+request that introduced it.
+
+Caches: only a push to `main` saves `.build` and `.build-tsan` (about 1.4 and 1.5 GB). A pull request's copy was visible
+to that pull request alone and filled the repository's 10 GB.

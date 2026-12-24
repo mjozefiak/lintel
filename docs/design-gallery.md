@@ -74,7 +74,7 @@ pictures were moved in one new commit; the blobs of `main`'s history are untouch
   branch of this repository instead.
 - **CI:** `ci.yml` and `gallery-goldens.yml` do not use `lfs: true` on the checkout. Each run restores
   `.git/lfs/objects` from an `actions/cache/restore` keyed by the object ids the commit needs, runs `git lfs pull`, then
-  `actions/cache/save`s the result, so a run whose pictures did not change downloads nothing; only a branch that records
+  `actions/cache/save`s the result (in `ci.yml` only the gallery job does any of this: the tests read the pictures' names, sizes and stored pointers, not their pixels), so a run whose pictures did not change downloads nothing; only a branch that records
   new goldens downloads them once per key. The save is a separate step, so it also runs when a later step fails or the
   run is cancelled. `restore-keys` carries the old objects into every new key, so the cache only grows: prune old keys
   now and then (the repository's cache is near its 10 GB limit). The account's Git LFS plan includes 10 GiB of storage

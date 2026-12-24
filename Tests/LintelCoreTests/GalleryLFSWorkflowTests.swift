@@ -15,30 +15,42 @@ import Testing
         try String(contentsOf: Self.root.appending(path: ".github/workflows/\(workflow)"), encoding: .utf8)
     }
 
-    /// The steps of a workflow: every `      - ` line starts one (the files keep steps at six spaces of indent).
-    private func steps(_ workflow: String) throws -> [String] {
-        var result: [String] = []
-        for line in try read(workflow).components(separatedBy: "\n") {
-            if line.hasPrefix("      - ") {
-                result.append(line)
-            } else if !result.isEmpty, line.hasPrefix("        ") || line.isEmpty {
-                result[result.count - 1] += "\n" + line
+    /// The steps of each job of a workflow: every `  name:` line under `jobs:` starts a job, every `      - ` line a
+    /// step (the files keep steps at six spaces of indent).
+    private func jobs(_ workflow: String) throws -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        var current: String?
+        let block = try #require(try read(workflow).components(separatedBy: "\njobs:\n").last)
+        for line in block.components(separatedBy: "\n") {
+            if let match = line.firstMatch(of: /^  ([a-z][a-z0-9_-]*):\s*$/) {
+                current = String(match.1)
+                result[current!] = []
+            } else if let current {
+                if line.hasPrefix("      - ") {
+                    result[current, default: []].append(line)
+                } else if result[current]?.isEmpty == false, line.hasPrefix("        ") || line.isEmpty {
+                    result[current]![result[current]!.count - 1] += "\n" + line
+                }
             }
         }
         return result
     }
 
-    private func step(_ workflow: String, named name: String) throws -> String {
-        try #require(
-            try steps(workflow).first { $0.hasPrefix("      - name: \(name)\n") },
-            "\(workflow) has no step named \(name)")
+    /// The jobs that check out the pictures: every job with the step that fetches them.
+    private func fetchingJobs(_ workflow: String) throws -> [String: [String]] {
+        try jobs(workflow).filter { job in
+            job.value.contains { $0.hasPrefix("      - name: Fetch the golden images (Git LFS)\n") }
+        }
     }
 
-    /// The position of a step in the file, for the order of the LFS steps.
-    private func index(of name: String, in workflow: String) throws -> Int {
+    private func step(_ steps: [String], named name: String, _ label: String) throws -> String {
+        try #require(steps.first { $0.hasPrefix("      - name: \(name)\n") }, "\(label) has no step named \(name)")
+    }
+
+    /// The position of a step in its job, for the order of the LFS steps.
+    private func index(of name: String, in steps: [String], _ label: String) throws -> Int {
         try #require(
-            try steps(workflow).firstIndex { $0.hasPrefix("      - name: \(name)\n") },
-            "\(workflow) has no step named \(name)")
+            steps.firstIndex { $0.hasPrefix("      - name: \(name)\n") }, "\(label) has no step named \(name)")
     }
 
     /// The file without its comments: the comments say why `lfs: true` is not used, and only the settings count.
@@ -52,30 +64,48 @@ import Testing
 
     @Test("both workflows fetch the pictures through one cache keyed by the objects the commit needs")
     func bothWorkflowsUseTheLFSCache() throws {
+        // Only the job that compares pictures downloads them: the tests read their names, sizes and stored pointers,
+        // so the other jobs cost no Git LFS bandwidth.
+        #expect(Set(try fetchingJobs("ci.yml").keys) == ["gallery"])
+        #expect(try settings("ci.yml").components(separatedBy: "git lfs pull").count == 2)
+        #expect(Set(try fetchingJobs("gallery-goldens.yml").keys) == ["record"])
         for workflow in Self.workflows {
             let text = try settings(workflow)
             #expect(!text.contains("lfs: true"), "\(workflow): the checkout downloads every golden on every run")
-            let key = try step(workflow, named: "Golden images (Git LFS) key")
-            #expect(
-                key.contains("git lfs ls-files -l | cut -d' ' -f1 | sort | shasum -a 256"), "\(workflow): the key step")
-            let restore = try step(workflow, named: "Restore the golden images (Git LFS)")
-            #expect(restore.contains("id: lfs-cache"), "\(workflow): the restore step's id")
-            #expect(restore.contains("uses: actions/cache/restore@"), "\(workflow): the restore")
-            #expect(restore.contains("path: .git/lfs/objects"), "\(workflow): the cache path")
-            #expect(restore.contains("key: \(Self.key)"), "\(workflow): the cache key")
-            let save = try step(workflow, named: "Save the golden images (Git LFS)")
-            #expect(save.contains("uses: actions/cache/save@"), "\(workflow): the save")
-            #expect(
-                save.contains("if: steps.lfs-cache.outputs.cache-hit != 'true'"), "\(workflow): the save condition")
-            #expect(save.contains("key: \(Self.key)"), "\(workflow): the save key")
-            let fetch = try step(workflow, named: "Fetch the golden images (Git LFS)")
-            #expect(fetch.contains("        run: git lfs pull\n"), "\(workflow): the fetch")
-            // The save has to hold the objects `git lfs pull` just downloaded, so it comes after it.
-            let order = try [
-                "Golden images (Git LFS) key", "Restore the golden images (Git LFS)",
-                "Fetch the golden images (Git LFS)", "Save the golden images (Git LFS)",
-            ].map { try index(of: $0, in: workflow) }
-            #expect(order == order.sorted(), "\(workflow): the LFS steps are out of order")
+            var savingJobs = 0
+            for (job, steps) in try fetchingJobs(workflow) {
+                let label = "\(workflow), job \(job)"
+                let key = try step(steps, named: "Golden images (Git LFS) key", label)
+                #expect(
+                    key.contains("git lfs ls-files -l | cut -d' ' -f1 | sort | shasum -a 256"), "\(label): the key step"
+                )
+                let restore = try step(steps, named: "Restore the golden images (Git LFS)", label)
+                #expect(restore.contains("id: lfs-cache"), "\(label): the restore step's id")
+                #expect(restore.contains("uses: actions/cache/restore@"), "\(label): the restore")
+                #expect(restore.contains("path: .git/lfs/objects"), "\(label): the cache path")
+                #expect(restore.contains("key: \(Self.key)"), "\(label): the cache key")
+                let fetch = try step(steps, named: "Fetch the golden images (Git LFS)", label)
+                #expect(fetch.contains("        run: git lfs pull\n"), "\(label): the fetch")
+                var names = [
+                    "Golden images (Git LFS) key", "Restore the golden images (Git LFS)",
+                    "Fetch the golden images (Git LFS)",
+                ]
+                if steps.contains(where: { $0.hasPrefix("      - name: Save the golden images (Git LFS)\n") }) {
+                    savingJobs += 1
+                    let save = try step(steps, named: "Save the golden images (Git LFS)", label)
+                    #expect(save.contains("uses: actions/cache/save@"), "\(label): the save")
+                    #expect(
+                        save.contains("if: steps.lfs-cache.outputs.cache-hit != 'true'"), "\(label): the save condition"
+                    )
+                    #expect(save.contains("key: \(Self.key)"), "\(label): the save key")
+                    // The save has to hold the objects `git lfs pull` just downloaded, so it comes after it.
+                    names.append("Save the golden images (Git LFS)")
+                }
+                let order = try names.map { try index(of: $0, in: steps, label) }
+                #expect(order == order.sorted(), "\(label): the LFS steps are out of order")
+            }
+            // One save: a second job of the same run would ask for the same key.
+            #expect(savingJobs == 1, "\(workflow): the save")
         }
     }
 }
