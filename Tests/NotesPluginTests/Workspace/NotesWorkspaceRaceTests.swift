@@ -7,7 +7,7 @@ import Testing
 /// Answers of a source that arrive late: the model keeps the newest, and a source that does not answer in its
 /// budget costs only its own tab. Time moves only through the `ManualClock`; nothing sleeps or polls.
 @MainActor
-@Suite("Notes workspace: late and slow answers", .timeLimit(.minutes(1)))
+@Suite("Notes workspace: late and slow answers", .timeLimit(.minutes(5)))
 struct NotesWorkspaceRaceTests {
     private let key = Fixtures.key("meetings", "a")
 

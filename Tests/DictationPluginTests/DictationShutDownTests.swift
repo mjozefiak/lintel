@@ -69,7 +69,7 @@ private final class HungDetector: VoiceActivityDetector {
 ///
 /// No test awaits `shutDown()` before it has let the microphone answer: without the limit they must fail, not hang.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct DictationShutDownTests {
+@Suite(.timeLimit(.minutes(5))) struct DictationShutDownTests {
     typealias Rig = DictationControllerTests.Rig
 
     /// Waits for a bounded time, then records `what` did not happen and goes on.

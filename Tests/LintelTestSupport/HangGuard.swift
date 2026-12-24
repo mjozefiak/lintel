@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 
 /// When a guard may call a wait hung: the time is up **and** work queued since then had its turns.
@@ -7,6 +8,12 @@ import Synchronization
 /// ended for 37 s, and two recordings that needed a few turns each were called hung after 60 s. Both queues are
 /// served in order, so once a task has gone through them `turns` times, what the test waits for has had as many.
 public enum HangGuard {
+    /// How long a test waits for an event before it gives up. It only turns a hang into a failure, no test asserts on
+    /// it. A CI runner starts thousands of tests at once on a few cores and has kept a test waiting for its turn for
+    /// more than 60 s, so there the guard is longer; on a developer Mac a broken test still fails after a minute.
+    public static let limit: Duration =
+        ProcessInfo.processInfo.environment["CI"] == nil ? .seconds(60) : .seconds(240)
+
     /// More hops than any flow a test waits for makes between two signals.
     static let turns = 50
 

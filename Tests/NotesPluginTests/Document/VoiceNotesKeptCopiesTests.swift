@@ -62,7 +62,7 @@ private final class VoiceRig {
 }
 
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct VoiceNotesKeptCopiesTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct VoiceNotesKeptCopiesTests {
     enum Gone: CaseIterable { case erased, fileLost, fileEmpty }
 
     @Test(arguments: Gone.allCases)

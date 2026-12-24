@@ -8,7 +8,7 @@ import Testing
 /// Migration `v2-explorer` (notes explorer spec, Data Model): `note_doc.deleted_at`, the folder tables, the view that
 /// leaves trashed documents out and the `note_fts_trash` trigger. All data is synthetic.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesExplorerMigrationTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesExplorerMigrationTests {
     private static func columns(_ db: Database, _ table: String) throws -> [String: Row] {
         var result: [String: Row] = [:]
         for row in try Row.fetchAll(db, sql: "PRAGMA table_info(\(table))") { result[row["name"]] = row }

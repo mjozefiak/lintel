@@ -8,7 +8,7 @@ import Testing
 /// Spec step 6.2: the workspace around the revise run: the lock strip, "Ask agent", the report strips, the editor
 /// lock and the full window that is left while a run goes on (phase 3b: the run is never cancelled by it). The service is the real one over a scripted lease; no window.
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(2))) struct ReviseWorkspaceTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct ReviseWorkspaceTests {
     private let notes = ReviseFixtures.note
 
     private struct Setup {

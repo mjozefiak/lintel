@@ -12,7 +12,7 @@ import Testing
 /// A manual note is never busy (no recording, no processing) and a `TrashSource` has no `content(for:)`, so those
 /// two scenarios have no counterpart here. All data is synthetic.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct ManualNotesTrashTests {
+@Suite(.timeLimit(.minutes(5))) struct ManualNotesTrashTests {
     /// A store, a `ManualNotesTrash` over it on an injected clock, and a count of change announcements.
     @MainActor
     final class Rig {

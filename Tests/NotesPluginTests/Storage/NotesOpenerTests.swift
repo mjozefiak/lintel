@@ -7,7 +7,7 @@ import Testing
 @testable import NotesPlugin
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesKeyTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesKeyTests {
     @Test func theKeyUsesTheDocumentedServiceAndIsRedacted() throws {
         #expect(NotesKeyStore.service == "com.lintelapp.notes")
         let keys = try #require(MasterKeys(master: Data(repeating: 7, count: 32)))
@@ -32,7 +32,7 @@ import Testing
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesOpenerTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesOpenerTests {
     @Test func openingCreatesTheKeyAndAPrivateEncryptedLibrary() throws {
         let harness = try NotesHarness()
         let opener = harness.opener()

@@ -120,7 +120,7 @@ final class Flag: @unchecked Sendable {
 
     /// Until the flag is set, woken by `set()` (60 s guard, the `Issue` lands on the caller's line).
     func wait(_ what: String = "the flag to be set", sourceLocation: SourceLocation = #_sourceLocation) async -> Bool {
-        await bell.wait(guard: .seconds(60), what, sourceLocation: sourceLocation) { self.isSet }
+        await bell.wait(guard: HangGuard.limit, what, sourceLocation: sourceLocation) { self.isSet }
     }
 }
 

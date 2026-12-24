@@ -7,7 +7,7 @@ import Testing
 
 /// Export All Notes (spec step 4.7): the folder, `manifest.json`, the skipped leftovers and the reconcile first.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesExporterTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesExporterTests {
     @MainActor private struct Rig {
         let harness: NotesHarness
         let store: NotesStore

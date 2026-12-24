@@ -6,7 +6,7 @@ import Testing
 @testable import NotesPlugin
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesOverlayStoreTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesOverlayStoreTests {
     private let meeting = NoteKey(pluginID: "meetings", id: "m1")
 
     @Test func userWritingIsOneDefinition() throws {

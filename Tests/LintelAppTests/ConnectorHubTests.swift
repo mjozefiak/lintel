@@ -219,7 +219,7 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
     }
 
     /// The time limit ends the wait when nothing is announced; without it a broken signal would hang the run.
-    @Test(.timeLimit(.minutes(1))) func aRefusalDuringAnApproveIsAnnounced() async {
+    @Test(.timeLimit(.minutes(5))) func aRefusalDuringAnApproveIsAnnounced() async {
         let hub = hub
         let quiet = hub.changes()
         _ = await hub.execute(draft(.event, Self.calendarID))

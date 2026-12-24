@@ -178,7 +178,7 @@ private func expectGone(
 }
 
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct NotesSearchIndexDeleteTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct NotesSearchIndexDeleteTests {
     private func trash(_ store: NotesStore) -> ManualNotesTrash {
         ManualNotesTrash(store: { store }, now: { start }, changes: TrashChangeBroadcaster())
     }
@@ -382,7 +382,7 @@ private func expectGone(
 
 /// A database a released build wrote: what earlier deletes left is cleaned by the next open, once.
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesSearchIndexCleanupTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesSearchIndexCleanupTests {
     /// Going back to an older build and forward again: that build deletes without clearing the mark, so the database
     /// does it, and this build still rebuilds.
     @Test(arguments: ["note_doc", "note_revision"])
@@ -564,7 +564,7 @@ private func expectGone(
 }
 
 /// The queued rebuild of the notes index: never at the cost of a save or of a delete.
-@MainActor @Suite(.timeLimit(.minutes(1))) struct NotesSearchIndexScheduleTests {
+@MainActor @Suite(.timeLimit(.minutes(5))) struct NotesSearchIndexScheduleTests {
     @Test func savesMadeWhileTheIndexIsRebuiltAreKept() async throws {
         let harness = try heldHarness()
         let store = try harness.openStore()

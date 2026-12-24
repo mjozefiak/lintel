@@ -262,7 +262,7 @@ final class ScriptedSession: RecordingSession {
 /// keeps a broken test from hanging: it lets a starved runner finish the work that is still queued.
 @MainActor
 func eventually(
-    _ message: Comment = "condition", timeout: Duration = .seconds(60),
+    _ message: Comment = "condition", timeout: Duration = HangGuard.limit,
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () -> Bool
 ) async {
@@ -280,10 +280,10 @@ func eventually(
 }
 
 /// `eventually` for a condition nothing signals (the plugin lets a lingering controller go in a task of its
-/// own): it looks again every 10 ms instead of sleeping until the 60 s timeout.
+/// own): it looks again every 10 ms instead of sleeping until the timeout.
 @MainActor
 func eventuallyPolling(
-    _ message: Comment = "condition", timeout: Duration = .seconds(60),
+    _ message: Comment = "condition", timeout: Duration = HangGuard.limit,
     sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () -> Bool
 ) async {

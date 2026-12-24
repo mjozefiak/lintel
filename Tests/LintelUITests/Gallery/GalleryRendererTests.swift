@@ -176,7 +176,7 @@ struct GalleryRendererTests {
     }
 
     @Test(
-        "a render cancelled while it waits for the gate does not strand the next one", .timeLimit(.minutes(1)))
+        "a render cancelled while it waits for the gate does not strand the next one", .timeLimit(.minutes(5)))
     func aCancelledRenderReleasesTheGate() async throws {
         let first = Task { @MainActor in try await GalleryRenderer.render(state(), lightM).pixelsWide }
         let second = Task { @MainActor in try await GalleryRenderer.render(state(), lightM).pixelsWide }

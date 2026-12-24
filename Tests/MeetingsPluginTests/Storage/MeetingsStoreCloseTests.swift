@@ -7,7 +7,7 @@ import Testing
 
 /// A close that comes while another thread reads or writes: the access ends, normally or with `closed`. Without
 /// that, a statement can reach a closed connection and take the process down.
-@Suite(.ownThread, .timeLimit(.minutes(3))) struct MeetingsStoreCloseTests {
+@Suite(.ownThread, .timeLimit(.minutes(10))) struct MeetingsStoreCloseTests {
     private func store(_ directory: URL) throws -> MeetingsStore {
         try MeetingsStore.open(in: directory, keys: testKeys())
     }

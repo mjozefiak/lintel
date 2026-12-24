@@ -10,7 +10,7 @@ import Testing
 
 /// Spec `2026-11-25-dictation-cleanup-levels`, A10 and A11 (Phase 5): the limit after the key release when the
 /// tidying runs at an external provider. The limit counts on an injected clock; no real time passes.
-@Suite(.timeLimit(.minutes(1))) struct ProviderDeadlineTests {
+@Suite(.timeLimit(.minutes(5))) struct ProviderDeadlineTests {
     private static let second = AudioFormat.sampleRate
     private static let selection = DictationSettings.ProviderSelection(provider: .claudeCode, model: "sonnet")
 

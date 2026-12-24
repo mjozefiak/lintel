@@ -11,7 +11,7 @@ import Testing
 /// A dictation that is dropped starts nothing with its text from that moment: no request to the user's server, no
 /// provider process, no generation on this Mac. Starts are counted; no real model, server or provider is used.
 @MainActor
-@Suite(.timeLimit(.minutes(2))) struct DroppedDictationTests {
+@Suite(.timeLimit(.minutes(5))) struct DroppedDictationTests {
     enum Source: String, CaseIterable, Sendable {
         case provider, server, builtIn
     }

@@ -7,7 +7,7 @@ import Testing
 /// My notes (`mine`, notes explorer spec, Data Model): only `human` revisions are written to the layer
 /// (`NotesError.mineIsHumanOnly`), and the agent never revises it. All text is synthetic.
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct MineLayerTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct MineLayerTests {
     private func mineDocument(_ rig: DocRig, body: String = ReviseFixtures.note) throws -> Int64 {
         try rig.store.insertDocument(.overlay("m1", layer: NotesStore.mineLayer, body: body, author: "human")).docID
     }

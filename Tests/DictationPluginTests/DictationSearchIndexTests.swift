@@ -192,7 +192,7 @@ private func expectGone(
             } == 0, "an update of a row does no extra work in the index")
     }
 
-    @Test(.timeLimit(.minutes(1))) func theQueuedRebuildRunsByItselfOnceTheHistoryIsQuiet() async throws {
+    @Test(.timeLimit(.minutes(5))) func theQueuedRebuildRunsByItselfOnceTheHistoryIsQuiet() async throws {
         let directory = try TemporaryDirectory()
         let clock = LintelTestSupport.TestClock()
         let rebuild = timed(clock)

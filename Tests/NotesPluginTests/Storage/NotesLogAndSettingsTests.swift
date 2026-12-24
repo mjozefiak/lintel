@@ -7,7 +7,7 @@ import Testing
 @testable import NotesPlugin
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesLogTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesLogTests {
     @Test func errorCodesAreStable() {
         #expect(NotesError.keyUnavailable.code == "keyUnavailable")
         #expect(NotesError.schemaNewer.code == "schemaNewer")
@@ -56,7 +56,7 @@ import Testing
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesSettingsTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesSettingsTests {
     @Test func defaultsFollowTheSpec() throws {
         let settings = try NotesHarness().notesSettings
         #expect(settings.grouping == .time)

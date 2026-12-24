@@ -11,7 +11,7 @@ import Testing
 /// the provider the user chose, and nothing else of theirs (that nothing else is in the request is also pinned by
 /// `ProviderFormatterTests`, which check the bytes). Checked through the real `DictationSession` with a fake
 /// engine, a fake recording and a fake provider process (nothing real starts, no network). The words are invented.
-@Suite(.timeLimit(.minutes(1))) struct ProviderSessionContextTests {
+@Suite(.timeLimit(.minutes(5))) struct ProviderSessionContextTests {
     private static let second = AudioFormat.sampleRate
 
     /// Answers each closed segment with the next prepared text, in the order the segments were said.

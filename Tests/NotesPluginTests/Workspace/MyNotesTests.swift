@@ -9,7 +9,7 @@ import Testing
 /// window. The store and the writer are the real ones; the clock is manual, so the 1 s debounce never fires on
 /// its own and every write below comes from a save point.
 @MainActor
-@Suite(.finishesRigs, .timeLimit(.minutes(1))) struct MyNotesTests {
+@Suite(.finishesRigs, .timeLimit(.minutes(5))) struct MyNotesTests {
     /// How many times the section asked for the store (the lazy-store rule: not before the first character).
     private final class Opens: Sendable {
         private let count = Mutex(0)

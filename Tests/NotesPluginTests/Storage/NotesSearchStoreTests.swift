@@ -6,7 +6,7 @@ import Testing
 @testable import NotesPlugin
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct NotesFoldingTests {
+@Suite(.timeLimit(.minutes(5))) struct NotesFoldingTests {
     /// The view of migration `v1-notes`, written out letter by letter. Never edit: a new folding needs a new
     /// migration (the way `v1-meetings` is pinned).
     static let frozenViewSQL = """

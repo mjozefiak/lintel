@@ -11,7 +11,7 @@ import Testing
 /// The order of quitting is `stopCapture()`, the recording is saved, then `deactivate()`. The recording that
 /// `stopCapture()` ends may be `ready` before the plugin is switched off; no notes process starts for it.
 @MainActor
-@Suite(.timeLimit(.minutes(3))) struct QuitNotesTests {
+@Suite(.timeLimit(.minutes(10))) struct QuitNotesTests {
     enum Writer: CaseIterable { case claude, builtIn }
 
     /// A plugin that records a meeting the store already holds as `ready`, and counts what writes its notes.

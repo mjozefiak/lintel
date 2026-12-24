@@ -11,7 +11,7 @@ import Testing
 /// A job that has already left the queue when the app begins to quit (`stopCapture()`): it starts nothing more, and
 /// an automatic one that had sent nothing is written at the next start.
 @MainActor
-@Suite(.timeLimit(.minutes(3))) struct QuitRunningNotesTests {
+@Suite(.timeLimit(.minutes(10))) struct QuitRunningNotesTests {
     typealias Writer = QuitNotesTests.Writer
 
     /// Where the job waits while the user quits.

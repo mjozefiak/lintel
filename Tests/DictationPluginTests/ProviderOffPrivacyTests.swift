@@ -12,7 +12,7 @@ import Testing
 /// through the real `DictationSession` starts no provider process and no probe. The control cases show the same
 /// settings with the tidy-up On do reach the provider, so the test does not pass for lack of a provider. A fake
 /// provider process and a fake engine: nothing real starts, no network. The words are invented.
-@Suite(.timeLimit(.minutes(1))) struct ProviderOffPrivacyTests {
+@Suite(.timeLimit(.minutes(5))) struct ProviderOffPrivacyTests {
     private static let second = AudioFormat.sampleRate
 
     private final class OneSentenceEngine: SpeechEngine {
