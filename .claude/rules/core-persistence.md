@@ -20,7 +20,7 @@ Matching tiers: exact > prefix > word start/acronym > substring > fuzzy; frecenc
 
 ## Persistence and migrations
 
-`DatabaseFactory.openQueue` opens every database (encrypted with a `DatabaseKey` raw key, or plain) with its owner's migrator and mode 0600; `UsageRepository` owns `ranking.sqlite` (migration `v1-usage`). Two separate databases: `ranking.sqlite` (plain, at the Application Support root, owned by `LintelApp` and shared through `UsageRecorder`) and `clipboard.sqlite` (SQLCipher, in `Plugins/clipboard/`, private to `ClipboardPlugin`, with its own migrator). SQLCipher variant chosen in spike 0.4: GRDB 7.11.1 with SQLCipher.swift 4.20.0 (`docs/decisions/0001-sqlite.md`).
+`DatabaseFactory.openQueue` opens every database (encrypted with a `DatabaseKey` raw key, or plain) with its owner's migrator and mode 0600; `UsageRepository` owns `ranking.sqlite` (migration `v1-usage`). Two separate databases: `ranking.sqlite` (plain, at the Application Support root, owned by `LintelApp` and shared through `UsageRecorder`) and `clipboard.sqlite` (SQLCipher, in `Plugins/clipboard/`, private to `ClipboardPlugin`, with its own migrator). SQLCipher variant chosen in spike 0.4: GRDB 7.11.1 with SQLCipher.swift 4.20.0 (`docs/decisions/0001-sqlite.md`). A statement that reaches a closed `DatabaseQueue` crashes the process, so a store's closed check and its access must not be separable by `close()`: the stores hold one lock over both (`…StoreCloseTests`). GRDB's `async` write answers a closed queue with an error, so `markProcessing` holds no lock.
 
 ## Search index rebuild (`FullTextErasure.swift`)
 
