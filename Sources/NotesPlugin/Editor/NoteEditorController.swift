@@ -32,6 +32,8 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
 
     private let pasteboard: any PasteboardClient
     private var isReplacingText = false
+    /// The editor's own, not the window's: Undo in another note must never reach this one.
+    private let textUndoManager = UndoManager()
 
     init(pasteboard: any PasteboardClient, textSize: TextSize = .default, isReadOnly: Bool = false) {
         self.pasteboard = pasteboard
@@ -48,7 +50,7 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
         self.isReadOnly = isReadOnly
         for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(
-                self, selector: #selector(undoManagerDidChangeText), name: name, object: nil)
+                self, selector: #selector(undoManagerDidChangeText), name: name, object: textUndoManager)
         }
     }
 
@@ -67,7 +69,7 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
         styler.restyleAll(storage)
         isReplacingText = false
         lastEdit = nil
-        textView.undoManager?.removeAllActions()
+        textUndoManager.removeAllActions()
         textView.typingAttributes = styler.theme.baseAttributes
     }
 
@@ -194,6 +196,8 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
                 text: textView.string, range: edit.range.location..<(edit.range.location + edit.range.length),
                 changeInLength: edit.delta))
     }
+
+    func undoManager(for view: NSTextView) -> UndoManager? { textUndoManager }
 
     /// A text view over TextKit 2 changes its text on Undo and Redo without `textDidChange`. The note is saved from
     /// the reported edits, so a change that is still unreported (`lastEdit`) is reported here.
