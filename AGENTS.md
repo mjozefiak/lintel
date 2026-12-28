@@ -63,6 +63,15 @@ Agents and scripts act with the owner's account, so these rules are not optional
 - **Never approve a deployment.** The Environment `release` (signing and notarization) is approved by the owner in GitHub, by hand.
 - **Never run `gh secret`, and never call the Environments or pending-deployments API.** Secrets, certificates and keys are the owner's.
 
+## Environment variables: what agents never print
+
+The output of a command stays in the session log, and an environment can hold tokens.
+
+- **Never list the environment:** no `env`, `printenv`, `set` or `export` without arguments (nor `export -p`, `declare -x` or `typeset -x`), also not in a pipe, a script or a subagent.
+- **Check one variable by its name, without its value:** `[ -n "$NAME" ] && echo present`.
+- `env NAME=value command` and `export NAME=value` stay allowed, as long as the value is not a secret.
+- The same goes into the brief of every subagent, because it does not always read this file.
+
 ## Validation
 
 Validation gate, in order (also in `.ai/agentic.config.json`):
