@@ -26,7 +26,14 @@ final class ControllerRun: Sendable {
     private let phases: PhaseLog
     private let task: Task<Void, Never>
 
-    init(root: String, storage: URL, index: FileIndex = FileIndex(), exclusions: [String] = []) {
+    /// - Parameters:
+    ///   - configure: changes to the configuration, for a test's own streams and clock.
+    ///   - onApplied: runs inside the controller's task after each published batch.
+    init(
+        root: String, storage: URL, index: FileIndex = FileIndex(), exclusions: [String] = [],
+        configure: (inout IndexController.Configuration) -> Void = { _ in },
+        onApplied: @escaping @Sendable () -> Void = {}
+    ) {
         let rules = IgnoreRules.make(home: root, userExclusions: exclusions, includesHidden: false)
         let plan = RootPlanner.plan(
             configuredRoots: [root], home: root, fullDiskAccess: true, addedProtected: [],
@@ -34,6 +41,7 @@ final class ControllerRun: Sendable {
         var configuration = IndexController.Configuration(plan: plan, storageDirectory: storage)
         configuration.eventLatency = 0.05
         configuration.workerCount = 2
+        configure(&configuration)
         let changes = ChangeCounter()
         let statusEvents = ChangeCounter()
         let phases = PhaseLog()
@@ -44,7 +52,10 @@ final class ControllerRun: Sendable {
                 phases.append(status.phase)
                 statusEvents.signal()
             },
-            onChange: { changes.signal() })
+            onChange: {
+                changes.signal()
+                onApplied()
+            })
         self.index = index
         self.controller = controller
         self.changes = changes
@@ -133,18 +144,20 @@ struct IndexControllerTests {
         #expect(FileManager.default.fileExists(atPath: IndexSnapshot.url(in: storage).path))
         let savedEventID = try IndexSnapshot.load(from: storage).lastEventID
 
-        // Changed while Lintel was not running.
-        try directory.make(["root/folder/while-away.txt"])
-        try FileManager.default.removeItem(atPath: directory.sub("root/alpha.txt"))
-        // The second run replays FSEvents history. Wait until the system's history holds both changes, which
-        // is what the replay reads, instead of guessing how long the daemon takes to write it.
-        #expect(
-            await historyHolds(
-                root: root, since: savedEventID,
-                changes: [
-                    ("/root/folder/while-away.txt", kFSEventStreamEventFlagItemCreated),
-                    ("/root/alpha.txt", kFSEventStreamEventFlagItemRemoved),
-                ]))
+        // Changed while Lintel was not running. The second run replays the system's history of events, and
+        // the history gets a change some time after it was made, so the second run starts once the history
+        // holds both changes.
+        let held = try await historyHolds(
+            root: root, since: savedEventID,
+            changes: [
+                ("/root/folder/while-away.txt", kFSEventStreamEventFlagItemCreated),
+                ("/root/alpha.txt", kFSEventStreamEventFlagItemRemoved),
+            ]
+        ) {
+            try directory.make(["root/folder/while-away.txt"])
+            try FileManager.default.removeItem(atPath: directory.sub("root/alpha.txt"))
+        }
+        #expect(held)
 
         let second = ControllerRun(root: root, storage: storage)
         #expect(await second.ready())
@@ -183,6 +196,35 @@ struct IndexControllerTests {
         #expect(try IndexSnapshot.load(from: storage).complete)
     }
 
+    @Test func aVersionOneSnapshotIsScannedOnceAndSavedAsVersionTwo() async throws {
+        let url = IndexSnapshot.url(in: storage)
+        let version = IndexSnapshot.magic.count..<IndexSnapshot.magic.count + 4
+        let first = ControllerRun(root: root, storage: storage)
+        #expect(await first.ready())
+        await first.stop()
+        // The saved index without beta.txt, under version number 1.
+        var snapshot = try IndexSnapshot.load(from: storage)
+        #expect(snapshot.complete)
+        let beta = try #require(snapshot.store.locate(directory.sub("root/folder/beta.txt")).node)
+        snapshot.store.remove(beta)
+        var file = try snapshot.encoded()
+        file.replaceSubrange(version, with: [1, 0, 0, 0])
+        try file.write(to: url)
+
+        let second = ControllerRun(root: root, storage: storage)
+        #expect(await second.ready())
+        #expect(second.controller.fullScanCount == 1)
+        #expect(second.contains("beta.txt"))
+        await second.stop()
+        #expect(try Data(contentsOf: url).subdata(in: version) == Data([2, 0, 0, 0]))
+
+        let third = ControllerRun(root: root, storage: storage)
+        #expect(await third.ready())
+        #expect(third.controller.fullScanCount == 0)
+        #expect(third.contains("beta.txt"))
+        await third.stop()
+    }
+
     @Test func damagedSnapshotIsReplaced() async throws {
         try Data("PNCEIDX\0garbage".utf8).write(to: IndexSnapshot.url(in: storage))
         let run = ControllerRun(root: root, storage: storage)
@@ -193,36 +235,62 @@ struct IndexControllerTests {
     }
 }
 
-/// Waits until an FSEvents stream started at `since` reports every change in `changes` (a path suffix and
-/// the event flag; FSEvents reports `/private/var/…` where the fixture says `/var/…`), that is until the
-/// history a restarted controller replays contains them. `false` after a 60 s hang guard.
+/// Calls `change` and waits until the history of events after `since` holds every change in `changes` (a
+/// path suffix and the event flag; FSEvents reports `/private/var/…` where the fixture says `/var/…`).
+///
+/// A stream that is running before the change says when the system has seen it. The system does not say
+/// when its history holds it, so new streams then read the history, each up to `HistoryDone`, until one of
+/// them has every change. `false` after a 60 s hang guard.
 @MainActor
-func historyHolds(root: String, since: UInt64, changes: [(suffix: String, flag: Int)]) async -> Bool {
-    let watcher = FileEventWatcher(paths: [root], sinceWhen: since, latency: 0.05)
-    guard watcher.start() else {
+func historyHolds(
+    root: String, since: UInt64, changes: [(suffix: String, flag: Int)],
+    change: @escaping @MainActor () throws -> Void
+) async throws -> Bool {
+    let running = FileEventWatcher(paths: [root], sinceWhen: since, latency: 0.05)
+    guard running.start() else { return false }
+    defer { running.stop() }
+    let waiting = Task { () throws -> Bool in
+        // Past its own history, the running stream gets the change as it happens.
+        guard await read(running, until: { $0.has(kFSEventStreamEventFlagHistoryDone) }) else { return false }
+        try change()
+        var unseen = changes
+        let seen = await read(running) { event in
+            unseen.removeAll { event.path.hasSuffix($0.suffix) && event.has($0.flag) }
+            return unseen.isEmpty
+        }
+        guard seen else { return false }
+        while !Task.isCancelled {
+            let replay = FileEventWatcher(paths: [root], sinceWhen: since, latency: 0.05)
+            guard replay.start() else { return false }
+            var missing = changes
+            _ = await read(replay) { event in
+                if event.has(kFSEventStreamEventFlagHistoryDone) { return true }
+                missing.removeAll { event.path.hasSuffix($0.suffix) && event.has($0.flag) }
+                return false
+            }
+            replay.stop()
+            if missing.isEmpty { return true }
+            // Paces the readers: the history has no signal of its own for a new entry.
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         return false
     }
-    defer { watcher.stop() }
-    let found = await withTaskGroup(of: Bool.self) { group in
-        group.addTask {
-            var missing = changes
-            for await _ in watcher.wakeups {
-                for event in watcher.drain().events {
-                    missing.removeAll { event.path.hasSuffix($0.suffix) && event.has($0.flag) }
-                }
-                if missing.isEmpty { return true }
-            }
-            return false
-        }
-        group.addTask {
-            try? await Task.sleep(for: .seconds(60))
-            return false
-        }
-        let first = await group.next() ?? false
-        group.cancelAll()
-        return first
+    let hangGuard = Task {
+        try await Task.sleep(for: .seconds(60))
+        waiting.cancel()
     }
-    return found
+    defer { hangGuard.cancel() }
+    return try await waiting.value
+}
+
+/// Gives the events of `watcher` to `done`, one at a time in their order, until it says `true`. `false`
+/// when the task was cancelled first.
+@MainActor
+private func read(_ watcher: FileEventWatcher, until done: (FileEvent) -> Bool) async -> Bool {
+    for await _ in watcher.wakeups {
+        for event in watcher.drain().events where done(event) { return true }
+    }
+    return false
 }
 
 @Suite("Index snapshot")

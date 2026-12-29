@@ -26,7 +26,18 @@ struct IndexStatus: Equatable, Sendable {
 /// the snapshot. All work happens in `run()`, one job after another, so a rescan and an event batch never
 /// interleave; events that arrive during a scan wait in the watcher's buffer and are applied afterwards
 /// (reconciling is idempotent, so applying a change the scan already saw is harmless).
+///
+/// After a start from a complete snapshot the history of events since the snapshot's id is read twice: by the
+/// live stream at once, and by a second stream `secondReadDelay` later, up to `HistoryDone`. Until that
+/// second read ends, saves carry the snapshot's id, so the next start reads the same history again. Dropped
+/// events of the second stream cause no scan: its read has not ended then. Another scan its history asks
+/// for, and the live stream did not, is carried out, so a request for `/` still scans every root.
+///
+/// Once a cancellation cut a scan short, every save is partial, so the next start scans every root.
 final class IndexController: Sendable {
+    /// Paths to watch, the event id to replay from (`nil`: since now) and the latency.
+    typealias MakeStream = @Sendable ([String], UInt64?, TimeInterval) -> any FileEventStream
+
     struct Configuration: Sendable {
         var plan: IndexPlan
         /// `Plugins/files/`.
@@ -39,14 +50,29 @@ final class IndexController: Sendable {
         /// During a full scan, searches see new entries this often.
         var publishInterval: Duration = .milliseconds(400)
         var eventLatency: TimeInterval = 0.5
+        /// How long after a start from a snapshot its history is read again; also the wait before the one
+        /// further attempt when that stream does not start or reports dropped events.
+        var secondReadDelay: Duration = .seconds(60)
+        var clock: any Clock<Duration> = ContinuousClock()
+        /// Runs between the start of the second read's stream and the moment it is kept (tests).
+        var secondStreamStarted: @Sendable () async -> Void = {}
+        /// Makes the streams of events: the live one and the one of the second read.
+        var makeStream: MakeStream = { FileEventWatcher(paths: $0, sinceWhen: $1, latency: $2) }
     }
 
     private struct Progress {
         var lastEventID: UInt64 = 0
         var dirty = false
         var fullScans = 0
+        /// The loaded snapshot's event id while the second read of its history has not ended: saves carry
+        /// this id instead of `lastEventID`.
+        var heldEventID: UInt64?
+        /// The stream of the second read, once it started.
+        var secondStream: (any FileEventStream)?
         /// During a full scan: the entry count of the next partial save.
         var nextPartialSave: Int?
+        /// A cancellation cut a scan short: the index may miss entries.
+        var scanCutShort = false
     }
 
     let index: FileIndex
@@ -88,8 +114,7 @@ final class IndexController: Sendable {
     func run() async {
         onStatus(IndexStatus(phase: .loading, count: index.snapshot.liveCount))
         let loaded = await load()
-        let watcher = FileEventWatcher(
-            paths: plan.roots, sinceWhen: loaded.replayFrom, latency: configuration.eventLatency)
+        let watcher = configuration.makeStream(plan.roots, loaded.replayFrom, configuration.eventLatency)
         let startID = FileEventWatcher.currentEventID
         if !watcher.start() {
             logger.error("FSEvents refused to watch the index roots")
@@ -111,6 +136,11 @@ final class IndexController: Sendable {
             group.addTask {
                 for await _ in watcher.wakeups { wake.yield() }
             }
+            if let since = loaded.replayFrom {
+                group.addTask {
+                    await self.openSecondStream(since: since) { wake.yield() }
+                }
+            }
             group.addTask { [configuration] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: configuration.saveInterval)
@@ -118,8 +148,15 @@ final class IndexController: Sendable {
                 }
             }
             var lastSave = ContinuousClock.now
+            // The live stream's events that asked for a scan, so the second read does not ask for it again.
+            var scansAskedFor: Set<FileEvent> = []
             for await _ in wakeups {
-                await handle(watcher.drain())
+                let live = watcher.drain()
+                if isHoldingEventID {
+                    scansAskedFor.formUnion(live.events.filter(\.asksForAScan))
+                }
+                await handle(live)
+                await applySecondRead(skipping: scansAskedFor)
                 if progress.withLock({ $0.dirty }), ContinuousClock.now - lastSave >= configuration.saveInterval {
                     await save(complete: true)
                     lastSave = .now
@@ -130,6 +167,77 @@ final class IndexController: Sendable {
         if progress.withLock({ $0.dirty }) {
             await save(complete: true)
         }
+    }
+
+    // MARK: Second read
+
+    private var isHoldingEventID: Bool { progress.withLock { $0.heldEventID != nil } }
+
+    /// Waits, then opens a stream over the history since `since` and hands it to the run loop, which applies
+    /// its events between the live ones. Tries once more when the stream does not start, or when the run
+    /// loop stops it because it reports dropped events. No stream is left running when this task ends.
+    private func openSecondStream(since: UInt64, wake: @Sendable () -> Void) async {
+        for _ in 0..<2 {
+            do {
+                try await configuration.clock.sleep(for: configuration.secondReadDelay)
+            } catch {
+                return
+            }
+            // Nothing is left to read after a full scan.
+            guard isHoldingEventID else { return }
+            let stream = configuration.makeStream(plan.roots, since, configuration.eventLatency)
+            guard stream.start() else {
+                stream.stop()
+                continue
+            }
+            await configuration.secondStreamStarted()
+            // A full scan may have ended the read meanwhile: nothing would drain or stop the stream then.
+            let kept = progress.withLock { progress -> Bool in
+                guard progress.heldEventID != nil else { return false }
+                progress.secondStream = stream
+                return true
+            }
+            guard kept else {
+                stream.stop()
+                return
+            }
+            // Ends when the run loop stops the stream, or with this task.
+            for await _ in stream.wakeups { wake() }
+            stream.stop()
+            guard !Task.isCancelled, isHoldingEventID else { return }
+        }
+        logger.error("The history could not be read again; the saved event id stays")
+    }
+
+    /// Applies what the second stream has so far. The read ends, and the saved id moves on, once it reached
+    /// `HistoryDone` or every root was scanned again. A stream that reports dropped events is stopped instead.
+    private func applySecondRead(skipping: Set<FileEvent>) async {
+        guard isHoldingEventID else { return }
+        let stream = progress.withLock { $0.secondStream }
+        var reachedPresent = false
+        // After a full scan there is nothing left to read.
+        if let stream, fullScanCount == 0 {
+            var drained = stream.drain()
+            reachedPresent = drained.events.contains { $0.has(kFSEventStreamEventFlagHistoryDone) }
+            let dropped = drained.overflowed || drained.events.contains(where: \.reportsDroppedEvents)
+            drained.events.removeAll { $0.reportsDroppedEvents || skipping.contains($0) }
+            await handle((drained.events, overflowed: false))
+            if dropped {
+                logger.notice("The second read of the history reports dropped events")
+                progress.withLock { $0.secondStream = nil }
+                stream.stop()
+                return
+            }
+        }
+        // A cancelled run may have applied only part of the events.
+        guard !Task.isCancelled, reachedPresent || fullScanCount > 0 else { return }
+        // The stream kept by now, which may have arrived after `stream` was read above.
+        let last = progress.withLock { progress -> (any FileEventStream)? in
+            defer { progress.secondStream = nil }
+            progress.heldEventID = nil
+            return progress.secondStream
+        }
+        last?.stop()
     }
 
     // MARK: Loading
@@ -166,7 +274,10 @@ final class IndexController: Sendable {
             logger.notice("Index snapshot is partial; rescanning")
             return Loaded(needsFullScan: true, replayFrom: nil)
         }
-        progress.withLock { $0.lastEventID = snapshot.lastEventID }
+        progress.withLock {
+            $0.lastEventID = snapshot.lastEventID
+            $0.heldEventID = snapshot.lastEventID
+        }
         logger.info("Loaded \(snapshot.store.liveCount, privacy: .public) index entries")
         return Loaded(needsFullScan: false, replayFrom: snapshot.lastEventID)
     }
@@ -198,7 +309,11 @@ final class IndexController: Sendable {
         for path in plan.roots {
             guard let node = roots[path] else { continue }
             await scan(node: node, path: path)
-            if Task.isCancelled { return }
+            if Task.isCancelled {
+                // The roots not reached keep what they held before.
+                progress.withLock { $0.scanCutShort = true }
+                return
+            }
         }
         await index.publish()
         onChange()
@@ -238,6 +353,10 @@ final class IndexController: Sendable {
         }
         await worker.value
         await index.endScan(token)
+        // A cancelled task reads no further batches, so the folder may hold only part of its contents.
+        if Task.isCancelled {
+            progress.withLock { $0.scanCutShort = true }
+        }
     }
 
     /// Runs blocking work (the scanner waits on its worker threads) on a GCD queue, so it never holds a
@@ -357,10 +476,11 @@ final class IndexController: Sendable {
 
     // MARK: Saving
 
-    /// Saves the current index (atomically, mode 0600).
+    /// Saves the current index (atomically, mode 0600); partial once a scan was cut short.
     func save(complete: Bool) async {
         let store = await index.currentStore()
-        let lastEventID = progress.withLock { $0.lastEventID }
+        let (lastEventID, cutShort) = progress.withLock { ($0.heldEventID ?? $0.lastEventID, $0.scanCutShort) }
+        let complete = complete && !cutShort
         let roots = plan.roots.map {
             IndexSnapshot.Root(path: $0, deviceUUID: FileEventWatcher.deviceUUID(of: $0) ?? "")
         }

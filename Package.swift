@@ -240,7 +240,7 @@ let package = Package(
         ),
         .testTarget(
             name: "FilesPluginTests",
-            dependencies: ["FilesPlugin", "LintelKit", "LintelCore", "LintelPersistence"]
+            dependencies: ["FilesPlugin", "LintelKit", "LintelCore", "LintelPersistence", "LintelTestSupport"]
         ),
         .testTarget(
             name: "ClipboardPluginTests",
