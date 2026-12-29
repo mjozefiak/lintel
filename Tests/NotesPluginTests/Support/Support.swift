@@ -63,6 +63,7 @@ func makeContext(
     settings: MemorySettings = MemorySettings(),
     keychain: any KeychainClient = CountingKeychain(),
     noteSources: @escaping @MainActor @Sendable () -> [any NoteSource] = { [] },
+    noteSourcesChanged: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
     clock: any Clock<Duration> = ContinuousClock()
 ) -> PluginContext {
     PluginContext(
@@ -76,7 +77,8 @@ func makeContext(
         workspace: NoWorkspace(),
         permissions: NoPermissions(),
         clock: clock,
-        noteSources: noteSources
+        noteSources: noteSources,
+        noteSourcesChanged: noteSourcesChanged
     )
 }
 

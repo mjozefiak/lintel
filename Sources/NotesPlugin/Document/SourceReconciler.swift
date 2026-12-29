@@ -134,9 +134,9 @@ final class SourceReconciler: Sendable {
     /// more are purged too. Returns the keys it detached or deleted.
     @discardableResult
     func sweep(purgesTrash: Bool = false) async -> [NoteKey] {
-        await removals.run()
+        var gone = await removals.run()
         await trash.run()
-        let detached = await library.sweep()
+        gone += await library.sweep()
         await trash.removeGoneFolderEntries()
         do {
             let retention = try store.applyRetentionReporting(
@@ -144,11 +144,12 @@ final class SourceReconciler: Sendable {
             if !retention.purged.isEmpty {
                 log.notice(NotesLogEvent("trashPurge", count: retention.purged.count))
                 trashChanged()
+                gone += retention.purged
             }
         } catch {
             log.error(NotesLogEvent("sweep", code: (error as? NotesError)?.code ?? "sweepFailed"))
         }
-        return detached
+        return gone
     }
 
     /// Runs on source activation, then every 10 minutes on the injected clock, until cancelled. The first sweep

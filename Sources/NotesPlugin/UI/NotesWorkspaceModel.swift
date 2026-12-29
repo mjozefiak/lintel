@@ -20,6 +20,8 @@ final class NotesWorkspaceModel {
         var saver: any NoteFileSaving = NoteSavePanel()
         /// The context's `noteSourcesChanged`: one stream per call.
         var sourceSetChanges: @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } }
+        /// Yields when Notes' own sweep detached or deleted something: one stream per call.
+        var sweptChanges: @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } }
         var openSettings: @MainActor () -> Void = {}
         /// "Open Models" of the needs-model strip (`PluginContext.openModels`).
         var openModels: @MainActor () -> Void = {}
@@ -529,6 +531,15 @@ final class NotesWorkspaceModel {
         #endif
         let sweeps = Task { await environment.requestTrashSweep() }
         defer { sweeps.cancel() }
+        // Subscribed before the first read, so a sweep that ends during it is not missed.
+        let swept = environment.sweptChanges()
+        let afterSweeps = Task {
+            for await _ in swept {
+                if Task.isCancelled { return }
+                await refresh()
+            }
+        }
+        defer { afterSweeps.cancel() }
         await refresh()
         #if DEBUG
         if let text = initialSearch {

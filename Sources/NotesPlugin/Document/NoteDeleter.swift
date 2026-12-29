@@ -29,6 +29,8 @@ struct NoteDeleter {
             try removeOverlays(of: item, ownerDeleted: false) { try store.deleteLiveOverlays(of: key) }
         case .live(let key):
             guard let source = await library.source(for: key) else { throw Failure.sourceUnavailable }
+            registry.beginDeleting(key)
+            defer { registry.endDeleting(key) }
             do {
                 try await source.delete(key)
             } catch {

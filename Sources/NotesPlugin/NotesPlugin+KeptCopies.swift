@@ -55,6 +55,7 @@ extension NotesPlugin {
             // failed delete keeps it (ADR 0008 addendum, "Delete order and failures"; as in `NoteDeleter`).
             try store.deleteDocuments(ids)
             await registry.discard(docIDs: Set(ids))
+            if !ids.isEmpty { sweptNotes.signal() }
             // An owner that could not say which recordings are gone leaves the copies the count promised: say so
             // instead of "removed".
             if undecided, try store.keptCopyCount(owner: owner) > 0 { return false }

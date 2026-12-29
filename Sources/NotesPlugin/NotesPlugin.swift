@@ -53,10 +53,14 @@ public final class NotesPlugin: LintelPlugin {
         await documents.flushAll()
         library.close()
         trashChanges.finishAll()
+        sweptNotes.finishAll()
     }
 
     /// The change streams of Notes' own Recently deleted (`ManualNotesTrash.makeChanges()`).
     let trashChanges = TrashChangeBroadcaster()
+
+    /// Tells the open list that Notes itself detached or deleted something, which no source would say.
+    let sweptNotes = TrashChangeBroadcaster()
 
     /// Recently deleted for the manual notes (Notes is their owner). Reads only an existing library: on a fresh
     /// profile it answers 0 and empty pages without creating the Keychain item or `notes.sqlite`.
@@ -196,12 +200,22 @@ public final class NotesPlugin: LintelPlugin {
     /// for a pass without polling).
     var trashSweepPassFinished: (@MainActor @Sendable () -> Void)?
 
+    /// Called each time a source change asked for a sweep (a test seam).
+    var trashSweepRequested: (@MainActor @Sendable () -> Void)?
+
     /// Called when the task's source-change listener has ended (a test seam, like `trashSweepPassFinished`).
     var trashSweepListenerEnded: (@MainActor @Sendable () -> Void)?
+
+    /// Which sweep is due: the timer's (it may purge Recently deleted) or only one a source change asked for.
+    private final class SweepDue {
+        var periodic = true
+    }
 
     /// Starts the one sweep task (a second activation replaces it). Nothing is read here: the task asks
     /// `hasLibrary()` first, on every pass, so a fresh profile creates no file and no Keychain item, and a
     /// library created later by a first write is swept from the next pass on.
+    ///
+    /// The timer and the sources' changes only say that a sweep is due, so one runs at a time and at most one waits.
     func startTrashSweeps() {
         trashSweepTask?.cancel()
         trashSweepTask = nil
@@ -214,37 +228,53 @@ public final class NotesPlugin: LintelPlugin {
             overlays: LazyStoreOverlays(store: storeProvider, registry: documents, exists: hasLibrary),
             detacher: LazyStoreOverlays(store: storeProvider, registry: documents, exists: hasLibrary),
             clock: context.clock)
-        let sourceSetChanges = context.noteSourcesChanged
+        // Subscribed here, so a plugin that becomes active right after this one is not missed.
+        let sourceSetChanges = context.noteSourcesChanged()
         let clock = context.clock
+        let sweptNotes = sweptNotes
         trashSweepTask = Task { @MainActor [weak self] in
-            // A source's change (a trash, a restore, a purge in its own store, a plugin switched on or off) runs
-            // the trash sweep at once, so a note deleted in the launcher's panel leaves Notes' search before the
-            // next full sweep.
+            let (due, request) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            let next = SweepDue()
+            // A source's change (a store that opened, a delete, a trash, a restore, a plugin switched on or off)
+            // asks for a sweep at once.
             let changes = Task { @MainActor [weak self] in
                 defer { self?.trashSweepListenerEnded?() }
-                for await _ in sweepLibrary.changes(sourceSetChanges: sourceSetChanges()) {
+                for await _ in sweepLibrary.changes(sourceSetChanges: sourceSetChanges) {
                     if Task.isCancelled { return }
-                    guard hasLibrary(), let store = storeProvider() else { continue }
-                    await makeReconciler(store, sweepLibrary).trashSweep()
+                    request.yield()
+                    self?.trashSweepRequested?()
                 }
             }
-            // The first sweep after activation never purges Recently deleted: the purge starts with the second,
-            // 10 minutes later, after the trash sweep has marked the overlays.
+            var timer: Task<Void, Never>?
+            // The first timer sweep after activation never purges Recently deleted: the purge starts with the
+            // second, 10 minutes later, after the trash sweep has marked the overlays. A change never purges.
             var first = true
-            while !Task.isCancelled {
+            request.yield()
+            for await _ in due {
+                if Task.isCancelled { break }
+                let periodic = next.periodic
+                next.periodic = false
                 if hasLibrary(), let store = storeProvider() {
-                    // Notes activates before the plugins whose recordings it sweeps, and a change of the set may
-                    // be signalled before the listener above subscribed: read the active sources again, so a
-                    // set the library cached while those plugins were still off never outlives one pass.
+                    // Notes activates before the plugins whose recordings it sweeps: read the active sources
+                    // again, so a set the library cached while those plugins were still off never outlives a pass.
                     await sweepLibrary.refreshSources()
-                    await makeReconciler(store, sweepLibrary).sweep(purgesTrash: !first)
-                    first = false
+                    let gone = await makeReconciler(store, sweepLibrary).sweep(purgesTrash: periodic && !first)
+                    if periodic { first = false }
+                    if !gone.isEmpty { sweptNotes.signal() }
                 }
                 self?.trashSweepPassFinished?()
-                do { try await clock.sleep(for: SourceReconciler.sweepInterval) } catch { break }
+                if periodic {
+                    timer = Task { @MainActor in
+                        do { try await clock.sleep(for: SourceReconciler.sweepInterval) } catch { return }
+                        next.periodic = true
+                        request.yield()
+                    }
+                }
             }
-            // The listener may be mid-sweep: end it and wait, so nothing writes after `deactivate()` closes the store.
+            // End the listener and the timer and wait, so nothing is left after `deactivate()` closes the store.
+            timer?.cancel()
             changes.cancel()
+            await timer?.value
             await changes.value
         }
     }
@@ -290,6 +320,7 @@ public final class NotesPlugin: LintelPlugin {
             library: library, pasteboard: context.pasteboard, sourceSetChanges: context.noteSourcesChanged,
             openSettings: context.openSettings, openModels: { context.openModels(nil) })
         environment.settings = context.settings
+        environment.sweptChanges = { [sweptNotes] in sweptNotes.makeStream() }
         environment.availableCommands = context.availableCommands
         environment.dictationShortcut = { context.commandShortcut("dictation.record") }
         environment.liveRecorder = context.liveRecorder

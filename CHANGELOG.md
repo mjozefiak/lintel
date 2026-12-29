@@ -22,6 +22,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - Notes: while some notes are slow to load, the list keeps the ones already shown and says that it is still waiting or that some could not be read.
 - Meetings: the buttons of the recording pill stay whole when there is one more beside End recording.
 - When Notes is locked, Clear Library, Clear History and Erase Data of Meetings and Dictation say that copies in Notes will not be deleted.
+- Notes: the kept copy of a removed recording shows as “Recording removed” right away, and the open list and its counts update by themselves.
 
 ## [0.1.0-beta.3] - 2026-12-27
 
