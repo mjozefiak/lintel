@@ -40,8 +40,8 @@ struct NotesGalleryTests {
         let preview = Set(try #require(scenes.first { $0.id == "notes.preview" }).states.map(\.id))
         #expect(
             preview == [
-                "meeting-notes", "meeting-transcript", "my-notes", "my-notes-saving", "my-notes-failed", "dictation",
-                "own-note", "writing", "needs-model",
+                "meeting-notes", "meeting-left-out", "meeting-transcript", "my-notes", "my-notes-saving",
+                "my-notes-failed", "dictation", "own-note", "writing", "needs-model",
                 "failed-with-retry", "narrow-failed", "notes-off", "loading", "unreadable",
             ])
     }

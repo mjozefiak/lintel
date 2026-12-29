@@ -11,6 +11,8 @@ paths:
 
 The plugin offers its recordings to the Notes workspace through `noteSources` (`MeetingNoteSource`, an `any NoteSource` from `LintelKit`; Meetings never imports `NotesPlugin`): `list`/`exists`/`content` read the library, `delete` is the meeting's own delete (refused while it is recording or processing), `NoteSourceEditing` renames the title and speakers inside `meetings.sqlite`, and its change stream ends on `deactivate()`. Clear Library and Erase Data show "N copies in Notes are kept" and call `PluginContext.deleteKeptNoteCopies` only after the user ticked the box and the deletion succeeded (`keptNoteCopies`).
 
+A search page marks each row with the layers that matched from the notes and the first segment the index finds (`MeetingsStore.searchMarks`), never from the whole meeting, and only until `MeetingNoteSource.markingBudget` of the source's 150 ms is used: every later row is listed without a mark, which costs its snippet and nothing else (`MeetingNoteSearchMarkTests`). A mark is all of a row's layers or none, since `NotesSearchMerge` reads an empty list as "not placed".
+
 ## Rows with no length
 
 A `meeting_segment` row with `end_ms = start_ms` holds only the beginning of its sentence (speech detection failed while it was said, [meetings-recording](meetings-recording.md)). Only `insertSegment(cutShort:)` writes that shape (an ordinary row is at least 1 ms), "Dokończ" replaces it, and nothing may read audio by its times.

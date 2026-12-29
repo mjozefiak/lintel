@@ -35,7 +35,7 @@ struct NotePreviewView: View {
                 }
                 .id(id)
                 .task(id: id) { await model.loadPreview(id) }
-            } else if model.screen == .list {
+            } else if model.offersSelection {
                 EmptyStateView(
                     message: Text("Select a note to read it here.", comment: "Preview: nothing is selected"))
             } else {
@@ -90,6 +90,7 @@ struct NotePreviewView: View {
                     Color.clear.task { model.prepareMyNotes(document) }
                 }
             } else {
+                NoteLayerNotices(layer: document.selectedLayer, leading: gutter, trailing: gutter)
                 blocks(document)
             }
         }

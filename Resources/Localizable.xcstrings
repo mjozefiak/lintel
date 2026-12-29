@@ -6120,6 +6120,24 @@
         }
       }
     },
+    "Couldn’t read some of your notes." : {
+      "comment" : "Start: a source of notes did not answer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read some of your notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się odczytać części notatek."
+          }
+        }
+      }
+    },
     "Creates a note and opens it for writing" : {
       "comment" : "Accessibility hint of the new-note button",
       "extractionState" : "manual",
@@ -20918,6 +20936,24 @@
         }
       }
     },
+    "Still loading…" : {
+      "comment" : "Notes: the list is still waiting for some notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still loading…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wczytuję dalej…"
+          }
+        }
+      }
+    },
     "Still recording, finish the text later" : {
       "comment" : "HUD pill: meeting, text is no longer written while recording; it can be finished afterwards",
       "localizations" : {
@@ -20931,6 +20967,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywam dalej, tekst dokończysz później"
+          }
+        }
+      }
+    },
+    "Still searching…" : {
+      "comment" : "Notes: a search is still waiting for some notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still searching…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukam dalej…"
           }
         }
       }

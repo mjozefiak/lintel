@@ -19,11 +19,12 @@ extension NotesWorkspaceModel {
     }
 
     var screen: Screen {
-        if loadState == .loading { return .loading }
+        if loadState == .loading || (late.isAwaited && rows.isEmpty) { return .loading }
         if !overlaysAvailable && rows.isEmpty { return .locked }
-        if rows.isEmpty {
+        // "No notes" and "nothing found" are said only when every source answered.
+        if rows.isEmpty && unavailable.isEmpty {
             if let query = searchQuery { return .noResults(query.raw) }
-            if unavailable.isEmpty { return .empty(recordingOff: recordingOff) }
+            return .empty(recordingOff: recordingOff)
         }
         return .list
     }
@@ -47,6 +48,7 @@ extension NotesWorkspaceModel {
 
     /// The left part of the status bar before "Encrypted on this Mac" (`nil` when there is nothing to say).
     var statusLine: StatusLine? {
+        if let line = lateStatusLine { return line }
         switch screen {
         case .loading:
             return StatusLine(
@@ -109,7 +111,8 @@ extension NotesWorkspaceModel {
         if hidesContent { return "" }
         switch screen {
         case .loading, .locked: return ""
-        default: return statusSummary
+        // With no row, a count would say there are none while a source has not answered.
+        default: return rows.isEmpty && !unavailable.isEmpty ? "" : statusSummary
         }
     }
 

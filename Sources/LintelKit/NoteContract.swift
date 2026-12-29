@@ -281,6 +281,10 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
     /// `.thisMac`, `"claude-code"` is `.claude`, anything else or no notes is `nil`; see `NoteWriter`), never the
     /// UI. Added with the notes explorer.
     public var writer: NoteWriter?
+    /// Whole sentences about this layer, already localized by the source (Meetings: how many points the notes
+    /// left out), shown above the layer where it is read and only while the source's own text is on screen. Never
+    /// part of its text: a view keeps them out of copies, exports, the editor's buffer, history and `version`.
+    public var notices: [String]
 
     public init(
         id: String,
@@ -288,7 +292,8 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         markdown: String,
         provenance: [NoteBlockProvenance] = [],
         version: String,
-        writer: NoteWriter? = nil
+        writer: NoteWriter? = nil,
+        notices: [String] = []
     ) {
         self.id = id
         self.author = author
@@ -296,6 +301,7 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         self.provenance = provenance
         self.version = version
         self.writer = writer
+        self.notices = notices
     }
 }
 

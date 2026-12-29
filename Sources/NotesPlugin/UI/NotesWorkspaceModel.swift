@@ -164,7 +164,10 @@ final class NotesWorkspaceModel {
     private var cursor: NoteListCursor?
     /// Counts every `refresh()`: an answer that arrives after a newer refresh began is dropped.
     private var listEpoch = 0
-    private var isLoadingMore = false
+    /// The listing a next page is being read for, so an old one never holds up the pages of a new one.
+    private var loadingPage: Int?
+    /// What waits for a source that did not answer in time.
+    var late = LateSources()
     /// Changes whenever the rows or the cursor change; the explorer's "load more" sentinel is keyed on it, so it
     /// asks again while it is still on screen after a page came in.
     private(set) var pageToken = 0
@@ -228,21 +231,41 @@ final class NotesWorkspaceModel {
     /// Lists the first page again (the first read, or a source said its notes changed) and refreshes the tabs'
     /// titles and the open documents. While a search is on, it is the search's first page.
     func refresh() async {
+        await read(late.start(searchQuery, collection))
+    }
+
+    /// One read of the first page: read 0 under the library's budget, the ones that follow a late source with a
+    /// longer limit (`LateSources`).
+    private func read(_ number: Int) async {
         listEpoch += 1
         let epoch = listEpoch
         let query = searchQuery
         let shown = collection
-        let listing = await environment.library.list(
-            matching: query, after: nil, limit: environment.pageSize, collection: shown)
+        let listing = await SourceFanOut.$patience.withValue(LateSources.limit(ofRead: number)) {
+            await environment.library.list(
+                matching: query, after: nil, limit: environment.pageSize, collection: shown)
+        }
+        // A caller that was cancelled (the search field's task) got no answer to show: the list reads by itself.
+        if Task.isCancelled, epoch == listEpoch {
+            readByItself(number)
+            return
+        }
         let plugins = Set(await environment.library.activePluginIDs)
+        let before = (rows: rows, total: total)
         guard epoch == listEpoch, query == searchQuery, shown == collection else { return }
         rows = listing.rows
         cursor = listing.next
         total = listing.total
         unavailable = listing.unavailable
         overlaysAvailable = listing.overlaysAvailable
+        (rows, total) = late.show(listing, over: before, query: query, collection: shown, number: number)
+        if late.isAwaited {
+            readByItself(number + 1)
+            sayWhenLong()
+        }
         activePlugins = plugins
-        loadState = .loaded
+        // Nothing to show while a source is awaited: the list is still being read.
+        if !late.isAwaited || !rows.isEmpty { loadState = .loaded }
         pageToken += 1
         regroup()
         reconcileSelection()
@@ -250,29 +273,54 @@ final class NotesWorkspaceModel {
         await reloadOpenDocuments()
     }
 
+    private func readByItself(_ number: Int) {
+        late.reading = Task {
+            // Replaced before it began: a task that was cancelled runs all the same.
+            if !Task.isCancelled { await read(number) }
+        }
+    }
+
+    private func sayWhenLong() {
+        guard !late.isSlow, late.saying == nil else { return }
+        let clock = environment.clock
+        late.saying = Task {
+            do { try await clock.sleep(for: LateSources.quiet) } catch { return }
+            late.isSlow = true
+        }
+    }
+
     /// The sidebar's numbers: browse counts only. A search leaves them as they were (its totals are hit counts).
     func refreshCounts() async {
         guard searchQuery == nil else { return }
-        explorer.setCounts(await environment.library.counts())
+        explorer.setCounts(
+            await SourceFanOut.$patience.withValue(late.limit) { await environment.library.counts() })
     }
 
     func loadMore() async {
-        guard let cursor, !isLoadingMore else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
+        // Not while a source is awaited: the read that comes replaces the page.
+        guard let cursor, loadingPage != listEpoch, !late.isAwaited else { return }
         let epoch = listEpoch
+        loadingPage = epoch
+        defer { if loadingPage == epoch { loadingPage = nil } }
         let query = searchQuery
         let shown = collection
-        let listing = await environment.library.list(
-            matching: query, after: cursor, limit: environment.pageSize, collection: shown)
+        let listing = await SourceFanOut.$patience.withValue(late.pageLimit) {
+            await environment.library.list(
+                matching: query, after: cursor, limit: environment.pageSize, collection: shown)
+        }
         // A refresh (or another query or view) began meanwhile: its rows and cursor are newer than this page.
         guard epoch == listEpoch, query == searchQuery, shown == collection else { return }
         guard listing.restarted == false else {
             await refresh()
             return
         }
+        // A source that answered the list and not this page: moving on would leave its older notes out for good.
+        let missed = Set(listing.unavailable.map(\.pluginID)).subtracting(unavailable.map(\.pluginID))
+        guard missed.isEmpty else { return }
         let known = Set(rows.map(\.id))
         rows += listing.rows.filter { !known.contains($0.id) }
+        // Rows kept for a source that did not answer can be older than what this page brought.
+        rows.sort { NoteSortPosition($0).isBefore(NoteSortPosition($1)) }
         self.cursor = listing.next
         total = listing.total
         unavailable = listing.unavailable
@@ -330,6 +378,8 @@ final class NotesWorkspaceModel {
     }
 
     private func reconcileSelection() {
+        // Nothing listed while a source is awaited says nothing about the selected note.
+        if late.isAwaited && rows.isEmpty { return }
         // The note in the full window stays selected while it is open, even when the list no longer shows it (a
         // search, another collection): the list gets it back when the user goes back.
         guard openedID == nil else { return }
@@ -748,6 +798,7 @@ final class NotesWorkspaceModel {
     /// The note is gone (deleted): the full window goes back to the list and the document goes without writing
     /// anything again (the registry already discarded the writers).
     func dropDocument(_ id: NoteItemID) {
+        late.forget(id)
         environment.cancelRevise(id)
         if openedID == id {
             openedID = nil

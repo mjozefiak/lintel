@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import LintelCore
 import LintelKit
 import Testing
@@ -257,11 +258,40 @@ struct MeetingNoteStateTests {
 @MainActor
 @Suite("MeetingNoteSource: layers")
 struct MeetingNoteLayerTests {
-    private func document(segments: [MeetingDocument.Segment], notes: String? = nil) -> MeetingDocument {
+    private func document(segments: [MeetingDocument.Segment], notes: String? = nil, dropped: Int = 0)
+        -> MeetingDocument
+    {
         MeetingDocument(
             id: 1, uuid: "u", startedAt: Date(timeIntervalSince1970: 0), durationMs: 0, title: nil, status: .ready,
             speakerMode: .diarized, audioState: .deleted, notesMarkdown: notes, notesStatus: .ok,
-            notesDroppedCount: 0, speakers: [], segments: segments)
+            notesDroppedCount: dropped, speakers: [], segments: segments)
+    }
+
+    @Test(
+        "the notes layer says how many points were left out, from one point up; the transcript never does",
+        arguments: [0, 1, 3, 5, 22])
+    func leftOutPoints(count: Int) {
+        let layers = MeetingNoteLayers.layers(
+            document(segments: [segment(1, 0, "hi")], notes: "- a", dropped: count))
+        #expect(layers.map(\.id) == ["notes", "transcript"])
+        #expect(layers.map(\.notices) == [count == 0 ? [] : [NotesMessages.dropped(count)], []])
+        #expect(layers.first?.markdown == "- a")
+    }
+
+    @Test("through the source the sentence is there for written notes and gone while a job writes them")
+    func leftOutPointsThroughTheSource() async throws {
+        let rig = try await NoteSourceRig()
+        let id = try #require(rig.rig.ids["notes"])
+        try rig.store.write {
+            try $0.execute(sql: "UPDATE meeting SET notes_dropped_count = 3 WHERE id = ?", arguments: [id])
+        }
+        let key = try rig.key("notes")
+        func notices() async throws -> [String]? {
+            try await rig.source.content(for: key)?.layers.first { $0.id == "notes" }?.notices
+        }
+        #expect(try await notices() == [NotesMessages.dropped(3)])
+        rig.board.update { $0.phases[id] = .queued }
+        #expect(try await notices() == [])
     }
 
     private func segment(_ id: Int64, _ start: Int, _ text: String, speaker: Int64? = nil)

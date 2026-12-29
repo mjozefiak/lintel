@@ -76,6 +76,7 @@ struct NoteListView: View {
                                 ForEach(group.rows) { row in NoteRowView(model: model, row: row).id(row.id) }
                             }
                         }
+                        LateNoteInList(model: model)
                         if model.hasMore {
                             Color.clear.frame(height: 1).task(id: model.pageToken) { await model.loadMore() }
                         }
@@ -83,6 +84,7 @@ struct NoteListView: View {
                     .padding(.vertical, 2)
                 }
                 .hiddenContent(model.hidesContent)
+                .modifier(PinsLateNote(model: model))
                 .onChange(of: model.explorer.selection) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }

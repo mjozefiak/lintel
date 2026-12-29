@@ -58,10 +58,14 @@ enum BudgetedOutcome<Value: Sendable>: Sendable {
 enum SourceFanOut {
     static let defaultBudget: Duration = .milliseconds(150)
 
+    /// A longer limit for the calls of one caller: the list, read again after a source was late (`LateSources`).
+    @TaskLocal static var patience: Duration?
+
     static func call<Value: Sendable>(
         budget: Duration, clock: any Clock<Duration>, _ operation: @escaping @Sendable () async throws -> Value
     ) async -> BudgetedOutcome<Value> {
         let latch = BudgetLatch<Value>()
+        let limit = max(budget, patience ?? budget)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 latch.install(continuation)
@@ -76,7 +80,7 @@ enum SourceFanOut {
                 }
                 let deadline = Task {
                     do {
-                        try await clock.sleep(for: budget)
+                        try await clock.sleep(for: limit)
                         latch.resolve(.timedOut)
                     } catch {
                         // Cancelled because the source answered first.

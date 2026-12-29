@@ -82,6 +82,9 @@ enum NoteOverlayContent {
             guard var content = source else { return nil }
             for head in heads {
                 guard let index = content.layers.firstIndex(where: { $0.id == head.layerID }) else { continue }
+                // What the source says of its own text ("3 points … were left out") is not said of another one: the
+                // user's, or an older version, while the source's newest text waits as a proposal.
+                if head.markdown != content.layers[index].markdown { content.layers[index].notices = [] }
                 content.layers[index].markdown = head.markdown
                 content.layers[index].provenance = head.provenance
             }

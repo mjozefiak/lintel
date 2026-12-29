@@ -222,4 +222,28 @@ extension Database {
         let english = try #require(entry.localizations?["en"]?.variations?.plural)
         #expect(Set(english.keys) == ["one", "other"])
     }
+
+    /// `swift test` has no compiled catalog, so the catalog's Polish forms go into a bundle of their own and
+    /// Foundation's plural rule picks one.
+    @Test(arguments: [
+        (1, "1 punkt bez pokrycia w nagraniu pominięto"), (3, "3 punkty bez pokrycia w nagraniu pominięto"),
+        (5, "5 punktów bez pokrycia w nagraniu pominięto"), (22, "22 punkty bez pokrycia w nagraniu pominięto"),
+    ])
+    func theDroppedNoteReadsRightInPolish(count: Int, sentence: String) throws {
+        let entry = try #require(try load().strings["%lld points not backed by the recording were left out"])
+        let forms = try #require(entry.localizations?["pl"]?.variations?.plural)
+        var points = forms.mapValues(\.stringUnit.value)
+        points["NSStringFormatSpecTypeKey"] = "NSStringPluralRuleType"
+        points["NSStringFormatValueTypeKey"] = "lld"
+        let bundle = FileManager.default.temporaryDirectory.appending(
+            path: "\(UUID().uuidString).bundle", directoryHint: .isDirectory)
+        let polish = bundle.appending(path: "pl.lproj", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: polish, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: bundle) }
+        let dictionary: [String: Any] = ["dropped": ["NSStringLocalizedFormatKey": "%#@points@", "points": points]]
+        try PropertyListSerialization.data(fromPropertyList: dictionary, format: .xml, options: 0)
+            .write(to: polish.appending(path: "Localizable.stringsdict"))
+        let format = try #require(Bundle(url: bundle)).localizedString(forKey: "dropped", value: nil, table: nil)
+        #expect(String(format: format, locale: Locale(identifier: "pl"), count) == sentence)
+    }
 }

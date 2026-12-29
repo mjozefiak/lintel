@@ -47,6 +47,10 @@ struct NotesStatusBar: View {
             .background(LintelBrand.sidebarBackground)
         }
         .accessibilityElement(children: .combine)
+        // Here, because the status bar is on screen whatever the list shows.
+        .onChange(of: model.lateNotice, initial: true) {
+            if let sentence = model.lateAnnouncement() { AccessibilityNotification.Announcement(sentence).post() }
+        }
     }
 }
 

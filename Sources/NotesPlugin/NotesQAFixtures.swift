@@ -250,6 +250,18 @@ struct NotesQAFixtureSource: NoteSource {
             guard var content = NotesQAFixtures.content(for: key, now: now) else { return nil }
             content.layers.removeAll { $0.id == "notes" }
             return content
+        case .leftOut:
+            guard var content = NotesQAFixtures.content(for: key, now: now) else { return nil }
+            if let index = content.layers.firstIndex(where: { $0.id == "notes" }) {
+                // The catalog text Meetings puts there (`NotesMessages.dropped`); plugins do not import each other.
+                let count = 3
+                content.layers[index].notices = [
+                    String(
+                        localized: "\(count) points not backed by the recording were left out",
+                        comment: "Notes: how many points had no quote in the transcript and were left out")
+                ]
+            }
+            return content
         case .neverAnswers:
             // Ends only when the reader gives up (the view goes away).
             try await Task.sleep(for: .seconds(3600))
@@ -285,6 +297,8 @@ struct NotesQAFixtureSource: NoteSource {
         case notesOff
         /// The text never arrives: the preview's loading skeleton.
         case neverAnswers
+        /// Every notes layer says that points were left out of it.
+        case leftOut
     }
 
     var contentStyle: ContentStyle = .normal

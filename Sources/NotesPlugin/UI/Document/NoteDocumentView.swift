@@ -90,6 +90,9 @@ struct NoteDocumentBody: View {
                     if let summary = document.summary {
                         NoteDocumentHeader(model: model, document: document, summary: summary)
                     }
+                    NoteLayerNotices(
+                        layer: document.selectedLayer, leading: 5.4 * 12.5 * textSize.scale,
+                        trailing: 24 * textSize.scale)
                     if document.blocks.isEmpty {
                         (document.state == .interrupted
                             ? Text("No transcript yet.", comment: "Document: an interrupted meeting has no transcript")
@@ -115,6 +118,28 @@ struct NoteDocumentBody: View {
 
     private func previous(of block: NoteBlock) -> NoteBlock? {
         block.index > 0 && block.index - 1 < document.blocks.count ? document.blocks[block.index - 1] : nil
+    }
+}
+
+/// What the source says about the layer on screen (`NoteLayer.notices`): a quiet line under the header of the
+/// reading views. It is not part of the note's text, so no copy, export or editor gets it.
+struct NoteLayerNotices: View {
+    let layer: NoteLayer?
+    let leading: CGFloat
+    let trailing: CGFloat
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        ForEach(layer?.notices ?? [], id: \.self) { notice in
+            Text(verbatim: notice)
+                .font(textSize.font(.callout))
+                .foregroundStyle(LintelBrand.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
+                .padding(.bottom, 4 * textSize.scale)
+        }
     }
 }
 

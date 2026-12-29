@@ -47,6 +47,14 @@ final class NoteChangeHub: Sendable {
     }
 }
 
+extension Clock where Duration == Swift.Duration {
+    /// How long it has been since this call, on this clock.
+    fileprivate func stopwatch() -> @Sendable () -> Duration {
+        let start = now
+        return { start.duration(to: now) }
+    }
+}
+
 /// The meetings library as a Notes source: keys `meetings:<uuid>`, layers `notes` and `transcript`. Reads
 /// follow the open store; while it is not open (plugin off, Keychain locked or denied, failed, not yet opened)
 /// `list`, `exists` and `content` throw, and only an open store reports a meeting as absent.
@@ -60,6 +68,10 @@ final class MeetingNoteSource: NoteSource {
     /// The most rows of one page.
     static let maxPageSize = 200
 
+    /// How far into a search page rows are still marked with the layers that matched. Notes gives a source 150 ms
+    /// for its whole answer, so the rows after this are listed without a mark.
+    static let markingBudget: Duration = .milliseconds(60)
+
     let pluginID: PluginID = MeetingLibraryPresentation.pluginID
     private let library: MeetingsLibrary
     private let board: NotesBoard?
@@ -71,6 +83,7 @@ final class MeetingNoteSource: NoteSource {
     /// `plugins.meetings.retentionDays` as it is now (0 keeps everything): it bounds `purgeAt` of a trashed row.
     private let retentionDays: @Sendable () -> Int
     private let now: @Sendable () -> Date
+    private let clock: any Clock<Duration>
 
     init(
         library: MeetingsLibrary, board: NotesBoard?, hub: NoteChangeHub,
@@ -78,7 +91,8 @@ final class MeetingNoteSource: NoteSource {
         appName: @escaping @Sendable (String) -> String? = MeetingLibraryPresentation.installedAppName,
         changed: @escaping @Sendable () -> Void = {},
         retentionDays: @escaping @Sendable () -> Int = { 0 },
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        clock: any Clock<Duration> = ContinuousClock()
     ) {
         self.library = library
         self.board = board
@@ -89,6 +103,7 @@ final class MeetingNoteSource: NoteSource {
         self.changed = changed
         self.retentionDays = retentionDays
         self.now = now
+        self.clock = clock
     }
 
     private var openStore: MeetingsStore {
@@ -114,13 +129,14 @@ final class MeetingNoteSource: NoteSource {
         let board = board
         let appName = appName
         return try await Self.page(
-            store: store, text: text, position: position, size: size, board: board, appName: appName)
+            store: store, text: text, position: position, size: size, board: board, appName: appName,
+            elapsed: clock.stopwatch())
     }
 
     @concurrent
     private static func page(
         store: MeetingsStore, text: String?, position: MeetingsStore.LibraryPosition?, size: Int,
-        board: NotesBoard?, appName: @Sendable (String) -> String?
+        board: NotesBoard?, appName: @Sendable (String) -> String?, elapsed: @Sendable () -> Duration
     ) async throws -> NotePage {
         try Task.checkCancellation()
         // One more than asked tells whether there is a next page.
@@ -133,15 +149,27 @@ final class MeetingNoteSource: NoteSource {
         var items: [NoteSummary] = []
         for entry in shown {
             var summary = MeetingNoteMapping.summary(entry, board: board, appName: appName)
-            if !words.isEmpty, let document = try store.loadDocument(id: entry.id) {
-                let found = MeetingMatchLocator.matches(for: document, words: words)
-                summary.matches = found.layers
-                summary.titleMatched = found.title
+            if let text, !words.isEmpty {
+                try Task.checkCancellation()
+                summary.titleMatched = MeetingMatchLocator.titleMatches(entry.title, words: words)
+                if elapsed() < markingBudget {
+                    summary.matches = try layerMatches(of: entry.id, in: store, text: text, words: words)
+                }
             }
             items.append(summary)
         }
         let next = entries.count > size ? shown.last.map(cursor(after:)) : nil
         return NotePage(items: items, next: next, total: total)
+    }
+
+    private static func layerMatches(of id: Int64, in store: MeetingsStore, text: String, words: [String]) throws
+        -> [NoteLayerMatch]
+    {
+        let marks = try store.searchMarks(meetingID: id, matching: text) {
+            MeetingMatchLocator.match(in: MeetingEdits.visible($0), words: words) != nil
+        }
+        return MeetingMatchLocator.layers(
+            notes: marks.notes, segments: [marks.segment].compactMap(\.self), words: words)
     }
 
     private static func cursor(after entry: MeetingLibraryEntry) -> NoteCursor {
@@ -204,7 +232,8 @@ final class MeetingNoteSource: NoteSource {
         return NoteContent(
             summary: MeetingNoteMapping.summary(
                 entry, board: board, appName: appName, retentionDays: retentionDays),
-            layers: MeetingNoteLayers.layers(document), speakers: MeetingNoteLayers.speakers(document),
+            layers: MeetingNoteLayers.layers(document, isWriting: board?.phase(of: document.id) != nil),
+            speakers: MeetingNoteLayers.speakers(document),
             details: MeetingNoteMapping.details(document))
     }
 

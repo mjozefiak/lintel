@@ -33,6 +33,8 @@ extension NotesPlugin: GalleryProviding {
         case slowText
         /// The fixtures and one note you wrote (`GalleryManualNote`).
         case withManualNote
+        /// The fixtures, the meeting notes saying that points were left out of them.
+        case leftOut
     }
 
     var sources: Sources = .fixtures
@@ -104,6 +106,9 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     case .withManualNote:
         sources = NotesQAFixtureSource.all(now: galleryNow)
         overlays = GalleryManualNote.Overlays()
+    case .leftOut:
+        sources = NotesQAFixtureSource.all(now: galleryNow, contentStyle: .leftOut)
+        overlays = NoOverlays()
     }
     var environment = NotesWorkspaceModel.Environment(
         library: NoteLibrary(sources: { sources }, overlays: overlays, detacher: overlays),
@@ -323,6 +328,10 @@ private struct NotesSidebarGalleryHost: View {
                     "meeting-notes",
                     "A meeting's notes with the tabs Notes, My notes and Transcript as the note's own text.",
                     NotesExplorerGalleryCase(selected: NotesQAFixtures.summaryID), part: .preview),
+                state(
+                    "meeting-left-out",
+                    "A meeting's notes from which points were left out: one quiet line under the tabs says how many.",
+                    NotesExplorerGalleryCase(sources: .leftOut, selected: NotesQAFixtures.summaryID), part: .preview),
                 state(
                     "meeting-transcript",
                     "The Transcript tab: speakers and times, the text read-only.",
