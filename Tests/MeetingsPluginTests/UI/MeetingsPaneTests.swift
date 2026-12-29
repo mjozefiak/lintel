@@ -60,7 +60,7 @@ import Testing
         let source = try Self.paneSource()
         let rows = [
             "\"Basics\"", "\"Record meeting\"", "\"Write notes after each meeting\"", "\"Speech model\"",
-            "\"Keep meetings for\"", "\"Input device\"", "\"Reduce echo from speakers\"",
+            "\"Keep meetings for\"", "\"Input device\"",
             "\"Suggest recording when a meeting starts\"", "SystemAudioTestRow(", "\"Remind me to say I am recording\"",
             "\"Clear Library…\"", "\"Delete Temporary Recordings…\"",
         ]
@@ -75,6 +75,17 @@ import Testing
         #expect(source.contains("NotesWrittenBySections("))
         #expect(!source.contains("Download ("))
         #expect(!source.contains("Try it on an example"))
+    }
+
+    /// The echo setting has no control; its stored value stays as it was.
+    @Test func theEchoSettingHasNoControlAndKeepsItsValue() async throws {
+        #expect(try !Self.paneSource().contains("voiceProcessing"))
+        for stored in [SettingValue.bool(true), .bool(false), nil] {
+            let key = "plugins.meetings.voiceProcessing"
+            let rig = try SettingsRig(settings: stored.map { [key: $0] } ?? [:])
+            await rig.model.refresh()
+            #expect(rig.harness.settings.value(forKey: key) == stored)
+        }
     }
 
     @Test func thePaneRendersAtEveryTextSize() throws {
@@ -310,7 +321,7 @@ import Testing
             "Allow the microphone so Lintel can hear the meeting.", "Meetings are paused",
             "Lintel can’t read the library’s key. Nothing was deleted.",
             "The library couldn’t be opened. Nothing was deleted.", "Try Again (meetings library)",
-            "Privacy and data", "Library", "Notes model", "Reduce echo from speakers", "Can lower other apps’ volume.",
+            "Privacy and data", "Library", "Notes model",
             "Press to start and again to stop.", "Summary, decisions, tasks. Needs the notes model.",
             "Remind me to say I am recording", "Temporary recordings", "Audio of interrupted meetings.",
             "Test (system audio)",

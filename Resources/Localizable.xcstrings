@@ -4572,24 +4572,6 @@
         }
       }
     },
-    "Can lower other apps’ volume." : {
-      "comment" : "Settings → Meetings: help under Reduce echo",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can lower other apps’ volume."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Może ściszać inne aplikacje."
-          }
-        }
-      }
-    },
     "Can't be checked" : {
       "comment" : "System Audio Recording state: macOS does not tell apps",
       "extractionState" : "manual",
@@ -17818,24 +17800,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ponów"
-          }
-        }
-      }
-    },
-    "Reduce echo from speakers" : {
-      "comment" : "Settings → Meetings switch of voice processing",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reduce echo from speakers"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Redukuj echo z głośników"
           }
         }
       }

@@ -328,5 +328,5 @@ item of `docs/qa.md`'s owner plan. A figure above its budget is an issue, refere
 8. **`swift test -c release`** does not link here per `run.sh` and `docs/perf.md` (the paragraph under "Window
    management"); the recipe in section 0 is the workaround and has not been run while writing this document.
 9. **Weakest Mac.** The repository cannot say which one it is; the owner names it in the table.
-10. **`voiceProcessing` is not wired.** `plugins.meetings.voiceProcessing` is read only by the settings pane, not by
-    the capture, so the on/off comparison of step 1.12 (scenario S7) cannot be measured until a later story wires it.
+10. **`voiceProcessing` is not wired.** `plugins.meetings.voiceProcessing` is read only by the settings model, not by
+    the capture (the pane shows no switch for now), so the on/off comparison of step 1.12 (scenario S7) cannot be measured until a later story wires it.

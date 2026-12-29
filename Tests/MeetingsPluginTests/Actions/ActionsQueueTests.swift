@@ -271,6 +271,74 @@ import Testing
         #expect(try rig.status(id) == ActionsStatus.none)
     }
 
+    /// Where the job of the meeting is when a slow look that read it in Recently deleted applies its result.
+    enum Place: CaseIterable {
+        case queued, running, parked, waiting
+    }
+
+    /// The meeting comes back and its notes are stored again while that look reads: the job this queues is not the
+    /// trashed one, and the look takes away nothing that was queued after it began.
+    @Test(arguments: Place.allCases)
+    func aSlowLookDropsNoJobQueuedAfterItBegan(place: Place) async throws {
+        let late = Flag()
+        let calls = CountLatch()
+        let detector = FakeDetector { material, _ throws(ActionsDetectionFailure) in
+            let call = calls.increment()
+            if place == .waiting {
+                if call <= 2 { throw .writerMissing }
+            } else if call == 1 {
+                _ = await Task.detached { await late.wait() }.value
+            }
+            return ActionsFixtureSet.detection(for: material)
+        }
+        let hold = LookHold()
+        let clock = LintelTestSupport.TestClock()
+        let rig = try ActionsRig(detector) {
+            $0.sleep = clock.sleeper
+            $0.statusesReadPause = { await hold.pass() }
+        }
+        await rig.service.start()
+        let other = try await rig.meeting()
+        let id = try await rig.meeting()
+        let uuid = try rig.uuid(id)
+        if place == .queued {
+            rig.notesStored(other)
+            await detector.started.wait(atLeast: 1)
+        }
+        rig.notesStored(id)
+        switch place {
+        case .queued: #expect(rig.service.queuedMeetings == [id])
+        case .running: await detector.started.wait(atLeast: 1)
+        case .parked:
+            await detector.started.wait(atLeast: 1)
+            await restart(rig, clock)
+            rig.notesStored(id)
+            await rig.settle()
+            #expect(rig.service.parkedMeetings == [id])
+        case .waiting:
+            await rig.settle()
+            #expect(rig.service.waitingMeetings == [id])
+        }
+
+        _ = try rig.store.trash(uuid: uuid, at: Date(timeIntervalSince1970: 1_800_000_000))
+        hold.arm()
+        rig.service.libraryChanged()
+        await hold.reached.wait(atLeast: 1)
+        _ = try rig.store.restore(uuids: [uuid])
+        try rewriteNotes(rig, id: id)
+        rig.notesStored(id)
+        if place == .parked || place == .waiting { await rig.settle() }
+        rig.service.libraryChanged()
+        hold.proceed.open()
+        #expect(await waitFor("both looks to end") { !rig.service.isLookingAtTheLibrary })
+
+        late.set()
+        if place == .waiting { await rig.service.writerChanged() }
+        #expect(await waitFor("the queue to end") { !rig.service.isBusy && !rig.service.isRunningAnyJob })
+        #expect(try rig.status(id) == .ok, "the meeting was not looked at again")
+        #expect(try rig.actions(id).count == 1)
+    }
+
     /// Holds the first look that arrives while armed, after its reads and before it applies them.
     private final class LookHold: Sendable {
         let reached = CountLatch()

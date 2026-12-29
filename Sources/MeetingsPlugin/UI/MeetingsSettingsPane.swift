@@ -28,7 +28,7 @@ struct MeetingsSettingsPane: View {
 
 /// The Meetings pane (prototype `set-meetings`): Basics (Record meeting, Write notes and, while it
 /// is on, the notes model, Speech model with its one-line summary, Keep meetings for), a collapsed Advanced
-/// (Input device, echo, meeting suggestions, Test System Audio) and Privacy and data (the reminder, Clear
+/// (Input device, meeting suggestions, Test System Audio) and Privacy and data (the reminder, Clear
 /// Library…, Delete Temporary Recordings…). The models live in Models, the microphone in Permissions; their
 /// state is the host's banner.
 struct MeetingsPaneContent: View {
@@ -214,15 +214,6 @@ struct MeetingsPaneContent: View {
             Text("Input device", comment: "Dictation settings label")
                 .font(textSize.font(.body))
         }
-        Toggle(isOn: $model.voiceProcessing) {
-            label(
-                Text("Reduce echo from speakers", comment: "Settings → Meetings switch of voice processing"),
-                help: Text(
-                    "Can lower other apps’ volume.", comment: "Settings → Meetings: help under Reduce echo"))
-        }
-        .toggleStyle(.switch)
-        .accessibilityLabel(
-            Text("Reduce echo from speakers", comment: "Settings → Meetings switch of voice processing"))
         Toggle(isOn: $model.suggestMeetings) {
             Text(
                 LocalizedStringResource(

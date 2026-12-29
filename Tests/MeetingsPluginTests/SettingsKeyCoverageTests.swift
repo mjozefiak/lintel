@@ -13,7 +13,6 @@ import Testing
         "diarizationModelFolder": "setDiarizationModelFolder",
         "inputDevice": "setInputDevice",
         "inputDeviceName": "setInputDevice",
-        "voiceProcessing": "setVoiceProcessing",
         "consentReminder": "setConsentReminder",
         "notesEnabled": "setNotesEnabled",
         "builtInLLMModel": "setBuiltInLLMModel",
@@ -32,6 +31,7 @@ import Testing
     /// Keys with no pane control, each with the reason. The prototype figure `set-meetings` shows no control for
     /// any of them either (step 5.2).
     static let exempt: [String: String] = [
+        "voiceProcessing": "no pane control for now; the key and a stored value stay",
         "actionsEnabled":
             "the switch comes with the Settings rows of post-meeting actions (Phase 2); gate off until then",
         "actionsWriter": "the writer card of post-meeting actions is a later screen; gate off until then",
@@ -85,7 +85,6 @@ import Testing
                 "diarizationModelFolder": "chooseFolder: { settings.setDiarizationModelFolder($0) }",
                 "inputDevice": "$model.inputDevice",
                 "inputDeviceName": "$model.inputDevice",
-                "voiceProcessing": "$model.voiceProcessing",
                 "consentReminder": "$model.consentReminder",
                 "notesEnabled": "model.notes.enabled = ",
                 "builtInLLMModel": "notes.choose(",

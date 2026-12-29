@@ -195,7 +195,7 @@ import Testing
     @Test func everySwitchInSettingsMeetingsHasItsRowsLabel() throws {
         let pane = try Self.source("MeetingsSettingsPane.swift")
         let parts = pane.components(separatedBy: "Toggle(").dropFirst()
-        #expect(parts.count >= 6)
+        #expect(parts.count >= 5)
         for part in parts {
             // The modifiers right after the switch's label, up to the next view.
             let chain = try #require(part.range(of: ".toggleStyle(.switch)")).upperBound
