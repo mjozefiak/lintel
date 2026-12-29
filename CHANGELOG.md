@@ -6,6 +6,8 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-30
+
 ### Changed
 
 - Dictation: with history switched off, "Keep for", "At most" and "Clear History…" also apply to the entries already saved.
