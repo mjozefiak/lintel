@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import LintelKit
 import SwiftUI
 
 /// DEBUG only (spec `2026-11-23-swiftui-design-gallery`): one cell of the gallery matrix, the look a state is drawn
@@ -188,6 +189,27 @@ public struct GalleryScene: Identifiable, Sendable {
 /// (`extension MeetingsPlugin: GalleryProviding`); the gallery window finds the types through `PluginRegistry.all`.
 public protocol GalleryProviding {
     @MainActor static var galleryScenes: [GalleryScene] { get }
+}
+
+/// One state of a line a plugin puts above the launcher's results (`LintelPlugin.searchStatus`). A plugin cannot draw
+/// the panel, so the shell's gallery draws these with the real one.
+public struct GallerySearchStatus: Sendable {
+    /// kebab-case and stable, like `GalleryState.id`.
+    public let id: String
+    /// What the owner approves, in English.
+    public let summary: String
+    public let status: SearchStatus
+
+    public init(id: String, summary: String, status: SearchStatus) {
+        self.id = id
+        self.summary = summary
+        self.status = status
+    }
+}
+
+/// A plugin type that has such lines; the shell finds it through `PluginRegistry.all`.
+public protocol GallerySearchStatusProviding {
+    @MainActor static var gallerySearchStatuses: [GallerySearchStatus] { get }
 }
 
 public enum GalleryError: Error, Equatable, CustomStringConvertible {

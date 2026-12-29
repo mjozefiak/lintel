@@ -36,6 +36,10 @@ final class HistorySettingsModel {
         maximumEntries = settings.maximumEntries
     }
 
+    /// Whether "Clear History…" is on: the count is above zero only while a database is open, also the one of a
+    /// switched-off history.
+    var canClear: Bool { history.entryCount > 0 }
+
     /// How many copies of dictations Notes keeps because the user edited or commented on them ("N copies in Notes
     /// are kept"). Read before the Clear sheet opens (`refreshKeptCopies()`); 0 without Notes.
     private(set) var keptCopyCount = 0

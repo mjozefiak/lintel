@@ -7056,6 +7056,80 @@
         }
       }
     },
+    "Dictation history is off. On %@ Lintel will delete %lld old entries." : {
+      "comment" : "Panel notice before a switched-off dictation history deletes old entries for the first time: the date, then the number of entries",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation history is off. On %1$@ Lintel will delete %#@entries@."
+          },
+          "substitutions" : {
+            "entries" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg old entry"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg old entries"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historia dyktowania jest wyłączona. %1$@ Lintel usunie %#@entries@."
+          },
+          "substitutions" : {
+            "entries" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stary wpis"
+                    }
+                  },
+                  "few" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stare wpisy"
+                    }
+                  },
+                  "many" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg starych wpisów"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg starego wpisu"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Dictation is back after the meeting" : {
       "comment" : "HUD pill: a meeting uses a different speech model, so dictation cannot load its own",
       "extractionState" : "manual",
@@ -9540,6 +9614,24 @@
         }
       }
     },
+    "Got it" : {
+      "comment" : "Panel button that hides a notice for good",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozumiem"
+          }
+        }
+      }
+    },
     "Grid" : {
       "comment" : "Layouts window: the style of a layout",
       "extractionState" : "manual",
@@ -9896,6 +9988,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historia jest wstrzymana"
+          }
+        }
+      }
+    },
+    "History Settings" : {
+      "comment" : "Panel button that opens the Dictation settings, where the history is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History Settings"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia historii"
           }
         }
       }

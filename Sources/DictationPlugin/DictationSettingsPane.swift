@@ -232,7 +232,6 @@ struct DictationPaneContent: View {
             Text("Keep for", comment: "Dictation settings label of the retention period")
                 .font(textSize.font(.body))
         }
-        .disabled(!history.isEnabled)
         MenuPicker(selection: $history.maximumEntries) {
             ForEach(history.entryChoices(), id: \.self) { count in
                 Text("\(count) entries", comment: "Dictation settings entry limit choice").font(textSize.font(.body))
@@ -246,7 +245,6 @@ struct DictationPaneContent: View {
             )
             .font(textSize.font(.body))
         }
-        .disabled(!history.isEnabled)
         LabeledContent {
             Button(role: .destructive) {
                 // The number of copies Notes keeps is read first, so the sheet can say it.
@@ -259,7 +257,7 @@ struct DictationPaneContent: View {
                     .font(textSize.font(.body))
             }
             .lintelDestructiveButton()
-            .disabled(history.history.status != .ready || history.history.entryCount == 0)
+            .disabled(!history.canClear)
         } label: {
             Text("History", comment: "Dictation settings section title")
                 .font(textSize.font(.body))

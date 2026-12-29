@@ -30,7 +30,9 @@ import Testing
     /// Keys with no pane control, each with the reason.
     static let exempt: [String: String] = [
         "keepWarmMinutes":
-            "tuning key set with defaults only; no pane control by design (BACKWARD_COMPATIBILITY section 3)"
+            "tuning key set with defaults only; no pane control by design (BACKWARD_COMPATIBILITY section 3)",
+        "expiryHold":
+            "state of the one-time seven days before a switched-off history first deletes; written by the history, not chosen",
     ]
 
     /// The pane view and model sources, relative to the repository root.

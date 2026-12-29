@@ -7,7 +7,43 @@ import SwiftUI
 /// DEBUG only: the design gallery scenes of the shell itself (the screens `LintelApp` owns, which no plugin brings).
 /// `GalleryCatalog` adds them as the group "shell". One scene per screen a PR touches (`docs/design-gallery.md`).
 enum ShellGallery: GalleryProviding {
-    static var galleryScenes: [GalleryScene] { OnboardingGallery.scenes + [PermissionHelperGallery.scene] }
+    static var galleryScenes: [GalleryScene] {
+        OnboardingGallery.scenes + [PermissionHelperGallery.scene] + SearchNoticeGallery.scenes
+    }
+}
+
+/// The lines plugins put above the results, each in the REAL panel with an empty query: no search runs, no plugin
+/// starts and no file is read.
+@MainActor enum SearchNoticeGallery {
+    static var scenes: [GalleryScene] {
+        PluginRegistry.all.compactMap { type in
+            guard let provider = type as? any GallerySearchStatusProviding.Type else { return nil }
+            let pluginID = type.manifest.id
+            return GalleryScene(
+                id: "\(pluginID.rawValue).search-notice", title: "Launcher → line above the results",
+                states: provider.gallerySearchStatuses.map { line in
+                    let status = PanelStatus(pluginID: pluginID, status: line.status)
+                    return GalleryState(
+                        id: line.id, summary: line.summary,
+                        presentation: .window(width: PanelModel.Metrics.width), includesLargeInSheet: true
+                    ) { AnyView(PanelWithStatus(status: status)) }
+                })
+        }
+    }
+}
+
+private struct PanelWithStatus: View {
+    let status: PanelStatus
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        let model = PanelModel { _ in nil }
+        model.textSize = textSize
+        model.apply(
+            SearchResults(query: NormalizedQuery(raw: "", normalized: ""), sections: [], statuses: [status]))
+        return LauncherView(model: model, icons: IconCache(diskDirectory: nil), onFieldCreated: { _ in })
+            .background(LintelBrand.windowBackground)
+    }
 }
 
 /// The floating permission helper (spec `2026-11-24-first-run-onboarding`, section 3). Every state draws the REAL

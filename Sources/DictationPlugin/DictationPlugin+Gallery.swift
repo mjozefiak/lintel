@@ -14,6 +14,24 @@ extension DictationPlugin: GalleryProviding {
     }
 }
 
+/// The line above the launcher's results before a switched-off history first deletes (`DictationHistoryNotice`): the
+/// real texts and buttons, over a made-up number and date.
+extension DictationPlugin: GallerySearchStatusProviding {
+    public static var gallerySearchStatuses: [GallerySearchStatus] {
+        // Noon on 2 January in the zone of the machine that draws it, so the day is the same everywhere.
+        let date =
+            Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 2, hour: 12))
+            ?? Date(timeIntervalSince1970: 1_798_891_200)
+        return [("one", 1), ("few", 3), ("many", 128)].map { id, count in
+            GallerySearchStatus(
+                id: id,
+                summary:
+                    "Dictation history switched off: the line above the results before \(count) old entries are deleted.",
+                status: DictationHistoryNotice(count: count, date: date).status(openSettings: {}, dismiss: {}))
+        }
+    }
+}
+
 /// The invented server of the states, written once (`ExternalLinksPrivacyTests` lists every address in the code).
 private let galleryServerAddress = "http://127.0.0.1:11434"
 

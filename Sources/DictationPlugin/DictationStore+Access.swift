@@ -103,6 +103,25 @@ extension DictationStore {
         return ids.count
     }
 
+    /// How many entries `applyRetention(cutoff:maximumCount:)` and `purgeTrashed(olderThan: purgeCutoff)` would delete
+    /// together. Reads no text.
+    func dueCount(cutoff: Date, maximumCount: Int, purgeCutoff: Date) throws -> Int {
+        try read { db in
+            try Int.fetchOne(
+                db,
+                sql: """
+                    SELECT count(*) FROM dictation_entry
+                    WHERE created_at < :cutoff OR (deleted_at IS NOT NULL AND deleted_at < :purge)
+                        OR id IN (SELECT id FROM dictation_entry WHERE deleted_at IS NULL
+                            ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET :maximum)
+                    """,
+                arguments: [
+                    "cutoff": cutoff.timeIntervalSince1970, "purge": purgeCutoff.timeIntervalSince1970,
+                    "maximum": max(0, maximumCount),
+                ]) ?? 0
+        }
+    }
+
     func vacuum() throws {
         try access { try $0.vacuum() }
     }
