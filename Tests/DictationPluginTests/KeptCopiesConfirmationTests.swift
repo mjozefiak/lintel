@@ -48,6 +48,28 @@ import Testing
         #expect(HistorySection.confirmationInMainWindow(keptCopies: 0).option == nil)
     }
 
+    @Test func aLockedNotesIsSaidAndItsCopiesAreNotCounted() async throws {
+        let harness = try DictationHarness(keychain: MemoryKeychain())
+        defer { harness.tearDown() }
+        let plugin = DictationPlugin(context: harness.context)
+        let model = plugin.historyModel
+        var counts = 0
+        model.keptCopies = {
+            counts += 1
+            return 2
+        }
+        model.copiesUnreadable = { true }
+        await model.refreshKeptCopies()
+        #expect(model.keptCopiesUnreadable)
+        #expect(model.keptCopyCount == 0 && counts == 0)
+        let confirmation = HistorySection.confirmationInMainWindow(keptCopies: 2, copiesUnreadable: true)
+        #expect(confirmation.note?.key == DestructiveConfirmation.notesLocked.key)
+        #expect(confirmation.option == nil)
+        #expect(HistorySection.confirmationInMainWindow(keptCopies: 2).note == nil)
+        let pane = try Self.source("DictationSettingsPane.swift")
+        #expect(pane.contains("copiesUnreadable: history.keptCopiesUnreadable"))
+    }
+
     @Test func theCopiesAreDeletedOnlyWhenTheBoxIsTickedAndAfterTheHistoryWasCleared() async throws {
         let harness = try DictationHarness(keychain: MemoryKeychain())
         defer { harness.tearDown() }

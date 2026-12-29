@@ -9,7 +9,12 @@ final class KeptCopiesStandInPlugin: LintelPlugin {
     static let manifest = PluginManifest(id: "keptnotes", displayName: "KeptNotes", symbolName: "note", order: 9)
     init(context: PluginContext) {}
 
-    func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int { owner == "storage" ? 3 : 0 }
+    func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int {
+        // "beta" keeps one copy whatever its deletion says.
+        if owner == "beta" { return 1 }
+        return owner == "storage" && !LifecycleLog.shared.events.contains("copies.delete.storage.erased=true") ? 3 : 0
+    }
+    func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool { owner == "alpha" }
     func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool {
         LifecycleLog.shared.record("copies.delete.\(owner.rawValue).erased=\(ownerErased)")
         return owner != "unerasable"
@@ -52,6 +57,28 @@ extension PluginHostTests {
         let erased = try #require(events.firstIndex(of: "storage.erase"))
         let copies = try #require(events.firstIndex(of: "copies.delete.storage.erased=true"))
         #expect(erased < copies, "the owner is erased first, the copies after")
+    }
+
+    /// "Deleted" is said only when Notes can look and finds none.
+    @MainActor
+    @Test func copiesThatCannotBeLookedAtAreNotCalledDeleted() async {
+        defer { env.tearDown() }
+        let host = env.makeHost([AlphaPlugin.self, KeptCopiesStandInPlugin.self])
+        await host.start()
+        let controls = FeatureControls(host: host) {}
+        #expect(await controls.keptNoteCopiesAreUnreadable(of: "alpha"))
+        #expect(await !controls.keptNoteCopiesAreUnreadable(of: "storage"))
+        #expect(await controls.erase("alpha", alsoDeleteKeptCopies: true)?.isEmpty == false)
+        #expect(await controls.erase("alpha") == nil, "without the box nothing was asked of the copies")
+    }
+
+    @MainActor
+    @Test func copiesStillCountedAfterTheDeletionAreNotCalledDeleted() async {
+        defer { env.tearDown() }
+        let host = env.makeHost([BetaPlugin.self, KeptCopiesStandInPlugin.self])
+        await host.start()
+        let controls = FeatureControls(host: host) {}
+        #expect(await controls.erase("beta", alsoDeleteKeptCopies: true)?.isEmpty == false)
     }
 
     @MainActor

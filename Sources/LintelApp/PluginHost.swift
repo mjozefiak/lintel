@@ -463,6 +463,14 @@ extension PluginHost {
         return total
     }
 
+    /// Whether an active plugin cannot look into the copies it keeps of `owner`'s recordings now.
+    func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool {
+        for entry in entries where entry.state.isActive {
+            if await entry.plugin.keptNoteCopiesAreUnreadable(ofOwner: owner) { return true }
+        }
+        return false
+    }
+
     /// Deletes those copies, after the owner's own deletion succeeded. `false` when any plugin could not.
     func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool {
         var done = true

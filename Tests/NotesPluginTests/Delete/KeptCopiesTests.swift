@@ -62,6 +62,7 @@ import Testing
         defer { try? FileManager.default.removeItem(at: r.storage) }
         #expect(await r.plugin.keptNoteCopyCount(ofOwner: "meetings") == 0)
         #expect(await r.plugin.deleteKeptNoteCopies(ofOwner: "meetings", ownerErased: false))
+        #expect(await !r.plugin.keptNoteCopiesAreUnreadable(ofOwner: "meetings"), "no library is not a locked one")
         #expect(r.keychain.calls == 0)
         #expect(!FileManager.default.fileExists(atPath: r.storage.path))
     }
@@ -153,12 +154,31 @@ import Testing
         let keychain = CountingKeychain()
         let second = NotesPlugin(context: makeContext(storage: storage, keychain: keychain))
         #expect(await second.keptNoteCopyCount(ofOwner: "meetings") == 0)
-        #expect(await second.deleteKeptNoteCopies(ofOwner: "meetings", ownerErased: true))
+        #expect(await !second.deleteKeptNoteCopies(ofOwner: "meetings", ownerErased: true), "nothing was deleted")
         #expect(second.library.store == nil && second.library.resetArchive == nil)
         #expect(try Data(contentsOf: file) == before, "the library is untouched")
         let names = try FileManager.default.contentsOfDirectory(atPath: storage.path)
         #expect(!names.contains { $0.contains("unreadable") }, "nothing was archived")
         #expect(keychain.calls == 2, "one lookup per call, no create")
+        #expect(await second.keptNoteCopiesAreUnreadable(ofOwner: "meetings"), "0 copies does not mean none here")
+        #expect(await second.keptNoteCopiesAreUnreadable(ofOwner: "dictation"))
+        #expect(keychain.calls == 4)
+    }
+
+    @Test func anOpenLibraryIsReadableWithoutAnotherKeychainLookup() async throws {
+        let storage = FileManager.default.temporaryDirectory.appending(
+            path: "lintel-notes-kept-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: storage) }
+        let keychain = MemoryKeychain()
+        let plugin = NotesPlugin(context: makeContext(storage: storage, keychain: keychain))
+        plugin.library.open()
+        let reads = keychain.readCount
+        #expect(await !plugin.keptNoteCopiesAreUnreadable(ofOwner: "meetings"))
+        #expect(await plugin.deleteKeptNoteCopies(ofOwner: "meetings", ownerErased: true))
+        #expect(keychain.readCount == reads)
+        // Open and no longer answering: the count is not to be believed.
+        try #require(plugin.library.store).close()
+        #expect(await plugin.keptNoteCopiesAreUnreadable(ofOwner: "meetings"))
     }
 
     @Test func aFeatureWithoutNotesCopiesNeverOpensTheLibrary() async throws {
@@ -168,6 +188,8 @@ import Testing
         FileManager.default.createFile(
             atPath: r.storage.appending(path: NotesStore.fileName).path, contents: Data("x".utf8))
         #expect(await r.plugin.keptNoteCopyCount(ofOwner: "files") == 0)
+        #expect(await !r.plugin.keptNoteCopiesAreUnreadable(ofOwner: "files"))
+        #expect(await r.plugin.deleteKeptNoteCopies(ofOwner: "files", ownerErased: true))
         #expect(r.keychain.calls == 0)
     }
 }

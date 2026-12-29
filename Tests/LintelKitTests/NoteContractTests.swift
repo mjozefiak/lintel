@@ -64,9 +64,11 @@ struct ScriptedNoteSource: NoteSource {
         let plugin: any LintelPlugin = PreNotesPlugin(context: TestContext.make())
         #expect(await plugin.keptNoteCopyCount(ofOwner: "meetings") == 0)
         #expect(await plugin.deleteKeptNoteCopies(ofOwner: "meetings", ownerErased: false))
+        #expect(await !plugin.keptNoteCopiesAreUnreadable(ofOwner: "meetings"))
         let context = TestContext.make()
         #expect(await context.keptNoteCopies("meetings") == 0)
         #expect(await context.deleteKeptNoteCopies("meetings", true))
+        #expect(await !context.keptNoteCopiesAreUnreadable("meetings"))
     }
 
     @Test func noteKeyRoundTrips() throws {

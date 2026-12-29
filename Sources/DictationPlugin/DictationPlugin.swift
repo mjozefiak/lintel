@@ -175,6 +175,8 @@ public final class DictationPlugin: LintelPlugin {
         let keptNoteCopies = context.keptNoteCopies
         let deleteKeptNoteCopies = context.deleteKeptNoteCopies
         historyModel.keptCopies = { await keptNoteCopies(Self.manifest.id) }
+        let keptNoteCopiesAreUnreadable = context.keptNoteCopiesAreUnreadable
+        historyModel.copiesUnreadable = { await keptNoteCopiesAreUnreadable(Self.manifest.id) }
         // A switched-off history cannot tell Notes which dictations are gone; after a Clear they all are.
         let cleared = history
         historyModel.deleteKeptCopies = {

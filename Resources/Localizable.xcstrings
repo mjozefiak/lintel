@@ -15122,6 +15122,23 @@
         }
       }
     },
+    "Notes is locked. Copies in Notes will not be deleted." : {
+      "comment" : "Confirmation sheet of Clear and Erase: Notes cannot be opened, so its copies stay",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes is locked. Copies in Notes will not be deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki są zablokowane. Kopie w Notatkach nie zostaną usunięte."
+          }
+        }
+      }
+    },
     "Notes list" : {
       "comment" : "Accessibility label of the explorer's list",
       "extractionState" : "manual",

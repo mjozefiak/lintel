@@ -23,6 +23,8 @@ final class NoteSourcesRelay: Sendable {
     /// The first active plugin's live recorder (the Notes section's Record button). Set by the coordinator.
     @MainActor var liveRecorder: () -> (any LiveRecorder)? = { nil }
     @MainActor var deleteKeptCopies: (PluginID, Bool) async -> Bool = { _, _ in true }
+    /// Whether Notes cannot look into its library now. Set by the coordinator.
+    @MainActor var keptCopiesAreUnreadable: (PluginID) async -> Bool = { _ in false }
 
     /// One stream per call, finished when its consumer stops.
     nonisolated func changes() -> AsyncStream<Void> {

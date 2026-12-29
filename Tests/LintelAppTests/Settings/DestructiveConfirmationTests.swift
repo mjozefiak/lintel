@@ -65,6 +65,20 @@ import Testing
         }
     }
 
+    /// Locked Notes have no count: the sheet says so instead of saying nothing, and offers no box.
+    @Test func aLockedNotesIsSaidInTheSheet() throws {
+        for id: PluginID in ["meetings", "dictation"] {
+            let confirmation = FeatureEraseRow.confirmation(
+                for: Self.manifest(id), keptCopies: 3, copiesUnreadable: true)
+            #expect(confirmation.option == nil)
+            let note = try #require(confirmation.note)
+            #expect(note.key == "Notes is locked. Copies in Notes will not be deleted.")
+            try DestructiveConfirmationTests.expectTranslated(note)
+            #expect(FeatureEraseRow.confirmation(for: Self.manifest(id), keptCopies: 2).note == nil)
+        }
+        #expect(FeatureEraseRow.confirmation(for: Self.manifest("files"), copiesUnreadable: true).note == nil)
+    }
+
     @Test func otherFeaturesHaveNoCheckbox() {
         for id: PluginID in ["apps", "files", "clipboard"] {
             #expect(FeatureEraseRow.confirmation(for: Self.manifest(id)).option == nil)
@@ -79,6 +93,11 @@ import Testing
             contentsOf: url.appending(path: "Sources/LintelApp/Settings/FeaturesPane.swift"), encoding: .utf8)
         #expect(pane.contains("entry.manifest.id, alsoDeleteKeptCopies: alsoDeleteKeptCopies"))
         #expect(pane.contains("guard featuresWithNotesCopies"))
+        // Asked before the count, so a locked Notes is not looked up twice, and handed to the sheet.
+        #expect(pane.contains("keptUnreadable = await copiesUnreadable()"))
+        #expect(pane.contains("keptCount = keptUnreadable ? 0 : await keptCopies()"))
+        #expect(pane.contains("await controls.keptNoteCopiesAreUnreadable(of: entry.manifest.id)"))
+        #expect(pane.contains("copiesUnreadable: keptUnreadable"))
         // Step 7.1 removed the guard: no line of the sentence is left out of a release build.
         let debugOnly = ReleaseGateTests.debugOnlyLines(pane).joined(separator: "\n")
         #expect(!debugOnly.contains("featuresWithNotesCopies"))

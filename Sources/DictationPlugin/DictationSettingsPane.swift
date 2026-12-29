@@ -60,7 +60,8 @@ struct DictationPaneContent: View {
         }
         .destructiveConfirmation(
             isPresented: $confirmsClear,
-            HistorySection.confirmationInMainWindow(keptCopies: history.keptCopyCount),
+            HistorySection.confirmationInMainWindow(
+                keptCopies: history.keptCopyCount, copiesUnreadable: history.keptCopiesUnreadable),
             onConfirmWithOption: { alsoDeleteKeptCopies in
                 history.clear(alsoDeleteKeptCopies: alsoDeleteKeptCopies)
             }
@@ -356,8 +357,9 @@ struct ServerModelRows: View {
 
 extension HistorySection {
     /// Clear History: also says that copies edited or commented on in Notes stay, with the "Also delete kept
-    /// copies" checkbox (owner decision L1-39).
-    static func confirmationInMainWindow(keptCopies: Int) -> DestructiveConfirmation {
-        keptCopies > 0 ? confirmation.with(option: .keptNotesCopies(count: keptCopies)) : confirmation
+    /// copies" checkbox (owner decision L1-39), or that Notes is locked.
+    static func confirmationInMainWindow(keptCopies: Int, copiesUnreadable: Bool = false) -> DestructiveConfirmation {
+        if copiesUnreadable { return confirmation.with(note: DestructiveConfirmation.notesLocked) }
+        return keptCopies > 0 ? confirmation.with(option: .keptNotesCopies(count: keptCopies)) : confirmation
     }
 }

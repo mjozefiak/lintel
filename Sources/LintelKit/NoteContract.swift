@@ -4,7 +4,8 @@ import Foundation
 // All of them are additive: `LintelPlugin.noteSources`, `PluginContext.noteSources` / `noteSourcesChanged` /
 // `openNote` and `PasteboardClient.write(_:options:)` have defaults, so a plugin written before them compiles
 // unchanged. Step 4.6 adds `LintelPlugin.keptNoteCopyCount(ofOwner:)` / `deleteKeptNoteCopies(ofOwner:ownerErased:)` and
-// `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` (same rule: defaults). Note sources carry plain `String` text only: no attributed, HTML or other markup is ever returned.
+// `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` (same rule: defaults),
+// and `keptNoteCopiesAreUnreadable` on both, with a default. Note sources carry plain `String` text only: no attributed, HTML or other markup is ever returned.
 //
 // The notes explorer (spec `.ai/specs/2026-11-24-notes-explorer-main-window.md`, phase 1.1) adds, also additively:
 // the optional `NoteSourceTrash` refinement with `NoteSourceError` and `TrashBatch`, the `TrashSource` /

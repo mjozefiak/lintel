@@ -107,7 +107,8 @@ final class AppCoordinator {
                     openNote: { key in noteRelay.openNote(WorkspaceRoute(kind: "openNote", id: key.rawValue)) },
                     keptNoteCopies: { owner in await noteRelay.keptCopies(owner) },
                     deleteKeptNoteCopies: { owner, erased in await noteRelay.deleteKeptCopies(owner, erased) },
-                    liveRecorder: { noteRelay.liveRecorder() }
+                    liveRecorder: { noteRelay.liveRecorder() },
+                    keptNoteCopiesAreUnreadable: { owner in await noteRelay.keptCopiesAreUnreadable(owner) }
                 )
             },
             settings: environment.settings
@@ -142,6 +143,9 @@ final class AppCoordinator {
         noteRelay.keptCopies = { [weak self] owner in await self?.host.keptNoteCopies(ofOwner: owner) ?? 0 }
         noteRelay.deleteKeptCopies = { [weak self] owner, erased in
             await self?.host.deleteKeptNoteCopies(ofOwner: owner, ownerErased: erased) ?? true
+        }
+        noteRelay.keptCopiesAreUnreadable = { [weak self] owner in
+            await self?.host.keptNoteCopiesAreUnreadable(ofOwner: owner) ?? false
         }
         observeNoteSources()
     }

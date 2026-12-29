@@ -140,6 +140,10 @@ public protocol LintelPlugin: AnyObject {
     /// must scope by owner the same way.
     func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool
 
+    /// Notes only: whether the plugin keeps a library it cannot look into now (a Keychain that refuses, a file
+    /// that does not open). `keptNoteCopyCount` answers 0 then, which does not mean "none". The default is `false`.
+    func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool
+
     /// Puts right what an earlier run left half done (for example puts back what the plugin moved), before
     /// the plugin is activated and whether or not it is enabled. The host runs it once per launch for every
     /// registered type, bounded to 5 seconds and in parallel with the other plugins, and again on app
@@ -185,5 +189,6 @@ extension LintelPlugin {
     public var actionSources: [any ActionSource] { [] }
     public func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int { 0 }
     public func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool { true }
+    public func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool { false }
     public func eraseData() async throws {}
 }

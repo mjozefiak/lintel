@@ -12,11 +12,14 @@ extension NotesPlugin {
     /// 0 without Notes touching its library or the Keychain.
     private static let ownersWithCopies: Set<PluginID> = ["meetings", "dictation"]
 
-    /// The store, when the user has one (or it is already open); `nil` when Notes never created it or its key
-    /// cannot be read. Counting or removing never resets or archives the library.
+    private func hasCopies(of owner: PluginID) -> Bool {
+        owner != NotesStore.manualPluginID && Self.ownersWithCopies.contains(owner)
+    }
+
+    /// The store, when the user has one (or it is already open); `nil` when Notes never created it or it cannot
+    /// be opened. Counting or removing never resets or archives the library.
     private func existingStore(for owner: PluginID) -> NotesStore? {
-        guard owner != NotesStore.manualPluginID, Self.ownersWithCopies.contains(owner) else { return nil }
-        return library.openIfKeyPresent()
+        hasCopies(of: owner) ? library.openIfKeyPresent() : nil
     }
 
     public func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int {
@@ -24,8 +27,16 @@ extension NotesPlugin {
         return (try? store.keptCopyCount(owner: owner)) ?? 0
     }
 
+    public func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool {
+        guard hasCopies(of: owner) else { return false }
+        guard let store = library.openIfKeyPresent() else { return library.storeFileExists }
+        return (try? store.keptCopyCount(owner: owner)) == nil
+    }
+
     public func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool {
-        guard let store = existingStore(for: owner) else { return true }
+        guard hasCopies(of: owner) else { return true }
+        // A library that is there and cannot be opened keeps its copies: nothing was deleted.
+        guard let store = library.openIfKeyPresent() else { return !library.storeFileExists }
         let storeProvider = storeProvider
         let registry = documents
         let overlays = LazyStoreOverlays(store: storeProvider, registry: registry)

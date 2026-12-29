@@ -8,6 +8,7 @@ public struct ConfirmSheet: View {
     private let detail: LocalizedStringResource
     private let confirmTitle: LocalizedStringResource
     private let option: DestructiveConfirmation.Option?
+    private let note: LocalizedStringResource?
     private let onConfirm: (Bool) -> Void
     private let onCancel: () -> Void
     @State private var optionIsOn: Bool
@@ -33,8 +34,10 @@ public struct ConfirmSheet: View {
         confirmTitle: LocalizedStringResource,
         option: DestructiveConfirmation.Option?,
         onConfirm: @escaping (Bool) -> Void,
-        onCancel: @escaping () -> Void
+        onCancel: @escaping () -> Void,
+        note: LocalizedStringResource? = nil
     ) {
+        self.note = note
         self.prompt = prompt
         self.detail = detail
         self.confirmTitle = confirmTitle
@@ -59,6 +62,11 @@ public struct ConfirmSheet: View {
                 .font(textSize.font(.callout))
                 .foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+            if let note {
+                Text(note)
+                    .font(textSize.font(.callout))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let option {
                 if let explanation = option.explanation {
                     Text(explanation)
@@ -131,13 +139,17 @@ public struct DestructiveConfirmation: Sendable {
     public let detail: LocalizedStringResource
     public let confirmTitle: LocalizedStringResource
     public let option: Option?
+    /// A sentence of its own under the detail, without a checkbox: something that could not be looked at.
+    public let note: LocalizedStringResource?
 
     public init(
         prompt: LocalizedStringResource,
         detail: LocalizedStringResource,
         confirmTitle: LocalizedStringResource,
-        option: Option? = nil
+        option: Option? = nil,
+        note: LocalizedStringResource? = nil
     ) {
+        self.note = note
         self.prompt = prompt
         self.detail = detail
         self.confirmTitle = confirmTitle
@@ -146,8 +158,21 @@ public struct DestructiveConfirmation: Sendable {
 
     /// The same words with `option` (or without one for `nil`).
     public func with(option: Option?) -> DestructiveConfirmation {
-        DestructiveConfirmation(prompt: prompt, detail: detail, confirmTitle: confirmTitle, option: option)
+        DestructiveConfirmation(
+            prompt: prompt, detail: detail, confirmTitle: confirmTitle, option: option, note: note)
     }
+
+    /// The same words with `note` under the detail.
+    public func with(note: LocalizedStringResource) -> DestructiveConfirmation {
+        DestructiveConfirmation(
+            prompt: prompt, detail: detail, confirmTitle: confirmTitle, option: option, note: note)
+    }
+
+    /// Clear and Erase in Meetings and Dictation while Notes cannot be opened: its copies can be neither counted
+    /// nor deleted.
+    public static let notesLocked = LocalizedStringResource(
+        "Notes is locked. Copies in Notes will not be deleted.",
+        comment: "Confirmation sheet of Clear and Erase: Notes cannot be opened, so its copies stay")
 }
 
 extension DestructiveConfirmation.Option {
@@ -186,7 +211,7 @@ private struct DestructiveConfirmationModifier: ViewModifier {
                 prompt: confirmation.prompt, detail: confirmation.detail, confirmTitle: confirmation.confirmTitle,
                 option: confirmation.option,
                 onConfirm: confirmThenClose(isPresented: $isPresented, onConfirm),
-                onCancel: { isPresented = false })
+                onCancel: { isPresented = false }, note: confirmation.note)
         }
     }
 }

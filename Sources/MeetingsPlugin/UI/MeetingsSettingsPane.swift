@@ -86,7 +86,8 @@ struct MeetingsPaneContent: View {
         .destructiveConfirmation(
             isPresented: Binding(
                 get: { confirmation == .clearLibrary }, set: { if !$0 { confirmation = nil } }),
-            MeetingsConfirmations.clearLibraryInMainWindow(keptCopies: model.keptCopyCount),
+            MeetingsConfirmations.clearLibraryInMainWindow(
+                keptCopies: model.keptCopyCount, copiesUnreadable: model.keptCopiesUnreadable),
             onConfirmWithOption: { alsoDeleteKeptCopies in
                 model.clearLibrary(alsoDeleteKeptCopies: alsoDeleteKeptCopies)
             }
@@ -534,9 +535,10 @@ extension NotesSettingsModel {
 
 extension MeetingsConfirmations {
     /// Clear Library: also says that copies edited or commented on in Notes stay, with the "Also delete kept
-    /// copies" checkbox (owner decision L1-39).
-    static func clearLibraryInMainWindow(keptCopies: Int) -> DestructiveConfirmation {
-        keptCopies > 0 ? clearLibrary.with(option: .keptNotesCopies(count: keptCopies)) : clearLibrary
+    /// copies" checkbox (owner decision L1-39), or that Notes is locked.
+    static func clearLibraryInMainWindow(keptCopies: Int, copiesUnreadable: Bool = false) -> DestructiveConfirmation {
+        if copiesUnreadable { return clearLibrary.with(note: DestructiveConfirmation.notesLocked) }
+        return keptCopies > 0 ? clearLibrary.with(option: .keptNotesCopies(count: keptCopies)) : clearLibrary
     }
 }
 
