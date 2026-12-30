@@ -472,8 +472,12 @@ final class NotesWorkspaceModel {
     }
 
     private func reconcileSelection() {
-        // Nothing listed while a source is awaited says nothing about the selected note.
-        if late.isAwaited && rows.isEmpty { return }
+        // Nothing listed while its source is awaited says nothing about the selected note.
+        if late.isAwaited && rows.isEmpty,
+            unavailable.contains(where: { $0.pluginID == explorer.selection?.key.pluginID })
+        {
+            return
+        }
         // The note in the full window stays selected while it is open, even when the list no longer shows it (a
         // search, another collection): the list gets it back when the user goes back.
         guard openedID == nil else { return }
@@ -591,6 +595,7 @@ final class NotesWorkspaceModel {
         releaseDocuments(document)
         documents[id] = nil
         contentEpochs[id] = nil
+        contentReadEnded(id)
     }
 
     // MARK: Search
@@ -978,7 +983,8 @@ final class NotesWorkspaceModel {
         let began = changeNumber(of: id)
         readingContent[id] = ContentRead(
             document: document, number: began, waiters: readingContent[id]?.waiters ?? [])
-        defer { if contentEpochs[id] == epoch { contentReadEnded(id) } }
+        // The newest read of this document wakes who waits, also when the document was replaced meanwhile.
+        defer { if contentEpochs[id] == epoch, readingContent[id]?.document === document { contentReadEnded(id) } }
         let isDetached = if case .detached = id { true } else { false }
         // A detached note shows only its overlaid layers; the source is never asked (it would answer with the text
         // of another recording, or of none). A manual note has no source: its text is the head of its own document.
