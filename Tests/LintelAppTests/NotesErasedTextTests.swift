@@ -578,7 +578,8 @@ private enum KnownProperties {
         "_isEmptied", "_cursor",
         "_listEpoch", "_loadingPage", "_late", "_pageToken", "_isSaving", "_searchText",
         "_searchQuery", "_collapsed", "explorer", "_grouping", "_preferredLayers", "_holdsLoading", "_initialSearch",
-        "_initialSelection", "_qaEditor", "_qaMixedAuthors", "_editorMode", "_animationsDisabled", "_documents",
+        "_initialSelection", "_qaEditor", "_qaMixedAuthors", "_qaReplies",
+        "_editorMode", "_animationsDisabled", "_documents",
         "firstReadShown", "_listFocusRequests", "previewReads", "documentReleases", "_openedID", "_isCreatingNote",
         "_isMakingNote", "_feedback", "_feedbackSerial", "_$observationRegistrar",
         // Flags, tasks, and which notes are being read (the document held weakly): no text.
@@ -594,6 +595,6 @@ private enum KnownProperties {
         "_comments", "_commentFilter", "_selectedThreadID", "_editorText", "_resolutions", "resolveAnchor",
         "resolutionTask", "resolveDelay", "commentEpoch", "_session", "_wantsEditing", "_showsMine", "_mineMarkdown",
         "_myNotes", "_onEditingEnded", "_blockInfos", "_qaCommentQuote", "lock", "_reviseReport",
-        "_$observationRegistrar", "_gaveUp", "gaveUpNumber",
+        "_$observationRegistrar", "_gaveUp", "gaveUpNumber", "_entries", "_onEntriesEnded",
     ]
 }
