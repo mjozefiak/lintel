@@ -297,7 +297,9 @@ final class NotesWorkspaceModel {
     /// titles and the open documents. While a search is on, it is the search's first page. The list is shown when
     /// every source has answered, or one budget after this call: a late one is read on (`NoteLibrary+Reading`) and the
     /// list is put together again when it answers. Returns then, or at once when another list was asked for.
-    func refresh() async {
+    func refresh(retrying: Bool = true) async {
+        // The user asked, or the section came back: a note that was given up is read again.
+        if retrying { for document in documents.values { document.waitAgain() } }
         await show(newWish())
     }
 
@@ -615,7 +617,7 @@ final class NotesWorkspaceModel {
         // A page is not added to rows that something changed under.
         let began = rowsNumbers
         guard began == environment.changeNumbers() else {
-            await refresh()
+            await refresh(retrying: false)
             return
         }
         let epoch = listEpoch
@@ -631,7 +633,7 @@ final class NotesWorkspaceModel {
         // A refresh (or another query or view) began meanwhile: its rows and cursor are newer than this page.
         guard epoch == listEpoch, query == searchQuery, shown == collection else { return }
         guard listing.restarted == false, began == environment.changeNumbers() else {
-            await refresh()
+            await refresh(retrying: false)
             return
         }
         // A source that answered the list and not this page: moving on would leave its older notes out for good.

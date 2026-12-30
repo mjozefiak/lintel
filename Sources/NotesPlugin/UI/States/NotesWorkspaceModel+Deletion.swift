@@ -77,6 +77,6 @@ extension NotesWorkspaceModel {
     /// The registry discarded these documents behind the UI's back: they leave the screen and the list is read again.
     func documentsDiscarded(_ items: Set<NoteItemID>) {
         for id in items { dropDocument(id) }
-        Task { await refresh() }
+        Task { await refresh(retrying: false) }
     }
 }

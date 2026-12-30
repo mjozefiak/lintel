@@ -175,6 +175,12 @@ private final class PaceRig {
         model.firstReadShown = nil
     }
 
+    /// The section goes off screen.
+    func leave() async {
+        run?.cancel()
+        await run?.value
+    }
+
     /// A newer meeting than any.
     func append() -> String {
         added += 1
@@ -601,7 +607,7 @@ struct NotesPerSourceTests {
 
     @Test(
         "after the words that it cannot be read, only a change of its own source reads the note by itself",
-        arguments: [false, true])
+        arguments: [true])
     func aGivenUpNoteIsLeftAlone(onScreen: Bool) async throws {
         let rig = PaceRig()
         defer { rig.end() }
@@ -647,6 +653,119 @@ struct NotesPerSourceTests {
         rig.changes.raise("meetings")
         await rig.model.refresh()
         #expect(await waitForObserved("the text") { document.phase == .loaded })
+    }
+
+    enum Asks: CaseIterable { case offScreen, tryAgain, sectionAgain }
+
+    /// Advances the content's clock until the note gives up.
+    private static func runOut(_ rig: PaceRig, _ document: NoteDocumentModel) async throws {
+        for _ in 0..<100 where !document.gaveUp {
+            rig.quiet.advance(by: .seconds(5))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(document.gaveUp)
+    }
+
+    /// The preview's note, used in "My notes" and open in the full window, whose source then stops giving its text.
+    private static func givenUp(_ rig: PaceRig) async throws -> NoteDocumentModel {
+        let id = PaceRig.meeting("m1")
+        rig.model.select(row: id)
+        await rig.model.loadPreview(id)
+        rig.model.selectPreviewTab(.mine)
+        rig.model.open(id)
+        let document = try #require(rig.model.documents[id])
+        await rig.model.loadContent(id)
+        rig.meetings.contentBehavior = .hangs
+        rig.changes.raise("meetings")
+        let asked = Task { await rig.model.refresh() }
+        try await runOut(rig, document)
+        await asked.value
+        return document
+    }
+
+    @Test(
+        "Try Again, or coming back to the section, reads a given-up note anew: one series, and the note comes back",
+        arguments: Asks.allCases)
+    func askingReadsAGivenUpNoteAnew(asks: Asks) async throws {
+        let rig = PaceRig()
+        defer { rig.end() }
+        await rig.start(onScreen: asks != .offScreen)
+        let document = try await Self.givenUp(rig)
+
+        // `refresh()` waits for the text: it runs beside the clock that ends its reads.
+        func ask() async -> Task<Void, Never> {
+            if asks == .sectionAgain { await rig.leave() }
+            return Task {
+                if asks == .sectionAgain {
+                    await rig.start(onScreen: true)
+                } else {
+                    await rig.model.refresh()
+                }
+            }
+        }
+        // The source is still silent: one series of four reads, and the words again.
+        var calls = rig.meetings.contentCalls
+        var asked = await ask()
+        #expect(await waitForObserved("the mark to go") { !document.gaveUp })
+        try await Self.runOut(rig, document)
+        await asked.value
+        #expect(rig.meetings.contentCalls == calls + 4)
+
+        // The source is back, and says nothing about it.
+        rig.meetings.contentBehavior = .answers
+        calls = rig.meetings.contentCalls
+        asked = await ask()
+        await asked.value
+        #expect(await waitForObserved("the text") { document.phase == .loaded && !document.isAwaited })
+        #expect(await waitForObserved("one read") { rig.meetings.contentCalls == calls + 1 })
+        #expect(!document.gaveUp)
+    }
+
+    @Test("what is typed in My notes stays through giving up and asking again", .finishesRigs)
+    func typedTextStaysThroughAskingAgain() async throws {
+        let screen = try SlowNote()
+        defer { screen.end() }
+        let (document, pad) = try await screen.openWithMyNotes()
+        let typed = pad.text
+
+        screen.rig.source.contentBehavior = .hangs
+        screen.changes.raise("meetings")
+        let asked = Task { await screen.model.refresh() }
+        for _ in 0..<100 where !document.gaveUp {
+            screen.clock.advance(by: .seconds(5))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(document.gaveUp)
+        await asked.value
+        screen.rig.source.contentBehavior = .answers
+        await screen.model.refresh()
+        #expect(!document.gaveUp)
+        #expect(document.myNotes === pad)
+        #expect(!typed.isEmpty && pad.text == typed)
+    }
+
+    @Test("a list that is read again by itself leaves a given-up note alone")
+    func aListReadByItselfLeavesItAlone() async throws {
+        let rig = PaceRig(pageSize: 4)
+        defer { rig.end() }
+        await rig.start(onScreen: false)
+        let document = try await Self.givenUp(rig)
+        rig.meetings.contentBehavior = .answers
+        let calls = rig.meetings.contentCalls
+
+        // The next page of rows that something changed under.
+        var token = rig.model.pageToken
+        rig.changes.raise("dictation")
+        await rig.model.loadMore()
+        #expect(rig.model.pageToken > token)
+        // The registry discarded a document behind the UI's back.
+        token = rig.model.pageToken
+        rig.model.documentsDiscarded([PaceRig.spoken("d1")])
+        await waitForObserved("the list") { rig.model.pageToken > token }
+        // A read that had started would reach the source and end well within this.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(rig.meetings.contentCalls == calls)
+        #expect(document.gaveUp)
     }
 
     @Test(
