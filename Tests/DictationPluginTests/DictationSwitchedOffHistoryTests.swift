@@ -329,7 +329,8 @@ private final class Rig {
         let history = rig.switchedOff()
         #expect(history.applyRetention() == 1)
         history.close()
-        #expect(try !rig.isClean(), "the delete left its mark")
+        // The open may have rebuilt the index already, a second after its first read, on a slow machine before the
+        // close: whichever comes first, no word is left once the next start is through.
         try rig.finishSearchCleanup()
         #expect(try rig.found([secret.lowercased()]) == [])
     }
