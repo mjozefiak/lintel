@@ -21,7 +21,7 @@ section (pre-releases use `x.y.z-beta.N`).
 - File search no longer misses files after Lintel was quit in the middle of a scan. It scans again at the next start.
 - Files added or changed just before Lintel starts now show up in file search. This can take about a minute.
 - After this update, Lintel scans your files once more.
-- Notes: while some notes are slow to load, the list keeps the ones already shown and says that it is still waiting or that some could not be read.
+- Notes: while some notes are slow to load, the others stay in the list, and it says that it is still waiting or that some could not be read.
 - Meetings: the buttons of the recording pill stay whole when there is one more beside End recording.
 - When Notes is locked, Clear Library, Clear History and Erase Data of Meetings and Dictation say that copies in Notes will not be deleted.
 - Notes: the kept copy of a removed recording shows as “Recording removed” right away (for a dictation, when the dictation history is on), and the open list and its counts update by themselves.
