@@ -583,7 +583,7 @@ private enum KnownProperties {
         "_isMakingNote", "_feedback", "_feedbackSerial", "_$observationRegistrar",
         // Flags, tasks, and which notes are being read (the document held weakly): no text.
         "isStopped", "counting", "readingContent", "lateContent", "backgroundCounting", "countsAgain", "composing",
-        "wish", "shownWish", "rowBudgets", "contentTokens",
+        "wish", "shownWish", "rowBudgets", "contentTokens", "paneRereads", "countsAsked", "countsShown",
     ]
     static let document: Set<String> = [
         "id", "_phase", "readNumber", "_sourceIsLate", "_content", "_layerID", "_preferredLayerID", "_blocks",

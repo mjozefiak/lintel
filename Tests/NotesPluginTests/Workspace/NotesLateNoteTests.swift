@@ -17,7 +17,8 @@ final class SlowNote {
     let model: NotesWorkspaceModel
     let id: NoteItemID
 
-    init() throws {
+    /// `padClock` is the clock of My notes' own save after a pause.
+    init(padClock: any Clock<Duration> = NeverClock()) throws {
         rig = try ReconRig()
         rig.publish([rig.rig.layer("- agrest w notatkach", id: "notes", version: "n1")])
         var environment = NotesWorkspaceModel.Environment(library: rig.library, pasteboard: RecordingPasteboard())
@@ -36,7 +37,7 @@ final class SlowNote {
         }
         environment.makeMineSession = { content in
             NoteEditingSession.makeMine(
-                content: content, store: store, registry: registry, readOnly: false, clock: NeverClock())
+                content: content, store: store, registry: registry, readOnly: false, clock: padClock)
         }
         model = NotesWorkspaceModel(environment: environment)
         id = .live(rig.key)
@@ -196,6 +197,51 @@ struct NotesLateNoteTests {
             await pad.flush()
             #expect(try note.storedMine() == mine)
         }
+    }
+
+    enum BeforeThePause: CaseIterable { case nothing, closed, quit }
+
+    @Test(
+        "waiting for a late source saves My notes no sooner than a pause in typing does",
+        arguments: BeforeThePause.allCases)
+    func waitingDoesNotSave(left: BeforeThePause) async throws {
+        let padClock = LintelTestSupport.TestClock()
+        let note = try SlowNote(padClock: padClock)
+        defer {
+            padClock.finish()
+            note.end()
+        }
+        let model = note.model
+        let (document, pad) = try await note.openWithMyNotes()
+        await padClock.waitForSleepers(2)
+        let calls = note.rig.source.contentCalls
+        note.rig.source.contentBehavior = .hangs
+        note.publishNew()
+        let read = Task { await model.loadContent(note.id) }
+        try await note.started(calls + 1)
+        note.clock.advance(by: .milliseconds(150))
+        await read.value
+        #expect(document.isAwaited && document.myNotes === pad)
+        await model.awaitRelease(note.id)
+        #expect(try note.storedMine() == nil)
+
+        let sleeps: Int
+        switch left {
+        case .nothing:
+            padClock.advance(by: .milliseconds(999))
+            #expect(try note.storedMine() == nil)
+            sleeps = padClock.sleepCalls
+            padClock.advance(by: .milliseconds(1))
+        case .closed:
+            sleeps = padClock.sleepCalls
+            model.closeFullWindow()
+        case .quit:
+            sleeps = padClock.sleepCalls
+            await note.rig.registry.flushAll()
+        }
+        // The write is followed by the writer's idle timer.
+        if left != .quit { await padClock.waitForSleepCalls(sleeps + 1) }
+        #expect(try note.storedMine() == mine)
     }
 
     @Test(

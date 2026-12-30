@@ -32,6 +32,8 @@ final class NoteDocumentModel {
     @ObservationIgnored var readNumber = 0
     private var sourceIsLate = false
     private(set) var gaveUp = false
+    /// The source's change number at `gaveUp`.
+    @ObservationIgnored private(set) var gaveUpNumber = 0
     /// What was read is dropped and its late source is waited for.
     var isAwaited: Bool { sourceIsLate && phase == .loading }
     private(set) var content: NoteContent?
@@ -229,7 +231,10 @@ final class NoteDocumentModel {
     func setActions(_ actions: [NoteSourceAction]) { self.actions = actions }
 
     /// My notes are here and the source's text did not come after the note's own reads: the other tabs say so.
-    func giveUp() { gaveUp = true }
+    func giveUp(at number: Int) {
+        gaveUp = true
+        gaveUpNumber = number
+    }
 
     /// "Try Again" under such a note: it waits again.
     func waitAgain() { gaveUp = false }

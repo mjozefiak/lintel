@@ -14,6 +14,8 @@ final class StepSource: NoteSource, Sendable {
     private struct State {
         var holdsList = false
         var holdsContent = false
+        var holdsCounts = false
+        var counts: [LintelTestSupport.Latch] = []
         var failsContent = false
         var hasShortPages = false
         var list: [LintelTestSupport.Latch] = []
@@ -22,6 +24,8 @@ final class StepSource: NoteSource, Sendable {
     private let state = Mutex(State())
     let reads = LintelTestSupport.CountLatch()
     let contentReads = LintelTestSupport.CountLatch()
+    /// Held reads of the source's count.
+    let countReads = LintelTestSupport.CountLatch()
 
     init(_ id: PluginID, _ names: [String], offset: Double) {
         let kind: NoteKind = id == "dictation" ? .dictation : .meeting
@@ -50,6 +54,19 @@ final class StepSource: NoteSource, Sendable {
     var holdsContent: Bool {
         get { state.withLock { $0.holdsContent } }
         set { state.withLock { $0.holdsContent = newValue } }
+    }
+
+    var holdsCounts: Bool {
+        get { state.withLock { $0.holdsCounts } }
+        set { state.withLock { $0.holdsCounts = newValue } }
+    }
+
+    func answerCounts() {
+        let waiting = state.withLock { state in
+            defer { state.counts = [] }
+            return state.counts
+        }
+        for latch in waiting { latch.open() }
     }
 
     /// A content read that answers now throws instead.
@@ -98,7 +115,19 @@ final class StepSource: NoteSource, Sendable {
         // What is answered is what the source held when it was asked.
         let size = hasShortPages && limit > 1 ? 1 : limit
         let page = try await inner.list(matching: matching, after: after, limit: size)
-        guard limit > 1 else { return page }
+        guard limit > 1 else {
+            let latch: LintelTestSupport.Latch? = state.withLock { state in
+                guard state.holdsCounts else { return nil }
+                let latch = LintelTestSupport.Latch()
+                state.counts.append(latch)
+                return latch
+            }
+            if let latch {
+                countReads.increment()
+                await latch.wait()
+            }
+            return page
+        }
         let latch: LintelTestSupport.Latch? = state.withLock { state in
             guard state.holdsList else { return nil }
             let latch = LintelTestSupport.Latch()
@@ -160,7 +189,10 @@ final class SourceStatesRig {
     let changes = ChangeCounter()
     private var run: Task<Void, Never>?
 
-    init(heads: @escaping @Sendable (NoteItemID) async -> [OverlayLayerHead]? = { _ in nil }) {
+    init(
+        heads: @escaping @Sendable (NoteItemID) async -> [OverlayLayerHead]? = { _ in nil },
+        configure: (inout NotesWorkspaceModel.Environment) -> Void = { _ in }
+    ) {
         library = NoteLibrary(
             box: SourceBox([dictation, meetings, voice]), store: FakeOverlayStore(present: []), clock: clock)
         var environment = NotesWorkspaceModel.Environment(
@@ -170,6 +202,7 @@ final class SourceStatesRig {
         environment.overlayHeads = heads
         environment.changeNumbers = { [changes] in changes.numbers }
         environment.sourceSetChanges = { AsyncStream { _ in } }
+        configure(&environment)
         model = NotesWorkspaceModel(environment: environment)
     }
 

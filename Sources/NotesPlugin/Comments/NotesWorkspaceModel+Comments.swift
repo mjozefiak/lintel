@@ -18,23 +18,32 @@ extension NotesWorkspaceModel {
 
     /// Reads the comments of the layer the document shows. A reload keeps the list on screen until the new one is in.
     func refreshComments(_ id: NoteItemID) async {
-        guard let document = documents[id] else { return }
+        guard await readComments(id) else { return }
+        rereadPane(id, isHistory: false) { await self.readComments(id) }
+    }
+
+    /// One read; `true` when something was deleted while the store was read, so its answer is not shown.
+    private func readComments(_ id: NoteItemID) async -> Bool {
+        guard let document = documents[id] else { return false }
         guard let layer = document.layerID else {
             // A loaded note without a layer has nothing to comment on: an interrupted meeting has no transcript
             // yet (#383). The read waits while the note itself loads, and runs once the layer arrives.
             if document.phase == .loaded { document.setComments(.none) }
-            return
+            return false
         }
         if document.comments == .idle { document.setComments(.loading) }
         document.commentEpoch += 1
         let epoch = document.commentEpoch
         let began = changeNumber(of: id)
         let state = await environment.loadComments(id, layer)
+        // Read again also when a newer read took over: that one may rely on this one's next round.
+        guard began == changeNumber(of: id) else { return true }
         // A newer read started meanwhile: its snapshot is the later one, this one must not overwrite it.
-        guard documents[id] === document, document.layerID == layer, document.commentEpoch == epoch else { return }
-        // Something was deleted while the store was read: it is read again.
-        guard began == changeNumber(of: id) else { return await refreshComments(id) }
+        guard documents[id] === document, document.layerID == layer, document.commentEpoch == epoch else {
+            return false
+        }
         document.setComments(state)
+        return false
     }
 
     /// Whether the user may comment, reply, resolve and re-anchor here: the store can be written and the document is

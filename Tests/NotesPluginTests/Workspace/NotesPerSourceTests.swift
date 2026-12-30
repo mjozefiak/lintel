@@ -532,6 +532,56 @@ struct NotesPerSourceTests {
     }
 
     @Test(
+        "after the words that it cannot be read, only a change of its own source reads the note by itself",
+        arguments: [false, true])
+    func aGivenUpNoteIsLeftAlone(onScreen: Bool) async throws {
+        let rig = PaceRig()
+        defer { rig.end() }
+        await rig.start(onScreen: onScreen)
+        let id = PaceRig.meeting("m1")
+        rig.model.select(row: id)
+        await rig.model.loadPreview(id)
+        rig.model.selectPreviewTab(.mine)
+        let document = try #require(rig.model.previewDocument)
+        _ = try #require(document.myNotes)
+
+        rig.meetings.contentBehavior = .hangs
+        rig.changes.raise("meetings")
+        var sleeps = rig.quiet.sleepCalls
+        let refresh = Task { await rig.model.refresh() }
+        for limit in [150, 600, 2_000, 5_000] {
+            await rig.quiet.waitForSleepCalls(sleeps + 1)
+            sleeps = rig.quiet.sleepCalls
+            rig.quiet.advance(by: .milliseconds(limit))
+        }
+        await refresh.value
+        #expect(await waitForObserved("the words") { document.gaveUp })
+
+        /// Another source changes, and the list that follows is shown.
+        func changeElsewhere() async throws {
+            let token = rig.model.pageToken
+            rig.changes.raise("dictation")
+            if onScreen {
+                rig.dictation.inner.signalChange()
+                await waitForObserved("the list after the change") { rig.model.pageToken > token }
+            } else {
+                await rig.model.refresh()
+            }
+            // A read that had started would reach the source and end well within this.
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        rig.meetings.contentBehavior = .answers
+        let calls = rig.meetings.contentCalls
+        try await changeElsewhere()
+        #expect(rig.meetings.contentCalls == calls)
+        #expect(document.gaveUp)
+
+        rig.changes.raise("meetings")
+        await rig.model.refresh()
+        #expect(await waitForObserved("the text") { document.phase == .loaded })
+    }
+
+    @Test(
         "random changes, deletions and reads that run out of time, one after the other",
         arguments: [1, 2, 3, 5, 8, 13, 21, 34] as [UInt64])
     func randomInterleavings(seed: UInt64) async throws {

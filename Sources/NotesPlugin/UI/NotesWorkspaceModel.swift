@@ -194,6 +194,9 @@ final class NotesWorkspaceModel {
     @ObservationIgnored private var counting: Task<Void, Never>?
     @ObservationIgnored private var backgroundCounting: Task<Void, Never>?
     @ObservationIgnored private var countsAgain = false
+    /// The counts' reads by number: the one asked for last and the one on screen.
+    @ObservationIgnored private var countsAsked = 0
+    @ObservationIgnored private var countsShown = 0
     /// The last list being put together.
     @ObservationIgnored private var composing: Task<Composed, Never>?
     /// The list asked for now: every action replaces it with the next number (`NoteLibrary+Reading`). What waited for
@@ -207,6 +210,12 @@ final class NotesWorkspaceModel {
     private struct RowBudget {
         var end: @Sendable () async throws -> Void
         var timer: Task<Void, Never>?
+    }
+    /// The panes that are read again, one read of a pane at a time (`rereadPane`).
+    @ObservationIgnored private var paneRereads: [PaneReread: Task<Void, Never>] = [:]
+    private struct PaneReread: Hashable {
+        var id: NoteItemID
+        var isHistory: Bool
     }
     /// The content reads that run, one for a note: the document it is for and who waits for it.
     @ObservationIgnored private var readingContent: [NoteItemID: ContentRead] = [:]
@@ -381,7 +390,8 @@ final class NotesWorkspaceModel {
     }
 
     private func readOpenNotes(where needed: (NoteDocumentModel) -> Bool) {
-        for (id, document) in documents where needed(document) && readingContent[id]?.document !== document {
+        for (id, document) in documents
+        where needed(document) && !isGivenUp(document) && readingContent[id]?.document !== document {
             Task { await loadContent(id) }
         }
     }
@@ -556,8 +566,20 @@ final class NotesWorkspaceModel {
         lateContent = [:]
         for budget in rowBudgets.values { budget.timer?.cancel() }
         rowBudgets = [:]
+        for task in paneRereads.values { task.cancel() }
         for read in readingContent.values { read.task?.cancel() }
         await environment.library.stop()
+    }
+
+    /// A pane whose answer came after a change is read again on its own, until one is current: whoever waits for
+    /// the note's text does not wait for that.
+    func rereadPane(_ id: NoteItemID, isHistory: Bool, _ isOld: @escaping @MainActor () async -> Bool) {
+        let key = PaneReread(id: id, isHistory: isHistory)
+        guard paneRereads[key] == nil, !isStopped else { return }
+        paneRereads[key] = Task {
+            while !Task.isCancelled, await isOld() {}
+            paneRereads[key] = nil
+        }
     }
 
     private func sayWhenLong() {
@@ -572,8 +594,12 @@ final class NotesWorkspaceModel {
     /// The sidebar's numbers: browse counts only. A search leaves them as they were (its totals are hit counts).
     func refreshCounts() async {
         guard searchQuery == nil else { return }
+        countsAsked += 1
+        let number = countsAsked
         let counts = await SourceFanOut.$patience.withValue(late.limit) { await environment.library.counts() }
-        if !Task.isCancelled { explorer.setCounts(counts) }
+        guard !Task.isCancelled, number > countsShown else { return }
+        countsShown = number
+        explorer.setCounts(counts)
     }
 
     func loadMore() async {
@@ -1260,7 +1286,7 @@ final class NotesWorkspaceModel {
                 beginEditing(id)
             }
             await refreshPanes(id)
-            return false
+            return changedUnderPanes(token, id, document, began)
         }
         guard let source = await environment.library.source(for: id.key) else {
             if isCurrent(token, id, document) {
@@ -1308,6 +1334,7 @@ final class NotesWorkspaceModel {
             if qaMixedAuthors { document.qaMixAuthors() }
             if let layer = preferredLayers.removeValue(forKey: id) { document.selectLayer(layer) }
             #endif
+            return changedUnderPanes(token, id, document, began)
         case .failed, .timedOut:
             // What was read before the last change is not kept for a source that does not answer.
             let stale = document.content != nil && document.readNumber != changeNumber(of: id)
@@ -1330,7 +1357,7 @@ final class NotesWorkspaceModel {
                 // Neither says that the note is gone: My notes stay, and a list read that comes asks again.
                 wait(for: document)
                 // The list has answered and the text has not come: the field stays, the other tabs say so.
-                if document.myNotes != nil, !late.isAwaited { document.giveUp() }
+                if document.myNotes != nil, !late.isAwaited { document.giveUp(at: began) }
             } else {
                 letGo(document)
                 document.withdraw()
@@ -1339,6 +1366,15 @@ final class NotesWorkspaceModel {
             break
         }
         return false
+    }
+
+    /// The panes are read after the text is on screen: a change that came meanwhile reads the note once more.
+    private func changedUnderPanes(
+        _ token: Int, _ id: NoteItemID, _ document: NoteDocumentModel, _ began: Int
+    ) -> Bool {
+        guard isCurrent(token, id, document), began != changeNumber(of: id) else { return false }
+        withdrawStale(document)
+        return true
     }
 
     /// "Try Again" under a note whose text did not come.
@@ -1384,6 +1420,11 @@ final class NotesWorkspaceModel {
         }
         documents[id] = nil
         contentReadEnded(id)
+    }
+
+    /// "Try Again" is on screen and the note's source has not changed since.
+    private func isGivenUp(_ document: NoteDocumentModel) -> Bool {
+        document.gaveUp && document.gaveUpNumber == changeNumber(of: document.id)
     }
 
     /// A read of this document's content runs.
@@ -1467,7 +1508,8 @@ final class NotesWorkspaceModel {
     /// so a source that does not answer holds up only its own note.
     private func reloadOpenDocuments(except read: Set<NoteItemID>) async {
         // A read of the note that runs since its source last changed is not started over, only waited for.
-        let ids = documents.keys.filter { !read.contains($0) }.sorted { $0.key.rawValue < $1.key.rawValue }
+        let ids = documents.filter { !read.contains($0.key) && !isGivenUp($0.value) }.keys
+            .sorted { $0.key.rawValue < $1.key.rawValue }
         // A note that already waits for its source is not waited for here: a slow one would hold the next read.
         let reads = ids.map { id in
             (
