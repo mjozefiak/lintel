@@ -178,6 +178,7 @@ final class NoteDocumentModel {
     func apply(
         _ incoming: NoteContent?, attributions: [String: LayerAttribution] = [:], proposals: [String: Int] = [:]
     ) {
+        if incoming != nil { gaveUp = false }
         self.attributions = attributions
         self.proposals = proposals
         var content = incoming

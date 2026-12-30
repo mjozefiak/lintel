@@ -120,7 +120,8 @@ private final class PaceRig {
 
     init(
         meetings: [String: Double] = ["m1": 100, "m2": 300, "m3": 500],
-        dictations: [String: Double] = ["d1": 200, "d2": 400], pageSize: Int = 20
+        dictations: [String: Double] = ["d1": 200, "d2": 400], pageSize: Int = 20,
+        textRunsOutAtOnce: Bool = false
     ) {
         self.meetings = ScriptedNoteSource(
             "meetings", items: meetings.map { Self.summary("meetings", $0.key, secondsAgo: $0.value) })
@@ -135,7 +136,7 @@ private final class PaceRig {
         var environment = NotesWorkspaceModel.Environment(
             library: library, pasteboard: pasteboard, saver: ScriptedSaver(), now: { Fixtures.epoch }, calendar: utc,
             locale: Locale(identifier: "en_US"), pageSize: pageSize)
-        environment.clock = quiet
+        environment.clock = textRunsOutAtOnce ? ImmediateClock() : quiet
         environment.canDeleteNotes = true
         environment.changeNumbers = { [changes, asked] in
             asked.increment()
@@ -529,6 +530,63 @@ struct NotesPerSourceTests {
         #expect(!document.gaveUp)
         #expect(document.phase == .loaded)
         #expect(document.myNotes === pad)
+    }
+
+    enum GivesUp: CaseIterable { case textFirst, textFirstNoPad, listFirst }
+
+    @Test(
+        "when the list gives a source up, a note that waits for it gives up too, whichever ends first",
+        arguments: GivesUp.allCases)
+    func theNoteGivesUpWithTheList(order: GivesUp) async throws {
+        let rig = PaceRig(textRunsOutAtOnce: order != .listFirst)
+        defer { rig.end() }
+        await rig.start(onScreen: true)
+        let id = PaceRig.meeting("m1")
+        rig.model.select(row: id)
+        await rig.model.loadPreview(id)
+        if order != .textFirstNoPad { rig.model.selectPreviewTab(.mine) }
+        // The full window keeps its note when the list drops the row.
+        rig.model.open(id)
+        let document = try #require(rig.model.documents[id])
+        await rig.model.loadContent(id)
+
+        // The whole source goes silent.
+        rig.meetings.behavior = .hangs
+        rig.meetings.contentBehavior = .hangs
+        let text = rig.meetings.contentCalls
+        rig.changes.raise("meetings")
+        rig.meetings.signalChange()
+        if order != .listFirst { await rig.meetings.waitForContentStarts(text + 4) }
+        // Every read of the list runs out of time, until the list gives the source up.
+        for _ in 0..<25 {
+            try await Task.sleep(for: .milliseconds(20))
+            guard rig.model.late.isAwaited else { break }
+            rig.clock.advance(by: .seconds(5))
+        }
+        #expect(!rig.model.late.isAwaited)
+        if order == .listFirst {
+            // Its own read runs: that one decides.
+            #expect(!document.gaveUp)
+            for _ in 0..<25 where !document.gaveUp {
+                rig.quiet.advance(by: .seconds(5))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        #expect(await waitForObserved("the words") { document.gaveUp })
+        if order == .textFirstNoPad { #expect(document.phase == .unavailable) }
+
+        // A read that works takes the mark away, and nothing puts it back. (The clock that runs out at once lets none
+        // work.)
+        guard order == .listFirst else { return }
+        rig.meetings.contentBehavior = .answers
+        await rig.model.loadContent(id)
+        #expect(document.phase == .loaded)
+        #expect(!document.gaveUp)
+        let token = rig.model.pageToken
+        rig.changes.raise("dictation")
+        rig.dictation.inner.signalChange()
+        await waitForObserved("the list after the change") { rig.model.pageToken > token }
+        #expect(!document.gaveUp)
     }
 
     @Test(

@@ -503,6 +503,13 @@ final class NotesWorkspaceModel {
         } else {
             late.reading?.cancel()
             late.reading = nil
+            // The list gave its late sources up: a note that waits for one and reads nothing says so too.
+            let silent = Set(unavailable.map(\.pluginID))
+            for (id, document) in documents
+            where document.isAwaited && !isReading(id) && silent.contains(id.key.pluginID) {
+                document.giveUp(at: changeNumber(of: id))
+                if document.myNotes == nil { document.markUnavailable() }
+            }
         }
         activePlugins = plugins
         historyOffPlugins = environment.historyOffOwners()
