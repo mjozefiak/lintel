@@ -6,10 +6,12 @@ import Testing
 
 @testable import NotesPlugin
 
-/// The plugin's change number, in the test's hands.
+/// The plugin's change numbers, in the test's hands.
 @MainActor
 final class ChangeCounter {
-    var number = 0
+    private(set) var numbers = ChangeNumbers()
+    /// `nil`: the number all sources share.
+    func raise(_ source: PluginID? = nil) { numbers.raise(source.map { [$0] }) }
 }
 
 /// What `notes.sqlite` answers, and how often its readers asked.
@@ -62,7 +64,7 @@ private final class ChangeRig {
         environment.clock = quiet
         // The set of sources never changes, and `run()` goes on until it is cancelled.
         environment.sourceSetChanges = { AsyncStream { _ in } }
-        environment.changeNumber = { [changes] in changes.number }
+        environment.changeNumbers = { [changes] in changes.numbers }
         configure(&environment)
         model = NotesWorkspaceModel(environment: environment)
     }
@@ -71,7 +73,7 @@ private final class ChangeRig {
     func delete(_ word: String) {
         meetings.items = meetings.items.filter { $0.id != Self.key(word) }
         meetings.contents[Self.key(word)] = nil
-        changes.number += 1
+        changes.raise()
     }
 
     /// The words of `deleted` that the model still holds.
@@ -187,7 +189,7 @@ struct NotesChangeNumberTests {
     @Test("a list never read says at once that it is being read, and stays unread")
     func neverReadStaysUnread() async {
         let rig = ChangeRig()
-        rig.changes.number += 1
+        rig.changes.raise()
         await rig.model.sourceSetChanged()
         #expect(rig.model.screen == .loading)
         #expect(rig.meetings.listCalls == 0)
@@ -198,7 +200,7 @@ struct NotesChangeNumberTests {
         let rig = ChangeRig()
         let run = await rig.run()
         let reads = rig.meetings.listCalls
-        rig.changes.number += 1
+        rig.changes.raise()
         rig.model.somethingChanged()
         #expect(rig.model.rows.count == 4)
         #expect(rig.meetings.listCalls == reads)
@@ -272,7 +274,7 @@ struct NotesChangeNumberTests {
         await rig.model.loadContent(id)
         let document = try #require(rig.model.documents[id])
         try #require(document.phase == .loaded)
-        if changed { rig.changes.number += 1 }
+        if changed { rig.changes.raise() }
         rig.meetings.contentBehavior = .throwsError
         await rig.model.loadContent(id)
         #expect(document.phase == (changed ? .unavailable : .loaded))
@@ -304,7 +306,7 @@ struct NotesChangeNumberTests {
         let read = Task { await rig.model.loadContent(id) }
         await gate.held.wait(atLeast: 1)
         stored.heads = []
-        rig.changes.number += 1
+        rig.changes.raise()
         gate.release()
         await read.value
         let document = try #require(rig.model.documents[id])
@@ -357,7 +359,7 @@ struct NotesChangeNumberTests {
             if history { await rig.model.loadHistory(for: id) } else { await rig.model.refreshComments(id) }
         }
         await gate.held.wait(atLeast: 1)
-        rig.changes.number += 1
+        rig.changes.raise()
         gate.release()
         await read.value
         #expect(stored.reads == 2)
@@ -378,7 +380,7 @@ struct NotesChangeNumberTests {
         let taken = Mutex<[String]>([])
         var environment = NotesWorkspaceModel.Environment(
             library: NoteLibrary(box: SourceBox([dictation])), pasteboard: RecordingPasteboard())
-        environment.changeNumber = { changes.number }
+        environment.changeNumbers = { changes.numbers }
         environment.canCreateNotes = true
         environment.canEditNotes = true
         environment.createNote = { text in
@@ -392,7 +394,7 @@ struct NotesChangeNumberTests {
         await model.loadContent(id)
         dictation.contents[summary.id] = content("morela")
         await model.makeNote(from: id)
-        changes.number += 1
+        changes.raise()
         await model.makeNote(from: id)
         #expect(taken.withLock { $0 } == ["kumkwat", "morela"])
     }
@@ -407,7 +409,7 @@ struct NotesChangeNumberTests {
         let gate = Gate()
         gate.hold(next: 4)
         rig.meetings.contentGate = gate
-        rig.changes.number += 1
+        rig.changes.raise()
         let refresh = Task { await rig.model.refresh() }
         await gate.held.wait(atLeast: 1)
         run.cancel()
@@ -427,7 +429,7 @@ struct NotesChangeNumberTests {
         await rig.model.refresh()
         await rig.model.requestDelete(ChangeRig.id("kumkwat"))
         try #require(rig.model.pendingDelete != nil)
-        rig.changes.number += 1
+        rig.changes.raise()
         rig.model.somethingChanged()
         #expect(rig.model.pendingDelete == nil)
     }
@@ -449,7 +451,7 @@ struct NotesChangeNumberTests {
         rig.model.showMyNotes(document)
         try #require(document.myNotes?.text == "porzeczka")
         stored.heads = []
-        rig.changes.number += 1
+        rig.changes.raise()
         await rig.model.loadContent(id)
         #expect(document.myNotes?.text == "")
     }
@@ -522,7 +524,7 @@ struct NotesChangeNumberTests {
         run?.cancel()
         await run?.value
         // The last telling, as the plugin would do it.
-        rig.changes.number += 1
+        rig.changes.raise()
         rig.model.somethingChanged()
         #expect(rig.held(of: deleted) == [], "seed \(seed), off screen")
         let last = await rig.run()
@@ -554,7 +556,7 @@ struct NotesChangeNumberEditorTests {
         let changes = ChangeCounter()
         var environment = NotesWorkspaceModel.Environment(library: rig.library, pasteboard: RecordingPasteboard())
         environment.registry = rig.registry
-        environment.changeNumber = { changes.number }
+        environment.changeNumbers = { changes.numbers }
         environment.canEditNotes = true
         let store = rig.store
         environment.overlayHeads = { item in try? NoteOverlayContent.heads(for: item, in: store) }
@@ -572,7 +574,7 @@ struct NotesChangeNumberEditorTests {
         let session = try #require(document.session)
         let typed = "- dopisane"
         session.handle(NoteEditorEdit(text: typed, range: 0..<typed.utf16.count, changeInLength: typed.utf16.count))
-        changes.number += 1
+        changes.raise()
         rig.source.contentBehavior = .throwsError
         await model.loadContent(id)
         #expect(document.session === session)
@@ -589,7 +591,7 @@ extension NotesChangeNumberEditorTests {
         let changes = ChangeCounter()
         var environment = NotesWorkspaceModel.Environment(library: rig.library, pasteboard: RecordingPasteboard())
         environment.registry = rig.registry
-        environment.changeNumber = { changes.number }
+        environment.changeNumbers = { changes.numbers }
         environment.canEditNotes = true
         environment.canDeleteNotes = true
         let store = rig.store
@@ -615,7 +617,7 @@ extension NotesChangeNumberEditorTests {
         await model.requestDelete(document.id)
         try #require(model.pendingDelete != nil)
         rig.source.contents[rig.key] = nil
-        changes.number += 1
+        changes.raise()
         await model.loadContent(document.id)
         #expect(document.phase == .gone)
         #expect(document.session == nil)
@@ -683,9 +685,10 @@ struct NotesChangeNumberPluginTests {
         let rig = try Rig()
         let key = try rig.store.createManualNote(body: "porzeczka", now: Fixtures.epoch)
         _ = try rig.store.trashManualNotes([key], at: Fixtures.epoch)
-        #expect(rig.plugin.changeNumber == 0)
+        #expect(rig.plugin.changeNumbers.of("notes") == 0)
         try await rig.plugin.manualTrash.deleteNow([key.rawValue])
-        #expect(rig.plugin.changeNumber == 1)
+        #expect(rig.plugin.changeNumbers.of("notes") == 1)
+        #expect(rig.plugin.changeNumbers.of("meetings") == 0)
         await rig.finish()
     }
 
@@ -694,7 +697,8 @@ struct NotesChangeNumberPluginTests {
         let rig = try Rig()
         let key = try rig.store.createManualNote(body: "porzeczka", now: Fixtures.epoch)
         try await rig.plugin.workspace.environment.deleteNote(.live(key))
-        #expect(rig.plugin.changeNumber == 1)
+        #expect(rig.plugin.changeNumbers.of("notes") == 1)
+        #expect(rig.plugin.changeNumbers.of("meetings") == 0)
         await rig.finish()
     }
 
@@ -709,11 +713,12 @@ struct NotesChangeNumberPluginTests {
         try #require(model.rows.count == 1)
         // The sweeps and the change number each hold a stream of the source.
         await rig.source.waitForChangeStream(2)
-        let before = rig.plugin.changeNumber
+        let before = rig.plugin.changeNumbers
         rig.source.items = []
         rig.source.signalChange()
         #expect(await waitForObserved("the row to go") { model.rows.isEmpty })
-        #expect(rig.plugin.changeNumber > before)
+        #expect(rig.plugin.changeNumbers.of("meetings") > before.of("meetings"))
+        #expect(rig.plugin.changeNumbers.of("dictation") == before.of("dictation"))
         await rig.finish()
     }
 
@@ -724,7 +729,8 @@ struct NotesChangeNumberPluginTests {
         rig.source.existing = []
         try await rig.plugin.activate()
         await rig.passes.wait(atLeast: 1)
-        #expect(rig.plugin.changeNumber == 1)
+        #expect(rig.plugin.changeNumbers.of("meetings") == 1)
+        #expect(rig.plugin.changeNumbers.of("dictation") == 0)
         await rig.finish()
     }
 

@@ -47,8 +47,8 @@ final class NotesWorkspaceModel {
         /// The overlaid layers of a note, read from `notes.sqlite` when it is opened: empty when it was read and
         /// there are none, `nil` when it cannot be read.
         var overlayHeads: @Sendable (NoteItemID) async -> [OverlayLayerHead]? = { _ in nil }
-        /// The plugin's `changeNumber`: what was read under another number is not shown.
-        var changeNumber: @MainActor () -> Int = { 0 }
+        /// The plugin's `changeNumbers`: what was read under another number of its source is not shown.
+        var changeNumbers: @MainActor () -> ChangeNumbers = { ChangeNumbers() }
         /// Reconciles a note's overlays with its source when it is opened.
         var reconcile: @Sendable (NoteKey) async -> Void = { _ in }
         /// Asks for one trash pass now (the sweeps themselves run for the plugin's lifetime, `NotesPlugin`).
@@ -172,8 +172,11 @@ final class NotesWorkspaceModel {
     private(set) var historyOffPlugins: Set<PluginID> = []
     /// One per `run()` that has not returned: the section is on screen while one of them has not been cancelled.
     @ObservationIgnored private var shows: [Presence] = []
-    /// The change number the rows on screen were read under.
-    @ObservationIgnored private var rowsNumber = 0
+    /// The change numbers the rows on screen were read under.
+    @ObservationIgnored private var rowsNumbers = ChangeNumbers()
+    /// The selected note whose row went because its source changed and is late: it stays selected while that lasts.
+    @ObservationIgnored private var heldSelection:
+        (id: NoteItemID, query: NormalizedQuery?, collection: NoteCollection)?
     /// The list was emptied because something changed off screen: for a moment it says nothing (`Screen.blank`).
     private(set) var isEmptied = false
     /// How long an emptied list says nothing before it says that it is being read.
@@ -259,7 +262,7 @@ final class NotesWorkspaceModel {
     private func read(_ number: Int, sourcesFirst: Bool = false) async {
         listEpoch += 1
         let epoch = listEpoch
-        let began = environment.changeNumber()
+        let began = environment.changeNumbers()
         let query = searchQuery
         let shown = collection
         // After the number is taken: a read that starts while the sources are read is the newer one and wins.
@@ -276,13 +279,15 @@ final class NotesWorkspaceModel {
         let plugins = Set(await environment.library.activePluginIDs)
         guard epoch == listEpoch, query == searchQuery, shown == collection else { return }
         // Something was deleted, or a source came or went, while this was read: it is read again.
-        guard began == environment.changeNumber() else {
+        guard began == environment.changeNumbers() else {
             await read(number, sourcesFirst: true)
             return
         }
-        // Rows of an earlier number are not kept for a source that did not answer.
-        let before = rowsNumber == began ? (rows: rows, total: total) : (rows: [], total: 0)
-        rowsNumber = began
+        // Rows of a source that changed since they were read are not kept for it when it does not answer.
+        let unchanged = unchangedRows(under: began)
+        let before = (rows: unchanged, total: total - (rows.count - unchanged.count))
+        holdSelection(leaving: unchanged, of: query, shown)
+        rowsNumbers = began
         rows = listing.rows
         cursor = listing.next
         total = listing.total
@@ -338,8 +343,8 @@ final class NotesWorkspaceModel {
         // Not while a source is awaited: the read that comes replaces the page.
         guard let cursor, loadingPage != listEpoch, !late.isAwaited else { return }
         // A page is not added to rows that something changed under.
-        let began = rowsNumber
-        guard began == environment.changeNumber() else {
+        let began = rowsNumbers
+        guard began == environment.changeNumbers() else {
             await refresh()
             return
         }
@@ -354,7 +359,7 @@ final class NotesWorkspaceModel {
         }
         // A refresh (or another query or view) began meanwhile: its rows and cursor are newer than this page.
         guard epoch == listEpoch, query == searchQuery, shown == collection else { return }
-        guard listing.restarted == false, began == environment.changeNumber() else {
+        guard listing.restarted == false, began == environment.changeNumbers() else {
             await refresh()
             return
         }
@@ -427,6 +432,14 @@ final class NotesWorkspaceModel {
         // The note in the full window stays selected while it is open, even when the list no longer shows it (a
         // search, another collection): the list gets it back when the user goes back.
         guard openedID == nil else { return }
+        // A late source has not said that the selected note is gone: its preview waits with the list.
+        if let held = heldSelection, held.id == explorer.selection, held.query == searchQuery,
+            held.collection == collection, late.isAwaited, !rows.contains(where: { $0.id == held.id }),
+            unavailable.contains(where: { $0.pluginID == held.id.key.pluginID })
+        {
+            return
+        }
+        heldSelection = nil
         let previous = explorer.selection
         let next = explorer.reconcile(order: visibleRows.map(\.id))
         guard next != previous else { return }
@@ -628,6 +641,21 @@ final class NotesWorkspaceModel {
 
     // MARK: Changes
 
+    /// What `id`'s text has to have been read under to be shown.
+    func changeNumber(of id: NoteItemID) -> Int { environment.changeNumbers().of(id.key.pluginID) }
+
+    private func unchangedRows(under numbers: ChangeNumbers) -> [NoteRow] {
+        rows.filter { rowsNumbers.of($0.id.key.pluginID) == numbers.of($0.id.key.pluginID) }
+    }
+
+    /// The selected row is about to go because its source changed: the selection is remembered for a late source.
+    private func holdSelection(leaving kept: [NoteRow], of query: NormalizedQuery?, _ collection: NoteCollection) {
+        guard let selected = explorer.selection, rows.contains(where: { $0.id == selected }),
+            !kept.contains(where: { $0.id == selected })
+        else { return }
+        heldSelection = (selected, query, collection)
+    }
+
     /// Something was deleted, or a source came or went. On screen `run()` reads again by itself; off screen what was
     /// read earlier is dropped at once and read again, so that coming back draws none of it.
     func somethingChanged() {
@@ -645,38 +673,49 @@ final class NotesWorkspaceModel {
 
     /// The section was left: what a change made while it was on screen has not replaced yet goes now.
     private func leftScreen() {
-        let number = environment.changeNumber()
-        guard rowsNumber != number || documents.values.contains(where: { $0.content != nil && $0.readNumber != number })
+        guard
+            rowsNumbers != environment.changeNumbers()
+                || documents.values.contains(where: { $0.content != nil && $0.readNumber != changeNumber(of: $0.id) })
         else { return }
         somethingChanged()
     }
 
     private func readDropped() async {
         // A list never read stays unread.
-        guard isEmptied else { return }
+        guard isEmptied || loadState == .loaded else { return }
         await read(late.start(searchQuery, collection), sourcesFirst: true)
     }
 
-    /// Empties the list and replaces every open note by one that was never read; `false` while the section is on
-    /// screen. A note with the user's words still in it stays: the next read decides about it.
+    /// Takes off the list, and out of the open notes, what was read from a source before it changed; `false` while the
+    /// section is on screen. A note with the user's words still in it stays: the next read decides about it.
     private func dropStale() -> Bool {
         guard !isOnScreen else { return false }
-        // A list never read has nothing to drop.
-        if loadState == .loaded || !rows.isEmpty { isEmptied = true }
+        let numbers = environment.changeNumbers()
+        let unchanged = unchangedRows(under: numbers)
+        // A list with no row left says nothing for a moment; one never read has nothing to drop.
+        if unchanged.isEmpty, !rows.isEmpty { isEmptied = true }
+        holdSelection(leaving: unchanged, of: searchQuery, collection)
         listEpoch += 1
         late.reading?.cancel()
         late.hush()
-        late = LateSources()
-        rows = []
-        groups = []
-        total = 0
+        total -= rows.count - unchanged.count
+        rows = unchanged
         cursor = nil
-        unavailable = []
-        loadState = .loading
+        if isEmptied {
+            total = 0
+            unavailable = []
+            loadState = .loading
+        }
+        regroup()
         pageToken += 1
-        pendingDelete = nil
-        previewReads = [:]
-        for (id, document) in documents where !document.holdsTyping {
+        if let request = pendingDelete,
+            rowsNumbers.of(request.id.key.pluginID) != numbers.of(request.id.key.pluginID)
+        {
+            pendingDelete = nil
+        }
+        for (id, document) in documents
+        where document.readNumber != changeNumber(of: id) && !document.holdsTyping {
+            previewReads[id] = nil
             documents[id] = renewed(document)
         }
         return true
@@ -687,6 +726,8 @@ final class NotesWorkspaceModel {
     private func renewed(_ old: NoteDocumentModel) -> NoteDocumentModel {
         let fresh = makeDocument(old.id)
         fresh.preferredLayerID = old.preferredLayerID
+        // A note that was shown waits for a late source as it would on screen.
+        if old.content != nil || old.isAwaited { fresh.awaitSource() }
         fresh.restoreLayer(old.layerID)
         fresh.showsMine = old.showsMine
         fresh.wantsEditing = old.wantsEditing || old.isEditing
@@ -702,6 +743,16 @@ final class NotesWorkspaceModel {
         document.leaveEditing()
         releaseDocuments(document)
         if pendingDelete?.id == document.id { pendingDelete = nil }
+    }
+
+    /// Drops the text of a note whose source is late, keeping where the user was.
+    private func wait(for document: NoteDocumentModel) {
+        guard !document.isAwaited else { return }
+        let layer = document.layerID
+        document.wantsEditing = document.wantsEditing || document.isEditing
+        letGo(document)
+        document.awaitSource()
+        document.restoreLayer(layer)
     }
 
     private func regroup() {
@@ -876,14 +927,14 @@ final class NotesWorkspaceModel {
         guard let document = documents[id] else { return }
         let epoch = (contentEpochs[id] ?? 0) + 1
         contentEpochs[id] = epoch
-        let began = environment.changeNumber()
+        let began = changeNumber(of: id)
         let isDetached = if case .detached = id { true } else { false }
         // A detached note shows only its overlaid layers; the source is never asked (it would answer with the text
         // of another recording, or of none). A manual note has no source: its text is the head of its own document.
         if isDetached || document.isManual {
             let heads = await environment.overlayHeads(id)
             guard isCurrent(epoch, id, document) else { return }
-            guard began == environment.changeNumber() else { return await loadContent(id) }
+            guard began == changeNumber(of: id) else { return await loadContent(id) }
             guard let heads else {
                 document.markUnavailable()
                 return
@@ -911,8 +962,11 @@ final class NotesWorkspaceModel {
         let key = id.key
         await environment.reconcile(key)
         guard isCurrent(epoch, id, document) else { return }
-        let outcome = await SourceFanOut.call(budget: environment.contentBudget, clock: environment.clock) {
-            try await source.content(for: key)
+        // A note that waits for a late source is read with the limit of the list's last read.
+        let outcome = await SourceFanOut.$patience.withValue(document.isAwaited ? late.limit : nil) {
+            await SourceFanOut.call(budget: environment.contentBudget, clock: environment.clock) {
+                try await source.content(for: key)
+            }
         }
         // The note was left, or a newer read of this note began: its answer wins.
         guard isCurrent(epoch, id, document) else { return }
@@ -921,7 +975,7 @@ final class NotesWorkspaceModel {
             let heads = await environment.overlayHeads(id)
             guard isCurrent(epoch, id, document) else { return }
             // Read before the last change: not shown.
-            guard began == environment.changeNumber() else { return await loadContent(id) }
+            guard began == changeNumber(of: id) else { return await loadContent(id) }
             let content = NoteOverlayContent.compose(item: id, source: read, heads: heads ?? [], summary: nil)
             show(content, heads: heads, of: document, began: began)
             guard content != nil else { return }
@@ -937,11 +991,14 @@ final class NotesWorkspaceModel {
             #endif
         case .failed, .timedOut:
             // What was read before the last change is not kept for a source that does not answer.
-            if document.content != nil, document.readNumber != environment.changeNumber(), !document.holdsTyping {
+            let stale = document.content != nil && document.readNumber != changeNumber(of: id)
+            guard stale || document.isAwaited, !document.holdsTyping else { return document.markUnavailable() }
+            // One that is only late is waited for, like its rows.
+            if case .timedOut = outcome, late.isAwaited {
+                wait(for: document)
+            } else {
                 letGo(document)
                 document.withdraw()
-            } else {
-                document.markUnavailable()
             }
         case .cancelled:
             break
@@ -976,6 +1033,7 @@ final class NotesWorkspaceModel {
     /// anything again (the registry already discarded the writers).
     func dropDocument(_ id: NoteItemID) {
         late.forget(id)
+        heldSelection = nil
         environment.cancelRevise(id)
         if openedID == id {
             openedID = nil
@@ -1078,7 +1136,7 @@ final class NotesWorkspaceModel {
     /// The text of a dictation: from its open document, else from its source (under the content budget).
     private func dictationText(of id: NoteItemID) async -> String? {
         if let document = documents[id], document.phase == .loaded, let content = document.content,
-            document.readNumber == environment.changeNumber()
+            document.readNumber == changeNumber(of: id)
         {
             return Self.dictationText(in: content)
         }

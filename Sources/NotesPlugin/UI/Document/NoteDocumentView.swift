@@ -13,7 +13,7 @@ struct NoteDocumentView: View {
         VStack(alignment: .leading, spacing: 0) {
             switch document.phase {
             case .loading:
-                NoteSkeletonDocument()
+                NoteWaitingView(model: model, document: document)
             case .unavailable:
                 message(Text("This note is not available right now.", comment: "Document: its source did not answer"))
             case .gone:

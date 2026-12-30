@@ -40,32 +40,47 @@ public final class NotesPlugin: LintelPlugin {
         followChanges()
     }
 
-    /// Counts everything after which text read earlier is not shown again: a source said its notes changed, the set of
-    /// sources changed, Notes deleted something, or its data was erased. It lives here and not in the section, so it
-    /// goes on while the section is off screen.
-    private(set) var changeNumber = 0
+    /// Counts everything after which text read earlier is not shown again: a source said its notes changed, the set
+    /// of sources changed, Notes deleted something, or its data was erased. It lives here and not in the section, so
+    /// it goes on while the section is off screen.
+    private(set) var changeNumbers = ChangeNumbers()
 
-    /// Raises `changeNumber` and tells the section, which drops at once what it holds while it is off screen.
-    func somethingChanged() {
-        changeNumber += 1
+    /// Raises the numbers of the sources whose notes changed (`nil`: of all of them) and tells the section, which
+    /// drops at once what they made stale while it is off screen.
+    func somethingChanged(in sources: Set<PluginID>? = nil) {
+        changeNumbers.raise(sources)
         builtWorkspace?.somethingChanged()
     }
 
     private var changeTask: Task<Void, Never>?
-    /// The library `changeTask` follows the sources through; its stream holds it only weakly.
-    private var changeLibrary: NoteLibrary?
 
     private func followChanges() {
         changeTask?.cancel()
-        let library = NoteLibrary(sources: noteSourceProvider, overlays: NoOverlays(), detacher: NoOverlays())
-        changeLibrary = library
+        let provider = noteSourceProvider
         // Subscribed here, so a plugin that becomes active right after this one is not missed.
-        let changes = library.changes(sourceSetChanges: context.noteSourcesChanged())
+        let setChanges = context.noteSourcesChanged()
         changeTask = Task { @MainActor [weak self] in
-            for await _ in changes {
-                if Task.isCancelled { return }
+            var watchers: [Task<Void, Never>] = []
+            @MainActor func watch() {
+                for watcher in watchers { watcher.cancel() }
+                watchers = provider().map { source in
+                    let changes = source.makeChanges()
+                    let id = source.pluginID
+                    return Task { @MainActor [weak self] in
+                        for await _ in changes {
+                            if Task.isCancelled { return }
+                            self?.somethingChanged(in: [id])
+                        }
+                    }
+                }
+            }
+            watch()
+            for await _ in setChanges {
+                if Task.isCancelled { break }
+                watch()
                 self?.somethingChanged()
             }
+            for watcher in watchers { watcher.cancel() }
         }
     }
 
@@ -81,7 +96,6 @@ public final class NotesPlugin: LintelPlugin {
         changeTask?.cancel()
         await changeTask?.value
         changeTask = nil
-        changeLibrary = nil
         await stopTrashSweeps()
         await reviseService.cancelAll()
         await documents.flushAll()
@@ -101,7 +115,7 @@ public final class NotesPlugin: LintelPlugin {
     private(set) lazy var manualTrash = ManualNotesTrash(
         store: { [hasLibrary, storeProvider] in hasLibrary() ? storeProvider() : nil }, changes: trashChanges,
         discard: { [weak self, documents] ids in
-            self?.somethingChanged()
+            self?.somethingChanged(in: [NotesStore.manualPluginID])
             await documents.discard(docIDs: ids)
         })
 
@@ -298,7 +312,7 @@ public final class NotesPlugin: LintelPlugin {
                     let gone = await makeReconciler(store, sweepLibrary).sweep(purgesTrash: periodic && !first)
                     if periodic { first = false }
                     if !gone.isEmpty {
-                        self?.somethingChanged()
+                        self?.somethingChanged(in: Set(gone.map(\.pluginID)))
                         sweptNotes.signal()
                     }
                 }
@@ -362,7 +376,7 @@ public final class NotesPlugin: LintelPlugin {
         environment.settings = context.settings
         environment.historyOffOwners = context.noteHistoryOffOwners
         environment.sweptChanges = { [sweptNotes] in sweptNotes.makeStream() }
-        environment.changeNumber = { [weak self] in self?.changeNumber ?? 0 }
+        environment.changeNumbers = { [weak self] in self?.changeNumbers ?? ChangeNumbers() }
         environment.availableCommands = context.availableCommands
         environment.dictationShortcut = { context.commandShortcut("dictation.record") }
         environment.liveRecorder = context.liveRecorder
@@ -404,7 +418,7 @@ public final class NotesPlugin: LintelPlugin {
             environment.deleteNote = { [weak self] item in
                 guard let store = storeProvider() else { throw NoteDeleter.Failure.sourceUnavailable }
                 // Also when only a part went: the owner may have deleted and the copy stayed.
-                defer { self?.somethingChanged() }
+                defer { self?.somethingChanged(in: [item.key.pluginID]) }
                 try await NoteDeleter(library: library, store: store, registry: registry).delete(item)
             }
             environment.overlayHeads = { item in

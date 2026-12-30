@@ -101,6 +101,20 @@ struct LateNoteBlock: View {
     }
 }
 
+/// A note that is being read. One whose late source's earlier text was dropped says, once the wait is long, what the
+/// list says about it.
+struct NoteWaitingView: View {
+    let model: NotesWorkspaceModel
+    let document: NoteDocumentModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if document.isAwaited, let notice = model.lateNotice { LateNoteRow(model: model, notice: notice) }
+            NoteSkeletonDocument()
+        }
+    }
+}
+
 /// The words about sources that have not answered (LIN-144).
 struct LateNoteRow: View {
     let model: NotesWorkspaceModel

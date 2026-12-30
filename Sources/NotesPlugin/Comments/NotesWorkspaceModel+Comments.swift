@@ -28,12 +28,12 @@ extension NotesWorkspaceModel {
         if document.comments == .idle { document.setComments(.loading) }
         document.commentEpoch += 1
         let epoch = document.commentEpoch
-        let began = environment.changeNumber()
+        let began = changeNumber(of: id)
         let state = await environment.loadComments(id, layer)
         // A newer read started meanwhile: its snapshot is the later one, this one must not overwrite it.
         guard documents[id] === document, document.layerID == layer, document.commentEpoch == epoch else { return }
         // Something was deleted while the store was read: it is read again.
-        guard began == environment.changeNumber() else { return await refreshComments(id) }
+        guard began == changeNumber(of: id) else { return await refreshComments(id) }
         document.setComments(state)
     }
 

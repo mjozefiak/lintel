@@ -570,7 +570,8 @@ private enum KnownProperties {
         "environment", "presentation", "preferences", "_inspectorVisible", "_inspectorTab", "_hidesContent", "_palette",
         "_inspectorFits", "_paneDrag", "_sectionWidth", "_inspectorHiddenForWidth", "_pendingDelete",
         "_previewRetryFailed", "_previewTab", "_loadState", "_rows", "_groups", "_total", "_unavailable",
-        "_overlaysAvailable", "_activePlugins", "_historyOffPlugins", "shows", "rowsNumber", "_isEmptied", "_cursor",
+        "_overlaysAvailable", "_activePlugins", "_historyOffPlugins", "shows", "rowsNumbers", "heldSelection",
+        "_isEmptied", "_cursor",
         "_listEpoch", "_loadingPage", "_late", "_pageToken", "_contentEpochs", "_isSaving", "_searchText",
         "_searchQuery", "_collapsed", "explorer", "_grouping", "_preferredLayers", "_holdsLoading", "_initialSearch",
         "_initialSelection", "_qaEditor", "_qaMixedAuthors", "_editorMode", "_animationsDisabled", "_documents",
@@ -578,7 +579,8 @@ private enum KnownProperties {
         "_isMakingNote", "_feedback", "_feedbackSerial", "_$observationRegistrar",
     ]
     static let document: Set<String> = [
-        "id", "_phase", "readNumber", "_content", "_layerID", "_preferredLayerID", "_blocks", "_firstBlockOfSpeaker",
+        "id", "_phase", "readNumber", "_sourceIsLate", "_content", "_layerID", "_preferredLayerID", "_blocks",
+        "_firstBlockOfSpeaker",
         "_highlightedBlock", "_scrollRequest", "_actions", "_canRenameTitle", "_canEditSpeakers",
         "answerSpeakerSuggestion", "_answeringSpeaker", "speakerColumnCache", "_actionFailed", "_serial",
         "_frozenLayers", "_parsed", "_attributions", "_proposals", "_history", "_compare", "_pendingDiscard",

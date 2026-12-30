@@ -30,6 +30,9 @@ final class NoteDocumentModel {
     private(set) var phase: Phase = .loading
     /// The plugin's change number the content was read under (`NotesWorkspaceModel.Environment.changeNumber`).
     @ObservationIgnored var readNumber = 0
+    private var sourceIsLate = false
+    /// What was read is dropped and its late source is waited for.
+    var isAwaited: Bool { sourceIsLate && phase == .loading }
     private(set) var content: NoteContent?
     private(set) var layerID: String?
     /// The layer the explorer's preview asks for (its Notes or Transcript tab): `apply` shows it whenever the note
@@ -227,6 +230,12 @@ final class NoteDocumentModel {
         leaveEditing()
         forget()
         phase = .unavailable
+    }
+
+    func awaitSource() {
+        forget()
+        sourceIsLate = true
+        phase = .loading
     }
 
     /// Everything read of the note goes: the layers, their history, comparison and comments, and My notes.

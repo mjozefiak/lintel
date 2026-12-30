@@ -113,7 +113,9 @@ private final class LateRig {
             library: library, pasteboard: RecordingPasteboard(), saver: ScriptedSaver(),
             now: { Fixtures.epoch }, calendar: utc, locale: Locale(identifier: "en_US"), pageSize: pageSize)
         environment.clock = quiet
-        environment.changeNumber = { [changes] in changes.number }
+        environment.changeNumbers = { [changes] in changes.numbers }
+        // The set of sources never changes, and `run()` goes on until it is cancelled.
+        environment.sourceSetChanges = { AsyncStream { _ in } }
         model = NotesWorkspaceModel(environment: environment)
     }
 
@@ -153,6 +155,27 @@ private final class LateRig {
     }
 
     var listed: [String] { model.rows.map(\.id.key.id) }
+
+    /// The section on screen.
+    func run() async -> Task<Void, Never> {
+        let shown = LintelTestSupport.Latch()
+        model.firstReadShown = { shown.open() }
+        let run = Task { await model.run() }
+        await shown.wait()
+        model.firstReadShown = nil
+        return run
+    }
+
+    /// `change` starts a read in which the meetings do not answer in time, and their time passes.
+    func expireMeetings(after change: () -> Void) async {
+        meetings.gate.hold(next: 10)
+        let calls = clock.sleepCalls
+        let cancelled = clock.cancelledSleeps
+        change()
+        await clock.waitForSleepCalls(calls + 2)
+        await clock.waitForCancelledSleeps(cancelled + 1)
+        clock.advance(by: .milliseconds(150))
+    }
 
     func end() {
         meetings.gate.release()
@@ -237,13 +260,114 @@ struct NotesLateSourcesTests {
         #expect(rig.model.total == 2)
     }
 
+    @Test(
+        "a new and a deleted dictation leave the slow meetings alone",
+        arguments: [true, false], [true, false])
+    func dictationLeavesSlowMeetings(onScreen: Bool, opened: Bool) async throws {
+        let rig = LateRig(dictations: 2)
+        defer { rig.end() }
+        var run: Task<Void, Never>?
+        if onScreen { run = await rig.run() } else { await rig.model.refresh() }
+        defer { run?.cancel() }
+        rig.model.select(row: LateRig.first)
+        if opened { rig.model.open(LateRig.first) }
+        await rig.model.loadPreview(LateRig.first)
+        await rig.model.loadContent(LateRig.first)
+        let document = try #require(rig.model.documents[LateRig.first])
+        try #require(document.phase == .loaded)
+
+        rig.dictation.items =
+            rig.dictation.items.filter { $0.id.id != "d1" } + [
+                Fixtures.summary("dictation", "d3", secondsAgo: 30, title: "Buy milk", kind: .dictation)
+            ]
+        let calls = rig.meetings.inner
+        let content = Gate()
+        content.hold(next: 1)
+        calls.contentGate = content
+        let quietCalls = rig.quiet.sleepCalls
+        await rig.expireMeetings {
+            rig.changes.raise("dictation")
+            rig.model.somethingChanged()
+            if onScreen {
+                Task { await rig.model.refresh() }
+            } else {
+                // Before anything is read.
+                #expect(rig.listed == ["m1", "m2"])
+                #expect(rig.model.documents[LateRig.first] === document)
+            }
+        }
+        #expect(await waitForObserved("the new dictation") { rig.listed.first == "d3" })
+        #expect(rig.listed == ["d3", "m1", "m2", "d2"])
+        #expect(rig.model.explorer.selection == LateRig.first)
+        // The meeting's own read is slow too.
+        await content.held.wait(atLeast: 1)
+        await rig.quiet.waitForSleepCalls(quietCalls + 2)
+        rig.quiet.advance(by: .milliseconds(150))
+        content.release()
+        #expect(rig.model.documents[LateRig.first] === document)
+        #expect(document.phase == .loaded)
+        #expect(document.layers.map(\.markdown) == ["Agreed."])
+    }
+
+    @Test("a slow source that changed is waited for, not called unreadable", arguments: [true, false])
+    func changedSlowSourceIsWaitedFor(onScreen: Bool) async throws {
+        let rig = LateRig()
+        defer { rig.end() }
+        var run: Task<Void, Never>?
+        if onScreen { run = await rig.run() } else { await rig.model.refresh() }
+        defer { run?.cancel() }
+        rig.model.select(row: LateRig.first)
+        await rig.model.loadPreview(LateRig.first)
+        try #require(rig.model.previewDocument?.phase == .loaded)
+
+        rig.meetings.inner.items = rig.meetings.inner.items.filter { $0.id.id != "m2" }
+        let content = Gate()
+        content.hold(next: 1)
+        rig.meetings.inner.contentGate = content
+        let quietCalls = rig.quiet.sleepCalls
+        await rig.expireMeetings {
+            rig.changes.raise("meetings")
+            rig.model.somethingChanged()
+            if onScreen {
+                Task { await rig.model.refresh() }
+                // Still there while the source has its time.
+                #expect(rig.listed == ["m1", "d1", "m2"])
+            } else {
+                #expect(rig.listed == ["d1"])
+                #expect(rig.model.previewDocument?.isAwaited == true)
+            }
+        }
+        #expect(await waitForObserved("the meetings to go") { rig.listed == ["d1"] })
+        #expect(rig.model.explorer.selection == LateRig.first)
+        if onScreen {
+            await content.held.wait(atLeast: 1)
+            await rig.quiet.waitForSleepCalls(quietCalls + 2)
+            rig.quiet.advance(by: .milliseconds(150))
+        }
+        #expect(await waitForObserved("the preview to wait") { rig.model.previewDocument?.isAwaited == true })
+        let waiting = try #require(rig.model.previewDocument)
+        #expect(waiting.layers.isEmpty && waiting.blocks.isEmpty && waiting.summary == nil)
+        #expect(waiting.phase == .loading)
+        await rig.quiet.waitForSleepers(1)
+        rig.quiet.advance(by: LateSources.quiet)
+        #expect(await waitForObserved("the words about the wait") { rig.model.lateNotice != nil })
+        #expect(rig.model.lateNotice?.sentence == "Still loading…")
+
+        rig.meetings.gate.release()
+        content.release()
+        #expect(await waitForObserved("the meeting to return") { rig.listed == ["m1", "d1"] })
+        #expect(await waitForObserved("its text") { rig.model.previewDocument?.phase == .loaded })
+        #expect(rig.model.explorer.selection == LateRig.first)
+        #expect(rig.model.previewDocument?.layers.map(\.markdown) == ["Agreed."])
+    }
+
     @Test("rows read before a change are not kept for a source that does not answer")
     func rowsFromBeforeAChangeAreNotKept() async throws {
         let rig = LateRig()
         defer { rig.end() }
         await rig.model.refresh()
         try #require(rig.model.rows.count == 3)
-        rig.changes.number += 1
+        rig.changes.raise("meetings")
         await rig.refreshLate(holding: 2, calls: 6)
         #expect(rig.model.rows.map(\.id) == [LateRig.spoken])
     }

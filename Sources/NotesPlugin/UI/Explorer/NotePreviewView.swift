@@ -52,7 +52,7 @@ struct NotePreviewView: View {
     @ViewBuilder private func content(id: NoteItemID, document: NoteDocumentModel) -> some View {
         switch document.phase {
         case .loading:
-            NoteSkeletonDocument()
+            NoteWaitingView(model: model, document: document)
         case .unavailable:
             EmptyStateView(
                 message: Text(

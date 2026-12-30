@@ -23,12 +23,12 @@ extension NotesWorkspaceModel {
             return
         }
         if document.history == .idle { document.setHistory(.loading) }
-        let began = environment.changeNumber()
+        let began = changeNumber(of: id)
         let state = await environment.loadHistory(id, layer)
         // The tab closed, or the document moved to another layer while the store was read.
         guard documents[id] === document, document.layerID == layer else { return }
         // Something was deleted while the store was read: it is read again.
-        guard began == environment.changeNumber() else { return await loadHistory(for: id) }
+        guard began == changeNumber(of: id) else { return await loadHistory(for: id) }
         document.setHistory(state)
     }
 
