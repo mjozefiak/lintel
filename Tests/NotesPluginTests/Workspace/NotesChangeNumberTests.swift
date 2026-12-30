@@ -722,6 +722,39 @@ struct NotesChangeNumberPluginTests {
         await rig.finish()
     }
 
+    @Test("a source that joins the set is followed too")
+    func aSourceThatJoins() async throws {
+        let harness = try NotesHarness()
+        let meetings = ScriptedNoteSource(
+            "meetings", items: [Fixtures.summary("meetings", "kumkwat", secondsAgo: 60, title: "kumkwat")])
+        let dictation = ScriptedNoteSource(
+            "dictation", items: [Fixtures.summary("dictation", "morela", secondsAgo: 120, title: "morela")])
+        let box = SourceBox([meetings])
+        let told = Mutex<[AsyncStream<Void>.Continuation]>([])
+        let plugin = NotesPlugin(
+            context: makeContext(
+                storage: harness.directory, settings: harness.settingsStore, keychain: harness.keychain,
+                noteSources: { box.sources },
+                noteSourcesChanged: {
+                    let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+                    told.withLock { $0.append(continuation) }
+                    return stream
+                },
+                clock: ManualClock()))
+        try await plugin.activate()
+        let model = plugin.workspace
+        await model.refresh()
+        try #require(model.rows.count == 1)
+
+        box.sources = [meetings, dictation]
+        for continuation in told.withLock({ $0 }) { continuation.yield() }
+        #expect(await waitForObserved("the joined source's row") { model.rows.count == 2 })
+        dictation.items = []
+        dictation.signalChange()
+        #expect(await waitForObserved("its row to go") { model.rows.map(\.id.key.id) == ["kumkwat"] })
+        await plugin.deactivate()
+    }
+
     @Test("a sweep that detaches a copy")
     func aSweep() async throws {
         let rig = try Rig()

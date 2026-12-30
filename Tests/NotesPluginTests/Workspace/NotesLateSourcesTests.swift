@@ -44,6 +44,7 @@ private final class HeldSource: NoteSource, Sendable {
     let inner: ScriptedNoteSource
     let gate = Hold()
     let numbers = Hold()
+    let contents = Hold()
     /// How many list reads began.
     let reads = LintelTestSupport.CountLatch()
 
@@ -61,7 +62,10 @@ private final class HeldSource: NoteSource, Sendable {
         return try await inner.list(matching: matching, after: after, limit: limit)
     }
     func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> { try await inner.exists(keys) }
-    func content(for key: NoteKey) async throws -> NoteContent? { try await inner.content(for: key) }
+    func content(for key: NoteKey) async throws -> NoteContent? {
+        await contents.pass()
+        return try await inner.content(for: key)
+    }
     func delete(_ key: NoteKey) async throws { try await inner.delete(key) }
     func actions(for key: NoteKey) -> [NoteSourceAction] { inner.actions(for: key) }
     func makeChanges() -> AsyncStream<Void> { inner.makeChanges() }
@@ -180,6 +184,7 @@ private final class LateRig {
     func end() {
         meetings.gate.release()
         meetings.numbers.release()
+        meetings.contents.release()
         clock.finish()
         quiet.finish()
     }
@@ -280,10 +285,8 @@ struct NotesLateSourcesTests {
             rig.dictation.items.filter { $0.id.id != "d1" } + [
                 Fixtures.summary("dictation", "d3", secondsAgo: 30, title: "Buy milk", kind: .dictation)
             ]
-        let calls = rig.meetings.inner
-        let content = Gate()
-        content.hold(next: 1)
-        calls.contentGate = content
+        let content = rig.meetings.contents
+        content.hold()
         let quietCalls = rig.quiet.sleepCalls
         await rig.expireMeetings {
             rig.changes.raise("dictation")
@@ -309,6 +312,18 @@ struct NotesLateSourcesTests {
         #expect(document.layers.map(\.markdown) == ["Agreed."])
     }
 
+    @Test("a deleted note is not counted while another source is slow")
+    func countWithoutTheDeleted() async {
+        let rig = LateRig(dictations: 2)
+        defer { rig.end() }
+        await rig.model.refresh()
+        rig.dictation.items = rig.dictation.items.filter { $0.id.id != "d1" }
+        rig.changes.raise("dictation")
+        await rig.expireMeetings { Task { await rig.model.refresh() } }
+        #expect(await waitForObserved("the deleted one to go") { rig.listed == ["m1", "m2", "d2"] })
+        #expect(rig.model.total == 3)
+    }
+
     @Test("a slow source that changed is waited for, not called unreadable", arguments: [true, false])
     func changedSlowSourceIsWaitedFor(onScreen: Bool) async throws {
         let rig = LateRig()
@@ -321,9 +336,8 @@ struct NotesLateSourcesTests {
         try #require(rig.model.previewDocument?.phase == .loaded)
 
         rig.meetings.inner.items = rig.meetings.inner.items.filter { $0.id.id != "m2" }
-        let content = Gate()
-        content.hold(next: 1)
-        rig.meetings.inner.contentGate = content
+        let content = rig.meetings.contents
+        content.hold()
         let quietCalls = rig.quiet.sleepCalls
         await rig.expireMeetings {
             rig.changes.raise("meetings")
