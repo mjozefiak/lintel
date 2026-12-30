@@ -195,7 +195,8 @@ final class NotesWorkspaceModel {
     /// The content reads that run: the document each is for, the change number it began with, and who waits for it.
     @ObservationIgnored private var readingContent: [NoteItemID: ContentRead] = [:]
     private struct ContentRead {
-        var document: NoteDocumentModel
+        /// Weak: the entry says which note is being read, it holds none of its text.
+        weak var document: NoteDocumentModel?
         var number: Int
         var waiters: [CheckedContinuation<Void, Never>] = []
     }

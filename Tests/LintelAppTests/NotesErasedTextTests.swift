@@ -581,6 +581,8 @@ private enum KnownProperties {
         "_initialSelection", "_qaEditor", "_qaMixedAuthors", "_editorMode", "_animationsDisabled", "_documents",
         "firstReadShown", "_listFocusRequests", "previewReads", "documentReleases", "_openedID", "_isCreatingNote",
         "_isMakingNote", "_feedback", "_feedbackSerial", "_$observationRegistrar",
+        // Flags, tasks, and which notes are being read (the document held weakly): no text.
+        "isStopped", "counting", "readingContent", "lateContent",
     ]
     static let document: Set<String> = [
         "id", "_phase", "readNumber", "_sourceIsLate", "_content", "_layerID", "_preferredLayerID", "_blocks",
@@ -591,6 +593,6 @@ private enum KnownProperties {
         "_comments", "_commentFilter", "_selectedThreadID", "_editorText", "_resolutions", "resolveAnchor",
         "resolutionTask", "resolveDelay", "commentEpoch", "_session", "_wantsEditing", "_showsMine", "_mineMarkdown",
         "_myNotes", "_onEditingEnded", "_blockInfos", "_qaCommentQuote", "lock", "_reviseReport",
-        "_$observationRegistrar",
+        "_$observationRegistrar", "_gaveUp",
     ]
 }
