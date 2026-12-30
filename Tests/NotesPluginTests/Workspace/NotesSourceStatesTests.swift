@@ -182,6 +182,15 @@ private final class StatesRig {
         source.inner.signalChange()
     }
 
+    /// `source` changes, and the list that follows is put together.
+    func changeAndCompose(_ source: StepSource) async {
+        let token = model.pageToken
+        let reads = source.reads.count
+        change(source)
+        await source.reads.wait(atLeast: reads + 1)
+        await waitForObserved("the list after the change") { self.model.pageToken > token }
+    }
+
     func shows(_ name: String) async {
         await waitForObserved("\(name) to be listed") { self.listed.contains(name) }
     }
@@ -280,13 +289,11 @@ struct NotesSourceStatesTests {
         await rig.start()
         rig.meetings.holdsList = true
         rig.meetings.remove("m2")
-        var reads = rig.meetings.reads.count
-        rig.change(rig.meetings)
-        await rig.meetings.reads.wait(atLeast: reads + 1)
+        await rig.changeAndCompose(rig.meetings)
         rig.clock.advance(by: .milliseconds(90))
-        reads = rig.meetings.reads.count
-        rig.change(rig.meetings)
-        await rig.meetings.reads.wait(atLeast: reads + 1)
+        await rig.changeAndCompose(rig.meetings)
+        // Within the budget the row stays; it goes 150 ms after the first change, not after the last.
+        #expect(rig.listed.contains("m2"))
         rig.clock.advance(by: .milliseconds(60))
         await rig.drops("m2")
     }
