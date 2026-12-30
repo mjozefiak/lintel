@@ -448,6 +448,7 @@ private struct Look: Equatable {
             await waitForObserved("the copy of a removed recording") {
                 model.rows.map(\.badge) == [.recordingRemoved]
             }
+            await waitForObserved("every source to answer") { !model.late.isAwaited }
             expectNoMessage(model)
         }
         #expect(try rig.head(of: docID) == OffRig.edited)
