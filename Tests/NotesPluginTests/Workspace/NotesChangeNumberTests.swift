@@ -1,6 +1,7 @@
 import Foundation
 import LintelKit
 import LintelTestSupport
+import Synchronization
 import Testing
 
 @testable import NotesPlugin
@@ -9,6 +10,23 @@ import Testing
 @MainActor
 final class ChangeCounter {
     var number = 0
+}
+
+/// What `notes.sqlite` answers, and how often its readers asked.
+@MainActor
+private final class StoredAnswers {
+    var heads: [OverlayLayerHead]?
+    var gate: Gate?
+    var reads = 0
+
+    func pass() async {
+        reads += 1
+        await gate?.pass()
+    }
+
+    static func head(_ markdown: String) -> OverlayLayerHead {
+        OverlayLayerHead(layerID: "notes", markdown: markdown, provenance: [], seedSpeakers: [])
+    }
 }
 
 /// Meetings with one distinct word each, over a library and a change number only the test moves.
@@ -25,7 +43,7 @@ private final class ChangeRig {
     static func key(_ word: String) -> NoteKey { Fixtures.key("meetings", word) }
     static func id(_ word: String) -> NoteItemID { .live(key(word)) }
 
-    init() {
+    init(configure: (inout NotesWorkspaceModel.Environment) -> Void = { _ in }) {
         let summaries = Self.words.enumerated().map { index, word in
             Fixtures.summary("meetings", word, secondsAgo: Double(index * 120 + 60), title: "Spotkanie \(word)")
         }
@@ -45,6 +63,7 @@ private final class ChangeRig {
         // The set of sources never changes, and `run()` goes on until it is cancelled.
         environment.sourceSetChanges = { AsyncStream { _ in } }
         environment.changeNumber = { [changes] in changes.number }
+        configure(&environment)
         model = NotesWorkspaceModel(environment: environment)
     }
 
@@ -219,6 +238,165 @@ struct NotesChangeNumberTests {
         #expect(rig.meetings.listCalls == reads)
     }
 
+    @Test("after a change the next page is not added to the old rows: the list is read again")
+    func nextPageAfterAChange() async {
+        let rig = ChangeRig { $0.pageSize = 2 }
+        await rig.model.refresh()
+        rig.delete("kumkwat")
+        await rig.model.loadMore()
+        #expect(rig.model.rows.map(\.id.key.id) == ["morela", "agrest"])
+    }
+
+    @Test("a page read across a change is not added")
+    func nextPageAcrossAChange() async {
+        let rig = ChangeRig { $0.pageSize = 2 }
+        await rig.model.refresh()
+        let gate = Gate()
+        gate.hold()
+        rig.meetings.listGate = gate
+        let page = Task { await rig.model.loadMore() }
+        await gate.held.wait(atLeast: 1)
+        rig.delete("kumkwat")
+        gate.release()
+        await page.value
+        #expect(rig.model.rows.map(\.id.key.id) == ["morela", "agrest"])
+    }
+
+    @Test(
+        "a source that stops answering keeps the note on screen only while nothing changed", arguments: [false, true])
+    func failingSourceAfterAChange(changed: Bool) async throws {
+        let rig = ChangeRig()
+        await rig.model.refresh()
+        let id = ChangeRig.id("kumkwat")
+        rig.model.open(id)
+        await rig.model.loadContent(id)
+        let document = try #require(rig.model.documents[id])
+        try #require(document.phase == .loaded)
+        if changed { rig.changes.number += 1 }
+        rig.meetings.contentBehavior = .throwsError
+        await rig.model.loadContent(id)
+        #expect(document.phase == (changed ? .unavailable : .loaded))
+        #expect(document.layers.isEmpty == changed)
+        #expect(document.blocks.isEmpty == changed)
+    }
+
+    private func copyRig(_ stored: StoredAnswers) -> (ChangeRig, NoteItemID) {
+        let rig = ChangeRig { environment in
+            environment.overlayHeads = { _ in
+                let heads = await stored.heads
+                await stored.pass()
+                return heads
+            }
+        }
+        let id = NoteItemID.detached(ChangeRig.key("kept"), startedAtMs: 1)
+        rig.model.open(id)
+        return (rig, id)
+    }
+
+    @Test("a copy read before a change is read again")
+    func heldCopyRead() async throws {
+        let stored = StoredAnswers()
+        let (rig, id) = copyRig(stored)
+        stored.heads = [StoredAnswers.head("porzeczka")]
+        let gate = Gate()
+        gate.hold()
+        stored.gate = gate
+        let read = Task { await rig.model.loadContent(id) }
+        await gate.held.wait(atLeast: 1)
+        stored.heads = []
+        rig.changes.number += 1
+        gate.release()
+        await read.value
+        let document = try #require(rig.model.documents[id])
+        #expect(document.phase == .gone)
+        #expect(document.layers.isEmpty)
+    }
+
+    @Test("a store that cannot be read is not a note without text")
+    func unreadableIsNotGone() async throws {
+        let stored = StoredAnswers()
+        let (rig, id) = copyRig(stored)
+        let document = try #require(rig.model.documents[id])
+        await rig.model.loadContent(id)
+        #expect(document.phase == .unavailable)
+        stored.heads = [StoredAnswers.head("porzeczka")]
+        await rig.model.loadContent(id)
+        #expect(document.phase == .loaded)
+        stored.heads = nil
+        await rig.model.loadContent(id)
+        #expect(document.phase == .loaded)
+        #expect(!document.layers.isEmpty)
+        stored.heads = []
+        await rig.model.loadContent(id)
+        #expect(document.phase == .gone)
+        #expect(document.layers.isEmpty)
+    }
+
+    @Test("history and comments read before a change are read again", arguments: [false, true])
+    func heldPaneRead(history: Bool) async throws {
+        let stored = StoredAnswers()
+        let rig = ChangeRig { environment in
+            environment.loadHistory = { _, _ in
+                await stored.pass()
+                return .none
+            }
+            environment.loadComments = { _, _ in
+                await stored.pass()
+                return .none
+            }
+        }
+        await rig.model.refresh()
+        let id = ChangeRig.id("kumkwat")
+        rig.model.open(id)
+        await rig.model.loadContent(id)
+        let gate = Gate()
+        gate.hold()
+        stored.gate = gate
+        stored.reads = 0
+        let read = Task {
+            if history { await rig.model.loadHistory(for: id) } else { await rig.model.refreshComments(id) }
+        }
+        await gate.held.wait(atLeast: 1)
+        rig.changes.number += 1
+        gate.release()
+        await read.value
+        #expect(stored.reads == 2)
+    }
+
+    @Test("\"Make note\" takes the dictation's text from its source once something changed")
+    func makeNoteAfterAChange() async throws {
+        let dictation = ScriptedNoteSource("dictation")
+        let summary = Fixtures.summary("dictation", "1", secondsAgo: 60, title: "Dyktowanie")
+        func content(_ word: String) -> NoteContent {
+            NoteContent(
+                summary: summary, layers: [NoteLayer(id: "original", author: .stt, markdown: word, version: word)],
+                speakers: [], details: [])
+        }
+        dictation.items = [summary]
+        dictation.contents[summary.id] = content("kumkwat")
+        let changes = ChangeCounter()
+        let taken = Mutex<[String]>([])
+        var environment = NotesWorkspaceModel.Environment(
+            library: NoteLibrary(box: SourceBox([dictation])), pasteboard: RecordingPasteboard())
+        environment.changeNumber = { changes.number }
+        environment.canCreateNotes = true
+        environment.canEditNotes = true
+        environment.createNote = { text in
+            taken.withLock { $0.append(text) }
+            return nil
+        }
+        let model = NotesWorkspaceModel(environment: environment)
+        let id = NoteItemID.live(summary.id)
+        await model.refresh()
+        model.open(id)
+        await model.loadContent(id)
+        dictation.contents[summary.id] = content("morela")
+        await model.makeNote(from: id)
+        changes.number += 1
+        await model.makeNote(from: id)
+        #expect(taken.withLock { $0 } == ["kumkwat", "morela"])
+    }
+
     /// Deletions, visits and reads in any order, the telling early or late: whenever the section was told while off
     /// screen, and in the end, nothing deleted is held.
     @Test("random interleavings", arguments: 0..<60 as Range<UInt64>)
@@ -307,4 +485,136 @@ private struct SeededRandom: RandomNumberGenerator {
     }
 
     mutating func next(_ limit: UInt64) -> UInt64 { (next() >> 17) % limit }
+}
+
+@MainActor
+@Suite("Notes: an editor with the user's words through a change", .finishesRigs, .timeLimit(.minutes(1)))
+struct NotesChangeNumberEditorTests {
+    @Test("a source that fails after a change does not take the editor that was typed into")
+    func typedEditorStays() async throws {
+        let rig = try ReconRig()
+        rig.publish([rig.rig.layer("- agrest w notatkach", id: "notes", version: "n1")])
+        let changes = ChangeCounter()
+        var environment = NotesWorkspaceModel.Environment(library: rig.library, pasteboard: RecordingPasteboard())
+        environment.registry = rig.registry
+        environment.changeNumber = { changes.number }
+        environment.canEditNotes = true
+        let store = rig.store
+        environment.overlayHeads = { item in try? NoteOverlayContent.heads(for: item, in: store) }
+        environment.makeEditingSession = { content, layerID, document in
+            NoteEditingSession.make(
+                content: content, layerID: layerID, store: store, registry: rig.registry, model: document,
+                readOnly: false)
+        }
+        let model = NotesWorkspaceModel(environment: environment)
+        let id = NoteItemID.live(rig.key)
+        model.open(id)
+        await model.loadContent(id)
+        model.beginEditing(id)
+        let document = try #require(model.documents[id])
+        let session = try #require(document.session)
+        let typed = "- dopisane"
+        session.handle(NoteEditorEdit(text: typed, range: 0..<typed.utf16.count, changeInLength: typed.utf16.count))
+        changes.number += 1
+        rig.source.contentBehavior = .throwsError
+        await model.loadContent(id)
+        #expect(document.session === session)
+        #expect(document.content != nil)
+        _ = await session.flush(closingSession: true)
+    }
+}
+
+@MainActor
+@Suite("Notes: what raises the change number", .timeLimit(.minutes(1)))
+struct NotesChangeNumberPluginTests {
+    private struct Rig {
+        let harness: NotesHarness
+        let store: NotesStore
+        let source = ScriptedNoteSource("meetings")
+        let clock = ManualClock()
+        let passes = CountLatch()
+        let plugin: NotesPlugin
+
+        @MainActor init() throws {
+            harness = try NotesHarness()
+            store = try harness.openStore()
+            let source = source
+            plugin = NotesPlugin(
+                context: makeContext(
+                    storage: harness.directory, settings: harness.settingsStore, keychain: harness.keychain,
+                    noteSources: { [source] }, noteSourcesChanged: { AsyncStream { _ in } }, clock: clock))
+            plugin.trashSweepPassFinished = { [passes] in passes.increment() }
+        }
+
+        @MainActor func finish() async {
+            await plugin.deactivate()
+            clock.finish()
+        }
+    }
+
+    @Test("a note of the user's deleted for good")
+    func manualNoteDeletedNow() async throws {
+        let rig = try Rig()
+        let key = try rig.store.createManualNote(body: "porzeczka", now: Fixtures.epoch)
+        _ = try rig.store.trashManualNotes([key], at: Fixtures.epoch)
+        #expect(rig.plugin.changeNumber == 0)
+        try await rig.plugin.manualTrash.deleteNow([key.rawValue])
+        #expect(rig.plugin.changeNumber == 1)
+        await rig.finish()
+    }
+
+    @Test("a note deleted in the section")
+    func deletedInTheSection() async throws {
+        let rig = try Rig()
+        let key = try rig.store.createManualNote(body: "porzeczka", now: Fixtures.epoch)
+        try await rig.plugin.workspace.environment.deleteNote(.live(key))
+        #expect(rig.plugin.changeNumber == 1)
+        await rig.finish()
+    }
+
+    @Test("a source that says its notes changed, with the section off screen")
+    func aSourceChanged() async throws {
+        let rig = try Rig()
+        rig.source.items = [Fixtures.summary("meetings", "kumkwat", secondsAgo: 60, title: "kumkwat")]
+        try await rig.plugin.activate()
+        await rig.passes.wait(atLeast: 1)
+        let model = rig.plugin.workspace
+        await model.refresh()
+        try #require(model.rows.count == 1)
+        // The sweeps and the change number each hold a stream of the source.
+        await rig.source.waitForChangeStream(2)
+        let before = rig.plugin.changeNumber
+        rig.source.items = []
+        rig.source.signalChange()
+        #expect(await waitForObserved("the row to go") { model.rows.isEmpty })
+        #expect(rig.plugin.changeNumber > before)
+        await rig.finish()
+    }
+
+    @Test("a sweep that detaches a copy")
+    func aSweep() async throws {
+        let rig = try Rig()
+        try rig.store.insertDocument(.overlay("m1", body: "porzeczka", author: "human"))
+        rig.source.existing = []
+        try await rig.plugin.activate()
+        await rig.passes.wait(atLeast: 1)
+        #expect(rig.plugin.changeNumber == 1)
+        await rig.finish()
+    }
+
+    @Test("a library that cannot be read answers with no heads, not with none")
+    func unreadableLibrary() async throws {
+        let rig = try Rig()
+        try rig.store.insertDocument(.overlay("m1", body: "porzeczka", author: "human"))
+        let item = NoteItemID.live(Fixtures.key("meetings", "m1"))
+        #expect(await rig.plugin.workspace.environment.overlayHeads(item)?.count == 1)
+        let locked = MemoryKeychain()
+        locked.failReads(with: .interactionNotAllowed)
+        let other = NotesPlugin(
+            context: makeContext(
+                storage: rig.harness.directory, settings: rig.harness.settingsStore, keychain: locked))
+        #expect(await other.workspace.environment.overlayHeads(item) == nil)
+        await other.deactivate()
+        await rig.finish()
+    }
 }
