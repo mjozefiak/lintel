@@ -274,6 +274,7 @@ final class NotesWorkspaceModel {
 
     /// `refresh()` without ending the wait of the read before: the wait's own task reads through here.
     private func read(sourcesFirst: Bool = false, again: Bool = false, patient: Bool = false) async {
+        guard !isStopped else { return }
         listEpoch += 1
         let epoch = listEpoch
         let began = environment.changeNumbers()
