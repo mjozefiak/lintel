@@ -557,6 +557,14 @@ struct NotesPerSourceTests {
         rig.changes.raise("meetings")
         rig.meetings.signalChange()
         if order != .listFirst { await rig.meetings.waitForContentStarts(text + 4) }
+        if order == .listFirst {
+            // The first read of the text runs out: the note waits, and its next read runs.
+            await rig.meetings.waitForContentStarts(text + 1)
+            await rig.quiet.waitForSleepers(2, dueWithin: .seconds(1))
+            rig.quiet.advance(by: .milliseconds(150))
+            await rig.meetings.waitForContentStarts(text + 2)
+            #expect(document.isAwaited)
+        }
         // Every read of the list runs out of time, until the list gives the source up.
         for _ in 0..<25 {
             try await Task.sleep(for: .milliseconds(20))
@@ -585,7 +593,9 @@ struct NotesPerSourceTests {
         let token = rig.model.pageToken
         rig.changes.raise("dictation")
         rig.dictation.inner.signalChange()
-        await waitForObserved("the list after the change") { rig.model.pageToken > token }
+        await waitForObserved("the list after the change") {
+            rig.model.pageToken > token && !rig.model.late.isAwaited
+        }
         #expect(!document.gaveUp)
     }
 
