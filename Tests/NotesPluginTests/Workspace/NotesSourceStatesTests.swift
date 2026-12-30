@@ -160,13 +160,14 @@ final class SourceStatesRig {
     let changes = ChangeCounter()
     private var run: Task<Void, Never>?
 
-    init() {
+    init(heads: @escaping @Sendable (NoteItemID) async -> [OverlayLayerHead]? = { _ in nil }) {
         library = NoteLibrary(
             box: SourceBox([dictation, meetings, voice]), store: FakeOverlayStore(present: []), clock: clock)
         var environment = NotesWorkspaceModel.Environment(
             library: library, pasteboard: RecordingPasteboard(), saver: ScriptedSaver(), now: { Fixtures.epoch },
             calendar: utc, locale: Locale(identifier: "en_US"), pageSize: 20)
         environment.clock = quiet
+        environment.overlayHeads = heads
         environment.changeNumbers = { [changes] in changes.numbers }
         environment.sourceSetChanges = { AsyncStream { _ in } }
         model = NotesWorkspaceModel(environment: environment)

@@ -1322,9 +1322,7 @@ final class NotesWorkspaceModel {
                 lateContent[id]?.cancel()
                 guard !isStopped else { return false }
                 lateContent[id] = Task { [weak self, weak document] in
-                    // A read that runs by now is this one already: asking again for it would never end.
-                    guard !Task.isCancelled, let self, let document, documents[id] === document, document.isAwaited,
-                        !isReading(id)
+                    guard !Task.isCancelled, let self, let document, documents[id] === document, document.isAwaited
                     else { return }
                     await loadContent(id, attempt: attempt + 1)
                 }

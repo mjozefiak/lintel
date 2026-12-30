@@ -2,6 +2,7 @@ import Foundation
 import LintelCore
 import LintelKit
 import LintelTestSupport
+import Synchronization
 import Testing
 
 @testable import NotesPlugin
@@ -205,6 +206,8 @@ struct NotesOneWishTests {
         await rig.model.loadContent(id)
         let document = try #require(rig.model.documents[id])
 
+        // The list does not answer either, so nothing but the read itself can ask again.
+        rig.meetings.holdsList = true
         rig.meetings.holdsContent = true
         let reads = rig.meetings.contentReads.count
         rig.change(rig.meetings)
@@ -219,6 +222,50 @@ struct NotesOneWishTests {
         await waitForObserved("the text to be there") { document.content != nil }
         #expect(rig.model.documents[id] === document)
         #expect(document.phase == .loaded)
+    }
+
+    @Test("a read of a note that another one replaced writes nothing, wherever it was held")
+    func aReplacedReadWritesNothing() async throws {
+        let held = Mutex<LintelTestSupport.Latch?>(nil)
+        let entered = LintelTestSupport.CountLatch()
+        let left = LintelTestSupport.CountLatch()
+        let rig = SourceStatesRig(heads: { _ in
+            let latch = held.withLock { held in
+                defer { held = nil }
+                return held
+            }
+            if let latch {
+                entered.increment()
+                await latch.wait()
+                left.increment()
+            }
+            return []
+        })
+        defer { rig.end() }
+        await rig.start()
+        let key = Fixtures.key("meetings", "m1")
+        let id = NoteItemID.live(key)
+        rig.model.open(id)
+        await rig.model.loadContent(id)
+        let document = try #require(rig.model.documents[id])
+
+        let latch = LintelTestSupport.Latch()
+        held.withLock { $0 = latch }
+        let older = Task { await rig.model.loadContent(id) }
+        await entered.wait(atLeast: 1)
+        let summary = try #require(rig.meetings.inner.contents[key]).summary
+        rig.meetings.inner.contents[key] = NoteContent(
+            summary: summary,
+            layers: [NoteLayer(id: "transcript", author: .stt, markdown: "New words.", version: "2")],
+            speakers: [], details: [])
+        await rig.model.loadContent(id)
+        await older.value
+        latch.open()
+        await left.wait(atLeast: 1)
+        // The replaced read goes on to its end on the main actor.
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(document.selectedLayer?.markdown == "New words.")
     }
 
     @Test("a deleted note leaves the full window one budget after the first change, however many follow")
