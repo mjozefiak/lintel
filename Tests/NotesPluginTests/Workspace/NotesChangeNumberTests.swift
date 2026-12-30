@@ -188,7 +188,7 @@ struct NotesChangeNumberTests {
     func neverReadStaysUnread() async {
         let rig = ChangeRig()
         rig.changes.number += 1
-        rig.model.somethingChanged()
+        await rig.model.sourceSetChanged()
         #expect(rig.model.screen == .loading)
         #expect(rig.meetings.listCalls == 0)
     }
@@ -397,6 +397,63 @@ struct NotesChangeNumberTests {
         #expect(taken.withLock { $0 } == ["kumkwat", "morela"])
     }
 
+    @Test("leaving drops an open note that was not read again yet")
+    func leftBeforeTheNoteWasReadAgain() async throws {
+        let rig = ChangeRig()
+        let run = await rig.run()
+        let id = ChangeRig.id("morela")
+        rig.model.open(id)
+        await rig.model.loadContent(id)
+        let gate = Gate()
+        gate.hold(next: 4)
+        rig.meetings.contentGate = gate
+        rig.changes.number += 1
+        let refresh = Task { await rig.model.refresh() }
+        await gate.held.wait(atLeast: 1)
+        run.cancel()
+        #expect(
+            await waitForObserved("the note to be emptied", guard: .seconds(5)) {
+                rig.model.currentDocument?.content == nil
+            })
+        gate.hold(next: 0)
+        gate.release()
+        await refresh.value
+        await run.value
+    }
+
+    @Test("off screen the delete question, which holds a title, closes at once")
+    func deleteQuestionCloses() async throws {
+        let rig = ChangeRig { $0.canDeleteNotes = true }
+        await rig.model.refresh()
+        await rig.model.requestDelete(ChangeRig.id("kumkwat"))
+        try #require(rig.model.pendingDelete != nil)
+        rig.changes.number += 1
+        rig.model.somethingChanged()
+        #expect(rig.model.pendingDelete == nil)
+    }
+
+    @Test("My notes that are no longer stored leave the open note")
+    func erasedMyNotesLeave() async throws {
+        let stored = StoredAnswers()
+        let rig = ChangeRig { environment in
+            environment.overlayHeads = { _ in await stored.heads }
+        }
+        stored.heads = [
+            OverlayLayerHead(layerID: NotesStore.mineLayer, markdown: "porzeczka", provenance: [], seedSpeakers: [])
+        ]
+        await rig.model.refresh()
+        let id = ChangeRig.id("kumkwat")
+        rig.model.open(id)
+        await rig.model.loadContent(id)
+        let document = try #require(rig.model.documents[id])
+        rig.model.showMyNotes(document)
+        try #require(document.myNotes?.text == "porzeczka")
+        stored.heads = []
+        rig.changes.number += 1
+        await rig.model.loadContent(id)
+        #expect(document.myNotes?.text == "")
+    }
+
     /// Deletions, visits and reads in any order, the telling early or late: whenever the section was told while off
     /// screen, and in the end, nothing deleted is held.
     @Test("random interleavings", arguments: 0..<60 as Range<UInt64>)
@@ -524,6 +581,75 @@ struct NotesChangeNumberEditorTests {
     }
 }
 
+extension NotesChangeNumberEditorTests {
+    /// An open meeting that can be edited, over the store.
+    private func edited() async throws -> (ReconRig, ChangeCounter, NotesWorkspaceModel, NoteDocumentModel) {
+        let rig = try ReconRig()
+        rig.publish([rig.rig.layer("- agrest w notatkach", id: "notes", version: "n1")])
+        let changes = ChangeCounter()
+        var environment = NotesWorkspaceModel.Environment(library: rig.library, pasteboard: RecordingPasteboard())
+        environment.registry = rig.registry
+        environment.changeNumber = { changes.number }
+        environment.canEditNotes = true
+        environment.canDeleteNotes = true
+        let store = rig.store
+        environment.overlayHeads = { item in try? NoteOverlayContent.heads(for: item, in: store) }
+        environment.makeEditingSession = { content, layerID, document in
+            NoteEditingSession.make(
+                content: content, layerID: layerID, store: store, registry: rig.registry, model: document,
+                readOnly: false)
+        }
+        let model = NotesWorkspaceModel(environment: environment)
+        let id = NoteItemID.live(rig.key)
+        model.open(id)
+        await model.loadContent(id)
+        let document = try #require(model.documents[id])
+        return (rig, changes, model, document)
+    }
+
+    @Test("a note that is gone closes its editor and the delete question")
+    func goneNoteIsLetGo() async throws {
+        let (rig, changes, model, document) = try await edited()
+        model.beginEditing(document.id)
+        try #require(document.session != nil)
+        await model.requestDelete(document.id)
+        try #require(model.pendingDelete != nil)
+        rig.source.contents[rig.key] = nil
+        changes.number += 1
+        await model.loadContent(document.id)
+        #expect(document.phase == .gone)
+        #expect(document.session == nil)
+        #expect(model.pendingDelete == nil)
+    }
+
+    @Test("each way the user's words are in a note keeps it from being replaced")
+    func holdsTyping() async throws {
+        let (_, _, model, document) = try await edited()
+        #expect(!document.holdsTyping)
+        document.lock.move(to: .flushing)
+        #expect(document.holdsTyping)
+        document.lock.move(to: .idle)
+        model.beginEditing(document.id)
+        let session = try #require(document.session)
+        #expect(!document.holdsTyping)
+        document.freezeLayer("notes")
+        #expect(document.holdsTyping)
+        document.unfreezeAll()
+        session.writer.submit("- porzeczka")
+        #expect(document.holdsTyping)
+        _ = await session.flush()
+        #expect(!document.holdsTyping)
+        let pad = MyNotesPad(text: "", session: session, readOnlyReason: nil)
+        document.myNotes = pad
+        document.leaveEditing(notifying: false)
+        document.unfreezeAll()
+        #expect(!document.holdsTyping)
+        pad.edit(NoteEditorEdit(text: "a", range: 0..<1, changeInLength: 1))
+        #expect(document.holdsTyping)
+        await pad.flush()
+    }
+}
+
 @MainActor
 @Suite("Notes: what raises the change number", .timeLimit(.minutes(1)))
 struct NotesChangeNumberPluginTests {
@@ -599,6 +725,18 @@ struct NotesChangeNumberPluginTests {
         try await rig.plugin.activate()
         await rig.passes.wait(atLeast: 1)
         #expect(rig.plugin.changeNumber == 1)
+        await rig.finish()
+    }
+
+    @Test("a read of the store that fails answers with no heads, not with none")
+    func failedRead() async throws {
+        let rig = try Rig()
+        try rig.store.insertDocument(.overlay("m1", body: "porzeczka", author: "human"))
+        let item = NoteItemID.live(Fixtures.key("meetings", "m1"))
+        let model = rig.plugin.workspace
+        #expect(await model.environment.overlayHeads(item)?.count == 1)
+        try rig.plugin.library.store?.close()
+        #expect(await model.environment.overlayHeads(item) == nil)
         await rig.finish()
     }
 

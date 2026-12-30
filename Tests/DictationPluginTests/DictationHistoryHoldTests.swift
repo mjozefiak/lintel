@@ -75,6 +75,16 @@ private final class Rig {
 
     var hold: DictationHistoryHold? { settings.expiryHold }
 
+    /// The database of the history, opened beside it.
+    func database() throws -> DictationStore {
+        let master = try #require(keychain.state.withLock { $0.items["com.lintelapp.dictation/master-key"] })
+        let keys = try #require(MasterKeys(master: master))
+        let queue = try DatabaseFactory.openQueue(
+            at: folder.appending(path: DictationStore.fileName), key: keys.database,
+            migrator: DictationStore.migrator)
+        return DictationStore(database: queue)
+    }
+
     /// Every row, the ones in Recently deleted included.
     func texts() throws -> Set<String> {
         let master = try #require(keychain.state.withLock { $0.items["com.lintelapp.dictation/master-key"] })
@@ -688,6 +698,21 @@ private let kept: Set<String> = ["today", "last week"]
         #expect(history.applyRetention() == notice.count, "what the line said goes at the first pass")
         history.close()
         #expect(try rig.texts() == ["kept", "in the trash"])
+    }
+
+    @Test func theCountOfTheHistoryItselfLeavesRecentlyDeletedOutOfTheTermAndTheLimit() throws {
+        let rig = try Rig()
+        try rig.older(
+            [
+                entry("kept", age: day), entry("old", age: 100 * day), entry("old, in the trash", age: 95 * day),
+                entry("new, in the trash", age: hour),
+            ], trashed: [2: day, 3: hour / 2])
+        let store = try rig.database()
+        defer { try? store.close() }
+        let term = rig.now.addingTimeInterval(-90 * day)
+        #expect(try store.liveDueCount(cutoff: term, maximumCount: 100) == 1)
+        #expect(try store.liveDueCount(cutoff: .distantPast, maximumCount: 2) == 0)
+        #expect(try store.liveDueCount(cutoff: .distantPast, maximumCount: 1) == 1)
     }
 
     /// Only Recently deleted waits: the line still comes, and counts those entries, also after a restart. Past the
