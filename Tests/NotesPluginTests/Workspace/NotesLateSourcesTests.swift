@@ -372,8 +372,8 @@ struct NotesLateSourcesTests {
         await rig.expireMeetings { Task { await rig.model.refresh() } }
         #expect(await waitForObserved("the meetings to go") { rig.listed == ["d1", "d2"] })
         rig.model.select(row: LateRig.spoken)
+        // The answer no longer has it; nobody has said yet that the dictations changed.
         rig.dictation.items = rig.dictation.items.filter { $0.id.id != "d1" }
-        rig.changes.raise("dictation")
         // The read that waits for the meetings has its own limit by now; it is ended and another takes its place.
         let calls = rig.clock.sleepCalls
         let cancelled = rig.clock.cancelledSleeps
@@ -423,6 +423,35 @@ struct NotesLateSourcesTests {
         #expect(rig.quiet.sleeperCount == 1)
         rig.quiet.advance(by: .milliseconds(450))
         #expect(await waitForObserved("the note to say so") { document.phase == .unavailable })
+        content.release()
+    }
+
+    @Test("a note that waits closes an editor nothing was typed into, and asks to edit again", .finishesRigs)
+    func waitingNoteClosesItsEditor() async throws {
+        let docs = try ReconRig()
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        rig.model.select(row: LateRig.first)
+        await rig.model.loadPreview(LateRig.first)
+        let document = try #require(rig.model.previewDocument)
+        let session = NoteEditingSession.make(
+            content: try #require(document.content), layerID: "transcript", store: docs.store,
+            registry: docs.registry, model: document, readOnly: false)
+        document.startEditing(try #require(session))
+        try #require(document.isEditing && !document.holdsTyping)
+
+        let content = rig.meetings.contents
+        content.hold()
+        let quietCalls = rig.quiet.sleepCalls
+        rig.changes.raise("meetings")
+        await rig.expireMeetings { Task { await rig.model.refresh() } }
+        await content.held.wait(atLeast: 1)
+        await rig.quiet.waitForSleepCalls(quietCalls + 2)
+        rig.quiet.advance(by: .milliseconds(150))
+        #expect(await waitForObserved("the preview to wait") { document.isAwaited })
+        #expect(!document.isEditing)
+        #expect(document.wantsEditing)
         content.release()
     }
 
