@@ -326,11 +326,14 @@ private final class Rig {
         let rig = try Rig()
         try rig.seed([entry("plan budget", age: day), entry("password \(secret)", age: 40 * day)])
         #expect(try rig.found([secret.lowercased()]) != [], "precondition")
+        // The first rebuild is done here. Left to the open below, it starts a second after the first read and on a
+        // slow machine it is through before the close.
+        try rig.finishSearchCleanup()
+        #expect(try rig.isClean(), "precondition")
         let history = rig.switchedOff()
         #expect(history.applyRetention() == 1)
         history.close()
-        // The open may have rebuilt the index already, a second after its first read, on a slow machine before the
-        // close: whichever comes first, no word is left once the next start is through.
+        #expect(try !rig.isClean(), "the delete left its mark")
         try rig.finishSearchCleanup()
         #expect(try rig.found([secret.lowercased()]) == [])
     }
