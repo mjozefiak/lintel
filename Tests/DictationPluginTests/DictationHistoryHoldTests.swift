@@ -832,7 +832,7 @@ private struct SystemLikeRandom {
         #expect(status.style == .notice)
         let message = String(localized: status.message)
         let day = Date().addingTimeInterval(7 * 86_400).formatted(.dateTime.day().month(.wide))
-        #expect(message == "Dictation history is off. From \(day) Lintel will delete old entries, at least 3 at first.")
+        #expect(message == "Dictation history is off. On \(day) Lintel will delete 3 old entries.")
         #expect(status.actions.map { String(localized: $0.title) } == ["History Settings", "Got it"])
         #expect(!message.contains("made up"), "a number and a date only")
         await plugin.deactivate()
@@ -878,23 +878,25 @@ private struct SystemLikeRandom {
         let entry = try #require(strings[key] as? [String: Any], "\(key)")
         let localizations = try #require(entry["localizations"] as? [String: Any])
 
-        func sentence(_ language: String) throws -> String {
+        func sentence(_ language: String, _ form: String) throws -> String {
             let localization = try #require(localizations[language] as? [String: Any])
             let unit = try #require(localization["stringUnit"] as? [String: Any])
-            return try #require(unit["value"] as? String)
+            let substitutions = try #require(localization["substitutions"] as? [String: Any])
+            let entries = try #require(substitutions["entries"] as? [String: Any])
+            let variations = try #require(entries["variations"] as? [String: Any])
+            let plural = try #require(variations["plural"] as? [String: Any])
+            let variant = try #require(plural[form] as? [String: Any], "\(language) \(form)")
+            let words = try #require((variant["stringUnit"] as? [String: Any])?["value"] as? String)
+            return try #require(unit["value"] as? String).replacingOccurrences(of: "%#@entries@", with: words)
         }
 
-        #expect(
-            try sentence("en")
-                == "Dictation history is off. From %1$@ Lintel will delete old entries, at least %2$lld at first.")
-        // The day as the line formats it: after "Od" Polish needs the genitive, "6 stycznia".
-        let january = try #require(
-            Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 6, hour: 12)))
-        let day = january.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "pl_PL")))
-        #expect(
-            String(format: try sentence("pl"), day, 252)
-                == "Historia dyktowania jest wyłączona. Od 6 stycznia Lintel będzie usuwać stare wpisy, "
-                + "na początek co najmniej 252.")
+        #expect(try sentence("en", "one") == "Dictation history is off. On %1$@ Lintel will delete %arg old entry.")
+        #expect(try sentence("en", "other") == "Dictation history is off. On %1$@ Lintel will delete %arg old entries.")
+        let polish = "Historia dyktowania jest wyłączona. %1$@ Lintel usunie %arg "
+        #expect(try sentence("pl", "one") == polish + "stary wpis.")
+        #expect(try sentence("pl", "few") == polish + "stare wpisy.")
+        #expect(try sentence("pl", "many") == polish + "starych wpisów.")
+        #expect(try sentence("pl", "other") == polish + "starego wpisu.")
     }
 }
 

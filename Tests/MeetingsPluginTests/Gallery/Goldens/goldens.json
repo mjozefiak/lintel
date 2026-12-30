@@ -422,47 +422,47 @@
     },
     "dictation.search-notice\/few@dark-m-en.png" : {
       "height" : 284,
-      "sha256" : "40de6661864ffb3207efaa72f0f8418872d299059df90ab0bb39d8dbcf8b28e6",
+      "sha256" : "fece03c1ee1c01b3f42e5a2c7af49bf88ad9fcb62bda2c3547906de258ff0a82",
       "width" : 1520
     },
     "dictation.search-notice\/few@light-m-en.png" : {
       "height" : 284,
-      "sha256" : "05a638d1ae590f3f63fe67ee74a928385a873ca7197e5f534ea540f627050471",
+      "sha256" : "5923b53a30872966185ffd79f56694acad8217147e245e259832202d695f87f4",
       "width" : 1520
     },
     "dictation.search-notice\/few@light-xl-pl.png" : {
       "height" : 306,
-      "sha256" : "dcefc240d19161f7f893775a6771978f67ce22b20c6792558315a638faaf079e",
+      "sha256" : "2e7c78fa11989b9b99dd363c7657280cd6fb8c9eee8e45df5cc3cae0f9f9037d",
       "width" : 1520
     },
     "dictation.search-notice\/many@dark-m-en.png" : {
       "height" : 284,
-      "sha256" : "f6b1c52a05ee691a3b27044fad52bad0b6ac49b96e5844732bc41062a68295a4",
+      "sha256" : "da59899bc3a819edb15179ebc04c4ae0c19674b955fd81513efd05bf3270b298",
       "width" : 1520
     },
     "dictation.search-notice\/many@light-m-en.png" : {
       "height" : 284,
-      "sha256" : "1d3e2e274c49b23ee2a5e4ed7366d574b7415d81be1a746b00729c155504ba07",
+      "sha256" : "6c8ecbaf955fd8253e9442977dc4617e7c3f1ce020f24bcdbb7b0df53be8677e",
       "width" : 1520
     },
     "dictation.search-notice\/many@light-xl-pl.png" : {
       "height" : 306,
-      "sha256" : "fb87f76c4531a9ff91bf1a76432a2e00995142d81baaaa953ed93e08e39d154e",
+      "sha256" : "ae42129214e2855bb11e76203501e4ad1f46c709c37381b050192edcc8817e6f",
       "width" : 1520
     },
     "dictation.search-notice\/one@dark-m-en.png" : {
       "height" : 284,
-      "sha256" : "23e4f84bbf531c7ce48fda8bf7ea8cfb60dcf7ca02de658052cd84f6204c9fb8",
+      "sha256" : "42b0bd31be3477099e5c082e00f1758b478e12f20321e57e39b14bbfdf7d7ec3",
       "width" : 1520
     },
     "dictation.search-notice\/one@light-m-en.png" : {
       "height" : 284,
-      "sha256" : "627b806fd0ce5e3f8d0667515b2561558200bd50209979460634d8e3e3319a01",
+      "sha256" : "6da25cea4bfb6b2367206e8f1251b04e912f894915e0935f132a5bb513b43410",
       "width" : 1520
     },
     "dictation.search-notice\/one@light-xl-pl.png" : {
       "height" : 306,
-      "sha256" : "e5487c8ac689de839e7f3a0a5f03cd65b47ebbb44eb64a5911667d808a556545",
+      "sha256" : "8d072fa8bf165fbc776ce0df7ab855a9cb1c5a221bf62d40274847eb171ea675",
       "width" : 1520
     },
     "dictation.server-model\/elsewhere@dark-m-en.png" : {
@@ -2657,7 +2657,7 @@
     "scale" : 2,
     "xcode" : "Xcode 27.3 Build version 27C47 "
   },
-  "recordRun" : "52651677245",
+  "recordRun" : "52629266782",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001

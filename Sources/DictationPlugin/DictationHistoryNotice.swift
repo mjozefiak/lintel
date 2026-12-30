@@ -3,7 +3,7 @@ import LintelKit
 
 /// The line above the panel's results while `DictationHistoryHold` runs: a number and a date, never an entry.
 struct DictationHistoryNotice: Equatable, Sendable {
-    /// How many entries go, at least, at the first deletion: one that is late (the Mac asleep) finds more.
+    /// How many entries go once the date has come.
     var count: Int
     var date: Date
 
@@ -15,9 +15,9 @@ struct DictationHistoryNotice: Equatable, Sendable {
         // The region's order of day and month ("2 January", "January 2", "2 stycznia").
         let day = date.formatted(.dateTime.day().month(.wide))
         return LocalizedStringResource(
-            "Dictation history is off. From \(day) Lintel will delete old entries, at least \(count) at first.",
+            "Dictation history is off. On \(day) Lintel will delete \(count) old entries.",
             comment:
-                "Panel notice before a switched-off dictation history deletes old entries for the first time: the date it starts, then how many entries go at least"
+                "Panel notice before a switched-off dictation history deletes old entries for the first time: the date, then the number of entries"
         )
     }
 

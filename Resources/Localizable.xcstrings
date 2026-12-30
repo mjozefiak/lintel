@@ -7056,20 +7056,76 @@
         }
       }
     },
-    "Dictation history is off. From %@ Lintel will delete old entries, at least %lld at first." : {
-      "comment" : "Panel notice before a switched-off dictation history deletes old entries for the first time: the date it starts, then how many entries go at least",
+    "Dictation history is off. On %@ Lintel will delete %lld old entries." : {
+      "comment" : "Panel notice before a switched-off dictation history deletes old entries for the first time: the date, then the number of entries",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dictation history is off. From %1$@ Lintel will delete old entries, at least %2$lld at first."
+            "value" : "Dictation history is off. On %1$@ Lintel will delete %#@entries@."
+          },
+          "substitutions" : {
+            "entries" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg old entry"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg old entries"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Historia dyktowania jest wyłączona. Od %1$@ Lintel będzie usuwać stare wpisy, na początek co najmniej %2$lld."
+            "value" : "Historia dyktowania jest wyłączona. %1$@ Lintel usunie %#@entries@."
+          },
+          "substitutions" : {
+            "entries" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stary wpis"
+                    }
+                  },
+                  "few" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stare wpisy"
+                    }
+                  },
+                  "many" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg starych wpisów"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg starego wpisu"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
