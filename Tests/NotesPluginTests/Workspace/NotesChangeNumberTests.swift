@@ -59,7 +59,7 @@ private final class ChangeRig {
                 speakers: [], details: [])
         }
         var environment = NotesWorkspaceModel.Environment(
-            library: NoteLibrary(box: SourceBox([meetings])), pasteboard: RecordingPasteboard(),
+            library: NoteLibrary(box: SourceBox([meetings]), clock: NeverClock()), pasteboard: RecordingPasteboard(),
             saver: ScriptedSaver(), now: { Fixtures.epoch }, locale: Locale(identifier: "en_US"))
         environment.clock = quiet
         // The set of sources never changes, and `run()` goes on until it is cancelled.
@@ -379,7 +379,8 @@ struct NotesChangeNumberTests {
         let changes = ChangeCounter()
         let taken = Mutex<[String]>([])
         var environment = NotesWorkspaceModel.Environment(
-            library: NoteLibrary(box: SourceBox([dictation])), pasteboard: RecordingPasteboard())
+            library: NoteLibrary(box: SourceBox([dictation]), clock: NeverClock()),
+            pasteboard: RecordingPasteboard())
         environment.changeNumbers = { changes.numbers }
         environment.canCreateNotes = true
         environment.canEditNotes = true
@@ -455,7 +456,11 @@ struct NotesChangeNumberTests {
         await rig.model.loadContent(id)
         #expect(document.myNotes?.text == "")
     }
+}
 
+@MainActor
+@Suite("Notes: changes and reads in any order", .serialized, .timeLimit(.minutes(5)))
+struct NotesChangeNumberInterleavingTests {
     /// Deletions, visits and reads in any order, the telling early or late: whenever the section was told while off
     /// screen, and in the end, nothing deleted is held.
     @Test("random interleavings", arguments: 0..<60 as Range<UInt64>)
