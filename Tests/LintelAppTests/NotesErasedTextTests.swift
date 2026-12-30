@@ -576,13 +576,14 @@ private enum KnownProperties {
         "_previewRetryFailed", "_previewTab", "_loadState", "_rows", "_groups", "_total", "_unavailable",
         "_overlaysAvailable", "_activePlugins", "_historyOffPlugins", "shows", "rowsNumbers", "heldSelection",
         "_isEmptied", "_cursor",
-        "_listEpoch", "_loadingPage", "_late", "_pageToken", "_contentEpochs", "_isSaving", "_searchText",
+        "_listEpoch", "_loadingPage", "_late", "_pageToken", "_isSaving", "_searchText",
         "_searchQuery", "_collapsed", "explorer", "_grouping", "_preferredLayers", "_holdsLoading", "_initialSearch",
         "_initialSelection", "_qaEditor", "_qaMixedAuthors", "_editorMode", "_animationsDisabled", "_documents",
         "firstReadShown", "_listFocusRequests", "previewReads", "documentReleases", "_openedID", "_isCreatingNote",
         "_isMakingNote", "_feedback", "_feedbackSerial", "_$observationRegistrar",
         // Flags, tasks, and which notes are being read (the document held weakly): no text.
         "isStopped", "counting", "readingContent", "lateContent", "backgroundCounting", "countsAgain", "composing",
+        "wish", "shownWish", "staleRows", "contentTokens",
     ]
     static let document: Set<String> = [
         "id", "_phase", "readNumber", "_sourceIsLate", "_content", "_layerID", "_preferredLayerID", "_blocks",

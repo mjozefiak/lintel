@@ -9,7 +9,7 @@ import Testing
 
 /// A source that answers at once, or holds each read until the test lets it answer. The sidebar's number (a page of
 /// one row) is never held.
-private final class StepSource: NoteSource, Sendable {
+final class StepSource: NoteSource, Sendable {
     let inner: ScriptedNoteSource
     private struct State {
         var holdsList = false
@@ -127,7 +127,7 @@ private let utc: Calendar = {
     return calendar
 }()
 
-private struct SeededRandom: RandomNumberGenerator {
+struct StateRandom: RandomNumberGenerator {
     var state: UInt64
 
     mutating func next() -> UInt64 {
@@ -141,7 +141,7 @@ private struct SeededRandom: RandomNumberGenerator {
 
 /// Three sources over clocks only the test moves: `clock` times the list's reads, `quiet` a note's text.
 @MainActor
-private final class StatesRig {
+final class SourceStatesRig {
     let clock = TestClock()
     let quiet = TestClock()
     let dictation = StepSource("dictation", ["d1", "d2", "d3"], offset: 0)
@@ -229,7 +229,7 @@ private enum Manner: CaseIterable, Sendable {
 struct NotesSourceStatesTests {
     @Test("a source that answers after the budget is listed then, also while another never answers")
     func aSlowSourceDoesNotWaitForASilentOne() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         rig.meetings.holdsList = true
         rig.voice.holdsList = true
@@ -251,7 +251,7 @@ struct NotesSourceStatesTests {
 
     @Test("a source that answered is not read again because another one is late")
     func anAnswerThatIsCurrentIsNotReadAgain() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         rig.voice.holdsList = true
         await rig.start()
@@ -268,7 +268,7 @@ struct NotesSourceStatesTests {
 
     @Test("another source's change does not start a silent source over: the wait ends")
     func theWaitEndsWhateverAnotherSourceDoes() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         rig.meetings.holdsList = true
         rig.voice.holdsList = true
@@ -296,7 +296,7 @@ struct NotesSourceStatesTests {
 
     @Test("a note its source deleted leaves 150 ms after the change, also while the source keeps changing")
     func aDeletedRowLeavesInTheBudget() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         await rig.start()
         rig.meetings.holdsList = true
@@ -312,7 +312,7 @@ struct NotesSourceStatesTests {
 
     @Test("a note's text that is slow to read holds up neither the list nor another source's deletion")
     func aNotesTextDoesNotHoldUpTheList() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         await rig.start()
         let open = NoteItemID.live(Fixtures.key("meetings", "m1"))
@@ -340,7 +340,7 @@ struct NotesSourceStatesTests {
 
     @Test("a source that answers in short pages has one limit for the whole call")
     func shortPagesShareTheLimit() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         rig.voice.add("v2")
         rig.voice.add("v3")
@@ -359,7 +359,7 @@ struct NotesSourceStatesTests {
 
     @Test("when all change, a deletion shows whatever the others do", arguments: Manner.allCases, Manner.allCases)
     fileprivate func deletionAmongAll(meetings: Manner, voice: Manner) async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         let others = [(rig.meetings, meetings), (rig.voice, voice)]
         for (source, manner) in others {
@@ -391,7 +391,7 @@ struct NotesSourceStatesTests {
 
     @Test("a source's stream of changes does not delay another one's deletion")
     func aStreamDoesNotDelayADeletion() async {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         await rig.start()
         rig.meetings.holdsList = true
@@ -406,7 +406,7 @@ struct NotesSourceStatesTests {
 
     @Test("while the list is still waited for, a note whose last read timed out does not say it cannot be read")
     func noGiveUpWhileTheListWaits() async throws {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         await rig.model.refresh()
         let open = NoteItemID.live(Fixtures.key("meetings", "m1"))
@@ -435,7 +435,7 @@ struct NotesSourceStatesTests {
 
     @Test("a refresh does not wait for a note that already waits for its source")
     func aWaitingNoteDoesNotHoldTheRefresh() async throws {
-        let rig = StatesRig()
+        let rig = SourceStatesRig()
         defer { rig.end() }
         await rig.model.refresh()
         let open = NoteItemID.live(Fixtures.key("meetings", "m1"))
@@ -467,8 +467,8 @@ struct NotesSourceStatesTests {
     /// passed, and after the last change the reads end: a source that never answers is asked at most three times more.
     @Test("in any order a deletion shows within the budget, and after the last change all ends", arguments: 1...24)
     func anyOrder(seed: Int) async {
-        var random = SeededRandom(state: UInt64(seed))
-        let rig = StatesRig()
+        var random = StateRandom(state: UInt64(seed))
+        let rig = SourceStatesRig()
         defer { rig.end() }
         rig.meetings.holdsList = seed % 3 != 0
         rig.voice.holdsList = seed % 2 == 0

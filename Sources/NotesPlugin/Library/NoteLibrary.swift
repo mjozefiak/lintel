@@ -36,6 +36,10 @@ actor NoteLibrary {
     private var setSignalled = false
     /// The plugin is off: no list starts a read.
     var isStopped = false
+    /// The newest wish of the explorer's list, and whether its budget has passed (`NoteLibrary+Reading`).
+    var wishSerial = 0
+    var isWishDue = false
+    var wishTimer: Task<Void, Never>?
     var nextToken = 0
 
     private(set) var sources = NoteSourceSet([])
@@ -188,7 +192,7 @@ actor NoteLibrary {
     /// being read anew.
     func list(
         matching query: NormalizedQuery?, after: NoteListCursor?, limit: Int, collection: NoteCollection? = nil,
-        numbers: ChangeNumbers = ChangeNumbers(), keeping: Bool = false, waits: Bool = true
+        numbers: ChangeNumbers = ChangeNumbers(), keeping: Bool = false, waits: Bool = true, wish: Int? = nil
     ) async -> NoteListing {
         await ensureSources()
         let size = max(1, limit)
@@ -215,8 +219,11 @@ actor NoteLibrary {
         let fills: [SourceFill]
         let seen = version
         if cursor == nil {
-            cancelReadings(exceptFor: text)
-            ensureReadings(accepted, ids: included, query: text, size: size, numbers: numbers)
+            // A list of a wish that a newer one replaced starts and ends no read.
+            if wish == nil || wish == wishSerial {
+                cancelReadings(exceptFor: text)
+                ensureReadings(accepted, ids: included, query: text, size: size, numbers: numbers)
+            }
             fills = self.fills(included)
             if !keeping { forgetAnswers() }
         } else {

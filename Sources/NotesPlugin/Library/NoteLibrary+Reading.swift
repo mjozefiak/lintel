@@ -5,6 +5,11 @@ import LintelKit
 // call that runs, or that it was given up. A list is only put together from these states (`NoteLibrary.list`).
 // Nothing one source does starts another one over, and no source is waited for with another.
 //
+// The explorer has one wish at a time (`begin`): the list of one search and one collection, under a number that only
+// grows. Only a newer wish ends the reads of the one before, once, and a number that is not the newest starts and
+// ends nothing. The list of a wish is first put together when every source has answered, or one budget after the wish
+// was asked for (`ready`), whatever the sources do meanwhile.
+//
 // A read of a source has `callLevels` calls. The first one is not ended at the library's budget: its answer is
 // listed when it comes, and it ends `LateSources.limits[0]` after the budget. The later ones have the longer limits.
 // After the last one the source is given up until it changes or a list is asked for anew.
@@ -79,24 +84,89 @@ extension NoteLibrary {
         }
     }
 
-    /// Returns when every one of these sources has answered or is past its budget.
+    // MARK: The wish
+
+    /// The wish numbered `wish` replaces the one before: what that one read and this one does not is ended, what was
+    /// answered is read anew, and the budget of its first list begins. A number that is not newer does nothing.
+    func begin(
+        wish: Int, matching query: NormalizedQuery?, limit: Int, collection: NoteCollection?, numbers: ChangeNumbers
+    ) async {
+        guard wish > wishSerial, !isStopped else { return }
+        wishSerial = wish
+        isWishDue = false
+        wishTimer?.cancel()
+        let clock = clock
+        let budget = budget
+        wishTimer = Self.timer(clock, budget) { [weak self] in await self?.due(wish) }
+        cancelReadings(exceptFor: query)
+        forgetAnswers()
+        // Whoever waits for an older wish leaves now.
+        stateChanged()
+        await ensureSources()
+        ensure(wish: wish, matching: query, limit: limit, collection: collection, numbers: numbers)
+    }
+
+    /// Starts what the newest wish needs and is not there, for instance after a source changed.
+    func ensure(
+        wish: Int, matching query: NormalizedQuery?, limit: Int, collection: NoteCollection?, numbers: ChangeNumbers
+    ) {
+        guard wish == wishSerial else { return }
+        ensureReadings(
+            sources, ids: included(in: collection), query: query, size: max(1, limit), numbers: numbers)
+    }
+
+    /// Returns when the list of this wish can first be put together: every source has answered or is past its own
+    /// budget, or the wish's budget has passed. `false` when a newer wish replaced this one, or the plugin is off.
+    /// It only waits: nothing is started or ended here.
+    func ready(wish: Int, collection: NoteCollection?) async -> Bool {
+        while wish == wishSerial, !isStopped, !isWishDue, !included(in: collection).allSatisfy({ isSettled($0) }),
+            !Task.isCancelled
+        {
+            await nextUpdate(after: version)
+        }
+        return wish == wishSerial && !isStopped
+    }
+
+    /// The list of this wish is on screen: its budget has nothing left to end.
+    func shown(wish: Int) {
+        guard wish == wishSerial else { return }
+        wishTimer?.cancel()
+        wishTimer = nil
+    }
+
+    private func due(_ wish: Int) {
+        guard wish == wishSerial else { return }
+        isWishDue = true
+        stateChanged()
+    }
+
+    private func isSettled(_ id: PluginID) -> Bool {
+        guard let reading = readings[id] else { return false }
+        return reading.fill != nil || holds[id]?.isOverdue == true
+    }
+
+    /// A first page asked for outside a wish: returns when every one of these sources has answered or is past its
+    /// budget. A read that a change ended is asked again; no read of another list is ended or started over here.
     func settle(
         matching query: NormalizedQuery?, limit: Int, collection: NoteCollection?, numbers: ChangeNumbers
     ) async {
         await ensureSources()
         cancelReadings(exceptFor: query)
         let ids = included(in: collection)
+        ensureReadings(sources, ids: ids, query: query, size: max(1, limit), numbers: numbers)
         while !Task.isCancelled {
-            // Again after a wait: another list may have let go of an answer this one needs.
-            ensureReadings(sources, ids: ids, query: query, size: max(1, limit), numbers: numbers)
-            if ids.allSatisfy({ isSettled($0) }) { return }
+            // An answer that another list let go of is asked for again; nothing that runs is ended for it.
+            let missing = ids.filter { readings[$0] == nil }
+            ensureReadings(sources, ids: missing, query: query, size: max(1, limit), numbers: numbers)
+            var isAwaited = false
+            for id in ids {
+                guard let reading = readings[id], reading.query == query, reading.fill == nil else { continue }
+                if reading.task == nil { call(id) }
+                if holds[id]?.isOverdue != true { isAwaited = true }
+            }
+            if !isAwaited { return }
             await nextUpdate(after: version)
         }
-    }
-
-    private func isSettled(_ id: PluginID) -> Bool {
-        guard let reading = readings[id] else { return true }
-        return reading.fill != nil || holds[id]?.isOverdue == true
     }
 
     /// What each source has to say now. Nothing is waited for.
@@ -132,6 +202,8 @@ extension NoteLibrary {
         nextToken += 1
         reading.token = nextToken
         readings[id] = reading
+        // The budget counts from the change, also when the source is asked again a moment later.
+        if holds[id] == nil { startHold(id) }
         // Nobody is left waiting on a state that has no call.
         stateChanged()
     }
@@ -139,6 +211,7 @@ extension NoteLibrary {
     /// The plugin is off: every read ends, and a list that is still on its way starts none.
     func stop() {
         isStopped = true
+        wishTimer?.cancel()
         cancelReadings()
     }
 
@@ -200,7 +273,7 @@ extension NoteLibrary {
     }
 
     /// Fires `duration` after the call of this function, however late its task starts.
-    private static func timer<C: Clock>(
+    static func timer<C: Clock>(
         _ clock: C, _ duration: Duration, _ fire: @escaping @Sendable () async -> Void
     ) -> Task<Void, Never> where C.Duration == Duration {
         let deadline = clock.now.advanced(by: duration)
