@@ -740,6 +740,25 @@ private let kept: Set<String> = ["today", "last week"]
         #expect(try rig.texts() == ["kept"])
     }
 
+    @Test func withOnlyRecentlyDeletedTheNumberIsWhatTheFirstPassTakes() throws {
+        let rig = try Rig()
+        try rig.older(
+            [
+                entry("kept", age: day), entry("past the term, in the trash", age: 100 * day),
+                entry("long in the trash", age: 5 * day),
+            ], trashed: [1: day, 2: 31 * day])
+        var history = rig.opened()
+        let notice = try #require(history.showExpiryNotice())
+        #expect(notice.count == 1)
+        rig.run(history, for: 7 * day - 1)
+        history.close()
+        rig.now = rig.now.addingTimeInterval(1)
+        history = rig.opened()
+        #expect(history.applyRetention() == notice.count, "what the line said goes at the first pass")
+        history.close()
+        #expect(try rig.texts() == ["kept", "long in the trash"])
+    }
+
     @Test(arguments: [1, 2, 3, 5, 8] as [UInt64])
     func theCountIsWhatAPassDeletes(seed: UInt64) throws {
         var random = SystemLikeRandom(seed: seed)
