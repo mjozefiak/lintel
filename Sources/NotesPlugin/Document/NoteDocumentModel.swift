@@ -28,6 +28,8 @@ final class NoteDocumentModel {
 
     let id: NoteItemID
     private(set) var phase: Phase = .loading
+    /// The plugin's change number the content was read under (`NotesWorkspaceModel.Environment.changeNumber`).
+    @ObservationIgnored var readNumber = 0
     private(set) var content: NoteContent?
     private(set) var layerID: String?
     /// The layer the explorer's preview asks for (its Notes or Transcript tab): `apply` shows it whenever the note
@@ -121,6 +123,13 @@ final class NoteDocumentModel {
 
     var isEditing: Bool { session != nil }
 
+    /// The user's words are in it: an editor that was typed into or still has text to write, My notes still to be
+    /// written, or an agent run. Such a document is not replaced.
+    var holdsTyping: Bool {
+        lock.isActive || (isEditing && !frozenLayers.isEmpty) || session?.writer.hasPendingText == true
+            || myNotes?.isSaving == true
+    }
+
     func startEditing(_ session: NoteEditingSession) {
         self.session = session
         wantsEditing = false
@@ -173,12 +182,8 @@ final class NoteDocumentModel {
             content = updated
         }
         guard let content else {
-            self.content = nil
+            forget()
             phase = .gone
-            blocks = []
-            parsed = [:]
-            layerID = nil
-            blockInfos = []
             return
         }
         self.content = content
@@ -204,6 +209,9 @@ final class NoteDocumentModel {
     }
     #endif
 
+    /// The layer a note that was never read shows once it is, when it has it.
+    func restoreLayer(_ id: String?) { layerID = id }
+
     func freezeLayer(_ id: String) { frozenLayers.insert(id) }
 
     func setActions(_ actions: [NoteSourceAction]) { self.actions = actions }
@@ -217,18 +225,40 @@ final class NoteDocumentModel {
     /// typed is written first.
     func withdraw() {
         leaveEditing()
-        compare = nil
-        content = nil
+        forget()
         phase = .unavailable
+    }
+
+    /// Everything read of the note goes: the layers, their history, comparison and comments, and My notes.
+    private func forget() {
+        content = nil
         layerID = nil
         highlightedBlock = nil
         blocks = []
         parsed = [:]
         blockInfos = []
         attributions = [:]
+        proposals = [:]
         actions = []
         canRenameTitle = false
         canEditSpeakers = false
+        speakerColumnCache = nil
+        dropOverlayPanes()
+        comments = .idle
+        selectedThreadID = nil
+        editorText = nil
+        resolutionTask?.cancel()
+        resolutionTask = nil
+        resolutions = CommentResolutions()
+        mineMarkdown = nil
+        myNotes = nil
+    }
+
+    /// The history and the comparison of the shown layer, which only `notes.sqlite` knows.
+    func dropOverlayPanes() {
+        compare = nil
+        history = .idle
+        pendingDiscard = nil
     }
 
     // MARK: Attribution

@@ -32,8 +32,9 @@ extension NotesWorkspaceModel {
     /// ⌘⌫ in the explorer, the row's menu and "Delete…" in Details: builds the request, which the sheet shows.
     func requestDelete(_ id: NoteItemID) async {
         guard canDelete(id) else { return }
+        let heads = await environment.overlayHeads(id) ?? []
+        // Read after the wait, so the sheet never shows a title from before a change made during it.
         let summary = row(for: id)?.summary ?? documents[id]?.summary
-        let heads = await environment.overlayHeads(id)
         let subject: DeleteRequest.Subject
         switch id {
         case .detached: subject = .copy

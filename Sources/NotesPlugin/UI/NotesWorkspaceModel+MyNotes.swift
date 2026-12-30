@@ -95,8 +95,10 @@ extension NotesWorkspaceModel {
         await document.myNotes?.retry()
     }
 
-    /// The text Copy Markdown and Save .md take: My notes while it is on screen, else the layer.
+    /// The text Copy Markdown and Save .md take: My notes while it is on screen, else the layer. Only of a note that
+    /// is shown.
     func shownMarkdown(_ document: NoteDocumentModel) -> String? {
-        document.showsMine ? document.myNotes?.text : document.markdown
+        guard document.phase == .loaded else { return nil }
+        return document.showsMine ? document.myNotes?.text : document.markdown
     }
 }

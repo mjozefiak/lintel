@@ -37,19 +37,34 @@ public final class NotesPlugin: LintelPlugin {
     /// reads nothing until `hasLibrary()` says a library exists.
     public func activate() async throws {
         startTrashSweeps()
-        followSourceSet()
+        followChanges()
     }
 
-    private var sourceSetTask: Task<Void, Never>?
+    /// Counts everything after which text read earlier is not shown again: a source said its notes changed, the set of
+    /// sources changed, Notes deleted something, or its data was erased. It lives here and not in the section, so it
+    /// goes on while the section is off screen.
+    private(set) var changeNumber = 0
 
-    /// Hands every change of the set of sources to the section's list, when one was built.
-    private func followSourceSet() {
-        sourceSetTask?.cancel()
-        let changes = context.noteSourcesChanged()
-        sourceSetTask = Task { @MainActor [weak self] in
+    /// Raises `changeNumber` and tells the section, which drops at once what it holds while it is off screen.
+    func somethingChanged() {
+        changeNumber += 1
+        builtWorkspace?.somethingChanged()
+    }
+
+    private var changeTask: Task<Void, Never>?
+    /// The library `changeTask` follows the sources through; its stream holds it only weakly.
+    private var changeLibrary: NoteLibrary?
+
+    private func followChanges() {
+        changeTask?.cancel()
+        let library = NoteLibrary(sources: noteSourceProvider, overlays: NoOverlays(), detacher: NoOverlays())
+        changeLibrary = library
+        // Subscribed here, so a plugin that becomes active right after this one is not missed.
+        let changes = library.changes(sourceSetChanges: context.noteSourcesChanged())
+        changeTask = Task { @MainActor [weak self] in
             for await _ in changes {
                 if Task.isCancelled { return }
-                await self?.builtWorkspace?.sourceSetChanged()
+                self?.somethingChanged()
             }
         }
     }
@@ -63,9 +78,10 @@ public final class NotesPlugin: LintelPlugin {
     /// A run is cancelled first (the document stays as it was), then typed text is written before the store closes
     /// (spec "Saving": quit loses nothing).
     public func deactivate() async {
-        sourceSetTask?.cancel()
-        await sourceSetTask?.value
-        sourceSetTask = nil
+        changeTask?.cancel()
+        await changeTask?.value
+        changeTask = nil
+        changeLibrary = nil
         await stopTrashSweeps()
         await reviseService.cancelAll()
         await documents.flushAll()
@@ -84,7 +100,10 @@ public final class NotesPlugin: LintelPlugin {
     /// profile it answers 0 and empty pages without creating the Keychain item or `notes.sqlite`.
     private(set) lazy var manualTrash = ManualNotesTrash(
         store: { [hasLibrary, storeProvider] in hasLibrary() ? storeProvider() : nil }, changes: trashChanges,
-        discard: { [documents] ids in await documents.discard(docIDs: ids) })
+        discard: { [weak self, documents] ids in
+            self?.somethingChanged()
+            await documents.discard(docIDs: ids)
+        })
 
     public var trashSources: [any TrashSource] { [manualTrash] }
 
@@ -278,7 +297,10 @@ public final class NotesPlugin: LintelPlugin {
                     await sweepLibrary.refreshSources()
                     let gone = await makeReconciler(store, sweepLibrary).sweep(purgesTrash: periodic && !first)
                     if periodic { first = false }
-                    if !gone.isEmpty { sweptNotes.signal() }
+                    if !gone.isEmpty {
+                        self?.somethingChanged()
+                        sweptNotes.signal()
+                    }
                 }
                 self?.trashSweepPassFinished?()
                 if periodic {
@@ -340,6 +362,7 @@ public final class NotesPlugin: LintelPlugin {
         environment.settings = context.settings
         environment.historyOffOwners = context.noteHistoryOffOwners
         environment.sweptChanges = { [sweptNotes] in sweptNotes.makeStream() }
+        environment.changeNumber = { [weak self] in self?.changeNumber ?? 0 }
         environment.availableCommands = context.availableCommands
         environment.dictationShortcut = { context.commandShortcut("dictation.record") }
         environment.liveRecorder = context.liveRecorder
@@ -378,13 +401,17 @@ public final class NotesPlugin: LintelPlugin {
             // Delete (also with `plugins.notes.readOnly`: export, copy and delete keep working): the owner first,
             // the overlays only after it succeeded.
             environment.canDeleteNotes = true
-            environment.deleteNote = { item in
+            environment.deleteNote = { [weak self] item in
                 guard let store = storeProvider() else { throw NoteDeleter.Failure.sourceUnavailable }
+                // Also when only a part went: the owner may have deleted and the copy stayed.
+                defer { self?.somethingChanged() }
                 try await NoteDeleter(library: library, store: store, registry: registry).delete(item)
             }
             environment.overlayHeads = { item in
-                guard await hasLibrary(), let store = await storeProvider() else { return [] }
-                return (try? NoteOverlayContent.heads(for: item, in: store)) ?? []
+                // No library is an answer ("nothing written"); a library that cannot be read is none.
+                guard await hasLibrary() else { return [] }
+                guard let store = await storeProvider() else { return nil }
+                return try? NoteOverlayContent.heads(for: item, in: store)
             }
             let makeReconciler = makeReconciler
             environment.reconcile = { key in

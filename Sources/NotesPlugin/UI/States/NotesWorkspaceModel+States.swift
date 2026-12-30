@@ -9,6 +9,8 @@ extension NotesWorkspaceModel {
     enum Screen: Equatable {
         /// Nothing read yet.
         case loading
+        /// The list was just emptied by a change: it says nothing for a moment.
+        case blank
         /// `notes.sqlite` cannot be read and there is nothing from the sources to show.
         case locked
         /// No notes at all; `recordingOff` when neither Meetings nor Dictation is on.
@@ -19,7 +21,7 @@ extension NotesWorkspaceModel {
     }
 
     var screen: Screen {
-        if loadState == .loading || (late.isAwaited && rows.isEmpty) { return .loading }
+        if loadState == .loading || (late.isAwaited && rows.isEmpty) { return isEmptied ? .blank : .loading }
         if !overlaysAvailable && rows.isEmpty { return .locked }
         // "No notes" and "nothing found" are said only when every source answered.
         if rows.isEmpty && unavailable.isEmpty {
@@ -52,6 +54,8 @@ extension NotesWorkspaceModel {
     var statusLine: StatusLine? {
         if let line = lateStatusLine { return line }
         switch screen {
+        case .blank:
+            return nil
         case .loading:
             return StatusLine(
                 kind: .busy(progress: nil),
@@ -112,7 +116,7 @@ extension NotesWorkspaceModel {
     var statusRight: String {
         if hidesContent { return "" }
         switch screen {
-        case .loading, .locked: return ""
+        case .loading, .blank, .locked: return ""
         // With no row, a count would say there are none while a source has not answered.
         default: return rows.isEmpty && !unavailable.isEmpty ? "" : statusSummary
         }

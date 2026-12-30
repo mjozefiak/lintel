@@ -78,6 +78,7 @@ private final class LateRig {
     let box: SourceBox
     let library: NoteLibrary
     let model: NotesWorkspaceModel
+    let changes = ChangeCounter()
     /// Calls that ran out of time.
     private var expired = 0
 
@@ -112,6 +113,7 @@ private final class LateRig {
             library: library, pasteboard: RecordingPasteboard(), saver: ScriptedSaver(),
             now: { Fixtures.epoch }, calendar: utc, locale: Locale(identifier: "en_US"), pageSize: pageSize)
         environment.clock = quiet
+        environment.changeNumber = { [changes] in changes.number }
         model = NotesWorkspaceModel(environment: environment)
     }
 
@@ -233,6 +235,17 @@ struct NotesLateSourcesTests {
         #expect(await waitForObserved("the next read") { rig.model.rows.count == 2 })
         #expect(rig.model.rows.map(\.id) == [LateRig.first, LateRig.spoken])
         #expect(rig.model.total == 2)
+    }
+
+    @Test("rows read before a change are not kept for a source that does not answer")
+    func rowsFromBeforeAChangeAreNotKept() async throws {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        try #require(rig.model.rows.count == 3)
+        rig.changes.number += 1
+        await rig.refreshLate(holding: 2, calls: 6)
+        #expect(rig.model.rows.map(\.id) == [LateRig.spoken])
     }
 
     @Test("a late source does not take the sidebar's numbers away")

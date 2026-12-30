@@ -88,6 +88,10 @@ struct NoteListView: View {
                 .onChange(of: model.explorer.selection) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
+                // A list that comes back after it was emptied, or a section shown again, goes to the selected note.
+                .onAppear {
+                    if let id = model.explorer.selection { proxy.scrollTo(id) }
+                }
             }
             .focusable()
             .focused($listFocused)
@@ -106,6 +110,8 @@ struct NoteListView: View {
             .accessibilityLabel(Text(verbatim: Self.title(of: model.collection)))
         case .loading:
             ExplorerSkeleton()
+        case .blank:
+            Color.clear
         case .locked:
             ExplorerEmptyView(content: .locked, model: model)
         case .empty:

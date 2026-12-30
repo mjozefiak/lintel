@@ -54,6 +54,7 @@ extension NotesPlugin {
             // The rows go first; the text still typed into an open copy is dropped only once they are gone, so a
             // failed delete keeps it (ADR 0008 addendum, "Delete order and failures"; as in `NoteDeleter`).
             try store.deleteDocuments(ids)
+            if !ids.isEmpty { somethingChanged() }
             await registry.discard(docIDs: Set(ids))
             if !ids.isEmpty { sweptNotes.signal() }
             // An owner that could not say which recordings are gone leaves the copies the count promised: say so

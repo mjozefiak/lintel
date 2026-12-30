@@ -64,7 +64,10 @@ extension NotesPlugin {
     /// Keychain item and `Plugins/notes/` go. Nothing of Meetings or Dictation is touched.
     func eraseNotesData() async throws {
         documents.discardAll()
-        try library.erase()
+        let erased = Result { try library.erase() }
+        // Before the list is read again, and also when the erase failed half way: nothing read before is shown.
+        somethingChanged()
+        try erased.get()
         await builtWorkspace?.refresh()
     }
 }
