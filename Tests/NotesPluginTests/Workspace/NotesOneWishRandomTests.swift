@@ -157,11 +157,14 @@ private final class WishRig {
     /// Time passes until no list is being read.
     func drain() async {
         await asked()
-        while await library.readingCount > 0 {
-            await clock.waitForSleepers(1)
+        // A read ends by the clock and then on its own task, so neither is waited for alone.
+        var turns = 0
+        while turns < 10_000, await library.readingCount > 0 {
+            turns += 1
             clock.advance(by: .seconds(1))
             await Task.yield()
         }
+        #expect(await library.readingCount == 0)
     }
 
     func end() {

@@ -86,6 +86,56 @@ struct NotesOneWishTests {
         #expect(rig.listed == ["v1"])
     }
 
+    @Test("typed words, the tab and the selection stay while sources are late, and switching off ends the reads")
+    func typedWordsStayAndOffEndsTheReads() async throws {
+        let rig = SourceStatesRig()
+        defer { rig.end() }
+        await rig.start()
+        let id = NoteItemID.live(Fixtures.key("meetings", "m1"))
+        rig.model.select(row: id)
+        await rig.model.loadPreview(id)
+        let document = try #require(rig.model.documents[id])
+        let pad = MyNotesPad(text: "typed words", session: nil)
+        document.myNotes = pad
+        document.showsMine = true
+
+        rig.meetings.holdsList = true
+        rig.voice.holdsList = true
+        await rig.changeAndAsk(rig.meetings)
+        await rig.changeAndAsk(rig.voice)
+        let refresh = Task { await rig.model.refresh() }
+        rig.dictation.remove("d2")
+        rig.change(rig.dictation)
+        await rig.passBudget()
+        await refresh.value
+        await rig.drops("d2")
+        #expect(rig.model.documents[id] === document)
+        #expect(document.myNotes === pad)
+        #expect(pad.text == "typed words")
+        #expect(document.showsMine)
+
+        // The late source answers: its row and the selection are back.
+        await rig.answered(rig.meetings)
+        await rig.shows("m1")
+        await waitForObserved("the selection to come back") { rig.model.explorer.selection == id }
+        #expect(document.myNotes === pad)
+
+        await rig.model.stopReading()
+        let reads = [rig.dictation, rig.meetings, rig.voice].map(\.reads.count)
+        rig.change(rig.dictation)
+        rig.clock.advance(by: .seconds(10))
+        #expect([rig.dictation, rig.meetings, rig.voice].map(\.reads.count) == reads)
+        #expect(await rig.library.readingCount == 0)
+
+        rig.meetings.holdsList = false
+        rig.voice.holdsList = false
+        await rig.model.resumeReading()
+        await rig.model.refresh()
+        await waitForObserved("the whole list") { rig.listed == ["d1", "m1", "v1", "m2", "d3"] }
+        #expect(document.myNotes === pad)
+        #expect(pad.text == "typed words")
+    }
+
     @Test("a deleted note leaves the full window one budget after the first change, however many follow")
     func changesDoNotMoveTheDeadlineOfAnOpenNote() async {
         let rig = SourceStatesRig()
