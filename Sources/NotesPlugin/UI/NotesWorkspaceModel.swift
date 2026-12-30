@@ -201,8 +201,13 @@ final class NotesWorkspaceModel {
     @ObservationIgnored private(set) var wish = 0
     /// The newest wish whose list was put together.
     @ObservationIgnored private(set) var shownWish = 0
-    /// The budget of the rows of a source that changed while the list on screen is not the one asked for.
-    @ObservationIgnored private var staleRows: [PluginID: Task<Void, Never>] = [:]
+    /// The budget of the rows of a source that changed, counted from the first change the list on screen does not
+    /// answer. It is only waited for while another list is asked for (`holdStaleRows`).
+    @ObservationIgnored private var rowBudgets: [PluginID: RowBudget] = [:]
+    private struct RowBudget {
+        var end: @Sendable () async throws -> Void
+        var timer: Task<Void, Never>?
+    }
     /// The content reads that run, one for a note: the document it is for and who waits for it.
     @ObservationIgnored private var readingContent: [NoteItemID: ContentRead] = [:]
     private struct ContentRead {
@@ -391,19 +396,24 @@ final class NotesWorkspaceModel {
     /// While another list is asked for than the one on screen, nothing puts the one on screen together again: the
     /// rows of a source that changed leave one budget after the first change anyway. A later change does not move that.
     private func holdStaleRows() {
-        guard !isStopped, !late.shows(searchQuery, collection) else { return }
+        guard !isStopped else { return }
         let numbers = environment.changeNumbers()
         for source in Set(rows.map(\.id.key.pluginID))
-        where staleRows[source] == nil && rowsNumbers.of(source) != numbers.of(source) {
+        where rowBudgets[source] == nil && rowsNumbers.of(source) != numbers.of(source) {
             let clock = environment.clock
-            staleRows[source] = NoteLibrary.timer(clock, environment.contentBudget) { [weak self] in
-                await self?.dropStaleRows(of: source)
+            rowBudgets[source] = RowBudget(end: NoteLibrary.end(clock, environment.contentBudget))
+        }
+        guard !late.shows(searchQuery, collection) else { return }
+        for (source, budget) in rowBudgets where budget.timer == nil {
+            rowBudgets[source]?.timer = Task {
+                do { try await budget.end() } catch { return }
+                dropStaleRows(of: source)
             }
         }
     }
 
     private func dropStaleRows(of source: PluginID) {
-        staleRows[source] = nil
+        rowBudgets[source] = nil
         guard !isStopped, rowsNumbers.of(source) != environment.changeNumbers().of(source) else { return }
         let kept = rows.filter { $0.id.key.pluginID != source }
         guard kept.count != rows.count else { return }
@@ -468,8 +478,8 @@ final class NotesWorkspaceModel {
         var readUnder = numbers
         for id in kept { readUnder.keep(id, from: rowsNumbers) }
         rowsNumbers = readUnder
-        for source in Array(staleRows.keys) where rowsNumbers.of(source) == numbers.of(source) {
-            staleRows.removeValue(forKey: source)?.cancel()
+        for source in Array(rowBudgets.keys) where rowsNumbers.of(source) == numbers.of(source) {
+            rowBudgets.removeValue(forKey: source)?.timer?.cancel()
         }
         rows = listing.rows
         cursor = listing.next
@@ -544,8 +554,8 @@ final class NotesWorkspaceModel {
         backgroundCounting?.cancel()
         for task in lateContent.values { task.cancel() }
         lateContent = [:]
-        for task in staleRows.values { task.cancel() }
-        staleRows = [:]
+        for budget in rowBudgets.values { budget.timer?.cancel() }
+        rowBudgets = [:]
         for read in readingContent.values { read.task?.cancel() }
         await environment.library.stop()
     }

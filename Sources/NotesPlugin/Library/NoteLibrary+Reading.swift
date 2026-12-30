@@ -272,6 +272,13 @@ extension NoteLibrary {
         holds[id] = SourceHold(token: token, timer: timer)
     }
 
+    /// Returns `duration` after the call of this function, however late it is called.
+    static func end<C: Clock>(_ clock: C, _ duration: Duration) -> @Sendable () async throws -> Void
+    where C.Duration == Duration {
+        let deadline = clock.now.advanced(by: duration)
+        return { try await clock.sleep(until: deadline, tolerance: nil) }
+    }
+
     /// Fires `duration` after the call of this function, however late its task starts.
     static func timer<C: Clock>(
         _ clock: C, _ duration: Duration, _ fire: @escaping @Sendable () async -> Void

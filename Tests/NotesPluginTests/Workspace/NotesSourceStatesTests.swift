@@ -14,6 +14,7 @@ final class StepSource: NoteSource, Sendable {
     private struct State {
         var holdsList = false
         var holdsContent = false
+        var failsContent = false
         var hasShortPages = false
         var list: [LintelTestSupport.Latch] = []
         var content: [LintelTestSupport.Latch] = []
@@ -49,6 +50,12 @@ final class StepSource: NoteSource, Sendable {
     var holdsContent: Bool {
         get { state.withLock { $0.holdsContent } }
         set { state.withLock { $0.holdsContent = newValue } }
+    }
+
+    /// A content read that answers now throws instead.
+    var failsContent: Bool {
+        get { state.withLock { $0.failsContent } }
+        set { state.withLock { $0.failsContent = newValue } }
     }
 
     /// The oldest and every other list read that is held answers.
@@ -114,6 +121,7 @@ final class StepSource: NoteSource, Sendable {
         }
         contentReads.increment()
         await latch?.wait()
+        if failsContent { throw CocoaError(.fileReadUnknown) }
         return content
     }
     func delete(_ key: NoteKey) async throws { try await inner.delete(key) }

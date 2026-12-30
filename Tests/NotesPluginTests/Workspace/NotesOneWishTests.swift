@@ -136,6 +136,91 @@ struct NotesOneWishTests {
         #expect(pad.text == "typed words")
     }
 
+    @Test("who waits for a list leaves as soon as another one is asked for, also when no read is ended for it")
+    func anOlderCallerLeavesAtOnce() async {
+        let rig = SourceStatesRig()
+        defer { rig.end() }
+        await rig.start()
+        for source in [rig.dictation, rig.meetings, rig.voice] { source.holdsList = true }
+        let reads = rig.voice.reads.count
+        let first = Task { await rig.model.refresh() }
+        await rig.voice.reads.wait(atLeast: reads + 1)
+        // The same search and every read still running: nothing is ended and nothing answers.
+        let second = Task { await rig.model.refresh() }
+        await first.value
+        await rig.passBudget()
+        await second.value
+        #expect(rig.voice.reads.count == reads + 1)
+    }
+
+    @Test("a wish that is not the newest starts and ends no read")
+    func anOlderNumberDoesNothing() async {
+        let rig = SourceStatesRig()
+        defer { rig.end() }
+        for source in [rig.dictation, rig.meetings, rig.voice] { source.holdsList = true }
+        let library = rig.library
+        let newer = TextNormalizer.query("note")
+        await library.begin(wish: 5, matching: newer, limit: 20, collection: nil, numbers: ChangeNumbers())
+        await rig.voice.reads.wait(atLeast: 1)
+        await rig.meetings.reads.wait(atLeast: 1)
+        await rig.dictation.reads.wait(atLeast: 1)
+
+        await library.begin(wish: 4, matching: nil, limit: 20, collection: nil, numbers: ChangeNumbers())
+        await library.ensure(wish: 4, matching: nil, limit: 20, collection: nil, numbers: ChangeNumbers())
+        _ = await library.list(
+            matching: nil, after: nil, limit: 20, keeping: true, waits: false, wish: 4)
+        #expect(await library.ready(wish: 4, collection: nil) == false)
+        #expect(await library.readingCount == 3)
+        #expect([rig.dictation, rig.meetings, rig.voice].map(\.reads.count) == [1, 1, 1])
+    }
+
+    @Test("rows of a changed source leave one budget after the change, also when another list is asked for meanwhile")
+    func rowsLeaveOnTimeWhileAnotherListIsWaitedFor() async {
+        let rig = SourceStatesRig()
+        defer { rig.end() }
+        await rig.start()
+        for source in [rig.dictation, rig.meetings, rig.voice] { source.holdsList = true }
+        rig.voice.remove("v1")
+        await rig.changeAndAsk(rig.voice)
+        rig.quiet.advance(by: .milliseconds(100))
+        #expect(rig.listed.contains("v1"))
+
+        let search = rig.search("Note")
+        await rig.dictation.reads.wait(atLeast: 2)
+        await rig.quiet.waitForSleepers(1)
+        rig.quiet.advance(by: .milliseconds(50))
+        await rig.drops("v1")
+        #expect(rig.listed == ["d1", "m1", "d2", "m2", "d3"])
+        await rig.passBudget()
+        await search.value
+    }
+
+    @Test("a read of a note that began before a change decides nothing, also when it fails")
+    func anOldReadDecidesNothing() async throws {
+        let rig = SourceStatesRig()
+        defer { rig.end() }
+        await rig.start()
+        let id = NoteItemID.live(Fixtures.key("meetings", "m1"))
+        rig.model.open(id)
+        await rig.model.loadContent(id)
+        let document = try #require(rig.model.documents[id])
+
+        rig.meetings.holdsContent = true
+        let reads = rig.meetings.contentReads.count
+        rig.change(rig.meetings)
+        await rig.meetings.contentReads.wait(atLeast: reads + 1)
+        await rig.changeAndAsk(rig.meetings)
+        rig.meetings.failsContent = true
+        rig.meetings.answerContent()
+        await rig.meetings.contentReads.wait(atLeast: reads + 2)
+        rig.meetings.failsContent = false
+        rig.meetings.answerContent()
+
+        await waitForObserved("the text to be there") { document.content != nil }
+        #expect(rig.model.documents[id] === document)
+        #expect(document.phase == .loaded)
+    }
+
     @Test("a deleted note leaves the full window one budget after the first change, however many follow")
     func changesDoNotMoveTheDeadlineOfAnOpenNote() async {
         let rig = SourceStatesRig()
