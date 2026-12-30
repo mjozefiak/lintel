@@ -50,23 +50,28 @@ struct NotePreviewView: View {
     }
 
     @ViewBuilder private func content(id: NoteItemID, document: NoteDocumentModel) -> some View {
-        switch document.drawnPhase(showingPad: showsMine(document)) {
+        // With My notes there a wait keeps the tabs, so the field can be gone back to.
+        switch document.drawnPhase(showingPad: isMeeting(document)) {
         case .loading:
             NoteWaitingView(model: model, document: document)
         case .unavailable:
-            EmptyStateView(
-                message: Text(
-                    "Lintel couldn’t read this note. Nothing was deleted.",
-                    comment: "Preview: the source did not answer"),
-                actionTitle: Text("Try Again", comment: "Notes: tries the failed step again")
-            ) {
-                Task { await model.loadContent(id) }
-            }
+            unreadable { await model.loadContent(id) }
         case .gone:
             EmptyStateView(
                 message: Text("This note is no longer there.", comment: "Preview: the note was removed"))
         case .loaded:
             loaded(id: id, document: document)
+        }
+    }
+
+    private func unreadable(retry: @escaping @MainActor () async -> Void) -> some View {
+        EmptyStateView(
+            message: Text(
+                "Lintel couldn’t read this note. Nothing was deleted.",
+                comment: "Preview: the source did not answer"),
+            actionTitle: Text("Try Again", comment: "Notes: tries the failed step again")
+        ) {
+            Task { await retry() }
         }
     }
 
@@ -81,7 +86,13 @@ struct NotePreviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             header(document, showsText: notice == nil && !showsMine(document))
             if isMeeting(document) { tabs(document) }
-            if let notice {
+            if document.isAwaited, !showsMine(document) {
+                if document.gaveUp {
+                    unreadable { await model.retryContent(id) }
+                } else {
+                    NoteWaitingView(model: model, document: document)
+                }
+            } else if let notice {
                 self.notice(problem(notice, id: id))
             } else if showsMine(document) {
                 if let pad = document.myNotes {

@@ -36,6 +36,7 @@ public final class NotesPlugin: LintelPlugin {
     /// Activation touches no file and no Keychain: it only starts the trash-sweep task (`startTrashSweeps`), which
     /// reads nothing until `hasLibrary()` says a library exists.
     public func activate() async throws {
+        builtWorkspace?.resumeReading()
         startTrashSweeps()
         followChanges()
     }
@@ -79,6 +80,7 @@ public final class NotesPlugin: LintelPlugin {
                 if Task.isCancelled { break }
                 watch()
                 self?.somethingChanged()
+                self?.builtWorkspace?.keepSources(Set(provider().map(\.pluginID)))
             }
             for watcher in watchers { watcher.cancel() }
         }
@@ -97,6 +99,7 @@ public final class NotesPlugin: LintelPlugin {
         await changeTask?.value
         changeTask = nil
         await stopTrashSweeps()
+        await builtWorkspace?.stopReading()
         await reviseService.cancelAll()
         await documents.flushAll()
         library.close()
@@ -313,6 +316,8 @@ public final class NotesPlugin: LintelPlugin {
                     if periodic { first = false }
                     if !gone.isEmpty {
                         self?.somethingChanged(in: Set(gone.map(\.pluginID)))
+                        // Their recordings are gone: the rows go before the list is read again.
+                        self?.builtWorkspace?.removeRows(Set(gone.map(NoteItemID.live)))
                         sweptNotes.signal()
                     }
                 }

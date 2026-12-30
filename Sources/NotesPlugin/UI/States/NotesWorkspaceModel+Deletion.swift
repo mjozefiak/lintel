@@ -58,7 +58,7 @@ extension NotesWorkspaceModel {
             switch failure {
             case .overlaysNotRemoved:
                 // The owner deleted it: the note is gone, only the copy in Notes stays until the next sweep.
-                dropDocument(request.id)
+                remove([request.id])
                 show(.copyNotRemoved)
                 await refresh()
             default:
@@ -69,7 +69,7 @@ extension NotesWorkspaceModel {
             show(.deleteFailed)
             return
         }
-        dropDocument(request.id)
+        remove([request.id])
         show(.deleted)
         await refresh()
     }

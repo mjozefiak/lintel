@@ -31,6 +31,7 @@ final class NoteDocumentModel {
     /// The plugin's change number the content was read under (`NotesWorkspaceModel.Environment.changeNumber`).
     @ObservationIgnored var readNumber = 0
     private var sourceIsLate = false
+    private(set) var gaveUp = false
     /// What was read is dropped and its late source is waited for.
     var isAwaited: Bool { sourceIsLate && phase == .loading }
     private(set) var content: NoteContent?
@@ -227,6 +228,12 @@ final class NoteDocumentModel {
 
     func setActions(_ actions: [NoteSourceAction]) { self.actions = actions }
 
+    /// My notes are here and the source's text did not come after the note's own reads: the other tabs say so.
+    func giveUp() { gaveUp = true }
+
+    /// "Try Again" under such a note: it waits again.
+    func waitAgain() { gaveUp = false }
+
     /// The source did not answer; what was shown before stays.
     func markUnavailable() {
         if content == nil { phase = .unavailable }
@@ -251,6 +258,7 @@ final class NoteDocumentModel {
 
     /// Everything read of the note goes: the layers, their history, comparison and comments, and My notes.
     private func forget() {
+        gaveUp = false
         content = nil
         layerID = nil
         highlightedBlock = nil

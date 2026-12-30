@@ -68,6 +68,7 @@ extension NotesPlugin {
         // Before the list is read again, and also when the erase failed half way: nothing read before is shown.
         somethingChanged()
         try erased.get()
+        builtWorkspace?.removeOwnRows()
         await builtWorkspace?.refresh()
     }
 }

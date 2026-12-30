@@ -21,9 +21,14 @@ actor NoteLibrary {
     private let provider: @MainActor @Sendable () -> [any NoteSource]
     private let overlays: any OverlayIndex
     private let detacher: any OverlayDetacher
-    private let clock: any Clock<Duration>
-    private let budget: Duration
-    private let logger: Logger
+    let clock: any Clock<Duration>
+    let budget: Duration
+    let logger: Logger
+    /// The first pages being read past a list (`NoteLibrary+Reading`).
+    var readings: [PluginID: SourceReading] = [:]
+    /// Counts the first pages asked for: a list that a newer one replaced neither starts nor ends a read.
+    var listSerial = 0
+    var nextToken = 0
 
     private var sources = NoteSourceSet([])
     private var generation = 0
@@ -64,6 +69,7 @@ actor NoteLibrary {
         }
         // The same sources again (a plugin toggled elsewhere): the cursors stay good, so no page restarts.
         if hasLoadedSources, set.isSame(as: sources) { return }
+        cancelReadings()
         sources = set
         generation += 1
         hasLoadedSources = true
@@ -151,9 +157,11 @@ actor NoteLibrary {
 
     /// One page of rows, newest first. `after` is the `next` of the previous page.
     /// `collection` limits the page to one of the explorer's collections; `nil` (or `.all`) lists everything. A
-    /// cursor belongs to the collection it was made for.
+    /// cursor belongs to the collection it was made for. A first page waits for no source longer than the budget: a
+    /// late one is read on (`NoteLibrary+Reading`), and `numbers` say which reads are too old to use.
     func list(
-        matching query: NormalizedQuery?, after: NoteListCursor?, limit: Int, collection: NoteCollection? = nil
+        matching query: NormalizedQuery?, after: NoteListCursor?, limit: Int, collection: NoteCollection? = nil,
+        numbers: ChangeNumbers = ChangeNumbers(), patient: Bool = false, keeping: Bool = false
     ) async -> NoteListing {
         await ensureSources()
         let size = max(1, limit)
@@ -172,7 +180,17 @@ actor NoteLibrary {
 
         // 1. Fill every source's buffer, all of them at once, each under its budget.
         let included = accepted.order.filter { collection?.includesSource($0) ?? true }
-        let fills = await fill(accepted, ids: included, progress: progress, query: text, size: size)
+        if cursor == nil {
+            if keeping { listSerial += 1 }
+            cancelReadings(exceptFor: text)
+        }
+        let serial = listSerial
+        let fills =
+            cursor == nil
+            ? await firstPages(
+                accepted, ids: included, query: text, size: size, numbers: numbers, patient: patient, keeping: keeping,
+                serial: serial)
+            : await fill(accepted, ids: included, progress: progress, query: text, size: size)
         for fill in fills {
             var state = progress[fill.pluginID] ?? SourceProgress()
             state.next = fill.next
@@ -258,7 +276,11 @@ actor NoteLibrary {
         let total = included.reduce(0) { $0 + (progress[$1]?.total ?? 0) } + localCount
         return NoteListing(
             rows: rows, next: next, total: total, unavailable: unavailable, overlaysAvailable: overlaysAvailable,
-            restarted: restarted)
+            restarted: restarted, pending: Set(fills.filter(\.isPending).map(\.pluginID)),
+            limit: fills.compactMap(\.limit).max(),
+            answers: Dictionary(
+                fills.filter { !$0.isPending && $0.token > 0 }.map { ($0.pluginID, $0.token) },
+                uniquingKeysWith: { first, _ in first }))
     }
 
     // MARK: Counts
@@ -323,23 +345,33 @@ actor NoteLibrary {
 
     // MARK: Fetching
 
-    private struct Fill: Sendable {
-        var pluginID: PluginID
-        var fetched: [NoteSummary] = []
-        var next: NoteCursor?
-        var exhausted = false
-        var total: Int?
-        var failure: UnavailableSource.Reason?
+    private func firstPages(
+        _ set: NoteSourceSet, ids: [PluginID], query: NormalizedQuery?, size: Int, numbers: ChangeNumbers,
+        patient: Bool, keeping: Bool, serial: Int
+    ) async -> [SourceFill] {
+        await withTaskGroup(of: SourceFill.self) { group in
+            for id in ids {
+                guard let source = set.accepted[id] else { continue }
+                group.addTask {
+                    await self.firstPage(
+                        source, query: query, size: size, number: numbers.of(id), patient: patient, keeping: keeping,
+                        serial: serial)
+                }
+            }
+            var all: [SourceFill] = []
+            for await fill in group { all.append(fill) }
+            return all
+        }
     }
 
     private func fill(
         _ set: NoteSourceSet, ids: [PluginID], progress: [PluginID: SourceProgress], query: NormalizedQuery?,
         size: Int
-    ) async -> [Fill] {
+    ) async -> [SourceFill] {
         let budget = budget
         let clock = clock
         let logger = logger
-        return await withTaskGroup(of: Fill?.self) { group in
+        return await withTaskGroup(of: SourceFill?.self) { group in
             for id in ids {
                 guard let source = set.accepted[id] else { continue }
                 let state = progress[id] ?? SourceProgress()
@@ -349,18 +381,18 @@ actor NoteLibrary {
                         source, state: state, query: query, size: size, budget: budget, clock: clock, logger: logger)
                 }
             }
-            var all: [Fill] = []
+            var all: [SourceFill] = []
             for await fill in group { if let fill { all.append(fill) } }
             return all
         }
     }
 
     /// Pages through one source until its buffer holds `size` items, or it ends or does not answer.
-    private static func fetch(
+    static func fetch(
         _ source: any NoteSource, state: SourceProgress, query: NormalizedQuery?, size: Int, budget: Duration,
         clock: any Clock<Duration>, logger: Logger
-    ) async -> Fill {
-        var fill = Fill(pluginID: source.pluginID, next: state.next, exhausted: state.exhausted)
+    ) async -> SourceFill {
+        var fill = SourceFill(pluginID: source.pluginID, next: state.next, exhausted: state.exhausted)
         var seen = Set(state.buffer.map(\.summary.id))
         var held = state.buffer.count
         var attempts = 0

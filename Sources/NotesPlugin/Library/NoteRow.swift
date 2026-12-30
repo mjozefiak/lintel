@@ -65,3 +65,12 @@ struct NoteSortPosition: Sendable, Equatable {
         date != other.date ? date > other.date : tie < other.tie
     }
 }
+
+extension NoteRow {
+    /// What Notes shows without a source: the copy of a removed recording, or of a source that is off.
+    var isCopy: Bool {
+        if case .detached = id { return true }
+        if case .sourceOff? = badge { return true }
+        return false
+    }
+}

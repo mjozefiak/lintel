@@ -559,7 +559,7 @@ struct NotesLateSourcesTests {
         let rig = LateRig()
         defer { rig.end() }
         await rig.model.refresh()
-        rig.model.dropDocument(LateRig.second)
+        rig.model.remove([LateRig.second])
         await rig.refreshLate(holding: 2, calls: 6)
         #expect(rig.model.rows.map(\.id) == [LateRig.first, LateRig.spoken])
         #expect(rig.model.total == 2)
@@ -835,7 +835,7 @@ struct NotesLateSourcesTests {
         let rig = LateRig()
         defer { rig.end() }
         await rig.model.refresh()
-        rig.meetings.gate.hold(next: 2)
+        rig.meetings.gate.hold()
         rig.model.searchText = "budget"
         let typing = Task { await rig.model.runSearch() }
         await rig.meetings.gate.held.wait(atLeast: 1)
@@ -844,8 +844,28 @@ struct NotesLateSourcesTests {
         try #require(rig.model.rows.count == 3)
         #expect(rig.model.screen == .list)
 
-        await rig.meetings.gate.held.wait(atLeast: 2)
+        // The read goes on, and the list that reads by itself joins it.
         rig.meetings.gate.release()
         #expect(await waitForObserved("the next read") { rig.model.rows.map(\.id) == [LateRig.first] })
+        #expect(rig.meetings.reads.count == 2)
+    }
+
+    @Test("a read for another search does not join the read of the one before, which is ended")
+    func changedSearchDoesNotJoin() async throws {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        rig.meetings.gate.hold()
+        rig.model.searchText = "budget"
+        let typing = Task { await rig.model.runSearch() }
+        await rig.meetings.gate.held.wait(atLeast: 1)
+        typing.cancel()
+        await typing.value
+
+        rig.model.searchText = "planning"
+        await rig.model.runSearch()
+        #expect(await rig.meetings.gate.abandoned.wait(atLeast: 1))
+        #expect(rig.model.rows.map(\.id) == [LateRig.second])
+        #expect(rig.meetings.reads.count == 3)
     }
 }
