@@ -60,6 +60,36 @@ private struct StatesRig {
 @MainActor
 @Suite("Notes states: whole section")
 struct NotesScreenTests {
+    @Test("a change of the sources reads again only a list that was read and is off screen")
+    func sourceSetChanged() async {
+        let source = ScriptedNoteSource(
+            "meetings",
+            items: [NoteSummary(id: StatesRig.key, kind: .meeting, startedAt: Fixtures.epoch)])
+        let box = SourceBox([source])
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self)
+        defer { continuation.finish() }
+        let model = NotesWorkspaceModel(
+            environment: NotesWorkspaceModel.Environment(
+                library: NoteLibrary(box: box, store: FakeOverlayStore()), pasteboard: RecordingPasteboard(),
+                sourceSetChanges: { changes }))
+        await model.sourceSetChanged()
+        #expect(source.listCalls == 0 && model.screen == .loading, "a list never read stays unread")
+
+        let shown = CountLatch()
+        model.firstReadShown = { shown.increment() }
+        let run = Task { await model.run() }
+        await shown.wait()
+        let onScreen = source.listCalls
+        await model.sourceSetChanged()
+        #expect(source.listCalls == onScreen, "on screen run() reads by itself")
+        run.cancel()
+        await run.value
+
+        box.sources = []
+        await model.sourceSetChanged()
+        #expect(model.rows.isEmpty)
+    }
+
     @Test("before the first read the section is loading, with a status line and no count")
     func loading() {
         let rig = StatesRig()

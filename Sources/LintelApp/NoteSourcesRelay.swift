@@ -14,6 +14,8 @@ final class NoteSourcesRelay: Sendable {
 
     /// The active plugins' sources. Set by the coordinator.
     @MainActor var sources: () -> [any NoteSource] = { [] }
+    /// The active plugins whose history is off. Set by the coordinator.
+    @MainActor var historyOffOwners: () -> Set<PluginID> = { [] }
     /// An `openNote` request: `true` when a section handled it. Set by the coordinator.
     @MainActor var openNote: (WorkspaceRoute) -> Bool = { _ in false }
     /// The commands for the Notes palette (`PluginContext.availableCommands`). Set by the coordinator.

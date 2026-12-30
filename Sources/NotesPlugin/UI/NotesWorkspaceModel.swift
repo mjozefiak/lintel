@@ -20,6 +20,8 @@ final class NotesWorkspaceModel {
         var saver: any NoteFileSaving = NoteSavePanel()
         /// The context's `noteSourcesChanged`: one stream per call.
         var sourceSetChanges: @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } }
+        /// The active plugins whose history is off (`PluginContext.noteHistoryOffOwners`).
+        var historyOffOwners: @MainActor () -> Set<PluginID> = { [] }
         /// Yields when Notes' own sweep detached or deleted something: one stream per call.
         var sweptChanges: @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } }
         var openSettings: @MainActor () -> Void = {}
@@ -163,6 +165,10 @@ final class NotesWorkspaceModel {
     /// `false` when `notes.sqlite` could not be read: the sources stay listed, writing is off (spec "Edge Cases").
     private(set) var overlaysAvailable = true
     private(set) var activePlugins: Set<PluginID> = []
+    /// Plugins that are on with their history off: they hand out no source, so they are not in `activePlugins`.
+    private(set) var historyOffPlugins: Set<PluginID> = []
+    /// How many `run()` calls are going on: more than none while the section is on screen.
+    @ObservationIgnored private var runs = 0
     private var cursor: NoteListCursor?
     /// Counts every `refresh()`: an answer that arrives after a newer refresh began is dropped.
     private var listEpoch = 0
@@ -241,11 +247,13 @@ final class NotesWorkspaceModel {
 
     /// One read of the first page: read 0 under the library's budget, the ones that follow a late source with a
     /// longer limit (`LateSources`).
-    private func read(_ number: Int) async {
+    private func read(_ number: Int, sourcesFirst: Bool = false) async {
         listEpoch += 1
         let epoch = listEpoch
         let query = searchQuery
         let shown = collection
+        // After the number is taken: a read that starts while the sources are read is the newer one and wins.
+        if sourcesFirst { await environment.library.refreshSources() }
         let listing = await SourceFanOut.$patience.withValue(LateSources.limit(ofRead: number)) {
             await environment.library.list(
                 matching: query, after: nil, limit: environment.pageSize, collection: shown)
@@ -269,6 +277,7 @@ final class NotesWorkspaceModel {
             sayWhenLong()
         }
         activePlugins = plugins
+        historyOffPlugins = environment.historyOffOwners()
         // Nothing to show while a source is awaited: the list is still being read.
         if !late.isAwaited || !rows.isEmpty { loadState = .loaded }
         pageToken += 1
@@ -532,6 +541,8 @@ final class NotesWorkspaceModel {
         #if DEBUG
         if holdsLoading { return }
         #endif
+        runs += 1
+        defer { runs -= 1 }
         let sweeps = Task { await environment.requestTrashSweep() }
         defer { sweeps.cancel() }
         // Subscribed before the first read, so a sweep that ends during it is not missed.
@@ -563,6 +574,13 @@ final class NotesWorkspaceModel {
             if Task.isCancelled { return }
             await refresh()
         }
+    }
+
+    /// The set of sources changed. On screen `run()` reads again by itself; off screen what was shown is read now,
+    /// so that coming back does not draw rows of a source that is gone. A list never read stays unread.
+    func sourceSetChanged() async {
+        guard runs == 0, loadState != .loading else { return }
+        await read(late.start(searchQuery, collection), sourcesFirst: true)
     }
 
     private func regroup() {

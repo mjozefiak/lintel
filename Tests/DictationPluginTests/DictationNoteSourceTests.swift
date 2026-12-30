@@ -275,10 +275,11 @@ struct DictationNoteSourceTests {
         plugin.history.open()
         let source = try #require(plugin.noteSources.first)
         await #expect(throws: DictationNoteSourceError.storeUnavailable) { _ = try await source.exists([]) }
+        #expect(!plugin.noteHistoryIsOff)
         plugin.historyModel.isEnabled = false
-        #expect(plugin.noteSources.isEmpty)
+        #expect(plugin.noteSources.isEmpty && plugin.noteHistoryIsOff)
         plugin.historyModel.isEnabled = true
-        #expect(plugin.noteSources.count == 1)
+        #expect(plugin.noteSources.count == 1 && !plugin.noteHistoryIsOff)
         await plugin.deactivate()
     }
 }

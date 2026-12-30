@@ -25,10 +25,23 @@ struct ExplorerEmptyContent: Equatable {
         }
     }
 
-    /// The empty list without a search.
+    /// The empty list without a search. `dictationHistoryOff`: dictation is on and keeps no history, so nothing
+    /// says it is off, and nothing promises that dictations appear here.
     static func library(
-        collection: NoteCollection, meetingsOn: Bool, dictationOn: Bool, shortcut: String?
+        collection: NoteCollection, meetingsOn: Bool, dictationOn: Bool, dictationHistoryOff: Bool = false,
+        shortcut: String?
     ) -> ExplorerEmptyContent {
+        let meetingsOnly = String(
+            localized: "Your notes will appear here. Record a meeting and Lintel writes the notes.",
+            comment: "Explorer empty state of All notes while dictation is off")
+        if dictationHistoryOff, collection != .meetings {
+            if collection == .all, meetingsOn { return ExplorerEmptyContent(message: meetingsOnly) }
+            return ExplorerEmptyContent(
+                message: String(
+                    localized: "The dictation history is off. Turn it on in Settings → Dictation.",
+                    comment: "Dictation history empty state when the history is off"),
+                action: .openSettings)
+        }
         let turnOnDictation = String(
             localized: "Turn on dictation in Settings.", comment: "Explorer empty state: dictation is switched off")
         switch collection {
@@ -47,11 +60,7 @@ struct ExplorerEmptyContent: Equatable {
                                 "Your notes will appear here. Record a meeting and Lintel writes the notes. Or hold your dictation shortcut to dictate in any app.",
                             comment: "Explorer empty state of All notes, the shortcut is not known"))
             case (true, false):
-                return ExplorerEmptyContent(
-                    message: String(
-                        localized: "Your notes will appear here. Record a meeting and Lintel writes the notes.",
-                        comment: "Explorer empty state of All notes while dictation is off"),
-                    hint: turnOnDictation, action: .openSettings)
+                return ExplorerEmptyContent(message: meetingsOnly, hint: turnOnDictation, action: .openSettings)
             case (false, true):
                 return ExplorerEmptyContent(
                     message: shortcut.map {

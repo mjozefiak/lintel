@@ -29,9 +29,11 @@ extension NotesWorkspaceModel {
         return .list
     }
 
-    /// Neither recording plugin is active (Notes itself stays available).
+    /// Neither recording plugin is active (Notes itself stays available). Dictation with its history off still
+    /// records.
     var recordingOff: Bool {
-        loadState == .loaded && activePlugins.isDisjoint(with: environment.recordingPluginIDs)
+        loadState == .loaded
+            && activePlugins.union(historyOffPlugins).isDisjoint(with: environment.recordingPluginIDs)
     }
 
     // MARK: Status bar

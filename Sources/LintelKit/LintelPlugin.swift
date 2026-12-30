@@ -117,6 +117,10 @@ public protocol LintelPlugin: AnyObject {
     /// The recorded notes this plugin owns, read by the Notes section (`NoteSource`). Added with the Notes
     /// workspace; the default has none.
     var noteSources: [any NoteSource] { get }
+    /// `true` while the plugin is on but keeps no history, so it hands out no note source: the Notes section then
+    /// says that the history is off, not the plugin. A change comes with a change of `noteSources`. Added with the
+    /// switched-off dictation history; the default is `false`.
+    var noteHistoryIsOff: Bool { get }
     /// The Recently deleted of the stores this plugin owns that are not note sources (the clipboard, Notes' own
     /// manual notes), read by the Recently deleted view. Added with the notes explorer; the default has none.
     var trashSources: [any TrashSource] { get }
@@ -184,6 +188,7 @@ extension LintelPlugin {
     public var busyReason: BusyReason? { nil }
     public var modelUsage: [ModelUsage] { [] }
     public var noteSources: [any NoteSource] { [] }
+    public var noteHistoryIsOff: Bool { false }
     public var trashSources: [any TrashSource] { [] }
     public var liveRecorder: (any LiveRecorder)? { nil }
     public var actionSources: [any ActionSource] { [] }

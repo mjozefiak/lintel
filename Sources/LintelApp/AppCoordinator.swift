@@ -108,7 +108,8 @@ final class AppCoordinator {
                     keptNoteCopies: { owner in await noteRelay.keptCopies(owner) },
                     deleteKeptNoteCopies: { owner, erased in await noteRelay.deleteKeptCopies(owner, erased) },
                     liveRecorder: { noteRelay.liveRecorder() },
-                    keptNoteCopiesAreUnreadable: { owner in await noteRelay.keptCopiesAreUnreadable(owner) }
+                    keptNoteCopiesAreUnreadable: { owner in await noteRelay.keptCopiesAreUnreadable(owner) },
+                    noteHistoryOffOwners: { noteRelay.historyOffOwners() }
                 )
             },
             settings: environment.settings
@@ -135,6 +136,7 @@ final class AppCoordinator {
         noteRelay.sources = {
             Self.activeNoteSources(host, report: { once.report($0) })
         }
+        noteRelay.historyOffOwners = { Self.noteHistoryOffOwners(host) }
         noteRelay.openNote = { [weak self] route in self?.openNote(route) ?? false }
         noteRelay.commands = { [weak self] in self?.paletteCommands() ?? [] }
         noteRelay.liveRecorder = {
@@ -186,6 +188,11 @@ final class AppCoordinator {
             }
         }
         return result
+    }
+
+    /// The active plugins that keep no history (`LintelPlugin.noteHistoryIsOff`).
+    static func noteHistoryOffOwners(_ host: PluginHost) -> Set<PluginID> {
+        Set(host.entries.filter { $0.state.isActive && $0.plugin.noteHistoryIsOff }.map(\.manifest.id))
     }
 
     /// The first active plugin's live recorder (the Notes window's Record button); plugin order decides. A

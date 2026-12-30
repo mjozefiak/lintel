@@ -43,6 +43,7 @@ struct ScriptedNoteSource: NoteSource {
     @Test func pluginDefaultIsEmpty() {
         let plugin: any LintelPlugin = PreNotesPlugin(context: TestContext.make())
         #expect(plugin.noteSources.isEmpty)
+        #expect(!plugin.noteHistoryIsOff)
     }
 
     @Test func overrideIsReachedThroughTheExistential() {
@@ -53,6 +54,7 @@ struct ScriptedNoteSource: NoteSource {
     @Test func contextDefaultsDoNothing() async {
         let context = TestContext.make()
         #expect(context.noteSources().isEmpty)
+        #expect(context.noteHistoryOffOwners().isEmpty)
         #expect(context.openNote(NoteKey(pluginID: "meetings", id: "x")) == false)
         var finished = true
         for await _ in context.noteSourcesChanged() { finished = false }

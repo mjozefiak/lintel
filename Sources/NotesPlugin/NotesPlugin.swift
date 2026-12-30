@@ -37,6 +37,21 @@ public final class NotesPlugin: LintelPlugin {
     /// reads nothing until `hasLibrary()` says a library exists.
     public func activate() async throws {
         startTrashSweeps()
+        followSourceSet()
+    }
+
+    private var sourceSetTask: Task<Void, Never>?
+
+    /// Hands every change of the set of sources to the section's list, when one was built.
+    private func followSourceSet() {
+        sourceSetTask?.cancel()
+        let changes = context.noteSourcesChanged()
+        sourceSetTask = Task { @MainActor [weak self] in
+            for await _ in changes {
+                if Task.isCancelled { return }
+                await self?.builtWorkspace?.sourceSetChanged()
+            }
+        }
     }
 
     /// The open documents: one `RevisionWriter` each, flushed on blur, tab close, window close and here.
@@ -48,6 +63,9 @@ public final class NotesPlugin: LintelPlugin {
     /// A run is cancelled first (the document stays as it was), then typed text is written before the store closes
     /// (spec "Saving": quit loses nothing).
     public func deactivate() async {
+        sourceSetTask?.cancel()
+        await sourceSetTask?.value
+        sourceSetTask = nil
         await stopTrashSweeps()
         await reviseService.cancelAll()
         await documents.flushAll()
@@ -320,6 +338,7 @@ public final class NotesPlugin: LintelPlugin {
             library: library, pasteboard: context.pasteboard, sourceSetChanges: context.noteSourcesChanged,
             openSettings: context.openSettings, openModels: { context.openModels(nil) })
         environment.settings = context.settings
+        environment.historyOffOwners = context.noteHistoryOffOwners
         environment.sweptChanges = { [sweptNotes] in sweptNotes.makeStream() }
         environment.availableCommands = context.availableCommands
         environment.dictationShortcut = { context.commandShortcut("dictation.record") }

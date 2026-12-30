@@ -183,6 +183,9 @@ public struct PluginContext: Sendable {
     /// The features behind a release flag that are on in this build, by name (`voicenotes`). A plugin shows nothing
     /// of a feature that is not here. Added with voice notes; the default has none.
     public let releasedFeatures: Set<String>
+    /// The ACTIVE plugins whose history is off (`LintelPlugin.noteHistoryIsOff`), for the Notes section's empty
+    /// states. A change is told by `noteSourcesChanged`. The default has none.
+    public let noteHistoryOffOwners: @MainActor @Sendable () -> Set<PluginID>
 
     public init(
         storageDirectory: URL,
@@ -228,7 +231,8 @@ public struct PluginContext: Sendable {
         connectors: any ActionConnectors = NoConnectors(),
         setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
         releasedFeatures: Set<String> = [],
-        keptNoteCopiesAreUnreadable: @escaping @MainActor @Sendable (_ owner: PluginID) async -> Bool = { _ in false }
+        keptNoteCopiesAreUnreadable: @escaping @MainActor @Sendable (_ owner: PluginID) async -> Bool = { _ in false },
+        noteHistoryOffOwners: @escaping @MainActor @Sendable () -> Set<PluginID> = { [] }
     ) {
         self.storageDirectory = storageDirectory
         self.settings = settings
@@ -261,6 +265,7 @@ public struct PluginContext: Sendable {
         self.keptNoteCopies = keptNoteCopies
         self.deleteKeptNoteCopies = deleteKeptNoteCopies
         self.keptNoteCopiesAreUnreadable = keptNoteCopiesAreUnreadable
+        self.noteHistoryOffOwners = noteHistoryOffOwners
         self.trashSources = trashSources
         self.liveRecorder = liveRecorder
         self.speechLanguages = speechLanguages

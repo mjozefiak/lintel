@@ -176,10 +176,58 @@ enum OldState: String, CaseIterable, Sendable {
     case noDatabase, database, databaseAndNote
 }
 
+/// What Dictation is, as the section has to tell it apart.
+enum DictationIs: String, CaseIterable, Sendable {
+    case pluginOff, historyOff, on
+    /// Switched off after its history was: off, like any switched-off plugin.
+    case pluginAndHistoryOff
+}
+
+/// What an empty list says: the start and the end of its sentence (the whole one, unless it names the shortcut),
+/// its line of help and whether it offers Settings.
+private struct Said {
+    var starts: String
+    var ends: String
+    var hint: String?
+    var offersSettings: Bool
+
+    init(_ sentence: String, hint: String? = nil, settings: Bool = false) {
+        (starts, ends, self.hint, offersSettings) = (sentence, sentence, hint, settings)
+    }
+
+    init(from starts: String, to ends: String) {
+        (self.starts, self.ends, hint, offersSettings) = (starts, ends, nil, false)
+    }
+
+    static func expected(_ collection: NoteCollection, _ dictation: DictationIs, meetings: Bool) -> Said {
+        let meetingsSentence = "Your notes will appear here. Record a meeting and Lintel writes the notes."
+        let turnOnDictation = "Turn on dictation in Settings."
+        let history = Said("The dictation history is off. Turn it on in Settings → Dictation.", settings: true)
+        switch (collection, dictation) {
+        case (.meetings, _):
+            return meetings
+                ? Said("Meetings you record appear here.")
+                : Said("Meetings are off.", hint: "Turn on meetings in Settings.", settings: true)
+        case (.dictations, .pluginOff), (.dictations, .pluginAndHistoryOff):
+            return Said("Dictation is off.", hint: turnOnDictation, settings: true)
+        case (.dictations, .historyOff): return history
+        case (.dictations, .on): return Said(from: "Hold ", to: "Your dictations appear here.")
+        case (.all, .pluginOff), (.all, .pluginAndHistoryOff):
+            return meetings
+                ? Said(meetingsSentence, hint: turnOnDictation, settings: true)
+                : Said(
+                    "Your notes will appear here.", hint: "Turn on meetings or dictation in Settings.", settings: true)
+        case (.all, .historyOff): return meetings ? Said(meetingsSentence) : history
+        case (.all, .on):
+            return Said(
+                from: meetings ? meetingsSentence : "Your notes will appear here. Hold ", to: "to dictate in any app.")
+        }
+    }
+}
+
 /// What the section says when it has nothing of dictation to show.
 private struct Look: Equatable {
     var screens: [String] = []
-    var empty: [ExplorerEmptyContent] = []
     var counts: [Int?] = []
     var status: [String] = []
 }
@@ -233,7 +281,6 @@ private struct Look: Equatable {
             for collection in [NoteCollection.all, .dictations] {
                 await model.setCollection(collection)
                 look.screens.append("\(model.screen)")
-                look.empty.append(model.emptyContent)
                 look.status.append("\(model.statusLine?.text ?? "-")|\(model.statusRight)")
             }
             look.counts = NoteCollection.allCases.map { model.sidebarCount(of: $0) }
@@ -246,8 +293,9 @@ private struct Look: Equatable {
         return look
     }
 
+    /// The empty states differ on purpose: `theEmptySectionSaysWhatIsSwitchedOff`.
     @Test(arguments: OldState.allCases)
-    func aStartWithTheHistoryOffLooksLikeNoDictation(state: OldState) async throws {
+    func aStartWithTheHistoryOffFailsNothing(state: OldState) async throws {
         var looks: [Look] = []
         for dictation in [true, false] {
             let rig = try OffRig(dictation: dictation)
@@ -267,6 +315,61 @@ private struct Look: Equatable {
             await rig.end()
         }
         #expect(looks[0] == looks[1])
+    }
+
+    @Test(arguments: DictationIs.allCases, [true, false])
+    func theEmptySectionSaysWhatIsSwitchedOff(dictation: DictationIs, meetings: Bool) async throws {
+        let rig = try OffRig()
+        await rig.start()
+        switch dictation {
+        case .pluginOff: await rig.coordinator.host.setEnabled(false, for: "dictation")
+        case .historyOff: try rig.dictation.historyModel.isEnabled = false
+        case .on: break
+        case .pluginAndHistoryOff:
+            try rig.dictation.historyModel.isEnabled = false
+            await rig.coordinator.host.setEnabled(false, for: "dictation")
+        }
+        if !meetings { await rig.coordinator.host.setEnabled(false, for: "meetings") }
+        let recordingOff = (dictation == .pluginOff || dictation == .pluginAndHistoryOff) && !meetings
+
+        try await rig.visit { model in
+            for collection in NoteCollection.allCases {
+                await model.setCollection(collection)
+                let said = model.emptyContent
+                let expected = Said.expected(collection, dictation, meetings: meetings)
+                #expect(
+                    said.message.hasPrefix(expected.starts) && said.message.hasSuffix(expected.ends),
+                    "\(collection): \(said.message)")
+                #expect(said.hint == expected.hint, "\(collection)")
+                #expect(said.action == (expected.offersSettings ? .openSettings : nil), "\(collection)")
+                #expect(model.screen == .empty(recordingOff: recordingOff), "\(collection)")
+                #expect(model.statusLine?.text == (recordingOff ? "Recording off" : "Ready"), "\(collection)")
+            }
+        }
+        await rig.end()
+    }
+
+    /// The section was on screen and left: a source that goes then takes its rows and its text with it at once, so
+    /// that coming back draws nothing of it.
+    @Test(arguments: SwitchedOff.allCases)
+    func whatASwitchedOffSourceShowedLeavesWhileTheSectionIsAway(what: SwitchedOff) async throws {
+        let rig = try OffRig()
+        await rig.start()
+        try rig.seed()
+        try await rig.visit { model in
+            let first = try #require(model.rows.first)
+            try await rig.look(at: first.id, fullWindow: true)
+        }
+        let model = try rig.model
+        #expect(!wordsOnScreen(model).isEmpty)
+
+        switch what {
+        case .history: try rig.dictation.historyModel.isEnabled = false
+        case .plugin: await rig.coordinator.host.setEnabled(false, for: "dictation")
+        }
+
+        await waitForObserved("the list is read off screen") { model.rows.isEmpty && wordsOnScreen(model).isEmpty }
+        await rig.end()
     }
 
     @Test(arguments: SwitchedOff.allCases, [false, true])
