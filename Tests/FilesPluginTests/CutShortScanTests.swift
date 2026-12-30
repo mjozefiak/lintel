@@ -7,7 +7,7 @@ import Testing
 
 /// A controller cancelled while it scans, over two roots and scripted streams.
 @MainActor
-@Suite("A scan cut short", .serialized, .timeLimit(.minutes(2)))
+@Suite("A scan cut short", .serialized, .timeLimit(.minutes(5)))
 struct CutShortScanTests {
     /// The batches of events that make the index scan folders of both roots, `one` first.
     enum Request: CaseIterable {

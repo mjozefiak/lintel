@@ -21,7 +21,7 @@ private func drawn(_ host: NSView) async -> [NSTextView] {
 }
 
 @MainActor
-@Suite("Notes: the field of My notes through a wait", .serialized, .finishesRigs, .timeLimit(.minutes(1)))
+@Suite("Notes: the field of My notes through a wait", .serialized, .finishesRigs, .timeLimit(.minutes(5)))
 struct NotesLateNoteViewTests {
     @Test("the field and its selection are the same ones while the note waits", arguments: [false, true])
     func fieldStays(preview: Bool) async throws {

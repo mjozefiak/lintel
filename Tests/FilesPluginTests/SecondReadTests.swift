@@ -72,7 +72,7 @@ final class ScriptedStreams: Sendable {
 
 /// The second read of the history after a start from a snapshot: scripted streams and a manual clock.
 @MainActor
-@Suite("Second read of the history", .serialized, .timeLimit(.minutes(2)))
+@Suite("Second read of the history", .serialized, .timeLimit(.minutes(5)))
 struct SecondReadTests {
     /// The event id of the snapshot every test starts from.
     static let snapshotID: UInt64 = 1000

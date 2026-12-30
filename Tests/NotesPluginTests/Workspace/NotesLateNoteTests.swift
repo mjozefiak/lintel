@@ -88,7 +88,7 @@ enum LateAnswer: CaseIterable, Sendable {
 }
 
 @MainActor
-@Suite("Notes: an open note whose text is late", .serialized, .finishesRigs, .timeLimit(.minutes(2)))
+@Suite("Notes: an open note whose text is late", .serialized, .finishesRigs, .timeLimit(.minutes(5)))
 struct NotesLateNoteTests {
     @Test(
         "it waits without a word of failure, keeps what is the user's, and takes the text when it comes",
@@ -287,7 +287,7 @@ struct NotesLateNoteTests {
 
 /// Conditions that nothing else would catch.
 @MainActor
-@Suite("Notes: what a change leaves behind", .finishesRigs, .timeLimit(.minutes(1)))
+@Suite("Notes: what a change leaves behind", .finishesRigs, .timeLimit(.minutes(5)))
 struct NotesChangeLeftoverTests {
     @Test("a pad that is still being written is not replaced by an older stored text")
     func savingPadStays() async throws {

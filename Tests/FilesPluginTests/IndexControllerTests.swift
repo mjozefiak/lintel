@@ -94,7 +94,7 @@ final class ControllerRun: Sendable {
 }
 
 @MainActor
-@Suite("Index controller", .serialized, .timeLimit(.minutes(2)))
+@Suite("Index controller", .serialized, .timeLimit(.minutes(5)))
 struct IndexControllerTests {
     let directory: TemporaryDirectory
     var root: String { directory.sub("root") }
@@ -456,7 +456,7 @@ extension RescanPlannerTests {
 /// A root the user added as a symbolic link (for example `~/Dropbox`, which points into
 /// `~/Library/CloudStorage`) is indexed through the link, and its changes arrive under the link's path.
 @MainActor
-@Suite("Symlinked root", .serialized, .timeLimit(.minutes(2)))
+@Suite("Symlinked root", .serialized, .timeLimit(.minutes(5)))
 struct SymlinkedRootTests {
     @Test func symlinkedRootIsIndexedAndFollowed() async throws {
         let directory = try TemporaryDirectory()

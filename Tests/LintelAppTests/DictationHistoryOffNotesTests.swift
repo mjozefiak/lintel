@@ -445,7 +445,7 @@ private struct Look: Equatable {
         try rig.dictation.historyModel.isEnabled = true
 
         try await rig.visit { model in
-            await waitForObserved("the copy of a removed recording", guard: .seconds(30)) {
+            await waitForObserved("the copy of a removed recording") {
                 model.rows.map(\.badge) == [.recordingRemoved]
             }
             expectNoMessage(model)

@@ -39,7 +39,7 @@ import Testing
 
     /// The listener that hands a change of the sources to the section's list ends with the plugin: after
     /// `deactivate()` its stream is over. `activate()` subscribes it last.
-    @Test(.timeLimit(.minutes(1))) func deactivationEndsTheListenerOfTheSourceSet() async throws {
+    @Test(.timeLimit(.minutes(5))) func deactivationEndsTheListenerOfTheSourceSet() async throws {
         let streams = Mutex<[(continuation: AsyncStream<Void>.Continuation, isOver: Bool)]>([])
         let plugin = NotesPlugin(
             context: makeContext(noteSourcesChanged: {

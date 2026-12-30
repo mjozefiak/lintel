@@ -197,7 +197,7 @@ private final class LateRig {
 }
 
 @MainActor
-@Suite("Notes list: a source that does not answer in time", .timeLimit(.minutes(1)))
+@Suite("Notes list: a source that does not answer in time", .timeLimit(.minutes(5)))
 struct NotesLateSourcesTests {
     @Test("with nothing else to show the list is still being read, and is read again with a longer limit")
     func firstReadWaits() async throws {

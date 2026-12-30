@@ -1,6 +1,7 @@
 import Foundation
 import LintelCore
 import LintelKit
+import LintelTestSupport
 import Observation
 import Synchronization
 import Testing
@@ -198,7 +199,7 @@ final class ChangeCounter: Sendable {
     }
 
     /// `true` once the count is above `seen`; `false` when the task was cancelled or `limit` passed.
-    func wait(after seen: Int, limit: Duration = .seconds(60)) async -> Bool {
+    func wait(after seen: Int, limit: Duration = HangGuard.limit) async -> Bool {
         let id = state.withLock { state -> Int in
             state.nextID += 1
             return state.nextID
@@ -243,7 +244,7 @@ final class ChangeCounter: Sendable {
 /// caller's `#expect` reports the `false` at its own line.
 @MainActor
 func awaitEvents(
-    _ counter: ChangeCounter, limit: Duration = .seconds(60),
+    _ counter: ChangeCounter, limit: Duration = HangGuard.limit,
     until condition: () async throws -> Bool
 ) async rethrows -> Bool {
     let clock = ContinuousClock()
@@ -260,7 +261,7 @@ func awaitEvents(
 /// read changes. `limit` is one total deadline that only ends a hang; the caller's `#expect` reports `false`.
 @MainActor
 func awaitState(
-    limit: Duration = .seconds(60), until condition: @MainActor () -> Bool
+    limit: Duration = HangGuard.limit, until condition: @MainActor () -> Bool
 ) async -> Bool {
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: limit)

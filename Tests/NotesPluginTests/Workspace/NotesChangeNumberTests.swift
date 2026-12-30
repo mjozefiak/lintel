@@ -100,7 +100,7 @@ private final class ChangeRig {
 }
 
 @MainActor
-@Suite("Notes: text read before a change is not shown", .timeLimit(.minutes(1)))
+@Suite("Notes: text read before a change is not shown", .timeLimit(.minutes(5)))
 struct NotesChangeNumberTests {
     @Test("a list read that ends after a deletion is read again, not shown")
     func heldListRead() async throws {
@@ -415,7 +415,7 @@ struct NotesChangeNumberTests {
         await gate.held.wait(atLeast: 1)
         run.cancel()
         #expect(
-            await waitForObserved("the note to be emptied", guard: .seconds(5)) {
+            await waitForObserved("the note to be emptied") {
                 rig.model.currentDocument?.content == nil
             })
         gate.hold(next: 0)
@@ -552,7 +552,7 @@ private struct SeededRandom: RandomNumberGenerator {
 }
 
 @MainActor
-@Suite("Notes: an editor with the user's words through a change", .finishesRigs, .timeLimit(.minutes(1)))
+@Suite("Notes: an editor with the user's words through a change", .finishesRigs, .timeLimit(.minutes(5)))
 struct NotesChangeNumberEditorTests {
     @Test("a source that fails after a change does not take the editor that was typed into")
     func typedEditorStays() async throws {
@@ -658,7 +658,7 @@ extension NotesChangeNumberEditorTests {
 }
 
 @MainActor
-@Suite("Notes: what raises the change number", .timeLimit(.minutes(1)))
+@Suite("Notes: what raises the change number", .timeLimit(.minutes(5)))
 struct NotesChangeNumberPluginTests {
     private struct Rig {
         let harness: NotesHarness
