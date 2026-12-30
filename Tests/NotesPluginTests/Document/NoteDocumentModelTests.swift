@@ -90,7 +90,12 @@ struct NoteDocumentModelTests {
         document.canEditSpeakers = true
         document.setActions([NoteSourceAction(id: "a", title: "Example", symbolName: "circle") {}])
         document.selectLayer("transcript")
+        document.setCompare(
+            CompareState(
+                layer: "notes", revisionID: 1, baseAuthor: .agent, baseDate: Fixtures.epoch, author: .human,
+                date: Fixtures.epoch, result: NoteDiff.Result(lines: [], added: 0, removed: 0)))
         document.withdraw()
+        #expect(document.compare == nil, "an open comparison shows the note's words")
         #expect(document.phase == .unavailable)
         #expect(document.content == nil && document.markdown == nil && document.layerID == nil)
         #expect(document.blocks.isEmpty && document.blockInfos.isEmpty && document.actions.isEmpty)

@@ -1,6 +1,7 @@
 import Foundation
 import LintelKit
 import SwiftUI
+import Synchronization
 import Testing
 
 @testable import NotesPlugin
@@ -34,6 +35,26 @@ import Testing
         #expect(plugin.requiredPermissions.isEmpty)
         #expect(plugin.noteSources.isEmpty)
         #expect(plugin.modelUsage.count == 1)  // the optional notes model (step 4.7)
+    }
+
+    /// The listener that hands a change of the sources to the section's list ends with the plugin: after
+    /// `deactivate()` its stream is over. `activate()` subscribes it last.
+    @Test(.timeLimit(.minutes(1))) func deactivationEndsTheListenerOfTheSourceSet() async throws {
+        let streams = Mutex<[(continuation: AsyncStream<Void>.Continuation, isOver: Bool)]>([])
+        let plugin = NotesPlugin(
+            context: makeContext(noteSourcesChanged: {
+                let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+                let index = streams.withLock {
+                    $0.append((continuation, false))
+                    return $0.count - 1
+                }
+                continuation.onTermination = { _ in streams.withLock { $0[index].isOver = true } }
+                return stream
+            }))
+        try await plugin.activate()
+        #expect(streams.withLock { $0.last?.isOver } == false)
+        await plugin.deactivate()
+        #expect(streams.withLock { $0.last?.isOver } == true)
     }
 
     @Test func activationAndDeactivationTouchNeitherFilesNorKeychain() async throws {

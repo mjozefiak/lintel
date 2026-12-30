@@ -104,9 +104,16 @@ Added with voice notes (LIN-139 phase 2, `.ai/specs/2026-12-23-voice-notes.md`),
 
 - **`NoteKind.voice`** (`voice`), the plugin id **`voicenotes`** and the note key `voicenotes:<lower-case uuid>`; none of them ever changes.
 - **`NoteSourceRemovals: NoteSource`** (optional, found with `as?`; `removedKeys(_:)`, default: nothing was removed): the keys a source removed for good. Notes then DELETES its edits, revisions, comments and folder entry of them, detached copies included, so the rules are part of the contract: only a recorded removal is reported (never "I do not have it", which a reset or replaced store would answer), an error means unknown and deletes nothing, a reported key is never used again, at most 500 keys per call.
-- **`PluginContext.releasedFeatures`** (`Set<String>`, default empty, the last parameter of the init): the features behind a release flag that are on, `voicenotes` among them.
+- **`PluginContext.releasedFeatures`** (`Set<String>`, default empty): the features behind a release flag that are on, `voicenotes` among them.
 
 Defaults are covered by `LintelKitTests/VoiceNotesContractTests`.
+
+Added with the switched-off dictation history, both additive with a default:
+
+- **`LintelPlugin.noteHistoryIsOff`** (default `false`): the plugin is on and keeps no history, so it hands out no note source. A change comes with a change of `noteSources`.
+- **`PluginContext.noteHistoryOffOwners`** (default: none): the ids of the active plugins in that state, for the Notes section.
+
+Defaults are covered by `LintelKitTests/NoteContractTests`.
 
 ## 2. On-disk data and migrations
 
