@@ -762,6 +762,9 @@ struct NotesPerSourceTests {
         token = rig.model.pageToken
         rig.model.documentsDiscarded([PaceRig.spoken("d1")])
         await waitForObserved("the list") { rig.model.pageToken > token }
+        // A new search.
+        rig.model.searchText = "budget"
+        await rig.model.runSearch()
         // A read that had started would reach the source and end well within this.
         try await Task.sleep(for: .milliseconds(200))
         #expect(rig.meetings.contentCalls == calls)

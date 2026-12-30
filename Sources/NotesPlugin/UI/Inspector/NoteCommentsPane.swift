@@ -128,6 +128,10 @@ struct NoteThreadCard: View {
         .background(thread.isOpen ? Color.clear : LintelBrand.fill, in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSelected ? LintelBrand.accent : LintelBrand.hairline))
         .padding(.bottom, 8)
+        .holdsNote(document, while: !replyText.isEmpty)
+        #if DEBUG
+        .onAppear { if model.qaReplies { isReplying = true } }
+        #endif
         .contentShape(RoundedRectangle(cornerRadius: 8))
         .onTapGesture { select() }
         .accessibilityElement(children: .contain)

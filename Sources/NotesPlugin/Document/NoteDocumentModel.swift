@@ -120,6 +120,20 @@ final class NoteDocumentModel {
     /// Editing ended (the pen, another layer): the session still has text to write. Set by the workspace model.
     var onEditingEnded: ((NoteEditingSession) -> Void)?
 
+    /// Unfinished entries whose text lives only in a view: a reply, a new comment, a title.
+    private(set) var entries: Set<UUID> = []
+
+    /// The last of them was sent or dropped, or its view went. Set by the workspace model.
+    var onEntriesEnded: (() -> Void)?
+
+    func holdEntry(_ entry: UUID, _ unfinished: Bool) {
+        if unfinished {
+            entries.insert(entry)
+        } else if entries.remove(entry) != nil, entries.isEmpty {
+            onEntriesEnded?()
+        }
+    }
+
     init(id: NoteItemID) {
         self.id = id
     }
@@ -136,7 +150,8 @@ final class NoteDocumentModel {
     /// Typing where the source's text is: such a note is not read over. My notes are the user's own and stay
     /// through a wait, so they do not hold it.
     var holdsEditor: Bool {
-        lock.isActive || (isEditing && !frozenLayers.isEmpty) || session?.writer.hasPendingText == true
+        !entries.isEmpty || lock.isActive || (isEditing && !frozenLayers.isEmpty)
+            || session?.writer.hasPendingText == true
     }
 
     /// The phase a view draws. A waiting note whose My notes are on screen is drawn as before: the field stays.

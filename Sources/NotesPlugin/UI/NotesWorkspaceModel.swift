@@ -268,6 +268,8 @@ final class NotesWorkspaceModel {
     var qaEditor: String?
     /// `plugins.notes.qaAttribution=mixed`.
     var qaMixedAuthors = false
+    /// A thread's card opens its reply field as it appears (tests: the link cannot be pressed without a window).
+    var qaReplies = false
     #endif
 
     /// Formatted or Raw for every editor of this window. Kept in memory for the session only: no setting, so a new
@@ -837,7 +839,7 @@ final class NotesWorkspaceModel {
         let next = (query?.isEmpty == false) ? query : nil
         if next == searchQuery { return }
         searchQuery = next
-        await refresh()
+        await refresh(retrying: false)
     }
 
     /// The field's clear button and Escape.
@@ -1153,6 +1155,12 @@ final class NotesWorkspaceModel {
         document.onEditingEnded = { [weak self] session in
             Task { @MainActor in await self?.finishEditing(id, session) }
         }
+        // What changed while an entry held the note is read now.
+        document.onEntriesEnded = { [weak self, weak document] in
+            guard let self, let document, documents[id] === document, document.readNumber != changeNumber(of: id)
+            else { return }
+            Task { await self.loadContent(id) }
+        }
         return document
     }
 
@@ -1309,7 +1317,9 @@ final class NotesWorkspaceModel {
         guard isCurrent(token, id, document) else { return false }
         // A note that waits for a late source is read with the list's limits, never less than its last read had.
         let patience = max(late.limit ?? .zero, LateSources.limits[max(attempt, 1) - 1])
-        let outcome = await SourceFanOut.$patience.withValue(document.isAwaited ? patience : nil) {
+        // A note that an entry holds keeps its text: its read waits as long as the last one, for the source's word.
+        let held = document.entries.isEmpty ? nil : LateSources.limits.last
+        let outcome = await SourceFanOut.$patience.withValue(document.isAwaited ? patience : held) {
             await SourceFanOut.call(budget: environment.contentBudget, clock: environment.clock) {
                 try await source.content(for: key)
             }
@@ -1347,6 +1357,8 @@ final class NotesWorkspaceModel {
         case .failed, .timedOut:
             // What was read before the last change is not kept for a source that does not answer.
             let stale = document.content != nil && document.readNumber != changeNumber(of: id)
+            // A read begun before the entry had the usual time only: the note is read again, with a held note's.
+            if case .timedOut = outcome, held == nil, !document.entries.isEmpty { return true }
             guard stale || document.isAwaited, !document.holdsEditor else {
                 document.markUnavailable()
                 return false

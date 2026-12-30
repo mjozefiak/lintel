@@ -18,7 +18,10 @@ final class SlowNote {
     let id: NoteItemID
 
     /// `padClock` is the clock of My notes' own save after a pause.
-    init(padClock: any Clock<Duration> = NeverClock()) throws {
+    init(
+        padClock: any Clock<Duration> = NeverClock(),
+        configure: (inout NotesWorkspaceModel.Environment) -> Void = { _ in }
+    ) throws {
         rig = try ReconRig()
         rig.publish([rig.rig.layer("- agrest w notatkach", id: "notes", version: "n1")])
         var environment = NotesWorkspaceModel.Environment(library: rig.library, pasteboard: RecordingPasteboard())
@@ -39,6 +42,7 @@ final class SlowNote {
             NoteEditingSession.makeMine(
                 content: content, store: store, registry: registry, readOnly: false, clock: padClock)
         }
+        configure(&environment)
         model = NotesWorkspaceModel(environment: environment)
         id = .live(rig.key)
     }

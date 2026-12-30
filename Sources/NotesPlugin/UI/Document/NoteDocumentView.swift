@@ -361,6 +361,7 @@ struct NoteTitleField: View {
         .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
         .onChange(of: summary.title) { _, title in if !focused { draft = title ?? "" } }
         .onDisappear(perform: commit)
+        .holdsNote(document, while: draft != (summary.title ?? ""))
         .disabled(!model.canEditTitle(document))
         .accessibilityAddTraits(.isHeader)
     }

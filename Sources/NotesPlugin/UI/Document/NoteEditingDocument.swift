@@ -47,6 +47,7 @@ struct NoteEditingDocument: View {
                     NoteDocumentHeader(model: model, document: document, summary: summary)
                 }
             })
+        surface.holder = document
         surface.onCommentRefused = { failure in
             model.show(failure == .selectionTooLong ? .commentSelectionTooLong : .commentSelectionInvalid)
         }
