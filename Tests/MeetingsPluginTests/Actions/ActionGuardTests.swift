@@ -849,7 +849,8 @@ import Testing
     }
 
     /// The set of the user's links is made once for the meeting, not again for every field of every proposal: checking
-    /// the same proposals costs about the same with a hundred times as many links.
+    /// the same proposals costs about the same with a hundred times as many links. This thread's CPU time, so the load
+    /// of the machine does not count.
     @Test func theUsersLinksAreCollectedOnce() {
         let link = "https://firma.example/7/0"
         func time(linksPerLine: Int) -> Duration {
@@ -864,7 +865,7 @@ import Testing
                 kind: .mail, quote: "wyślę to i raport", speaker: "Marta", title: "Raport",
                 description: "Raport: \(link)", condition: "to i raport", links: [link])
             var kept: [ActionGuard.Guarded] = []
-            let elapsed = ContinuousClock().measure {
+            let elapsed = ownTime {
                 kept = checker.check(Array(repeating: proposal, count: 300)).kept
             }
             #expect(kept.count == 300)

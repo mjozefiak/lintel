@@ -223,7 +223,7 @@ import Testing
         let test = try step("test", named: "Test")
         #expect(
             test.hasSuffix(
-                "        run: scripts/test-with-watchdog.sh --limit 700 --name test -- swift test --skip-build"))
+                "        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build"))
         try expectRoomForTheWatchdog(test)
         // The test targets are compiled in their own step before the watchdog (the pattern of release.yml, issue
         // #263), so the limit above covers only running the tests and a slow compile fails with its own name.
