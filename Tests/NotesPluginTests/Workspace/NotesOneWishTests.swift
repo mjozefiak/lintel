@@ -212,7 +212,11 @@ struct NotesOneWishTests {
         let reads = rig.meetings.contentReads.count
         rig.change(rig.meetings)
         await rig.meetings.contentReads.wait(atLeast: reads + 1)
+        let token = rig.model.pageToken
         await rig.changeAndAsk(rig.meetings)
+        // The change is dealt with to its end before the old read answers, so it starts no read of its own.
+        await waitForObserved("the list after the second change") { rig.model.pageToken > token }
+        for _ in 0..<10 { await Task.yield() }
         rig.meetings.failsContent = true
         rig.meetings.answerContent()
         await rig.meetings.contentReads.wait(atLeast: reads + 2)
@@ -236,7 +240,8 @@ struct NotesOneWishTests {
             }
             if let latch {
                 entered.increment()
-                await latch.wait()
+                // Also a read that was replaced, and so cancelled, stays here until the test lets it on.
+                await Task.detached { await latch.wait() }.value
                 left.increment()
             }
             return []
