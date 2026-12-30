@@ -231,16 +231,22 @@ extension NoteLibrary {
         let logger = logger
         let timer = holds[id]?.timer
         let limit = LateSources.limits[level]
-        // The first call ends its limit after the budget has passed, the later ones have their limit alone.
-        let deadline: @Sendable () async throws -> Void = {
-            if level == 0 { await timer?.value }
-            try Task.checkCancellation()
-            try await clock.sleep(for: limit)
-        }
         reading.task = Task { [weak self] in
+            // One limit for the call, however many pages it takes: the first one's begins when the budget has
+            // passed, a later one's at once.
+            let end = Task {
+                if level == 0 { await timer?.value }
+                try Task.checkCancellation()
+                try await clock.sleep(for: limit)
+            }
+            let deadline: @Sendable () async throws -> Void = {
+                try await end.value
+                try Task.checkCancellation()
+            }
             let fill = await Self.fetch(
                 source, state: SourceProgress(), query: query, size: size, deadline: deadline, clock: clock,
                 logger: logger)
+            end.cancel()
             await self?.finish(id, token, fill)
         }
         readings[id] = reading

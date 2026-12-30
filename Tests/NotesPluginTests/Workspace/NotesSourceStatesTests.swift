@@ -14,6 +14,7 @@ private final class StepSource: NoteSource, Sendable {
     private struct State {
         var holdsList = false
         var holdsContent = false
+        var hasShortPages = false
         var list: [LintelTestSupport.Latch] = []
         var content: [LintelTestSupport.Latch] = []
     }
@@ -39,6 +40,11 @@ private final class StepSource: NoteSource, Sendable {
     var holdsList: Bool {
         get { state.withLock { $0.holdsList } }
         set { state.withLock { $0.holdsList = newValue } }
+    }
+    /// Every page of the list has one note, however many were asked for.
+    var hasShortPages: Bool {
+        get { state.withLock { $0.hasShortPages } }
+        set { state.withLock { $0.hasShortPages = newValue } }
     }
     var holdsContent: Bool {
         get { state.withLock { $0.holdsContent } }
@@ -83,7 +89,8 @@ private final class StepSource: NoteSource, Sendable {
 
     func list(matching: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage {
         // What is answered is what the source held when it was asked.
-        let page = try await inner.list(matching: matching, after: after, limit: limit)
+        let size = hasShortPages && limit > 1 ? 1 : limit
+        let page = try await inner.list(matching: matching, after: after, limit: size)
         guard limit > 1 else { return page }
         let latch: LintelTestSupport.Latch? = state.withLock { state in
             guard state.holdsList else { return nil }
@@ -212,6 +219,11 @@ private final class StatesRig {
     }
 }
 
+/// How a source answers in the grid below.
+private enum Manner: CaseIterable, Sendable {
+    case quick, late, silent, fails
+}
+
 @MainActor
 @Suite("Notes list: each source has its own state", .timeLimit(.minutes(2)))
 struct NotesSourceStatesTests {
@@ -321,6 +333,72 @@ struct NotesSourceStatesTests {
             rig.model.documents[open]?.content == nil
         }
 
+        rig.dictation.remove("d2")
+        rig.change(rig.dictation)
+        await rig.drops("d2")
+    }
+
+    @Test("a source that answers in short pages has one limit for the whole call")
+    func shortPagesShareTheLimit() async {
+        let rig = StatesRig()
+        defer { rig.end() }
+        rig.voice.add("v2")
+        rig.voice.add("v3")
+        rig.voice.hasShortPages = true
+        rig.voice.holdsList = true
+        await rig.start()
+        await rig.clock.waitForSleepers(1)
+        rig.clock.advance(by: .milliseconds(400))
+        rig.voice.answer()
+        await rig.voice.reads.wait(atLeast: 2)
+        // 600 ms after the budget, although the second page began later: the next call begins.
+        rig.clock.advance(by: .milliseconds(200))
+        await rig.voice.reads.wait(atLeast: 3)
+        #expect(await rig.library.readings["voice"]?.level == 1)
+    }
+
+    @Test("when all change, a deletion shows whatever the others do", arguments: Manner.allCases, Manner.allCases)
+    fileprivate func deletionAmongAll(meetings: Manner, voice: Manner) async {
+        let rig = StatesRig()
+        defer { rig.end() }
+        let others = [(rig.meetings, meetings), (rig.voice, voice)]
+        for (source, manner) in others {
+            source.holdsList = manner == .late || manner == .silent
+            if manner == .fails { source.inner.behavior = .throwsError }
+        }
+        await rig.start()
+
+        rig.dictation.remove("d1")
+        let before = others.map(\.0.reads.count)
+        for source in [rig.dictation, rig.meetings, rig.voice] { rig.change(source) }
+        // No time passes: the source that deleted answers at once.
+        await rig.drops("d1")
+
+        for ((source, manner), reads) in zip(others, before) where manner == .late || manner == .silent {
+            await source.reads.wait(atLeast: reads + 1)
+            if manner == .late {
+                source.holdsList = false
+                source.answer()
+            }
+        }
+        let answering = [rig.dictation] + others.filter { $0.1 == .quick || $0.1 == .late }.map(\.0)
+        let wanted = Set(answering.flatMap(\.names))
+        await waitForObserved("the sources that answer") { Set(rig.listed) == wanted }
+        let missing = others.filter { $0.1 == .silent || $0.1 == .fails }.map(\.0.pluginID)
+        #expect(Set(rig.model.unavailable.map(\.pluginID)) == Set(missing))
+        #expect(rig.model.rows.map(\.startedAt) == rig.model.rows.map(\.startedAt).sorted(by: >))
+    }
+
+    @Test("a source's stream of changes does not delay another one's deletion")
+    func aStreamDoesNotDelayADeletion() async {
+        let rig = StatesRig()
+        defer { rig.end() }
+        await rig.start()
+        rig.meetings.holdsList = true
+        for _ in 0..<3 {
+            await rig.changeAndCompose(rig.meetings)
+            rig.clock.advance(by: .milliseconds(90))
+        }
         rig.dictation.remove("d2")
         rig.change(rig.dictation)
         await rig.drops("d2")
