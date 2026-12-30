@@ -160,12 +160,13 @@ private let kept: Set<String> = ["today", "last week"]
         rig.run(history, for: 3 * day)
         let shownAt = rig.now
         let notice = try #require(history.showExpiryNotice())
-        #expect(notice == DictationHistoryNotice(count: 3, date: shownAt.addingTimeInterval(7 * day)))
+        #expect(notice == DictationHistoryNotice(count: 2, date: shownAt.addingTimeInterval(7 * day)))
         rig.run(history, for: 7 * day - 1)
         #expect(history.entryCount == all.count)
         #expect(history.showExpiryNotice() == notice, "the date stands while the days run")
         rig.now = shownAt.addingTimeInterval(7 * day)
-        #expect(history.applyRetention(purgesTrash: true) == notice.count, "what the line said goes")
+        #expect(history.applyRetention() == notice.count, "what the line said goes at once")
+        #expect(history.applyRetention(purgesTrash: true) == 1, "Recently deleted follows")
         #expect(rig.hold == .over)
         #expect(history.showExpiryNotice() == nil)
         history.close()
@@ -629,7 +630,7 @@ private let kept: Set<String> = ["today", "last week"]
         rig.store.setValue(.string(stored), forKey: holdKey)
         let history = rig.opened()
         #expect(history.applyRetention(purgesTrash: true) == 0)
-        #expect(history.showExpiryNotice()?.count == 3, "the line comes again")
+        #expect(history.showExpiryNotice()?.count == 2, "the line comes again")
         #expect(history.applyRetention(purgesTrash: true) == 0)
         history.close()
         #expect(try rig.texts() == all)
@@ -668,6 +669,51 @@ private let kept: Set<String> = ["today", "last week"]
     }
 
     // MARK: The number
+
+    /// A first start after the days are over takes the history's own entries only; Recently deleted follows an hour
+    /// later. The line says no more than the first of the two.
+    @Test func theNumberLeavesOutRecentlyDeletedAlsoAfterARestart() throws {
+        let rig = try Rig()
+        rig.settings.setRetentionDays(90)
+        try rig.older(
+            [entry("kept", age: day), entry("old", age: 85 * day), entry("in the trash", age: 40 * day)],
+            trashed: [2: 25 * day])
+        var history = rig.opened()
+        let notice = try #require(history.showExpiryNotice())
+        #expect(notice.count == 1)
+        rig.run(history, for: 7 * day - 1)
+        history.close()
+        rig.now = rig.now.addingTimeInterval(1)
+        history = rig.opened()
+        #expect(history.applyRetention() == notice.count, "what the line said goes at the first pass")
+        history.close()
+        #expect(try rig.texts() == ["kept", "in the trash"])
+    }
+
+    /// Only Recently deleted waits: the line still comes, and counts those entries, also after a restart. Past the
+    /// term they go at the first pass; deleted more than 30 days ago they go with the first purge.
+    @Test(arguments: [(40.0, 1.0, 1), (5.0, 31.0, 0)])
+    func theNumberCountsRecentlyDeletedWhenNothingElseWaits(age: Double, trashed: Double, atOnce: Int) throws {
+        let rig = try Rig()
+        try rig.older([entry("kept", age: day), entry("in the trash", age: age * day)], trashed: [1: trashed * day])
+        var history = rig.opened()
+        let shownAt = rig.now
+        let notice = try #require(history.showExpiryNotice())
+        #expect(notice == DictationHistoryNotice(count: 1, date: shownAt.addingTimeInterval(7 * day)))
+        history.close()
+        history = rig.opened()
+        #expect(history.showExpiryNotice() == notice, "the same line after a restart")
+        rig.run(history, for: 7 * day - 1)
+        #expect(history.entryCount == 2)
+        history.close()
+        #expect(try rig.texts() == ["kept", "in the trash"], "the seven days hold for Recently deleted too")
+        rig.now = rig.now.addingTimeInterval(1)
+        history = rig.opened()
+        #expect(history.applyRetention() == atOnce)
+        #expect(history.applyRetention(purgesTrash: true) == 1 - atOnce)
+        history.close()
+        #expect(try rig.texts() == ["kept"])
+    }
 
     @Test(arguments: [1, 2, 3, 5, 8] as [UInt64])
     func theCountIsWhatAPassDeletes(seed: UInt64) throws {
@@ -857,12 +903,23 @@ private struct SystemLikeRandom {
         defer { harness.tearDown() }
         var history = start(harness)
         let notice = try #require(history.showExpiryNotice())
-        #expect(notice.count == goes.count)
+        #expect(notice.count == goes.count - 1)
+        /// What the first pass takes, without the purge of Recently deleted.
+        let goesAtOnce = goes.subtracting(["Invented, goes: deleted 31 days ago."])
+        #expect(goesAtOnce.count == notice.count)
         for (index, days) in steps.enumerated() {
             history.close()
             history = start(harness, daysBack: days)
-            let deleted = history.applyRetention(purgesTrash: true)
-            #expect(deleted == (index == steps.count - 1 ? notice.count : 0), "step \(index)")
+            var deleted = 0
+            if index == steps.count - 1 {
+                let before = try listed(harness)
+                deleted = history.applyRetention()
+                DictationHistoryQA.writeList(context: harness.context)
+                #expect(try before.subtracting(listed(harness)) == goesAtOnce)
+                #expect(deleted == notice.count, "what the line said goes at once")
+            }
+            deleted += history.applyRetention(purgesTrash: true)
+            #expect(deleted == (index == steps.count - 1 ? goes.count : 0), "step \(index)")
         }
         #expect(history.showExpiryNotice() == nil)
         history.close()

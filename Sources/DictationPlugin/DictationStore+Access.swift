@@ -122,6 +122,22 @@ extension DictationStore {
         }
     }
 
+    /// How many entries of the history itself `applyRetention(cutoff:maximumCount:)` would delete: nothing in
+    /// Recently deleted is counted. Reads no text.
+    func liveDueCount(cutoff: Date, maximumCount: Int) throws -> Int {
+        try read { db in
+            try Int.fetchOne(
+                db,
+                sql: """
+                    SELECT count(*) FROM dictation_entry
+                    WHERE deleted_at IS NULL AND (created_at < :cutoff
+                        OR id IN (SELECT id FROM dictation_entry WHERE deleted_at IS NULL
+                            ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET :maximum))
+                    """,
+                arguments: ["cutoff": cutoff.timeIntervalSince1970, "maximum": max(0, maximumCount)]) ?? 0
+        }
+    }
+
     func vacuum() throws {
         try access { try $0.vacuum() }
     }
