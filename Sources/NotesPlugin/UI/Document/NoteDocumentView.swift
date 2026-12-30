@@ -11,7 +11,7 @@ struct NoteDocumentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            switch document.phase {
+            switch document.drawnPhase(showingPad: document.showsMine && document.compare == nil) {
             case .loading:
                 NoteWaitingView(model: model, document: document)
             case .unavailable:

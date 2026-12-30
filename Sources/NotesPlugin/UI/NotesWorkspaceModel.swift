@@ -739,9 +739,9 @@ final class NotesWorkspaceModel {
     }
 
     /// Lets go of everything read of a note that is gone or may not be shown. What is typed is written first.
-    private func letGo(_ document: NoteDocumentModel) {
+    private func letGo(_ document: NoteDocumentModel, keepingPad: Bool = false) {
         document.leaveEditing()
-        releaseDocuments(document)
+        releaseDocuments(document, keepingPad: keepingPad)
         if pendingDelete?.id == document.id { pendingDelete = nil }
     }
 
@@ -750,7 +750,7 @@ final class NotesWorkspaceModel {
         guard !document.isAwaited else { return }
         let layer = document.layerID
         document.wantsEditing = document.wantsEditing || document.isEditing
-        letGo(document)
+        letGo(document, keepingPad: true)
         document.awaitSource()
         document.restoreLayer(layer)
     }
@@ -923,7 +923,8 @@ final class NotesWorkspaceModel {
 
     /// Reads a note's content from its source. A source that is off or slow leaves the note "unavailable"; only
     /// an answer of "no such note" makes it gone.
-    func loadContent(_ id: NoteItemID) async {
+    /// - Parameter attempt: which of the reads a late note asks for by itself this one is; 0 for any other.
+    func loadContent(_ id: NoteItemID, attempt: Int = 0) async {
         guard let document = documents[id] else { return }
         let epoch = (contentEpochs[id] ?? 0) + 1
         contentEpochs[id] = epoch
@@ -962,8 +963,9 @@ final class NotesWorkspaceModel {
         let key = id.key
         await environment.reconcile(key)
         guard isCurrent(epoch, id, document) else { return }
-        // A note that waits for a late source is read with the limit of the list's last read.
-        let outcome = await SourceFanOut.$patience.withValue(document.isAwaited ? late.limit : nil) {
+        // A note that waits for a late source is read with the list's limits, never less than its last read had.
+        let patience = max(late.limit ?? .zero, LateSources.limits[max(attempt, 1) - 1])
+        let outcome = await SourceFanOut.$patience.withValue(document.isAwaited ? patience : nil) {
             await SourceFanOut.call(budget: environment.contentBudget, clock: environment.clock) {
                 try await source.content(for: key)
             }
@@ -992,9 +994,17 @@ final class NotesWorkspaceModel {
         case .failed, .timedOut:
             // What was read before the last change is not kept for a source that does not answer.
             let stale = document.content != nil && document.readNumber != changeNumber(of: id)
-            guard stale || document.isAwaited, !document.holdsTyping else { return document.markUnavailable() }
-            // One that is only late is waited for, like its rows.
-            if case .timedOut = outcome, late.isAwaited {
+            guard stale || document.isAwaited, !document.holdsEditor else { return document.markUnavailable() }
+            let isLate = if case .timedOut = outcome { true } else { false }
+            if isLate, attempt < LateSources.limits.count {
+                // Only late: read again by itself, whether or not the list is still waited for.
+                wait(for: document)
+                Task { [weak self, weak document] in
+                    guard let self, let document, documents[id] === document, document.isAwaited else { return }
+                    await loadContent(id, attempt: attempt + 1)
+                }
+            } else if document.myNotes != nil || (isLate && late.isAwaited) {
+                // Neither says that the note is gone: My notes stay, and a list read that comes asks again.
                 wait(for: document)
             } else {
                 letGo(document)

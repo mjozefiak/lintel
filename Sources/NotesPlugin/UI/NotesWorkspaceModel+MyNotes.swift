@@ -45,20 +45,23 @@ extension NotesWorkspaceModel {
     /// count the note as open. A writer whose write fails stays in the registry with its text.
     /// Leaves of one note run one after the other; `awaitRelease` waits for them. A read does not need to: My notes
     /// start from the writer's text or a head read in the same turn as the writer (`makeMine`).
-    func releaseDocuments(_ document: NoteDocumentModel) {
+    /// - Parameter keepingPad: the note waits for its source: My notes are written, and the pad and its writer stay.
+    func releaseDocuments(_ document: NoteDocumentModel, keepingPad: Bool = false) {
         let id = document.id
         let pad = document.myNotes
-        document.myNotes = nil
+        if !keepingPad { document.myNotes = nil }
         let registry = environment.registry
         // The writers as they are AT THE LEAVE: the release below forgets only these. A note opened again while the
         // release still writes takes the same writers again (`writer(for:)` stamps them) and keeps them.
-        let marks = registry?.marks(item: id) ?? [:]
+        var marks = registry?.marks(item: id) ?? [:]
+        if keepingPad, pad != nil { marks[.live(id.key, layer: NotesStore.mineLayer)] = nil }
+        let kept = marks
         let previous = documentReleases[id]
         let token = UUID()
         let task = Task {
             await previous?.task.value
-            await pad?.flush(closingSession: true)
-            await registry?.release(marks: marks)
+            await pad?.flush(closingSession: !keepingPad)
+            await registry?.release(marks: kept)
         }
         documentReleases[id] = (token, task)
         Task {

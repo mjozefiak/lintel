@@ -555,6 +555,7 @@ private final class Rig {
             Set(Mirror(reflecting: value).children.compactMap(\.label))
         }
         #expect(names(model) == KnownProperties.workspace)
+        #expect(names(model.explorer) == KnownProperties.explorer)
         #expect(names(NoteDocumentModel(id: .live(NoteKey(pluginID: "notes", id: "a")))) == KnownProperties.document)
     }
 }
@@ -566,6 +567,9 @@ nonisolated private struct UnusedPasteboard: PasteboardClient {
 }
 
 private enum KnownProperties {
+    static let explorer: Set<String> = [
+        "_collection", "_counts", "_selection", "settings", "lastOrder", "_$observationRegistrar",
+    ]
     static let workspace: Set<String> = [
         "environment", "presentation", "preferences", "_inspectorVisible", "_inspectorTab", "_hidesContent", "_palette",
         "_inspectorFits", "_paneDrag", "_sectionWidth", "_inspectorHiddenForWidth", "_pendingDelete",

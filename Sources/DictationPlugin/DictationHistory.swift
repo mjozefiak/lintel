@@ -333,9 +333,9 @@ final class DictationHistory {
         changed()
     }
 
-    /// The number the line says for a first deletion at `date`: what that pass takes from the history, never more.
-    /// Recently deleted is purged only by a later pass, so its entries are counted only when nothing else waits: then
-    /// they are what goes first. `nil` when that cannot be read.
+    /// The number the line says for a first deletion at `date`: what that pass takes from the history. Recently
+    /// deleted is purged only by a later pass, so its entries are counted only when nothing else waits: the number
+    /// is then of what goes first, and can be more than the very first pass takes. `nil` when that cannot be read.
     private func noticeCount(at date: Date) -> Int? {
         let policy = policy(at: date)
         guard let live = try? keptStore?.liveDueCount(cutoff: policy.cutoff, maximumCount: policy.maximum) else {

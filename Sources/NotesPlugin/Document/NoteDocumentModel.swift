@@ -128,9 +128,17 @@ final class NoteDocumentModel {
 
     /// The user's words are in it: an editor that was typed into or still has text to write, My notes still to be
     /// written, or an agent run. Such a document is not replaced.
-    var holdsTyping: Bool {
+    var holdsTyping: Bool { holdsEditor || myNotes?.isSaving == true }
+
+    /// Typing where the source's text is: such a note is not read over. My notes are the user's own and stay
+    /// through a wait, so they do not hold it.
+    var holdsEditor: Bool {
         lock.isActive || (isEditing && !frozenLayers.isEmpty) || session?.writer.hasPendingText == true
-            || myNotes?.isSaving == true
+    }
+
+    /// The phase a view draws. A waiting note whose My notes are on screen is drawn as before: the field stays.
+    func drawnPhase(showingPad: Bool) -> Phase {
+        showingPad && isAwaited && myNotes != nil ? .loaded : phase
     }
 
     func startEditing(_ session: NoteEditingSession) {
@@ -232,8 +240,11 @@ final class NoteDocumentModel {
         phase = .unavailable
     }
 
+    /// What the source gave goes. The pad of My notes stays: its text is the user's.
     func awaitSource() {
+        let pad = myNotes
         forget()
+        myNotes = pad
         sourceIsLate = true
         phase = .loading
     }

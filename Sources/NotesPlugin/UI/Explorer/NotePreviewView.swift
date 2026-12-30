@@ -50,7 +50,7 @@ struct NotePreviewView: View {
     }
 
     @ViewBuilder private func content(id: NoteItemID, document: NoteDocumentModel) -> some View {
-        switch document.phase {
+        switch document.drawnPhase(showingPad: showsMine(document)) {
         case .loading:
             NoteWaitingView(model: model, document: document)
         case .unavailable:

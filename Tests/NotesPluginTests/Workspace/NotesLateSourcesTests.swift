@@ -393,7 +393,7 @@ struct NotesLateSourcesTests {
         rig.model.select(row: LateRig.first)
         await rig.model.loadPreview(LateRig.first)
         let content = rig.meetings.contents
-        content.hold()
+        content.hold(next: 10)
         var quietCalls = rig.quiet.sleepCalls
         rig.changes.raise("meetings")
         await rig.expireMeetings { Task { await rig.model.refresh() } }
@@ -402,26 +402,34 @@ struct NotesLateSourcesTests {
         rig.quiet.advance(by: .milliseconds(150))
         #expect(await waitForObserved("the preview to wait") { rig.model.previewDocument?.isAwaited == true })
         let document = try #require(rig.model.previewDocument)
-
-        // Read again while the list is still waited for, and late again.
-        content.hold()
-        quietCalls = rig.quiet.sleepCalls
-        let again = Task { await rig.model.loadContent(LateRig.first) }
+        // The read the note asked for by itself.
         await content.held.wait(atLeast: 2)
+        await rig.quiet.waitForSleepCalls(quietCalls + 3)
+
+        // Read again while the list is still waited for, late again, with no read of its own left.
+        quietCalls = rig.quiet.sleepCalls
+        let again = Task { await rig.model.loadContent(LateRig.first, attempt: LateSources.limits.count) }
+        await content.held.wait(atLeast: 3)
         await rig.quiet.waitForSleepCalls(quietCalls + 1)
-        rig.quiet.advance(by: .milliseconds(150))
+        rig.quiet.advance(by: .seconds(5))
         await again.value
         #expect(document.isAwaited)
 
         // The list answers: the note's read has the limit of that read, not the budget alone.
-        content.hold()
         quietCalls = rig.quiet.sleepCalls
         rig.meetings.gate.release()
-        await content.held.wait(atLeast: 3)
+        await content.held.wait(atLeast: 4)
         await rig.quiet.waitForSleepCalls(quietCalls + 1)
         rig.quiet.advance(by: .milliseconds(150))
         #expect(rig.quiet.sleeperCount == 1)
         rig.quiet.advance(by: .milliseconds(450))
+        // Then its own reads, with the list's limits; after the last one it says so.
+        for (call, limit) in [(5, 600), (6, 2000), (7, 5000)] {
+            #expect(document.phase == .loading)
+            await content.held.wait(atLeast: call)
+            await rig.quiet.waitForSleepCalls(quietCalls + call - 3)
+            rig.quiet.advance(by: .milliseconds(limit))
+        }
         #expect(await waitForObserved("the note to say so") { document.phase == .unavailable })
         content.release()
     }
@@ -442,7 +450,7 @@ struct NotesLateSourcesTests {
         try #require(document.isEditing && !document.holdsTyping)
 
         let content = rig.meetings.contents
-        content.hold()
+        content.hold(next: 10)
         let quietCalls = rig.quiet.sleepCalls
         rig.changes.raise("meetings")
         await rig.expireMeetings { Task { await rig.model.refresh() } }
@@ -468,7 +476,7 @@ struct NotesLateSourcesTests {
 
         rig.meetings.inner.items = rig.meetings.inner.items.filter { $0.id.id != "m2" }
         let content = rig.meetings.contents
-        content.hold()
+        content.hold(next: 10)
         let quietCalls = rig.quiet.sleepCalls
         await rig.expireMeetings {
             rig.changes.raise("meetings")
