@@ -153,7 +153,7 @@ struct StatusRow: View {
             Text(status.status.message)
                 .font(textSize.font(.subheadline))
                 .foregroundStyle(.secondary)
-                .lineLimit(textSize == .extraLarge ? 3 : 1)
+                .lineLimit(textSize == .extraLarge ? 3 : 2)
                 .truncationMode(.tail)
                 .monospacedDigit()
             Spacer(minLength: 8)
