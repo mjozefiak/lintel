@@ -594,6 +594,6 @@ private enum KnownProperties {
         "_comments", "_commentFilter", "_selectedThreadID", "_editorText", "_resolutions", "resolveAnchor",
         "resolutionTask", "resolveDelay", "commentEpoch", "_session", "_wantsEditing", "_showsMine", "_mineMarkdown",
         "_myNotes", "_onEditingEnded", "_blockInfos", "_qaCommentQuote", "lock", "_reviseReport",
-        "_$observationRegistrar", "_gaveUp",
+        "_$observationRegistrar", "_gaveUp", "gaveUpNumber",
     ]
 }
