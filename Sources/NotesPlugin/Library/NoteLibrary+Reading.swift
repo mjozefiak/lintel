@@ -47,7 +47,7 @@ extension NoteLibrary {
         serial: Int
     ) async -> SourceFill {
         let id = source.pluginID
-        guard !keeping || serial == listSerial else { return pending(id, level: 0) }
+        guard !isStopped, !keeping || serial == listSerial else { return pending(id, level: 0) }
         var within: Duration?
         if let reading = readings[id], reading.answers(query, size, number) {
             if let fill = reading.fill {
@@ -72,12 +72,30 @@ extension NoteLibrary {
         return fill
     }
 
+    /// A source changed: what it said before is let go now, not when the next list asks, and a read of it that runs
+    /// is ended. Only the limit it had reached stays.
+    func forgetStale(_ numbers: ChangeNumbers) {
+        for (id, reading) in readings where reading.number < numbers.of(id) {
+            stopReading(id)
+            readings[id] = SourceReading(
+                token: 0, number: reading.number, query: reading.query, size: reading.size, level: reading.level)
+        }
+    }
+
     /// The list showed these answers: what comes next is read anew.
     func took(_ answers: [PluginID: Int]) {
         for (id, token) in answers where readings[id]?.token == token && readings[id]?.fill != nil {
             readings[id] = nil
         }
     }
+
+    /// The plugin is off: every read ends, and a list that is still on its way starts none.
+    func stop() {
+        isStopped = true
+        cancelReadings()
+    }
+
+    func resume() { isStopped = false }
 
     /// Ends every read and forgets what it would have said (the plugin is off, the sources or the search changed).
     func cancelReadings() {

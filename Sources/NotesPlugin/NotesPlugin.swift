@@ -36,7 +36,7 @@ public final class NotesPlugin: LintelPlugin {
     /// Activation touches no file and no Keychain: it only starts the trash-sweep task (`startTrashSweeps`), which
     /// reads nothing until `hasLibrary()` says a library exists.
     public func activate() async throws {
-        builtWorkspace?.resumeReading()
+        await builtWorkspace?.resumeReading()
         startTrashSweeps()
         followChanges()
     }

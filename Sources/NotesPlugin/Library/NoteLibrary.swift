@@ -28,6 +28,8 @@ actor NoteLibrary {
     var readings: [PluginID: SourceReading] = [:]
     /// Counts the first pages asked for: a list that a newer one replaced neither starts nor ends a read.
     var listSerial = 0
+    /// The plugin is off: no list starts a read.
+    var isStopped = false
     var nextToken = 0
 
     private var sources = NoteSourceSet([])

@@ -21,6 +21,8 @@ private final class PacedSource: NoteSource, Sendable {
     /// Held reads that began: of the list, and of a note's content.
     let held = LintelTestSupport.CountLatch()
     let contentHeld = LintelTestSupport.CountLatch()
+    /// Held reads that were ended before they answered.
+    let cancelled = LintelTestSupport.CountLatch()
 
     init(_ inner: ScriptedNoteSource) { self.inner = inner }
 
@@ -54,6 +56,7 @@ private final class PacedSource: NoteSource, Sendable {
         guard let latch else { return }
         count.increment()
         await latch.wait()
+        if Task.isCancelled { cancelled.increment() }
         try Task.checkCancellation()
     }
 
@@ -106,7 +109,7 @@ private final class PaceRig {
             kind: source == "dictation" ? .dictation : .meeting)
     }
 
-    private static func content(_ summary: NoteSummary) -> NoteContent {
+    static func content(_ summary: NoteSummary) -> NoteContent {
         NoteContent(
             summary: summary,
             layers: [NoteLayer(id: "transcript", author: .stt, markdown: "Words of \(summary.id.id).", version: "1")],
@@ -603,6 +606,38 @@ struct NotesPerSourceTests {
         #expect(rig.listedMeetings == rig.expectedMeetings)
     }
 
+    @Test("what was read before a source changed is let go with the change, not when a list asks next")
+    func staleAnswersGo() async throws {
+        let meetings = ScriptedNoteSource(
+            "meetings", items: [PaceRig.summary("meetings", "m1", secondsAgo: 100)])
+        let dictation = ScriptedNoteSource(
+            "dictation", items: [PaceRig.summary("dictation", "d1", secondsAgo: 200)])
+        let library = NoteLibrary(
+            box: SourceBox([meetings, dictation]), store: FakeOverlayStore(present: []), clock: TestClock())
+        var numbers = ChangeNumbers()
+        // Read, and never taken: the list that asked was replaced.
+        _ = await library.list(matching: nil, after: nil, limit: 20, numbers: numbers, keeping: true)
+        try #require(await library.readings["meetings"]?.fill?.fetched.count == 1)
+
+        numbers.raise(["meetings"])
+        await library.forgetStale(numbers)
+        #expect(await library.readings["meetings"]?.fill == nil)
+        #expect(await library.readings["dictation"]?.fill?.fetched.count == 1)
+    }
+
+    @Test("a change ends the read of that source that runs")
+    func staleReadEnds() async throws {
+        let rig = PaceRig()
+        defer { rig.end() }
+        await rig.start(onScreen: true)
+        await rig.firstLate(onScreen: true)
+        let cancelled = rig.dictation.cancelled.count
+
+        rig.changes.raise("dictation")
+        rig.model.somethingChanged()
+        await rig.dictation.cancelled.wait(atLeast: cancelled + 1)
+    }
+
     @Test("switching the plugin off ends every read, and none starts after")
     func deactivation() async throws {
         let rig = PaceRig()
@@ -621,5 +656,177 @@ struct NotesPerSourceTests {
         await rig.signal(onScreen: true)
         #expect(rig.listed == shown)
         #expect(rig.model.late.reading == nil)
+    }
+}
+
+private final class Subscribers: Sendable {
+    private let continuations = Mutex<[AsyncStream<Void>.Continuation]>([])
+    var all: [AsyncStream<Void>.Continuation] { continuations.withLock { $0 } }
+    func add(_ continuation: AsyncStream<Void>.Continuation) { continuations.withLock { $0.append(continuation) } }
+}
+
+/// The plugin over a real store and two sources. A list read that follows is held, so what is seen is what the step
+/// itself did.
+@MainActor
+private final class HandRig {
+    let harness: NotesHarness
+    let store: NotesStore
+    let meetings = ScriptedNoteSource(
+        "meetings",
+        items: [
+            PaceRig.summary("meetings", "m1", secondsAgo: 100), PaceRig.summary("meetings", "m2", secondsAgo: 200),
+        ])
+    let dictation = ScriptedNoteSource(
+        "dictation", items: [PaceRig.summary("dictation", "d1", secondsAgo: 300)])
+    let sources: SourceBox
+    let clock = ManualClock()
+    let passes = LintelTestSupport.CountLatch()
+    let plugin: NotesPlugin
+    /// Who asked to be told of a change of the source set, in the order they asked.
+    private let told = Subscribers()
+    private var run: Task<Void, Never>?
+
+    var model: NotesWorkspaceModel { plugin.workspace }
+    var listed: [String] { model.rows.map(\.id.key.id).sorted() }
+
+    init(meetingsAreOn: Bool = true) throws {
+        harness = try NotesHarness()
+        store = try harness.openStore()
+        // A source without a note's text says the note is gone.
+        for source in [meetings, dictation] {
+            for summary in source.items { source.contents[summary.id] = PaceRig.content(summary) }
+        }
+        let box = SourceBox(meetingsAreOn ? [meetings, dictation] : [dictation])
+        sources = box
+        let told = told
+        plugin = NotesPlugin(
+            context: makeContext(
+                storage: harness.directory, settings: harness.settingsStore, keychain: harness.keychain,
+                noteSources: { box.sources },
+                noteSourcesChanged: {
+                    let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+                    told.add(continuation)
+                    return stream
+                },
+                clock: clock))
+        plugin.trashSweepPassFinished = { [passes] in passes.increment() }
+    }
+
+    var subscribers: [AsyncStream<Void>.Continuation] { told.all }
+
+    func show() async {
+        let shown = LintelTestSupport.Latch()
+        model.firstReadShown = { shown.open() }
+        run = Task { await model.run() }
+        await shown.wait()
+        model.firstReadShown = nil
+    }
+
+    func holdNextRead(of source: ScriptedNoteSource) -> Gate {
+        let gate = Gate()
+        gate.hold()
+        source.listGate = gate
+        return gate
+    }
+
+    func finish() async {
+        run?.cancel()
+        await run?.value
+        await plugin.deactivate()
+        clock.finish()
+    }
+}
+
+@MainActor
+@Suite("Notes list: what the plugin hands over", .timeLimit(.minutes(5)))
+struct NotesHandOverTests {
+    @Test("Erase Notes Data takes the notes written here off the list before it reads")
+    func erased() async throws {
+        let rig = try HandRig()
+        let key = try rig.store.createManualNote(body: "porzeczka", now: Fixtures.epoch)
+        await rig.show()
+        try #require(rig.listed.contains(key.id))
+
+        let gate = rig.holdNextRead(of: rig.meetings)
+        let erase = Task { try await rig.plugin.eraseNotesData() }
+        await gate.held.wait(atLeast: 1)
+        #expect(rig.listed == ["d1", "m1", "m2"])
+        gate.release()
+        try await erase.value
+        await rig.finish()
+    }
+
+    @Test("deleted kept copies leave the list before it reads")
+    func copiesDeleted() async throws {
+        let rig = try HandRig(meetingsAreOn: false)
+        try rig.store.insertDocument(.overlay("gone", body: "my words", author: "human"))
+        await rig.show()
+        try #require(rig.listed == ["d1", "gone"])
+
+        let gate = rig.holdNextRead(of: rig.dictation)
+        let delete = Task { await rig.plugin.deleteKeptNoteCopies(ofOwner: "meetings", ownerErased: true) }
+        await gate.held.wait(atLeast: 1)
+        #expect(rig.listed == ["d1"])
+        gate.release()
+        #expect(await delete.value)
+        await rig.finish()
+    }
+
+    @Test("a source that leaves the set takes its rows before anything reads")
+    func sourceLeft() async throws {
+        let rig = try HandRig()
+        try await rig.plugin.activate()
+        await rig.passes.wait(atLeast: 1)
+        let plugins = rig.subscribers
+        await rig.show()
+        try #require(rig.listed == ["d1", "m1", "m2"])
+
+        rig.sources.sources = [rig.meetings]
+        // Only the plugin is told: nothing reads the list, so what goes is what the plugin took.
+        for continuation in plugins { continuation.yield() }
+        #expect(await waitForObserved("the rows of the source that left") { rig.listed == ["m1", "m2"] })
+        await rig.finish()
+    }
+
+    @Test("a recording a sweep finds gone leaves the list before it reads")
+    func swept() async throws {
+        let rig = try HandRig()
+        let recording = try #require(rig.meetings.items.first { $0.id.id == "m1" })
+        try rig.store.insertDocument(
+            .overlay(
+                "m1", body: "my words", author: "human",
+                startedAtMs: NoteTime.milliseconds(recording.startedAt)))
+        rig.meetings.existing = [Fixtures.key("meetings", "m2")]
+        await rig.show()
+        try #require(rig.model.rows.contains { $0.id == PaceRig.meeting("m1") })
+
+        rig.meetings.items = rig.meetings.items.filter { $0.id.id != "m1" }
+        let gate = rig.holdNextRead(of: rig.dictation)
+        try await rig.plugin.activate()
+        await rig.passes.wait(atLeast: 1)
+        #expect(!rig.model.rows.contains { $0.id == PaceRig.meeting("m1") })
+        gate.release()
+        await rig.finish()
+    }
+
+    @Test("switching the plugin off ends its reads, and on again it reads")
+    func offAndOn() async throws {
+        let rig = try HandRig()
+        try await rig.plugin.activate()
+        rig.meetings.behavior = .hangs
+        await rig.model.refresh()
+        try #require(await rig.model.environment.library.readings["meetings"] != nil)
+
+        await rig.plugin.deactivate()
+        #expect(await rig.model.environment.library.readings.isEmpty)
+        // A list that was on its way starts no read.
+        _ = await rig.model.environment.library.list(matching: nil, after: nil, limit: 20, keeping: true)
+        #expect(await rig.model.environment.library.readings.isEmpty)
+
+        rig.meetings.behavior = .answers
+        try await rig.plugin.activate()
+        await rig.model.refresh()
+        #expect(rig.listed == ["d1", "m1", "m2"])
+        await rig.finish()
     }
 }

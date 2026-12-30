@@ -357,7 +357,10 @@ final class NotesWorkspaceModel {
         counting = Task { if !Task.isCancelled { await refreshCounts() } }
     }
 
-    func resumeReading() { isStopped = false }
+    func resumeReading() async {
+        await environment.library.resume()
+        isStopped = false
+    }
 
     /// Ends everything that reads by itself (the plugin is switched off).
     func stopReading() async {
@@ -367,7 +370,7 @@ final class NotesWorkspaceModel {
         counting?.cancel()
         for task in lateContent.values { task.cancel() }
         lateContent = [:]
-        await environment.library.cancelReadings()
+        await environment.library.stop()
     }
 
     private func sayWhenLong() {
@@ -711,14 +714,22 @@ final class NotesWorkspaceModel {
     /// Something was deleted, or a source came or went. On screen `run()` reads again by itself; off screen what was
     /// read earlier is dropped at once and read again, so that coming back draws none of it.
     func somethingChanged() {
+        forgetStaleAnswers()
         guard dropStale() else { return }
         Task { await readDropped() }
     }
 
     /// `somethingChanged()` that returns when the list was read again.
     func sourceSetChanged() async {
+        forgetStaleAnswers()
         guard dropStale() else { return }
         await readDropped()
+    }
+
+    /// What the library still holds from before a change is text that may be deleted: it goes with the change.
+    private func forgetStaleAnswers() {
+        let numbers = environment.changeNumbers()
+        Task { await environment.library.forgetStale(numbers) }
     }
 
     private var isOnScreen: Bool { shows.contains { !$0.hasLeft } }
