@@ -60,6 +60,13 @@ import SwiftUI
     public static func render(
         _ state: GalleryState, _ variant: GalleryVariant, maxAttempts: Int = GalleryRenderer.maxAttempts
     ) async throws -> NSBitmapImageRep {
+        try await render(state, variant, maxAttempts: maxAttempts, timeLimit: wallClockLimit)
+    }
+
+    /// `render` with the backstop a test chooses.
+    static func render(
+        _ state: GalleryState, _ variant: GalleryVariant, maxAttempts: Int, timeLimit: Duration
+    ) async throws -> NSBitmapImageRep {
         await acquireGate()
         defer { releaseGate() }
         inFlight += 1
@@ -70,7 +77,7 @@ import SwiftUI
             inFlight -= 1
             lastDrawDuration = started.duration(to: clock.now)
         }
-        return try await draw(state, variant, maxAttempts: maxAttempts, deadline: started.advanced(by: wallClockLimit))
+        return try await draw(state, variant, maxAttempts: maxAttempts, deadline: started.advanced(by: timeLimit))
     }
 
     private static func draw(
@@ -81,7 +88,10 @@ import SwiftUI
             throw GalleryError.languageMismatch(state: state.id, variant: variant.name, process: process)
         }
         let appearance = NSAppearance(named: variant.appearance.name)
-        let root = GalleryRoot(content: state.make(), presentation: state.presentation, variant: variant)
+        let readiness = Readiness(isReady: !state.awaitsReady)
+        let root = GalleryRoot(
+            content: state.make(), presentation: state.presentation, variant: variant,
+            ready: { readiness.isReady = true })
         let host = SnapshotBackdropHostingView(rootView: root)
         host.appearance = appearance
         let backdrop = resolved(LintelBrand.windowBackgroundColor, appearance: appearance)
@@ -106,13 +116,17 @@ import SwiftUI
         var stableRenders = 0
         var latest: NSBitmapImageRep?
         // Layout and the tasks a state starts (a probe that answers, a text that loads) need a few turns of the
-        // loop; the picture counts as settled when two renders in a row are the same.
+        // loop; the picture counts as settled when two renders in a row are the same. A view that is still empty holds
+        // still too, so a state that fills itself later says when it has (`awaitsReady`); waiting for that is bounded
+        // by the deadline only.
         var attempts = 0
         while stableRenders < 2 && attempts < maxAttempts && ContinuousClock.now < deadline {
-            attempts += 1
             try await Task.sleep(for: .milliseconds(15))
             Self.spinRunLoop()
-            guard let bitmap = try Self.drawOnce(host, window, state.presentation, appearance) else {
+            let isReady = readiness.isReady
+            if isReady { attempts += 1 }
+            // Drawn also while waiting: the view starts its tasks once it is laid out.
+            guard let bitmap = try Self.drawOnce(host, window, state.presentation, appearance), isReady else {
                 stableRenders = 0
                 continue
             }
@@ -121,12 +135,18 @@ import SwiftUI
             previous = bytes
             latest = bitmap
         }
+        guard readiness.isReady else { throw GalleryError.notReady(state.id) }
         guard let latest, latest.pixelsWide > 0, latest.pixelsHigh > 0 else {
             throw GalleryError.emptyRender(state.id)
         }
         // An unsettled picture is never returned as if it were a golden.
         guard stableRenders >= 2 else { throw GalleryError.didNotSettle(state.id) }
         return latest
+    }
+
+    @MainActor private final class Readiness {
+        var isReady: Bool
+        init(isReady: Bool) { self.isReady = isReady }
     }
 
     /// One synchronous layout and `cacheDisplay`; `nil` while the view has no size yet. The animation group is opened
@@ -243,6 +263,7 @@ struct GalleryRoot: View {
     let content: AnyView
     let presentation: GalleryPresentation
     let variant: GalleryVariant
+    var ready: @MainActor @Sendable () -> Void = {}
 
     /// The space around a popover's content for the outline and the arrow.
     static let popoverMargin: CGFloat = 12
@@ -252,6 +273,7 @@ struct GalleryRoot: View {
             .lintelTextSize(variant.textSize)
             .environment(\.locale, Locale(identifier: variant.language))
             .transaction { $0.disablesAnimations = true }
+            .environment(\.galleryReady, ready)
     }
 
     @ViewBuilder private var sized: some View {

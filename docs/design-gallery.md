@@ -32,7 +32,10 @@ the app bundle with `-AppleLanguages "(pl)"` (ADR-style note: spec Q11).
 2. A `GalleryState` is an id (kebab-case, the golden's file name), a one-line English summary of what the owner approves, a
    `GalleryPresentation` (`.window(width:height:)` with `nil` height = fitting, `.sheet`, `.popover`, `.hud`) and a `make`
    closure that builds the REAL view over fakes. Never a copy of a view: if the view cannot be built from fictional data,
-   fix the view (inject what it reads), as `ProviderNotesControl` does for the notes service.
+   fix the view (inject what it reads), as `ProviderNotesControl` does for the notes service. A view that fills itself
+   after it is on screen (a `.task` that reads something) takes `awaitsReady: true` and calls
+   `@Environment(\.galleryReady)` once it shows what the state is about: an empty view holds still too, and on a slow
+   machine it would be the picture.
 3. A scene starts no process, network, microphone, Core Audio or Keychain, and touches no file outside a temporary
    folder. Fictional data holds no account name, host name or home path (`docs/qa.md`, QA identity).
 4. Dates and relative times come from an injected fixed `now`. Tell the model of the view only the state, never "today".
@@ -50,7 +53,8 @@ the app bundle with `-AppleLanguages "(pl)"` (ADR-style note: spec Q11).
 - **Popovers and sheets**: only their content is the real view; the outline and arrow are drawn by the renderer as an
   approximation (the caption says "content only; system chrome approximated").
 - A dark HUD is not faithful (labels take the light colour in `cacheDisplay`); phase 4 records light only for HUDs.
-- Animations are off; the renderer waits until two renders in a row are identical.
+- Animations are off; the renderer waits until two renders in a row are identical, and before that for
+  `galleryReady` where the state has `awaitsReady`.
 
 ## Golden images in Git LFS
 

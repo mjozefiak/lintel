@@ -71,8 +71,52 @@ private struct FlickerView: View {
     }
 }
 
+/// A view that is empty until a task of its own has run, as a state that reads something is.
+private struct LateView: View {
+    let delay: Duration
+    let says: Bool
+    @State private var filled = false
+    @Environment(\.galleryReady) private var ready
+
+    var body: some View {
+        ZStack { if filled { Text(verbatim: "Hello") } }
+            .frame(width: 200, height: 40)
+            .task {
+                guard (try? await Task.sleep(for: delay)) != nil else { return }
+                filled = true
+                if says { ready() }
+            }
+    }
+}
+
+private func lateState(after delay: Duration, says: Bool = true, awaitsReady: Bool = true) -> GalleryState {
+    GalleryState(
+        id: "late", summary: "A view that fills itself", presentation: .window(width: 200, height: 40),
+        awaitsReady: awaitsReady
+    ) { AnyView(LateView(delay: delay, says: says)) }
+}
+
 @MainActor
 struct GalleryRendererTests {
+    @Test("a state that fills itself late is drawn filled, not as the empty view that holds still before")
+    func lateStateIsDrawnFilled() async throws {
+        let late = try await GalleryRenderer.render(lateState(after: .milliseconds(400)), lightM)
+        let atOnce = try await GalleryRenderer.render(lateState(after: .zero), lightM)
+        let empty = try await GalleryRenderer.render(
+            lateState(after: .seconds(3600), awaitsReady: false), lightM)
+        #expect(digest(late) == digest(atOnce))
+        #expect(digest(late) != digest(empty))
+    }
+
+    @Test("a state that never says it is ready fails by name, not with a picture")
+    func neverReady() async {
+        await #expect(throws: GalleryError.notReady("late")) {
+            _ = try await GalleryRenderer.render(
+                lateState(after: .zero, says: false), lightM, maxAttempts: GalleryRenderer.maxAttempts,
+                timeLimit: .milliseconds(500))
+        }
+    }
+
     @Test("a pane with a Form, Toggle and TextField draws pixels for the controls")
     func controlsAreDrawn() async throws {
         let withControls = try await GalleryRenderer.render(state(), lightM)

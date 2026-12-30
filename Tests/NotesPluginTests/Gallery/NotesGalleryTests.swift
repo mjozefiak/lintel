@@ -46,6 +46,12 @@ struct NotesGalleryTests {
             ])
     }
 
+    @Test("every state says when it is ready, so no picture is taken of a view still empty")
+    func everyStateSaysWhenItIsReady() {
+        let states = NotesPlugin.galleryScenes.flatMap(\.states)
+        #expect(states.filter { !$0.awaitsReady }.map(\.id) == [])
+    }
+
     @Test("every state draws real content in the CI appearances")
     func everyStateDraws() async throws {
         for scene in NotesPlugin.galleryScenes {
