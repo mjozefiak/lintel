@@ -208,10 +208,12 @@ final class AppCoordinator {
         return found
     }
 
-    /// Tells Notes when a plugin was switched on or off, failed or recovered: its set of sources changed.
+    /// Tells Notes when its set of sources changed: a plugin was switched on or off, failed or recovered, or hands
+    /// out other sources than before (dictation hands out none while its history is off).
     private func observeNoteSources() {
         withObservationTracking {
             _ = host.entries.map(\.state)
+            _ = Self.activeNoteSources(host)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }

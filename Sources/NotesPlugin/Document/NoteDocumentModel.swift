@@ -213,6 +213,24 @@ final class NoteDocumentModel {
         if content == nil { phase = .unavailable }
     }
 
+    /// The note has no source (its plugin, or the dictation history, is off): nothing read from it stays. What is
+    /// typed is written first.
+    func withdraw() {
+        leaveEditing()
+        compare = nil
+        content = nil
+        phase = .unavailable
+        layerID = nil
+        highlightedBlock = nil
+        blocks = []
+        parsed = [:]
+        blockInfos = []
+        attributions = [:]
+        actions = []
+        canRenameTitle = false
+        canEditSpeakers = false
+    }
+
     // MARK: Attribution
 
     /// The attribution of a layer: its overlay's, else the source's own text (every block the layer's author).

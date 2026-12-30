@@ -219,6 +219,9 @@ final class NotesWorkspaceModel {
 
     private(set) var documents: [NoteItemID: NoteDocumentModel] = [:]
 
+    /// Called when `run()` has shown its first read: what a return to the section shows (a test seam).
+    @ObservationIgnored var firstReadShown: (@MainActor () -> Void)?
+
     init(environment: Environment) {
         self.environment = environment
         presentation = NoteRowPresentation(calendar: environment.calendar, locale: environment.locale)
@@ -540,7 +543,10 @@ final class NotesWorkspaceModel {
             }
         }
         defer { afterSweeps.cancel() }
+        // A source that came or went while the section was off screen: the first read asks today's sources.
+        await environment.library.refreshSources()
         await refresh()
+        firstReadShown?()
         #if DEBUG
         if let text = initialSearch {
             initialSearch = nil
@@ -770,7 +776,7 @@ final class NotesWorkspaceModel {
             return
         }
         guard let source = await environment.library.source(for: id.key) else {
-            if isCurrent(epoch, id, document) { document.markUnavailable() }
+            if isCurrent(epoch, id, document) { document.withdraw() }
             return
         }
         let key = id.key

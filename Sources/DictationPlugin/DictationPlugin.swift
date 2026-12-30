@@ -581,7 +581,9 @@ public final class DictationPlugin: LintelPlugin {
         ]
     }
 
-    public var noteSources: [any NoteSource] { [noteSource] }
+    /// None while the history is off: Notes then has no dictation source, rather than one that fails to answer. It
+    /// reads the pane's switch, not the stored setting, so that the shell can observe it and tell Notes.
+    public var noteSources: [any NoteSource] { historyModel.isEnabled ? [noteSource] : [] }
 
     /// The one-time line before a switched-off history deletes for the first time. The panel reads this to draw it,
     /// which is what starts the seven days (`DictationHistory.showExpiryNotice`).
