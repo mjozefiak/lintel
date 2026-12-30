@@ -54,7 +54,6 @@ private final class EntryScreen {
         host = NSHostingView(rootView: view)
         host.frame = NSRect(x: 0, y: 0, width: 700, height: 600)
         if entry != .reply { await draw() }
-        let before = Set(fields(host).map(ObjectIdentifier.init))
         switch entry {
         case .reply:
             await model.refreshComments(note.id)
@@ -70,7 +69,8 @@ private final class EntryScreen {
                 switch entry {
                 case .title: fields(host).first { $0.stringValue == document.summary?.title }
                 case .reply: fields(host).first
-                case .comment: fields(host).first { !before.contains(ObjectIdentifier($0)) }
+                // The editor's header has a title field of its own: the popover's is the empty one.
+                case .comment: fields(host).first { $0.stringValue.isEmpty }
                 }
         }
         #expect(field != nil)
