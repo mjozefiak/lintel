@@ -86,7 +86,6 @@ struct NoteEditorSurface<Header: View>: View {
             }
             #endif
         }
-        .holdsNote(holder, while: draft != nil)
     }
 
     private func selectionChanged(_ range: NSRange) {
@@ -128,7 +127,7 @@ struct NoteEditorSurface<Header: View>: View {
                     let written = await onAddComment(body, draft.range, draft.buffer)
                     if written { close() }
                     return written
-                }, onCancel: close
+                }, onCancel: close, holder: holder
             )
             .offset(
                 x: min(max(0, draft.rect.minX), max(0, proxy.size.width - width)), y: draft.rect.maxY + 6)

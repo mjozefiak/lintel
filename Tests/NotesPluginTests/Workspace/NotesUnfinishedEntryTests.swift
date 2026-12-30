@@ -146,7 +146,7 @@ struct NotesUnfinishedEntryTests {
 
     @Test(
         "once the entry is cleared, a note that changed meanwhile is read again and waits as any other",
-        arguments: [NoteEntry.reply, .title])
+        arguments: NoteEntry.allCases)
     func clearingLetsGo(entry: NoteEntry) async throws {
         let screen = try await EntryScreen(entry)
         defer { screen.note.end() }

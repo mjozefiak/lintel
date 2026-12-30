@@ -1655,12 +1655,13 @@ final class NotesWorkspaceModel {
 
     /// The same for the document the title field belongs to, which may already be gone: the field writes its last
     /// draft when it disappears (⌘W, "‹ All notes", the window), after the document was left.
-    func setTitle(of document: NoteDocumentModel, to text: String) async {
-        guard document.isManual || canRenameTitle(document) else { return }
+    @discardableResult
+    func setTitle(of document: NoteDocumentModel, to text: String) async -> Bool {
+        guard document.isManual || canRenameTitle(document) else { return false }
         let id = document.id
         let clean = NotesStore.cleanTitle(text)
         let current = NotesStore.cleanTitle(row(for: id)?.summary.title ?? document.summary?.title)
-        guard clean != current else { return }
+        guard clean != current else { return true }
         // A manual note's title is Notes' own (`title_override`); a recorded note's belongs to its owner and is
         // renamed through `NoteSourceEditing`, never in `notes.sqlite`.
         let written =
@@ -1668,9 +1669,10 @@ final class NotesWorkspaceModel {
             ? await environment.setTitle(id.key, clean) : await environment.renameTitle(id.key, clean ?? "")
         guard written else {
             show(.titleFailed)
-            return
+            return false
         }
         await refresh()
+        return true
     }
 
     // MARK: Editing (step 4.4)

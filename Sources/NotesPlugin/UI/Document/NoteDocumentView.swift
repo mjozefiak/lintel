@@ -334,6 +334,8 @@ struct NoteTitleField: View {
     let document: NoteDocumentModel
     let summary: NoteSummary
     @State private var draft: String
+    /// The last words that were written: they hold the note no more, whenever the source says them back.
+    @State private var saved: String?
     @FocusState private var focused: Bool
     @Environment(\.lintelTextSize) private var textSize
 
@@ -361,7 +363,7 @@ struct NoteTitleField: View {
         .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
         .onChange(of: summary.title) { _, title in if !focused { draft = title ?? "" } }
         .onDisappear(perform: commit)
-        .holdsNote(document, while: draft != (summary.title ?? ""))
+        .holdsNote(document, while: draft != (summary.title ?? "") && draft != saved)
         .disabled(!model.canEditTitle(document))
         .accessibilityAddTraits(.isHeader)
     }
@@ -369,6 +371,6 @@ struct NoteTitleField: View {
     private func commit() {
         let text = draft
         let document = document
-        Task { await model.setTitle(of: document, to: text) }
+        Task { if await model.setTitle(of: document, to: text) { saved = text } }
     }
 }
