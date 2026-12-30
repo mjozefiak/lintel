@@ -24,15 +24,21 @@ actor NoteLibrary {
     let clock: any Clock<Duration>
     let budget: Duration
     let logger: Logger
-    /// The first pages being read past a list (`NoteLibrary+Reading`).
+    /// What each source last said to the first page, or the call that runs (`NoteLibrary+Reading`).
     var readings: [PluginID: SourceReading] = [:]
-    /// Counts the first pages asked for: a list that a newer one replaced neither starts nor ends a read.
-    var listSerial = 0
+    /// The budgets of the sources that have not answered.
+    var holds: [PluginID: SourceHold] = [:]
+    /// Counts every change of those states, and who waits for the next one.
+    var version = 0
+    var updateWaiters: [Int: AsyncStream<Void>.Continuation] = [:]
+    /// The sources that said their notes changed since `takeSignalled()`, and whether the set of sources was told.
+    private var signalled: Set<PluginID> = []
+    private var setSignalled = false
     /// The plugin is off: no list starts a read.
     var isStopped = false
     var nextToken = 0
 
-    private var sources = NoteSourceSet([])
+    private(set) var sources = NoteSourceSet([])
     private var generation = 0
     private var hasLoadedSources = false
     private var loading: Task<Void, Never>?
@@ -78,7 +84,7 @@ actor NoteLibrary {
     }
 
     /// The first read of the set, shared by calls that arrive together (a second read would start every cursor over).
-    private func ensureSources() async {
+    func ensureSources() async {
         if hasLoadedSources { return }
         if let loading {
             await loading.value
@@ -129,10 +135,12 @@ actor NoteLibrary {
                     // Subscribe here, before the caller yields or waits again: a watcher that subscribed in its
                     // own task could start after a change was signalled, and that change was lost.
                     let changes = source.makeChanges()
-                    return Task {
+                    let id = source.pluginID
+                    return Task { [weak self] in
                         for await _ in changes {
                             // A stream that was cancelled still hands out what it had buffered.
                             if Task.isCancelled { return }
+                            await self?.signal(id)
                             continuation.yield()
                         }
                     }
@@ -142,6 +150,7 @@ actor NoteLibrary {
             for await _ in sourceSetChanges {
                 if Task.isCancelled { break }
                 await restart()
+                await self?.signalSet()
                 continuation.yield()
             }
             for watcher in watchers { watcher.cancel() }
@@ -155,19 +164,39 @@ actor NoteLibrary {
         sources.order.compactMap { sources.accepted[$0] }
     }
 
+    private func signal(_ source: PluginID) { signalled.insert(source) }
+
+    private func signalSet() { setSignalled = true }
+
+    /// What was said to have changed since the last call: sources, and whether the set of sources was told.
+    func takeSignalled() -> (sources: Set<PluginID>, set: Bool) {
+        defer { (signalled, setSignalled) = ([], false) }
+        return (signalled, setSignalled)
+    }
+
+    func included(in collection: NoteCollection?) -> [PluginID] {
+        sources.order.filter { collection?.includesSource($0) ?? true }
+    }
+
     // MARK: Listing
 
     /// One page of rows, newest first. `after` is the `next` of the previous page.
     /// `collection` limits the page to one of the explorer's collections; `nil` (or `.all`) lists everything. A
-    /// cursor belongs to the collection it was made for. A first page waits for no source longer than the budget: a
-    /// late one is read on (`NoteLibrary+Reading`), and `numbers` say which reads are too old to use.
+    /// cursor belongs to the collection it was made for. A first page is put together from what each source has said
+    /// (`NoteLibrary+Reading`); `numbers` say which reads are too old to use. With `waits` it first waits for each
+    /// source at most the budget. With `keeping` an answer stays for the next first page of the same list instead of
+    /// being read anew.
     func list(
         matching query: NormalizedQuery?, after: NoteListCursor?, limit: Int, collection: NoteCollection? = nil,
-        numbers: ChangeNumbers = ChangeNumbers(), patient: Bool = false, keeping: Bool = false
+        numbers: ChangeNumbers = ChangeNumbers(), keeping: Bool = false, waits: Bool = true
     ) async -> NoteListing {
         await ensureSources()
         let size = max(1, limit)
         let text = (query?.isEmpty == false) ? query : nil
+        // A first page, also one that starts over because the set of sources changed.
+        if waits, after.map({ $0.generation != generation }) ?? true {
+            await settle(matching: text, limit: size, collection: collection, numbers: numbers)
+        }
         let currentGeneration = generation
         let accepted = sources
         var restarted = false
@@ -180,19 +209,19 @@ actor NoteLibrary {
         var unavailable: [UnavailableSource] = []
         var overlaysAvailable = true
 
-        // 1. Fill every source's buffer, all of them at once, each under its budget.
+        // 1. Fill every source's buffer: a first page from the states of the sources, a later one all at once, each
+        // under its budget.
         let included = accepted.order.filter { collection?.includesSource($0) ?? true }
+        let fills: [SourceFill]
+        let seen = version
         if cursor == nil {
-            if keeping { listSerial += 1 }
             cancelReadings(exceptFor: text)
+            ensureReadings(accepted, ids: included, query: text, size: size, numbers: numbers)
+            fills = self.fills(included)
+            if !keeping { forgetAnswers() }
+        } else {
+            fills = await fill(accepted, ids: included, progress: progress, query: text, size: size)
         }
-        let serial = listSerial
-        let fills =
-            cursor == nil
-            ? await firstPages(
-                accepted, ids: included, query: text, size: size, numbers: numbers, patient: patient, keeping: keeping,
-                serial: serial)
-            : await fill(accepted, ids: included, progress: progress, query: text, size: size)
         for fill in fills {
             var state = progress[fill.pluginID] ?? SourceProgress()
             state.next = fill.next
@@ -279,10 +308,7 @@ actor NoteLibrary {
         return NoteListing(
             rows: rows, next: next, total: total, unavailable: unavailable, overlaysAvailable: overlaysAvailable,
             restarted: restarted, pending: Set(fills.filter(\.isPending).map(\.pluginID)),
-            limit: fills.compactMap(\.limit).max(),
-            answers: Dictionary(
-                fills.filter { !$0.isPending && $0.token > 0 }.map { ($0.pluginID, $0.token) },
-                uniquingKeysWith: { first, _ in first }))
+            limit: fills.compactMap(\.limit).max(), held: Set(fills.filter(\.isHeld).map(\.pluginID)), version: seen)
     }
 
     // MARK: Counts
@@ -347,25 +373,6 @@ actor NoteLibrary {
 
     // MARK: Fetching
 
-    private func firstPages(
-        _ set: NoteSourceSet, ids: [PluginID], query: NormalizedQuery?, size: Int, numbers: ChangeNumbers,
-        patient: Bool, keeping: Bool, serial: Int
-    ) async -> [SourceFill] {
-        await withTaskGroup(of: SourceFill.self) { group in
-            for id in ids {
-                guard let source = set.accepted[id] else { continue }
-                group.addTask {
-                    await self.firstPage(
-                        source, query: query, size: size, number: numbers.of(id), patient: patient, keeping: keeping,
-                        serial: serial)
-                }
-            }
-            var all: [SourceFill] = []
-            for await fill in group { all.append(fill) }
-            return all
-        }
-    }
-
     private func fill(
         _ set: NoteSourceSet, ids: [PluginID], progress: [PluginID: SourceProgress], query: NormalizedQuery?,
         size: Int
@@ -389,10 +396,12 @@ actor NoteLibrary {
         }
     }
 
-    /// Pages through one source until its buffer holds `size` items, or it ends or does not answer.
+    /// Pages through one source until its buffer holds `size` items, or it ends or does not answer. Each call has
+    /// the budget, or ends when `deadline` returns.
     static func fetch(
-        _ source: any NoteSource, state: SourceProgress, query: NormalizedQuery?, size: Int, budget: Duration,
-        clock: any Clock<Duration>, logger: Logger
+        _ source: any NoteSource, state: SourceProgress, query: NormalizedQuery?, size: Int,
+        budget: Duration = .zero, deadline: (@Sendable () async throws -> Void)? = nil, clock: any Clock<Duration>,
+        logger: Logger
     ) async -> SourceFill {
         var fill = SourceFill(pluginID: source.pluginID, next: state.next, exhausted: state.exhausted)
         var seen = Set(state.buffer.map(\.summary.id))
@@ -401,9 +410,15 @@ actor NoteLibrary {
         while held < size, !fill.exhausted, attempts < 4 {
             attempts += 1
             let cursor = fill.next
-            let outcome = await SourceFanOut.call(budget: budget, clock: clock) {
+            let operation: @Sendable () async throws -> NotePage = {
                 try await source.list(matching: query, after: cursor, limit: size)
             }
+            let outcome =
+                if let deadline {
+                    await SourceFanOut.call(until: deadline, operation)
+                } else {
+                    await SourceFanOut.call(budget: budget, clock: clock, operation)
+                }
             switch outcome {
             case .value(let page):
                 var dropped = 0

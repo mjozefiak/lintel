@@ -210,10 +210,10 @@ struct NotesLateSourcesTests {
         await rig.saidAfterAWhile()
         #expect(rig.model.statusLine?.text == "Still loading…")
 
-        // The second read: its limit is longer than the budget.
-        await rig.meetings.gate.held.wait(atLeast: 2)
-        await rig.clock.waitForSleepCalls(6)
-        await rig.clock.waitForCancelledSleeps(4)
+        // The call goes on past the budget: its limit is the budget and the first of the longer ones.
+        await rig.meetings.gate.held.wait(atLeast: 1)
+        await rig.clock.waitForSleepCalls(5)
+        await rig.clock.waitForCancelledSleeps(3)
         rig.meetings.numbers.hold()
         rig.clock.advance(by: .milliseconds(599))
         #expect(rig.clock.sleeperCount == 1)
@@ -224,8 +224,8 @@ struct NotesLateSourcesTests {
 
         // The sidebar's numbers are read with the same limit.
         await rig.meetings.numbers.held.wait(atLeast: 1)
-        await rig.clock.waitForSleepCalls(8)
-        await rig.clock.waitForCancelledSleeps(6)
+        await rig.clock.waitForSleepCalls(7)
+        await rig.clock.waitForCancelledSleeps(5)
         rig.clock.advance(by: .milliseconds(599))
         #expect(rig.clock.sleeperCount == 1)
         rig.meetings.numbers.release()
@@ -239,7 +239,7 @@ struct NotesLateSourcesTests {
         await rig.refreshLate(holding: 2, calls: 2)
         try #require(rig.model.screen == .list)
         #expect(rig.model.rows.map(\.id) == [LateRig.spoken])
-        await rig.meetings.gate.held.wait(atLeast: 2)
+        await rig.meetings.gate.held.wait(atLeast: 1)
         rig.meetings.gate.release()
         #expect(await waitForObserved("the next read") { rig.model.rows.count == 3 })
         #expect(rig.model.rows.map(\.id) == [LateRig.first, LateRig.spoken, LateRig.second])
@@ -263,7 +263,7 @@ struct NotesLateSourcesTests {
         #expect(rig.model.sidebarCount(of: .meetings) == 2)
 
         // The answer says the second meeting is gone: now it goes.
-        await rig.meetings.gate.held.wait(atLeast: 2)
+        await rig.meetings.gate.held.wait(atLeast: 1)
         rig.meetings.inner.items = [Fixtures.summary("meetings", "m1", secondsAgo: 60, title: "Budget review")]
         rig.meetings.gate.release()
         #expect(await waitForObserved("the next read") { rig.model.rows.count == 2 })
@@ -546,7 +546,7 @@ struct NotesLateSourcesTests {
         await rig.model.refresh()
         await rig.refreshLate(holding: 2, calls: 6)
         try #require(rig.model.rows.count == 3)
-        await rig.meetings.gate.held.wait(atLeast: 2)
+        await rig.meetings.gate.held.wait(atLeast: 1)
         rig.box.sources = [rig.dictation]
         await rig.library.refreshSources()
         await rig.model.refresh()
@@ -591,7 +591,7 @@ struct NotesLateSourcesTests {
         try #require(rig.model.screen == .loading)
         #expect(rig.model.rows.isEmpty)
 
-        await rig.meetings.gate.held.wait(atLeast: 2)
+        await rig.meetings.gate.held.wait(atLeast: 1)
         rig.meetings.gate.release()
         #expect(await waitForObserved("the next read") { rig.model.screen == .list })
         #expect(rig.model.rows.map(\.id) == [LateRig.first])
@@ -608,14 +608,14 @@ struct NotesLateSourcesTests {
         await rig.expire(.milliseconds(150), calls: 2)
         await search.value
         try #require(rig.model.screen == .loading)
-        await rig.expire(.milliseconds(600), calls: 4)
-        await rig.expire(.seconds(2), calls: 6)
-        await rig.expire(.seconds(5), calls: 8)
+        await rig.expire(.milliseconds(600), calls: 3)
+        await rig.expire(.seconds(2), calls: 4)
+        await rig.expire(.seconds(5), calls: 5)
         #expect(await waitForObserved("the next read") { rig.model.loadState == .loaded })
         #expect(rig.model.screen == .list)
         #expect(rig.model.rows.isEmpty)
         #expect(rig.model.statusRight.isEmpty)
-        #expect(rig.meetings.reads.count == 4)
+        #expect(rig.meetings.reads.count == 3)
         #expect(rig.clock.sleeperCount == 0)
     }
 
@@ -627,19 +627,19 @@ struct NotesLateSourcesTests {
         let shown = rig.model.pageToken
         await rig.refreshLate(holding: 10, calls: 6)
         try #require(rig.model.rows.count == 3)
-        // Each read that follows: the sidebar's numbers of the one before it, then the two sources again.
-        await rig.expire(.milliseconds(600), calls: 10)
-        await rig.expire(.seconds(2), calls: 14)
-        await rig.expire(.seconds(5), calls: 18)
+        // Each call that follows: the late source's own, and the sidebar's numbers.
+        await rig.expire(.milliseconds(600), calls: 9)
+        await rig.expire(.seconds(2), calls: 12)
+        await rig.expire(.seconds(5), calls: 15)
         #expect(await waitForObserved("the last read") { rig.model.pageToken == shown + 4 })
-        await rig.clock.waitForSleepCalls(20)
-        await rig.clock.waitForCancelledSleeps(16)
+        await rig.clock.waitForSleepCalls(17)
+        await rig.clock.waitForCancelledSleeps(13)
         #expect(rig.model.screen == .list)
         #expect(rig.model.statusLine == nil)
         #expect(rig.model.rows.map(\.id) == [LateRig.first, LateRig.spoken, LateRig.second])
         #expect(rig.model.explorer.selection == LateRig.first)
         #expect(rig.model.sidebarCount(of: .all) == 3)
-        #expect(rig.meetings.reads.count == 5)
+        #expect(rig.meetings.reads.count == 4)
         #expect(rig.clock.sleeperCount == 0)
     }
 
@@ -718,6 +718,7 @@ struct NotesLateSourcesTests {
         await rig.meetings.gate.held.wait(atLeast: 1)
         await rig.expire(.milliseconds(150), calls: 2)
         await first.value
+        await rig.expire(.milliseconds(600), calls: 5)
         await rig.meetings.gate.abandoned.wait(atLeast: 1)
     }
 
@@ -775,9 +776,9 @@ struct NotesLateSourcesTests {
         #expect(rig.model.lateNotice == .reading(searching: false))
         #expect(rig.model.lateAnnouncement() == "Still loading…")
         #expect(rig.model.lateAnnouncement() == nil)
-        await rig.expire(.milliseconds(600), calls: 10)
-        await rig.expire(.seconds(2), calls: 14)
-        await rig.expire(.seconds(5), calls: 18)
+        await rig.expire(.milliseconds(600), calls: 9)
+        await rig.expire(.seconds(2), calls: 12)
+        await rig.expire(.seconds(5), calls: 15)
         #expect(await waitForObserved("the reads given up") { rig.model.lateNotice == .missing })
         #expect(rig.model.lateAnnouncement() == "Couldn’t read some of your notes.")
         #expect(rig.model.lateAnnouncement() == nil)
@@ -813,20 +814,20 @@ struct NotesLateSourcesTests {
     func newQueryEndsTheOld() async throws {
         let rig = LateRig()
         defer { rig.end() }
-        rig.meetings.gate.hold(next: 2)
+        rig.meetings.gate.hold()
         rig.model.searchText = "budget"
         let search = Task { await rig.model.runSearch() }
         await rig.meetings.reads.wait(atLeast: 1)
         await rig.expire(.milliseconds(150), calls: 2)
         await search.value
         try #require(rig.model.screen == .loading)
-        await rig.meetings.gate.held.wait(atLeast: 2)
+        await rig.meetings.gate.held.wait(atLeast: 1)
 
         rig.model.searchText = "invoice"
         await rig.model.runSearch()
         #expect(rig.model.screen == .noResults("invoice"))
         rig.meetings.gate.release()
-        #expect(rig.meetings.reads.count == 3)
+        #expect(rig.meetings.reads.count == 2)
         #expect(rig.clock.sleeperCount == 0)
     }
 

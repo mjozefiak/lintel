@@ -50,8 +50,10 @@ struct NoteListing: Sendable {
     var pending: Set<PluginID> = []
     /// The longest limit a source of this listing needed; `nil` when the budget was enough for all.
     var limit: Duration?
-    /// The answers this listing holds of sources read on a task of their own (`NoteLibrary.took`).
-    var answers: [PluginID: Int] = [:]
+    /// Sources still within their budget since they changed or were first asked: what is shown of them stays.
+    var held: Set<PluginID> = []
+    /// The library's state the first page was put together from (`NoteLibrary.nextUpdate`).
+    var version = 0
 }
 
 extension NoteListing {
@@ -63,6 +65,7 @@ extension NoteListing {
         unavailable.removeAll { changed.contains($0.pluginID) }
         unavailable += changed.sorted().map { UnavailableSource(pluginID: $0, reason: .timedOut) }
         pending.formUnion(changed)
+        held.subtract(changed)
         next = nil
     }
 }

@@ -64,8 +64,16 @@ enum SourceFanOut {
     static func call<Value: Sendable>(
         budget: Duration, clock: any Clock<Duration>, _ operation: @escaping @Sendable () async throws -> Value
     ) async -> BudgetedOutcome<Value> {
-        let latch = BudgetLatch<Value>()
         let limit = max(budget, patience ?? budget)
+        return await call(until: { try await clock.sleep(for: limit) }, operation)
+    }
+
+    /// `call` whose deadline is when `deadline` returns.
+    static func call<Value: Sendable>(
+        until deadline: @escaping @Sendable () async throws -> Void,
+        _ operation: @escaping @Sendable () async throws -> Value
+    ) async -> BudgetedOutcome<Value> {
+        let latch = BudgetLatch<Value>()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 latch.install(continuation)
@@ -78,16 +86,16 @@ enum SourceFanOut {
                         latch.resolve(.failed)
                     }
                 }
-                let deadline = Task {
+                let timeout = Task {
                     do {
-                        try await clock.sleep(for: limit)
+                        try await deadline()
                         latch.resolve(.timedOut)
                     } catch {
                         // Cancelled because the source answered first.
                     }
                 }
                 latch.track(work)
-                latch.track(deadline)
+                latch.track(timeout)
             }
         } onCancel: {
             latch.resolve(.cancelled)

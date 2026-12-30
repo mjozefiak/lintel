@@ -10,6 +10,8 @@ struct LateSources {
 
     /// A source is still being read, so an empty list is no answer yet.
     private(set) var isAwaited = false
+    /// The sources still within their budget: what is shown of them stays.
+    private(set) var held: Set<PluginID> = []
     /// The longer limit a source of the list last shown needed; `nil` for the budget alone.
     private(set) var limit: Duration?
     /// The wait for a source that is read on.
@@ -28,6 +30,11 @@ struct LateSources {
     /// The limit of a next page: at least the one the list was answered with. Nothing on screen waits on a page, so
     /// it has no reason to be as short as the budget.
     var pageLimit: Duration { max(limit ?? .zero, Self.limits[1]) }
+
+    /// Whether the rows on screen are of this list.
+    func shows(_ query: NormalizedQuery?, _ collection: NoteCollection) -> Bool {
+        self.query == query && self.collection == collection
+    }
 
     /// A read begins: it ends the wait of the one before. Another list, or one asked for again after it was given
     /// up, has its own half second.
@@ -53,6 +60,7 @@ struct LateSources {
         self.query = query
         self.collection = collection
         limit = listing.limit
+        held = listing.held
         isAwaited = !listing.pending.isEmpty
         if !isAwaited { hush() }
 

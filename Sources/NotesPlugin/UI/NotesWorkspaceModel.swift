@@ -192,6 +192,10 @@ final class NotesWorkspaceModel {
     @ObservationIgnored private var isStopped = false
     /// The sidebar's numbers being read past a list.
     @ObservationIgnored private var counting: Task<Void, Never>?
+    @ObservationIgnored private var backgroundCounting: Task<Void, Never>?
+    @ObservationIgnored private var countsAgain = false
+    /// The last list being put together.
+    @ObservationIgnored private var composing: Task<Composed, Never>?
     /// The content reads that run: the document each is for, the change number it began with, and who waits for it.
     @ObservationIgnored private var readingContent: [NoteItemID: ContentRead] = [:]
     private struct ContentRead {
@@ -265,17 +269,91 @@ final class NotesWorkspaceModel {
 
     var hasMore: Bool { cursor != nil }
 
-    /// Lists the first page again (the first read, or a source said its notes changed) and refreshes the tabs'
-    /// titles and the open documents. While a search is on, it is the search's first page. No source holds it longer
-    /// than the library's budget: a late one is read on (`NoteLibrary+Reading`), and the list reads again by itself.
+    /// Lists the first page again, reading anew what the sources had already answered, and refreshes the tabs'
+    /// titles and the open documents. While a search is on, it is the search's first page. It waits for no source
+    /// longer than the library's budget: a late one is read on (`NoteLibrary+Reading`) and the list is put together
+    /// again when it answers.
     func refresh() async {
         late.start(searchQuery, collection)
         await read()
     }
 
-    /// `refresh()` without ending the wait of the read before: the wait's own task reads through here.
-    private func read(sourcesFirst: Bool = false, again: Bool = false, patient: Bool = false) async {
+    /// `refresh()` without ending the wait of the list before.
+    private func read(sourcesFirst: Bool = false) async {
         guard !isStopped else { return }
+        if sourcesFirst { await environment.library.refreshSources() }
+        await environment.library.forgetAnswers()
+        let asked = environment.changeNumbers()
+        await waitForSources()
+        // A source changed while it was waited for: what it said first is not put on screen. One that changed
+        // again during the second wait has nothing current, so nothing it said before stays.
+        var outdated: Set<PluginID> = []
+        let again = environment.changeNumbers()
+        if asked != again {
+            await waitForSources()
+            let now = environment.changeNumbers()
+            outdated = Set(
+                await environment.library.activePluginIDs.filter {
+                    asked.of($0) != again.of($0) && again.of($0) != now.of($0)
+                })
+        }
+        var composed = await compose(without: outdated)
+        // Something was deleted, or a source came or went, while this was put together: read again, once.
+        if composed.raced {
+            await environment.library.refreshSources()
+            await waitForSources()
+            let again = await compose()
+            composed = (raced: false, changed: composed.changed + again.changed)
+        }
+        await countAfterRead()
+        for (_, task) in composed.changed { await task.value }
+        await reloadOpenDocuments(except: Set(composed.changed.map(\.0)))
+        closeDeleteRequestOfAGoneNote()
+    }
+
+    private func waitForSources() async {
+        await environment.library.settle(
+            matching: searchQuery, limit: environment.pageSize, collection: collection,
+            numbers: environment.changeNumbers())
+    }
+
+    /// Something changed, or a source answered: the list is put together at once from what the sources say now. No
+    /// source is waited for, and neither are the texts and the numbers.
+    private func update() async {
+        guard !isStopped else { return }
+        _ = await compose()
+        // While a source that changed is within its budget, the answer that comes does the rest.
+        guard !isStopped, late.held.isEmpty else { return }
+        countInBackground()
+        for (id, document) in documents where readingContent[id]?.document !== document {
+            Task { await loadContent(id) }
+        }
+        closeDeleteRequestOfAGoneNote()
+    }
+
+    /// The delete sheet holds a title: it closes when its note is in neither the list nor an open document.
+    private func closeDeleteRequestOfAGoneNote() {
+        if let request = pendingDelete, row(for: request.id) == nil, documents[request.id]?.phase != .loaded {
+            pendingDelete = nil
+        }
+    }
+
+    /// One list is put together after the other, so none of them is lost to a later one.
+    private func compose(without outdated: Set<PluginID> = []) async -> Composed {
+        let previous = composing
+        let next = Task {
+            _ = await previous?.value
+            return await composeNow(without: outdated)
+        }
+        composing = next
+        return await next.value
+    }
+
+    /// Whether a source changed while the list was put together, and the reads of the changed notes' texts.
+    private typealias Composed = (raced: Bool, changed: [(NoteItemID, Task<Void, Never>)])
+
+    private func composeNow(without outdated: Set<PluginID>) async -> Composed {
+        guard !isStopped else { return (false, []) }
         listEpoch += 1
         let epoch = listEpoch
         let began = environment.changeNumbers()
@@ -286,32 +364,30 @@ final class NotesWorkspaceModel {
             $0.value.content != nil && $0.value.readNumber != changeNumber(of: $0.key) && !isReading($0.key)
         }
         .map { id, _ in (id, Task { await loadContent(id) }) }
-        // After the number is taken: a read that starts while the sources are read is the newer one and wins.
-        if sourcesFirst { await environment.library.refreshSources() }
         var listing = await environment.library.list(
             matching: query, after: nil, limit: environment.pageSize, collection: shown, numbers: began,
-            patient: patient, keeping: true)
-        // A caller that was cancelled (the search field's task) got no answer to show: the list reads by itself.
-        if Task.isCancelled, epoch == listEpoch {
-            readByItself()
-            return
-        }
+            keeping: true, waits: false)
         let plugins = Set(await environment.library.activePluginIDs)
-        guard epoch == listEpoch, query == searchQuery, shown == collection, !isStopped else { return }
-        // Something was deleted, or a source came or went, while this was read: it is read again, once. A source
-        // that changes faster than that is left out of this answer; its change is read next.
-        let numbers = environment.changeNumbers()
-        if began != numbers {
-            guard again else { return await read(sourcesFirst: true, again: true) }
-            listing.drop(Set(plugins.filter { began.of($0) != numbers.of($0) }))
+        guard epoch == listEpoch, query == searchQuery, shown == collection, !isStopped else {
+            return (false, changedReads)
         }
-        await environment.library.took(listing.answers)
-        guard epoch == listEpoch, query == searchQuery, shown == collection, !isStopped else { return }
-        // Rows of a source that changed since they were read are not kept for it when it does not answer.
-        let unchanged = unchangedRows(under: numbers)
+        // Another list (a search, a collection) is first shown when each source has answered or is past its budget:
+        // what is on screen stays until then.
+        if !listing.held.isEmpty, !late.shows(query, shown) {
+            follow(after: listing.version)
+            return (false, changedReads)
+        }
+        let numbers = environment.changeNumbers()
+        if began != numbers { listing.drop(Set(plugins.filter { began.of($0) != numbers.of($0) })) }
+        // Rows of a source that changed since they were read are not kept for it when it does not answer, once its
+        // budget has passed.
+        let kept = listing.held.subtracting(outdated)
+        let unchanged = unchangedRows(under: numbers, held: kept)
         let before = (rows: unchanged, total: total - (rows.count - unchanged.count))
         holdSelection(leaving: unchanged, of: query, shown)
-        rowsNumbers = numbers
+        var readUnder = numbers
+        for id in kept { readUnder.keep(id, from: rowsNumbers) }
+        rowsNumbers = readUnder
         rows = listing.rows
         cursor = listing.next
         total = listing.total
@@ -319,8 +395,11 @@ final class NotesWorkspaceModel {
         overlaysAvailable = listing.overlaysAvailable
         (rows, total) = late.show(listing, over: before, query: query, collection: shown)
         if late.isAwaited {
-            readByItself()
+            follow(after: listing.version)
             sayWhenLong()
+        } else {
+            late.reading?.cancel()
+            late.reading = nil
         }
         activePlugins = plugins
         historyOffPlugins = environment.historyOffOwners()
@@ -332,20 +411,17 @@ final class NotesWorkspaceModel {
         pageToken += 1
         regroup()
         reconcileSelection()
-        await countAfterRead()
-        for (_, task) in changedReads { await task.value }
-        await reloadOpenDocuments(except: Set(changedReads.map(\.0)))
-        // The delete sheet holds a title: it closes when its note is in neither the list nor an open document.
-        if let request = pendingDelete, row(for: request.id) == nil, documents[request.id]?.phase != .loaded {
-            pendingDelete = nil
-        }
+        return (began != numbers, changedReads)
     }
 
-    private func readByItself() {
-        guard !isStopped else { return }
-        late.reading = Task {
-            // Replaced before it began: a task that was cancelled runs all the same.
-            if !Task.isCancelled { await read(patient: true) }
+    /// The list is put together again when a source's state changes.
+    private func follow(after version: Int) {
+        late.reading?.cancel()
+        let library = environment.library
+        late.reading = Task { [weak self] in
+            await library.nextUpdate(after: version)
+            // On a task of its own: the list it puts together ends this wait.
+            if !Task.isCancelled { Task { await self?.update() } }
         }
     }
 
@@ -355,6 +431,19 @@ final class NotesWorkspaceModel {
         counting = nil
         guard late.limit != nil else { return await refreshCounts() }
         counting = Task { if !Task.isCancelled { await refreshCounts() } }
+    }
+
+    /// The numbers beside the list: one read runs, and one follows it when something changed meanwhile.
+    private func countInBackground() {
+        countsAgain = true
+        guard backgroundCounting == nil else { return }
+        backgroundCounting = Task {
+            while countsAgain, !Task.isCancelled {
+                countsAgain = false
+                await refreshCounts()
+            }
+            backgroundCounting = nil
+        }
     }
 
     func resumeReading() async {
@@ -368,6 +457,8 @@ final class NotesWorkspaceModel {
         late.reading?.cancel()
         late.hush()
         counting?.cancel()
+        countsAgain = false
+        backgroundCounting?.cancel()
         for task in lateContent.values { task.cancel() }
         lateContent = [:]
         await environment.library.stop()
@@ -661,7 +752,7 @@ final class NotesWorkspaceModel {
         let afterSweeps = Task {
             for await _ in swept {
                 if Task.isCancelled { return }
-                await refresh()
+                await readAllAnew()
             }
         }
         defer { afterSweeps.cancel() }
@@ -685,8 +776,19 @@ final class NotesWorkspaceModel {
         #endif
         for await _ in changes {
             if Task.isCancelled { return }
-            await refresh()
+            let said = await environment.library.takeSignalled()
+            // Where nothing counts the changes, the signal alone says that what was read of a source is old.
+            if environment.changeNumbers() == ChangeNumbers() {
+                for id in said.sources { await environment.library.invalidate(id) }
+            }
+            if said.set { await readAllAnew() } else { await update() }
         }
+    }
+
+    /// Nothing says which source a change of the set, or a sweep, touched: each one that answered is asked again.
+    private func readAllAnew() async {
+        await environment.library.forgetAnswers()
+        await update()
     }
 
     private func endQuiet() async {
@@ -699,8 +801,12 @@ final class NotesWorkspaceModel {
     /// What `id`'s text has to have been read under to be shown.
     func changeNumber(of id: NoteItemID) -> Int { environment.changeNumbers().of(id.key.pluginID) }
 
-    private func unchangedRows(under numbers: ChangeNumbers) -> [NoteRow] {
-        rows.filter { rowsNumbers.of($0.id.key.pluginID) == numbers.of($0.id.key.pluginID) }
+    /// The rows that may stay: of a source that has not changed since they were read, or that is `held`.
+    private func unchangedRows(under numbers: ChangeNumbers, held: Set<PluginID> = []) -> [NoteRow] {
+        rows.filter {
+            let source = $0.id.key.pluginID
+            return held.contains(source) || rowsNumbers.of(source) == numbers.of(source)
+        }
     }
 
     /// The selected row is about to go because its source changed: the selection is remembered for a late source.
@@ -715,8 +821,11 @@ final class NotesWorkspaceModel {
     /// read earlier is dropped at once and read again, so that coming back draws none of it.
     func somethingChanged() {
         forgetStaleAnswers()
-        guard dropStale() else { return }
-        Task { await readDropped() }
+        if dropStale() {
+            Task { await readDropped() }
+        } else if isOnScreen {
+            Task { await update() }
+        }
     }
 
     /// `somethingChanged()` that returns when the list was read again.
@@ -990,29 +1099,49 @@ final class NotesWorkspaceModel {
     /// an answer of "no such note" makes it gone.
     /// - Parameter attempt: which of the reads a late note asks for by itself this one is; 0 for any other.
     func loadContent(_ id: NoteItemID, attempt: Int = 0) async {
-        guard let document = documents[id] else { return }
+        var attempt = attempt
+        // A change that came while the text was read: it is read again.
+        while await readContent(id, attempt: attempt) { attempt = 0 }
+    }
+
+    /// Lets go of a text that was read before its source last changed, before it is read again.
+    private func withdrawStale(_ document: NoteDocumentModel) {
+        if document.content != nil, !document.holdsEditor { wait(for: document) }
+    }
+
+    /// One read; `true` when its answer is already old.
+    private func readContent(_ id: NoteItemID, attempt: Int) async -> Bool {
+        guard let document = documents[id] else { return false }
         let epoch = (contentEpochs[id] ?? 0) + 1
         contentEpochs[id] = epoch
         let began = changeNumber(of: id)
         readingContent[id] = ContentRead(
             document: document, number: began, waiters: readingContent[id]?.waiters ?? [])
         // The newest read of this document wakes who waits, also when the document was replaced meanwhile.
-        defer { if contentEpochs[id] == epoch, readingContent[id]?.document === document { contentReadEnded(id) } }
+        var readsAgain = false
+        defer {
+            if !readsAgain, contentEpochs[id] == epoch, readingContent[id]?.document === document {
+                contentReadEnded(id)
+            }
+        }
         let isDetached = if case .detached = id { true } else { false }
         // A detached note shows only its overlaid layers; the source is never asked (it would answer with the text
         // of another recording, or of none). A manual note has no source: its text is the head of its own document.
         if isDetached || document.isManual {
             let heads = await environment.overlayHeads(id)
-            guard isCurrent(epoch, id, document) else { return }
-            guard began == changeNumber(of: id) else { return await loadContent(id) }
+            guard isCurrent(epoch, id, document) else { return false }
+            guard began == changeNumber(of: id) else {
+                readsAgain = true
+                return true
+            }
             guard let heads else {
                 document.markUnavailable()
-                return
+                return false
             }
             let content = NoteOverlayContent.compose(
                 item: id, source: nil, heads: heads, summary: row(for: id)?.summary)
             show(content, heads: heads, of: document, began: began)
-            guard content != nil else { return }
+            guard content != nil else { return false }
             document.setActions([])
             if isDetached {
                 prepareMyNotesIfShown(document)
@@ -1020,18 +1149,18 @@ final class NotesWorkspaceModel {
                 beginEditing(id)
             }
             await refreshPanes(id)
-            return
+            return false
         }
         guard let source = await environment.library.source(for: id.key) else {
             if isCurrent(epoch, id, document) {
                 letGo(document)
                 document.withdraw()
             }
-            return
+            return false
         }
         let key = id.key
         await environment.reconcile(key)
-        guard isCurrent(epoch, id, document) else { return }
+        guard isCurrent(epoch, id, document) else { return false }
         // A note that waits for a late source is read with the list's limits, never less than its last read had.
         let patience = max(late.limit ?? .zero, LateSources.limits[max(attempt, 1) - 1])
         let outcome = await SourceFanOut.$patience.withValue(document.isAwaited ? patience : nil) {
@@ -1040,16 +1169,20 @@ final class NotesWorkspaceModel {
             }
         }
         // The note was left, or a newer read of this note began: its answer wins.
-        guard isCurrent(epoch, id, document) else { return }
+        guard isCurrent(epoch, id, document) else { return false }
         switch outcome {
         case .value(let read):
             let heads = await environment.overlayHeads(id)
-            guard isCurrent(epoch, id, document) else { return }
+            guard isCurrent(epoch, id, document) else { return false }
             // Read before the last change: not shown.
-            guard began == changeNumber(of: id) else { return await loadContent(id) }
+            guard began == changeNumber(of: id) else {
+                withdrawStale(document)
+                readsAgain = true
+                return true
+            }
             let content = NoteOverlayContent.compose(item: id, source: read, heads: heads ?? [], summary: nil)
             show(content, heads: heads, of: document, began: began)
-            guard content != nil else { return }
+            guard content != nil else { return false }
             document.setActions(source.actions(for: key))
             document.canRenameTitle = source is any NoteSourceEditing
             prepareMyNotesIfShown(document)
@@ -1063,13 +1196,16 @@ final class NotesWorkspaceModel {
         case .failed, .timedOut:
             // What was read before the last change is not kept for a source that does not answer.
             let stale = document.content != nil && document.readNumber != changeNumber(of: id)
-            guard stale || document.isAwaited, !document.holdsEditor else { return document.markUnavailable() }
+            guard stale || document.isAwaited, !document.holdsEditor else {
+                document.markUnavailable()
+                return false
+            }
             let isLate = if case .timedOut = outcome { true } else { false }
             if isLate, attempt < LateSources.limits.count {
                 // Only late: read again by itself, whether or not the list is still waited for.
                 wait(for: document)
                 lateContent[id]?.cancel()
-                guard !isStopped else { return }
+                guard !isStopped else { return false }
                 lateContent[id] = Task { [weak self, weak document] in
                     guard !Task.isCancelled, let self, let document, documents[id] === document, document.isAwaited
                     else { return }
@@ -1087,6 +1223,7 @@ final class NotesWorkspaceModel {
         case .cancelled:
             break
         }
+        return false
     }
 
     /// "Try Again" under a note whose text did not come.

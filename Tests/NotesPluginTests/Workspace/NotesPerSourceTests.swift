@@ -209,7 +209,6 @@ private final class PaceRig {
         await clock.waitForCancelledSleeps(cancelled + 1)
         clock.advance(by: .milliseconds(150))
         await refresh.value
-        await dictation.held.wait(atLeast: held + 2)
         await clock.waitForSleepers(1)
     }
 
@@ -432,7 +431,6 @@ struct NotesPerSourceTests {
             await rig.clock.waitForCancelledSleeps(cancelled + 1)
             rig.clock.advance(by: .milliseconds(150))
             await search.value
-            await rig.dictation.held.wait(atLeast: held + 2)
             await rig.clock.waitForSleepers(1)
         } else {
             await rig.firstLate(onScreen: onScreen)

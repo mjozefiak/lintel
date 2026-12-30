@@ -8,6 +8,11 @@ struct ChangeNumbers: Equatable, Sendable {
 
     func of(_ source: PluginID) -> Int { shared + sources[source, default: 0] }
 
+    /// `source` keeps the number it had in `old`: what is shown of it was read under that one.
+    mutating func keep(_ source: PluginID, from old: ChangeNumbers) {
+        sources[source] = old.of(source) - shared
+    }
+
     /// `nil` raises the shared number.
     mutating func raise(_ changed: Set<PluginID>?) {
         guard let changed else {
