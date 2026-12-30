@@ -9,7 +9,7 @@ private let mine = "- moje zdanie"
 
 /// An open meeting over the store; the source's answers and the time of the reads of its text are the test's.
 @MainActor
-private final class SlowNote {
+final class SlowNote {
     let rig: ReconRig
     let changes = ChangeCounter()
     /// The clock of the reads of the note's text.
