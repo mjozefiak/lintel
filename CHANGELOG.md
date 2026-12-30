@@ -11,7 +11,7 @@ section (pre-releases use `x.y.z-beta.N`).
 ### Changed
 
 - Dictation: with history switched off, "Keep for", "At most" and "Clear History…" also apply to the entries already saved.
-- Dictation: if your history was already switched off before this update and stays off, the search window says how many old entries Lintel will delete and on which day, at least seven days before it first deletes any.
+- Dictation: if your history was already switched off before this update and stays off, the search window says from which day Lintel will delete old entries and at least how many go first, seven days or more before it deletes any.
 - Notes: a meeting's notes say how many points were left out after Lintel checked them.
 - Notes: search reads less for each meeting it finds. In a long list of results the later rows may be listed without the matching sentence.
 - Meetings: Settings no longer shows the "Reduce echo from speakers" switch. It did not change anything yet, so it is hidden until it does.

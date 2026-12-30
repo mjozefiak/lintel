@@ -172,6 +172,29 @@ private let kept: Set<String> = ["today", "last week"]
         #expect(try rig.texts() == kept, "and only what the term says")
     }
 
+    /// Ten dictations a day, and the Mac asleep over a weekend when the days run out: the first deletion comes late
+    /// and finds more. No number the line said is ever larger than what went.
+    @Test(arguments: [false, true])
+    func theNumberInTheLineIsNeverLargerThanWhatGoes(dismissed: Bool) throws {
+        let rig = try Rig()
+        try rig.older((0..<450).map { entry("made up \($0)", age: Double($0) / 10 * day + hour) })
+        let history = rig.opened()
+        var said = [try #require(history.showExpiryNotice()).count]
+        if dismissed { history.dismissExpiryNotice() }
+        for _ in 0..<24 {
+            rig.run(history, for: 6 * hour)
+            if let notice = history.showExpiryNotice() { said.append(notice.count) }
+        }
+        #expect(try rig.texts().count == 450, "six days: nothing goes yet")
+        rig.now = rig.now.addingTimeInterval(3 * day)
+        history.applyRetention(purgesTrash: true)
+        history.close()
+        let gone = try 450 - rig.texts().count
+        let most = try #require(said.max())
+        #expect(most > 0 && most <= gone, "said \(most), \(gone) went")
+        #expect(gone > most, "the sleep makes more expire than the line could know")
+    }
+
     @Test func theNumberCountsWhatExpiresByTheDate() throws {
         let rig = try Rig()
         // Within the term today, past it in seven days.
@@ -719,7 +742,7 @@ private struct SystemLikeRandom {
         #expect(status.style == .notice)
         let message = String(localized: status.message)
         let day = Date().addingTimeInterval(7 * 86_400).formatted(.dateTime.day().month(.wide))
-        #expect(message == "Dictation history is off. On \(day) Lintel will delete 3 old entries.")
+        #expect(message == "Dictation history is off. From \(day) Lintel will delete old entries, at least 3 at first.")
         #expect(status.actions.map { String(localized: $0.title) } == ["History Settings", "Got it"])
         #expect(!message.contains("made up"), "a number and a date only")
         await plugin.deactivate()
@@ -765,25 +788,23 @@ private struct SystemLikeRandom {
         let entry = try #require(strings[key] as? [String: Any], "\(key)")
         let localizations = try #require(entry["localizations"] as? [String: Any])
 
-        func sentence(_ language: String, _ form: String) throws -> String {
+        func sentence(_ language: String) throws -> String {
             let localization = try #require(localizations[language] as? [String: Any])
             let unit = try #require(localization["stringUnit"] as? [String: Any])
-            let substitutions = try #require(localization["substitutions"] as? [String: Any])
-            let entries = try #require(substitutions["entries"] as? [String: Any])
-            let variations = try #require(entries["variations"] as? [String: Any])
-            let plural = try #require(variations["plural"] as? [String: Any])
-            let variant = try #require(plural[form] as? [String: Any], "\(language) \(form)")
-            let words = try #require((variant["stringUnit"] as? [String: Any])?["value"] as? String)
-            return try #require(unit["value"] as? String).replacingOccurrences(of: "%#@entries@", with: words)
+            return try #require(unit["value"] as? String)
         }
 
-        #expect(try sentence("en", "one") == "Dictation history is off. On %1$@ Lintel will delete %arg old entry.")
-        #expect(try sentence("en", "other") == "Dictation history is off. On %1$@ Lintel will delete %arg old entries.")
-        let polish = "Historia dyktowania jest wyłączona. %1$@ Lintel usunie %arg "
-        #expect(try sentence("pl", "one") == polish + "stary wpis.")
-        #expect(try sentence("pl", "few") == polish + "stare wpisy.")
-        #expect(try sentence("pl", "many") == polish + "starych wpisów.")
-        #expect(try sentence("pl", "other") == polish + "starego wpisu.")
+        #expect(
+            try sentence("en")
+                == "Dictation history is off. From %1$@ Lintel will delete old entries, at least %2$lld at first.")
+        // The day as the line formats it: after "Od" Polish needs the genitive, "6 stycznia".
+        let january = try #require(
+            Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 6, hour: 12)))
+        let day = january.formatted(.dateTime.day().month(.wide).locale(Locale(identifier: "pl_PL")))
+        #expect(
+            String(format: try sentence("pl"), day, 252)
+                == "Historia dyktowania jest wyłączona. Od 6 stycznia Lintel będzie usuwać stare wpisy, "
+                + "na początek co najmniej 252.")
     }
 }
 
