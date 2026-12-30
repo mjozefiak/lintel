@@ -97,6 +97,8 @@ private final class PaceRig {
     let model: NotesWorkspaceModel
     let changes = ChangeCounter()
     let pasteboard = RecordingPasteboard()
+    /// How often the list asked what had changed.
+    let asked = LintelTestSupport.CountLatch()
     private var added = 0
     private var run: Task<Void, Never>?
 
@@ -135,7 +137,10 @@ private final class PaceRig {
             locale: Locale(identifier: "en_US"), pageSize: pageSize)
         environment.clock = quiet
         environment.canDeleteNotes = true
-        environment.changeNumbers = { [changes] in changes.numbers }
+        environment.changeNumbers = { [changes, asked] in
+            asked.increment()
+            return changes.numbers
+        }
         environment.sourceSetChanges = { AsyncStream { _ in } }
         let meetingsSource = self.meetings
         environment.deleteNote = { [changes] item in
@@ -638,6 +643,67 @@ struct NotesPerSourceTests {
         await rig.dictation.cancelled.wait(atLeast: cancelled + 1)
     }
 
+    @Test("a source that changes during both reads of a list shows nothing read before the last change")
+    func changedDuringBothReads() async throws {
+        let rig = PaceRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        try #require(rig.listedMeetings.contains("m1"))
+
+        let gate = Gate()
+        gate.hold()
+        rig.meetings.listGate = gate
+        let refresh = Task { await rig.model.refresh() }
+        await gate.held.wait(atLeast: 1)
+        rig.changes.raise("meetings")
+        gate.hold()
+        gate.release()
+        // The second read has its answer, with m1 in it; then m1 is deleted.
+        await gate.held.wait(atLeast: 2)
+        rig.delete("m1")
+        rig.changes.raise("meetings")
+        gate.release()
+        await refresh.value
+        #expect(!rig.listed.contains("m1"))
+        #expect(rig.listedDictations == ["d1", "d2"])
+    }
+
+    @Test("a changed search lets go what another collection's source had to say")
+    func otherSearchLetGo() async throws {
+        let meetings = ScriptedNoteSource(
+            "meetings", items: [PaceRig.summary("meetings", "m1", secondsAgo: 100)])
+        let dictation = ScriptedNoteSource(
+            "dictation", items: [PaceRig.summary("dictation", "d1", secondsAgo: 200)])
+        let library = NoteLibrary(
+            box: SourceBox([meetings, dictation]), store: FakeOverlayStore(present: []), clock: TestClock())
+        // Read, and never taken.
+        _ = await library.list(matching: nil, after: nil, limit: 20, keeping: true)
+        try #require(await library.readings["meetings"] != nil)
+
+        _ = await library.list(
+            matching: NormalizedQuery(raw: "budget", normalized: "budget"), after: nil, limit: 20,
+            collection: .dictations, keeping: true)
+        #expect(await library.readings["meetings"] == nil)
+    }
+
+    @Test("a kept copy stays when the set of sources is told")
+    func keptCopyStays() async throws {
+        let key = Fixtures.key("meetings", "m1")
+        let dictation = ScriptedNoteSource(
+            "dictation", items: [PaceRig.summary("dictation", "d1", secondsAgo: 200)])
+        let library = NoteLibrary(
+            box: SourceBox([dictation]),
+            store: FakeOverlayStore(present: [Fixtures.overlay(1, key, layer: "notes", startedAt: Fixtures.epoch)]),
+            clock: TestClock())
+        let model = NotesWorkspaceModel(
+            environment: .init(library: library, pasteboard: RecordingPasteboard()))
+        await model.refresh()
+        try #require(model.rows.contains { $0.id == .live(key) && $0.isCopy })
+
+        model.keepSources(["dictation"])
+        #expect(model.rows.contains { $0.id == .live(key) })
+    }
+
     @Test("switching the plugin off ends every read, and none starts after")
     func deactivation() async throws {
         let rig = PaceRig()
@@ -656,6 +722,10 @@ struct NotesPerSourceTests {
         await rig.signal(onScreen: true)
         #expect(rig.listed == shown)
         #expect(rig.model.late.reading == nil)
+        // A stopped list does not even begin a read, so no open note is read for one.
+        let asked = rig.asked.count
+        await rig.model.refresh()
+        #expect(rig.asked.count == asked)
     }
 }
 
