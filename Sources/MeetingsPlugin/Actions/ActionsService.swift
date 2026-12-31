@@ -75,6 +75,34 @@ final class ActionsBoard: Sendable {
     }
 }
 
+/// Where a search for actions goes, as the settings have it at one moment. A click takes it before its first wait,
+/// and nothing is ordered once it is another: what was chosen while the meeting was read is not what was clicked.
+struct ActionsDestination: Equatable, Sendable {
+    /// The one of the click under way; the search it orders is held against it.
+    @TaskLocal static var atClick: ActionsDestination?
+
+    private let local: ActionsWriterResolver.Choice
+    private let claude: ActionsWriterResolver.Choice
+    /// The choice of Claude for the notes is the consent: it counts where no choice for actions names the writer.
+    private let notesChoiceCovers: Bool
+
+    init(settings: MeetingsSettings) {
+        // `choice(for:)` reads the settings only.
+        let resolver = ActionsWriterResolver(settings: settings, isReleased: true, modelFile: { _ in nil })
+        local = resolver.choice(for: .local)
+        claude = resolver.choice(for: .claude)
+        notesChoiceCovers = settings.notesChoiceCoversActions(.current)
+    }
+
+    func isSame(as other: Self, for notes: ActionsWriterPolicy.NotesSource) -> Bool {
+        switch notes {
+        case .local: local == other.local
+        case .claude:
+            claude == other.claude && (claude.writer != .none || notesChoiceCovers == other.notesChoiceCovers)
+        }
+    }
+}
+
 /// Looks for the follow-ups of a meeting once its notes are stored (spec `2026-12-09-post-meeting-actions`,
 /// Detection). It owns the queue; one job runs at a time.
 ///
@@ -341,6 +369,7 @@ final class ActionsService {
     /// were written by somebody else than the writer chosen now, or a condition of every job is missing. With no
     /// writer for it the job ends at once and the meeting says `needsWriter`.
     func retry(_ meetingID: Int64) async -> Bool {
+        let clicked = clickedDestination
         // A search that was interrupted never failed: the meeting is where it was before it.
         var expected = ActionsStatus.failed
         if let store = deps.library.store, let state = await ActionsIO.state(meetingID, in: store),
@@ -348,7 +377,7 @@ final class ActionsService {
         {
             expected = .none
         }
-        return await ask(meetingID, expected: expected) != nil
+        return await ask(meetingID, expected: expected, clicked: clicked) != nil
     }
 
     /// Whether the next meeting that ends is looked at by itself (`ActionSource.findsActionsOfNewMeetings`): the job
@@ -385,13 +414,14 @@ final class ActionsService {
     /// that one is not chosen any more or the meeting does not wait. Throws `ActionAssistantProblem`, and queues
     /// nothing, when it is Claude and its program cannot be used.
     func findActions(_ meetingID: Int64, with assistant: ActionAssistant) async throws -> Bool {
+        let clicked = clickedDestination
         if assistant == .anthropic {
             guard await searchOffer(meetingID) == assistant else { return false }
             let problem = await deps.assistantProblem(.followUp)
             try Task.checkCancellation()
             if let problem { throw problem }
         }
-        return await ask(meetingID, expected: .needsWriter, only: assistant) != nil
+        return await ask(meetingID, expected: .needsWriter, only: assistant, clicked: clicked) != nil
     }
 
     /// The search a meeting's tab offers where none starts by itself: of a meeting that was never looked at (`none`),
@@ -423,6 +453,7 @@ final class ActionsService {
     /// The user's click on that offer: looks once, with the one the tab offered (`nil`: the model on this Mac). `false`
     /// when that is not offered any more. Throws like `findActions`.
     func findFirstActions(_ meetingID: Int64, with assistant: ActionAssistant?) async throws -> Bool {
+        let clicked = clickedDestination
         let offered = ActionFirstSearch(assistant: assistant)
         guard await firstSearch(meetingID) == offered else { return false }
         if assistant == .anthropic {
@@ -430,7 +461,7 @@ final class ActionsService {
             try Task.checkCancellation()
             if let problem { throw problem }
         }
-        return await ask(meetingID, expected: .none, first: offered) != nil
+        return await ask(meetingID, expected: .none, first: offered, clicked: clicked) != nil
     }
 
     /// Claude, when it wrote a waiting meeting's notes and only the user's yes is missing for it to find actions: the
@@ -564,21 +595,32 @@ final class ActionsService {
         guard await offer(meetingID) == assistant else { return false }
         try Task.checkCancellation()
         guard deps.settings.setActionsWriterChoice(.claude, of: click) else { return false }
+        // The click that chose is the one the search is for.
+        let chosen = ActionsDestination(settings: deps.settings)
         await writerChanged()
-        _ = await ask(meetingID, expected: .needsWriter, only: assistant)
+        _ = await ask(meetingID, expected: .needsWriter, only: assistant, clicked: chosen)
         return true
     }
 
-    /// Queues the job the user asked for on one meeting. `first` is the offer of a meeting nobody searched: its job is
-    /// queued only while the settings name that one and no other job of the meeting waits or runs.
+    /// Of the click under way (`MeetingActionSource` takes it before it reads the meeting), else of now.
+    private var clickedDestination: ActionsDestination {
+        ActionsDestination.atClick ?? ActionsDestination(settings: deps.settings)
+    }
+
+    /// Queues the job the user asked for on one meeting, while its search goes where it went at the click (`clicked`).
+    /// `first` is the offer of a meeting nobody searched: its job is queued only while the settings name that one and
+    /// no other job of the meeting waits or runs.
     private func ask(
-        _ meetingID: Int64, expected: ActionsStatus, only: ActionAssistant? = nil, first: ActionFirstSearch? = nil
+        _ meetingID: Int64, expected: ActionsStatus, only: ActionAssistant? = nil, first: ActionFirstSearch? = nil,
+        clicked: ActionsDestination
     ) async -> Job? {
         guard let store = deps.library.store, let state = await ActionsIO.state(meetingID, in: store),
             let notes = ActionsWriterResolver.notes(provider: state.notesProvider)
         else { return nil }
         // A click that names an assistant is no consent: with no writer now there is nothing to click for.
         if only != nil || first != nil, await resolver.writer(for: notes) == nil { return nil }
+        // Asked after the last wait.
+        guard clicked.isSame(as: ActionsDestination(settings: deps.settings), for: notes) else { return nil }
         var job = Job(meetingID: meetingID, notes: notes, choice: resolver.choice(for: notes), expected: expected)
         job.isAsked = true
         if let first {

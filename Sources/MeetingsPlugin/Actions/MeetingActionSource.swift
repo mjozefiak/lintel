@@ -422,7 +422,10 @@ final class MeetingActionSource: ActionSource {
     }
 
     func retryDetection(for note: NoteKey) async throws {
-        guard await retry(try await meeting(of: note)) else { throw MeetingActionSourceError.unavailable }
+        // Here and below, where a search would go is taken before the first wait (`ActionsDestination`).
+        try await ActionsDestination.$atClick.withValue(ActionsDestination(settings: settings)) {
+            guard await retry(try await meeting(of: note)) else { throw MeetingActionSourceError.unavailable }
+        }
     }
 
     private func meeting(of note: NoteKey) async throws -> Int64 {
@@ -439,8 +442,10 @@ final class MeetingActionSource: ActionSource {
     }
 
     func findActions(for note: NoteKey, with assistant: ActionAssistant) async throws {
-        guard try await ask(try await meeting(of: note), assistant) else {
-            throw MeetingActionSourceError.unavailable
+        try await ActionsDestination.$atClick.withValue(ActionsDestination(settings: settings)) {
+            guard try await ask(try await meeting(of: note), assistant) else {
+                throw MeetingActionSourceError.unavailable
+            }
         }
     }
 
@@ -450,8 +455,10 @@ final class MeetingActionSource: ActionSource {
     }
 
     func findFirstActions(for note: NoteKey, with assistant: ActionAssistant?) async throws {
-        guard try await first.ask(try await meeting(of: note), assistant) else {
-            throw MeetingActionSourceError.unavailable
+        try await ActionsDestination.$atClick.withValue(ActionsDestination(settings: settings)) {
+            guard try await first.ask(try await meeting(of: note), assistant) else {
+                throw MeetingActionSourceError.unavailable
+            }
         }
     }
 
