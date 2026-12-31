@@ -158,7 +158,15 @@ public struct GalleryGoldenManifest: Codable, Equatable, Sendable {
         for scene in scenes {
             for state in scene.states {
                 for variant in state.variants where variant.language == language {
-                    let bitmap = try await GalleryRenderer.render(state, variant)
+                    let bitmap: NSBitmapImageRep
+                    do {
+                        bitmap = try await GalleryRenderer.render(state, variant)
+                    } catch {
+                        // The error names the state only; two scenes may have a state of one name.
+                        let line = "gallery: \(scene.id)/\(state.id) \(variant.name): \(error)\n"
+                        FileHandle.standardError.write(Data(line.utf8))
+                        throw error
+                    }
                     let data = try GalleryRenderer.pngData(bitmap)
                     let name = fileName(scene: scene, state: state, variant: variant)
                     let url = directory.appending(path: name)

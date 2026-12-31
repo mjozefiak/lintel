@@ -9,6 +9,7 @@ section (pre-releases use `x.y.z-beta.N`).
 ### Changed
 
 - Meetings: notes written by Claude list more of a long conversation: up to 40 next steps and 25 decisions, growing with how much was said. A short conversation keeps 15 and 10. Notes already saved stay as they are.
+- Buttons across Lintel now share one shape, a rounded capsule, and grow with the text size. Titles in Settings are larger, and the search field in Notes is rounded to match. When there is little room, the status banner in Settings and the note preview put their buttons under the text.
 
 ## [0.1.0-beta.4] - 2026-12-30
 

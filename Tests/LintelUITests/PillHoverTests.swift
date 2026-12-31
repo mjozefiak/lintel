@@ -157,14 +157,14 @@ import Testing
 @Suite struct PillHoverHostTests {
     private static let panel = CGRect(origin: .zero, size: PillMetrics.panelSize)
     /// An asymmetric frame (not centred vertically), so a missing or doubled flip shows.
-    private static let pill = CGRect(x: 200, y: 2, width: 180, height: 32)
+    private static let pill = CGRect(x: 200, y: 2, width: 180, height: 38)
 
     @Test func onlyThePillsFrameCountsNotTheTransparentRestOfThePanel() {
         func on(_ point: CGPoint, flipped: Bool) -> Bool {
             PillHoverHost<EmptyViewForTests>.isOnPill(
                 point, pillFrame: Self.pill, bounds: Self.panel, isFlipped: flipped)
         }
-        // Flipped: the point is already top-left (the pill spans 2 to 34 from the top).
+        // Flipped: the point is already top-left (the pill spans 2 to 40 from the top).
         #expect(on(CGPoint(x: 290, y: 10), flipped: true))
         #expect(!on(CGPoint(x: 50, y: 10), flipped: true), "left of the pill, inside the panel")
         #expect(!on(CGPoint(x: 290, y: 46), flipped: true), "below the pill, inside the panel")

@@ -306,19 +306,14 @@ public struct SpeechLanguagesSheet: View {
     // MARK: Buttons
 
     private var buttons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: LintelSpacing.s) {
             Spacer()
             Button(action: onCancel) {
                 Text("Cancel", comment: "Languages sheet: closes the sheet and keeps the setting as it was")
             }
             .buttonStyle(LintelSecondaryButtonStyle())
             .keyboardShortcut(.defaultAction)
-            .overlay {
-                RoundedRectangle(cornerRadius: LintelPrimaryButtonStyle.cornerRadius + 1)
-                    .stroke(LintelBrand.accent, lineWidth: 2)
-                    .padding(-1)
-                    .accessibilityHidden(true)
-            }
+            .lintelDefaultButtonRing()
             Button {
                 onDone(model.selection)
             } label: {

@@ -7,9 +7,11 @@ extension EnvironmentValues {
     @Entry public var lintelIncreasedContrast: Bool? = nil
 }
 
-/// The HUD pill (spec `2026-11-25-minimal-hud`): a glass capsule with one line at most, drawn from a `PillContent`.
-/// It hugs its content up to the width limit of the text size (`PillMetrics.maxWidth`) and never wraps. The ring
-/// glyphs are `LintelRing`; colours are `LintelBrand` tokens only. The pill is one accessibility element whose
+/// The HUD pill (spec `2026-11-25-minimal-hud`, look `2026-12-23-hum-pills`): a glass capsule with one line at most,
+/// drawn from a `PillContent`. Hum leads it (`HumView`), with the sign of a warning or an error after it; where Hum
+/// may not be drawn (`lintelHumAllowed`: a newer pill has it), the pill's own ring or sign stands in Hum's place. It hugs its
+/// content up to the width limit of the text size (`PillMetrics.maxWidth`) and never wraps. The small sign of a line
+/// is `LintelRing` while something reconnects; colours are `LintelBrand` tokens only. The pill is one accessibility element whose
 /// label says everything and whose actions are every button, hover-only ones included.
 ///
 /// Expanding is the host's decision (`PillHoverModel`, `PillHoverHost`); the pill only draws `expanded`.
@@ -24,7 +26,10 @@ public struct LintelPill: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.lintelIncreasedContrast) private var contrastOverride
+    @Environment(\.lintelHumAllowed) private var humAllowed
     @FocusState private var focusedControl: String?
+    /// `false` draws the pill at its ideal width, for the test that measures every line against the limit.
+    var limitsWidth = true
 
     /// - Parameters:
     ///   - expanded: the hover state: hover content, the hover-only ✕ and the wider width limit.
@@ -48,17 +53,27 @@ public struct LintelPill: View {
     public var body: some View {
         let height = PillMetrics.height(textSize)
         let circle = content.isCircle(expanded: expanded)
-        let glyph = PillMetrics.glyph(textSize)
-        PillWidthLimit(maxWidth: PillMetrics.maxWidth(textSize, expanded: showsHover)) {
+        let leading = PillMetrics.leadingPadding(textSize)
+        let trailing =
+            content.endsWithButton(expanded: expanded)
+            ? PillMetrics.buttonTrailingPadding : PillMetrics.textTrailingPadding
+        let maxWidth = PillMetrics.maxWidth(textSize, expanded: showsHover)
+        PillWidthLimit(maxWidth: limitsWidth ? maxWidth : .infinity) {
             HStack(spacing: PillMetrics.spacing) {
-                PillGlyphView(glyph: content.glyph, badge: content.badge)
-                ForEach(Array(content.live.enumerated()), id: \.offset) { _, live in
+                if humAllowed {
+                    hum
+                    if let sign = content.sign { PillGlyphView(glyph: sign, badge: false) }
+                } else {
+                    standIn
+                }
+                ForEach(Array(drawnLive.enumerated()), id: \.offset) { _, live in
                     liveView(live)
                 }
                 if let lineGlyph = content.lineGlyph {
                     PillGlyphView(glyph: lineGlyph, badge: false)
                 }
-                if let text = content.text {
+                // The longer hover text takes the line's place, it does not follow it.
+                if let text = content.text, !(showsHover && content.hoverText != nil) {
                     Text(verbatim: text)
                         .font(font)
                         .foregroundStyle(LintelBrand.ink)
@@ -67,17 +82,18 @@ public struct LintelPill: View {
                         .layoutPriority(1)
                 }
                 if let action = content.action { button(action) }
+                if let second = content.secondAction { button(second) }
                 if showsHover { hoverContent }
                 if let stop = content.stop { button(stop) }
                 if content.showsClose(expanded: expanded), let close = content.close { closeButton(close) }
             }
-            .padding(.leading, circle ? (height - glyph) / 2 : PillMetrics.leadingPadding)
-            .padding(.trailing, circle ? (height - glyph) / 2 : PillMetrics.trailingPadding)
+            .padding(.leading, leading)
+            .padding(.trailing, circle ? leading : trailing)
             .frame(height: height)
             .glassEffect(.regular, in: .capsule)
             .overlay {
                 if increasedContrast {
-                    Capsule().strokeBorder(LintelBrand.ink.opacity(0.6), lineWidth: 1)
+                    LintelButtonMetrics.capsule.strokeBorder(LintelBrand.ink.opacity(0.6), lineWidth: 1)
                 }
             }
         }
@@ -92,7 +108,32 @@ public struct LintelPill: View {
         .onChange(of: focusedControl) { _, focused in onKeyboardFocus(focused != nil) }
     }
 
+    /// Words and the hover's level meters do not fit beside the wave, and the meters show the same sound.
+    private var drawnLive: [PillLive] {
+        guard showsHover, !content.hoverLevels.isEmpty,
+            content.live.contains(where: { if case .words = $0 { true } else { false } })
+        else { return content.live }
+        return content.live.filter { if case .wave = $0 { false } else { true } }
+    }
+
     private var font: Font { .system(size: PillMetrics.fontSize(textSize), weight: .medium) }
+
+    /// Hum with the amber dot of a lasting problem over its upper right.
+    private var hum: some View {
+        let dot = PillMetrics.dotCenter(textSize)
+        let radius = PillMetrics.dotRingSize / 2
+        return HumView(content.hum, size: PillMetrics.hum(textSize))
+            .overlay(alignment: .topLeading) {
+                if content.showsDot { PillDot().offset(x: dot.x - radius, y: dot.y - radius) }
+            }
+    }
+
+    /// Without Hum, in its square: the ring of a live or working pill (which carries the amber dot itself), else the
+    /// sign, drawn once. A pill that is only Hum stays a circle.
+    private var standIn: some View {
+        PillGlyphView(glyph: content.glyph, badge: content.showsDot)
+            .frame(width: PillMetrics.hum(textSize), height: PillMetrics.hum(textSize))
+    }
 
     @ViewBuilder private func liveView(_ live: PillLive) -> some View {
         switch live {
@@ -100,6 +141,12 @@ public struct LintelPill: View {
             PillWave(
                 level: level, scale: PillMetrics.scale(textSize), reduced: reduced,
                 animates: !reduced && motion != .frozen)
+        case .words(let words):
+            Text(verbatim: words)
+                .font(font)
+                .foregroundStyle(LintelBrand.ink)
+                .lineLimit(1)
+                .fixedSize()
         case .clock(let time, let amber):
             Text(verbatim: time)
                 .font(font.monospacedDigit())
@@ -132,6 +179,7 @@ public struct LintelPill: View {
         .buttonStyle(.plain)
         .focused($focusedControl, equals: action.id)
         .fixedSize()
+        .modifier(PillTooltip(text: action.tooltip))
     }
 
     private func closeButton(_ close: PillClose) -> some View {
@@ -144,12 +192,22 @@ public struct LintelPill: View {
                 .foregroundStyle(LintelBrand.secondaryText)
                 .frame(width: control, height: control)
                 .background(LintelBrand.fill, in: Circle())
-                // The hit area is 24 pt at M, a little larger than the 22 pt circle.
+                // The hit area is a point wider than the circle on every side (28 pt at M).
                 .frame(width: control + 2, height: control + 2)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .focused($focusedControl, equals: close.id)
+        // The larger hit area takes no room, so the circle stands `buttonTrailingPadding` from the pill's end.
+        .padding(-1)
+    }
+}
+
+private struct PillTooltip: ViewModifier {
+    let text: String?
+
+    func body(content: Content) -> some View {
+        if let text { content.help(Text(verbatim: text)) } else { content }
     }
 }
 
@@ -173,7 +231,23 @@ struct PillWidthLimit: Layout {
     }
 }
 
-/// The leading glyph: the ring, or a symbol in its status colour, at the ring's size.
+/// The amber dot, on a disc of the window colour: it does not lie on Hum, because amber on Hum's green has almost no
+/// contrast. It does not move.
+struct PillDot: View {
+    static let fill = LintelBrand.statusAttentionColor
+    static let ring = LintelBrand.windowBackgroundColor
+
+    var body: some View {
+        Circle()
+            .fill(Color(nsColor: Self.fill))
+            .frame(width: PillMetrics.dotSize, height: PillMetrics.dotSize)
+            .frame(width: PillMetrics.dotRingSize, height: PillMetrics.dotRingSize)
+            .background(Color(nsColor: Self.ring), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// A sign after Hum or before a line: the ring, or a symbol in its status colour, at the ring's size.
 struct PillGlyphView: View {
     let glyph: PillGlyph
     let badge: Bool
@@ -300,8 +374,10 @@ struct PillButtonLabel: View {
                 .lineLimit(1)
                 .padding(.horizontal, control * 0.45)
                 .frame(height: control)
-                .background(action.style == .primary ? LintelBrand.accent : LintelBrand.fill, in: Capsule())
-                .contentShape(Capsule())
+                .background(
+                    action.style == .primary ? LintelBrand.accent : LintelBrand.fill, in: Capsule(style: .circular)
+                )
+                .contentShape(Capsule(style: .circular))
         }
     }
 }

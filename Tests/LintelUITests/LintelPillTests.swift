@@ -87,6 +87,92 @@ import Testing
         #expect(!Self.dictation.isCircle(expanded: false))
     }
 
+    @Test func everyGlyphHasItsFaceAndItsSign() {
+        struct Row {
+            var glyph: PillGlyph
+            var text: String?
+            var hum: HumPose
+            var sign: PillGlyph?
+        }
+        let rows = [
+            Row(glyph: .live(dot: false), text: nil, hum: .listening, sign: nil),
+            Row(glyph: .live(dot: true), text: "A line", hum: .listening, sign: nil),
+            Row(glyph: .working(dot: false), text: nil, hum: .thinking, sign: nil),
+            Row(glyph: .working(dot: true), text: "A line", hum: .thinking, sign: nil),
+            // Never two ✓: with a line the pill draws its own, without one the drawing has it.
+            Row(glyph: .done, text: nil, hum: .done(showsCheck: true), sign: nil),
+            Row(glyph: .done, text: "Saved", hum: .done(showsCheck: false), sign: .done),
+            Row(glyph: .attention, text: "A line", hum: .idle, sign: .attention),
+            Row(glyph: .microphone, text: "A line", hum: .idle, sign: .microphone),
+            Row(glyph: .error, text: "A line", hum: .error, sign: .error),
+            Row(glyph: .person, text: "Meeting in Zoom", hum: .idle, sign: nil),
+        ]
+        for row in rows {
+            let content = PillContent(glyph: row.glyph, text: row.text, accessibilityLabel: "")
+            #expect(content.hum == row.hum, "\(row.glyph) \(row.text ?? "no text")")
+            #expect(content.sign == row.sign, "\(row.glyph) \(row.text ?? "no text")")
+        }
+    }
+
+    @Test func onlyALivePillHasTheAmberDot() {
+        #expect(PillContent(glyph: .live(dot: false), badge: true, accessibilityLabel: "").showsDot)
+        #expect(!PillContent(glyph: .live(dot: false), accessibilityLabel: "").showsDot)
+        for glyph in [PillGlyph.working(dot: true), .attention, .error, .microphone, .done, .person] {
+            #expect(!PillContent(glyph: glyph, badge: true, accessibilityLabel: "").showsDot, "\(glyph)")
+        }
+    }
+
+    @Test func aFinishedPillWithoutTextIsACircle() {
+        let pasted = PillContent(glyph: .done, accessibilityLabel: "Pasted")
+        #expect(pasted.isCircle(expanded: false) && pasted.isCircle(expanded: true))
+        #expect(!PillContent(glyph: .done, text: "Saved", accessibilityLabel: "").isCircle(expanded: false))
+        let undo = PillContent(glyph: .done, action: PillAction(id: "undo", title: "Undo"), accessibilityLabel: "")
+        #expect(!undo.isCircle(expanded: false))
+        #expect(!PillContent(glyph: .person, accessibilityLabel: "").isCircle(expanded: false))
+    }
+
+    @Test func theTrailingPaddingFollowsTheLastElement() {
+        let undo = PillContent(
+            glyph: .done, text: "Deleted", action: PillAction(id: "undo", title: "Undo"), accessibilityLabel: "")
+        #expect(undo.endsWithButton(expanded: false))
+        #expect(Self.suggestion.endsWithButton(expanded: false) && Self.suggestion.endsWithButton(expanded: true))
+        #expect(Self.meeting.endsWithButton(expanded: false) && Self.meeting.endsWithButton(expanded: true))
+        // The wave is last until the hover adds the ✕.
+        #expect(!Self.dictation.endsWithButton(expanded: false))
+        #expect(Self.dictation.endsWithButton(expanded: true))
+        #expect(!PillContent(glyph: .done, text: "Saved", accessibilityLabel: "").endsWithButton(expanded: false))
+        // A hover text or meters after the button make the text the last thing; hover buttons make a button it.
+        var line = undo
+        line.hoverText = "0:12"
+        #expect(line.endsWithButton(expanded: false) && !line.endsWithButton(expanded: true))
+        line.hoverText = nil
+        line.hoverLevels = [PillLevel(name: "You", level: 0.5)]
+        #expect(!line.endsWithButton(expanded: true))
+        line.hoverActions = [Self.end]
+        #expect(line.endsWithButton(expanded: true))
+    }
+
+    /// The dot's centre is on the outer edge of the listening halo, up and to the right, and the disc under it stays
+    /// inside the pill at every text size.
+    @Test func theAmberDotStandsOnTheHalosEdgeAndInsideThePill() throws {
+        let elements = try #require(HumSmallGeometry.elements(for: .listening))
+        let halo = try #require(elements.first { $0.role == .halo })
+        guard case .circle(let x, let y, let radius) = halo.shape, case .stroke(let width) = halo.paint else {
+            Issue.record("the halo is not a stroked circle")
+            return
+        }
+        for size in TextSize.allCases {
+            let unit = PillMetrics.hum(size) / HumSmallGeometry.side
+            let centre = PillMetrics.dotCenter(size)
+            let (dx, dy) = (centre.x - x * unit, centre.y - y * unit)
+            #expect(abs(hypot(dx, dy) - (radius + width / 2) * unit) < 0.001, "\(size): on the edge")
+            #expect(dx > 0 && abs(dx + dy) < 0.001, "\(size): up and to the right at 45 degrees")
+            let top = (PillMetrics.height(size) - PillMetrics.hum(size)) / 2 + centre.y - PillMetrics.dotRingSize / 2
+            #expect(top >= 0, "\(size): the disc starts \(top) pt below the pill's top edge")
+            #expect(PillMetrics.leadingPadding(size) + centre.x - PillMetrics.dotRingSize / 2 >= 0, "\(size)")
+        }
+    }
+
     @Test func theGlyphsDrawLintelRingAndOnlyALiveRingCarriesTheAmberDot() {
         #expect(PillGlyph.live(dot: true).ring(badge: false)! == (.listening, .meeting))
         #expect(PillGlyph.live(dot: false).ring(badge: false)! == (.listening, .dictation))
@@ -99,14 +185,21 @@ import Testing
     }
 
     @Test func theSizesFollowTheTextSize() {
-        #expect(TextSize.allCases.map(PillMetrics.height) == [28, 32, 35, 38])
+        #expect(TextSize.allCases.map(PillMetrics.height) == [34, 38, 42, 46])
+        #expect(TextSize.allCases.map(PillMetrics.hum) == [32, 32, 35, 38])
+        #expect(TextSize.allCases.map(PillMetrics.leadingPadding) == [1, 3, 3.5, 4])
+        #expect(TextSize.allCases.map(PillMetrics.control) == [24, 26, 28, 30])
         #expect(TextSize.allCases.map(PillMetrics.fontSize) == [12, 13, 14, 15])
         #expect(TextSize.allCases.map(PillMetrics.glyph) == [16, 16, 17.6, 19])
-        #expect(TextSize.allCases.map { PillMetrics.maxWidth($0, expanded: false) } == [380, 380, 420, 450])
-        #expect(TextSize.allCases.map { PillMetrics.maxWidth($0, expanded: true) } == [500, 500, 540, 570])
-        // The widest hovered pill still fits the fixed panel.
-        #expect(PillMetrics.maxWidth(.extraLarge, expanded: true) <= PillMetrics.panelSize.width)
-        #expect(PillMetrics.height(.extraLarge) <= PillMetrics.panelSize.height)
+        #expect(TextSize.allCases.map { PillMetrics.maxWidth($0, expanded: false) } == [400, 400, 430, 450])
+        #expect(TextSize.allCases.map { PillMetrics.maxWidth($0, expanded: true) } == [520, 520, 550, 570])
+        // The widest hovered pill and the tallest one still fit the fixed panel.
+        for size in TextSize.allCases {
+            #expect(PillMetrics.maxWidth(size, expanded: true) <= PillMetrics.panelSize.width, "\(size)")
+            #expect(PillMetrics.height(size) <= PillMetrics.panelSize.height, "\(size)")
+            #expect(PillMetrics.hum(size) >= HumGrid.smallestSize, "\(size)")
+            #expect(PillMetrics.control(size) + 2 <= PillMetrics.height(size), "\(size): the ✕'s hit area")
+        }
     }
 
     @Test func reduceMotionComesFromTheRingsKnobOrTheSystem() {
@@ -178,15 +271,73 @@ struct LintelPillLayoutTests {
         }
     }
 
+    /// "Transcribing" hovered is "Transcribing, 3 left", not one after the other.
+    @Test func theHoverTextTakesTheLinesPlace() {
+        var both = PillContent(glyph: .working(dot: true), text: "Transcribing", accessibilityLabel: "")
+        both.hoverText = "Transcribing, 3 left"
+        var hoverOnly = both
+        hoverOnly.text = nil
+        #expect(size(both, expanded: true).width == size(hoverOnly, expanded: true).width)
+        var line = both
+        line.hoverText = nil
+        // Not hovered, the line is drawn as without any hover text; with no hover text it stays when hovered.
+        #expect(size(both).width == size(line).width)
+        #expect(size(line, expanded: true).width == size(line).width)
+    }
+
+    @Test func theWaveStepsAsideForTheMetersBesideWords() {
+        var content = PillContent(glyph: .live(dot: false), accessibilityLabel: "")
+        content.hoverLevels = [PillLevel(name: "You", level: 0.5)]
+        var wordsAlone = content
+        content.live = [.words("Tell people you are recording"), .wave(level: 0.4)]
+        wordsAlone.live = [.words("Tell people you are recording")]
+        #expect(size(content, expanded: true).width == size(wordsAlone, expanded: true).width)
+        #expect(size(content).width > size(wordsAlone).width)
+        // Beside the time the wave stays.
+        content.live = [.clock("12:34", amber: false), .wave(level: 0.4)]
+        wordsAlone.live = [.clock("12:34", amber: false)]
+        #expect(size(content, expanded: true).width > size(wordsAlone, expanded: true).width)
+    }
+
+    @Test func wordsInPlaceOfTheTimeAreNeverShortened() {
+        var content = PillContent(glyph: .live(dot: false), accessibilityLabel: "")
+        content.live = [.words("Tell people you are recording")]
+        let drawn = size(content).width
+        content.live = [.words("Tell people you are recording, all of them, before anything is said")]
+        #expect(size(content).width > drawn)
+    }
+
+    @Test func aButtonDrawnTwiceIsOneAccessibilityAction() {
+        var content = PillContent(glyph: .live(dot: true), accessibilityLabel: "")
+        content.stop = PillAction(id: "stop", title: "", accessibilityName: "End recording", style: .stop)
+        content.hoverActions = [PillAction(id: "stop", title: "End", accessibilityName: "End recording")]
+        #expect(content.accessibilityActions.map(\.id) == ["stop"])
+    }
+
     @Test func aShortLineHugsItsContent() {
         let saved = PillContent(glyph: .done, text: "Saved", accessibilityLabel: "Saved")
         #expect(size(saved).width < 120)
     }
 
-    @Test func theDictationPillIsAbout88PointsAndTheWorkingPillACircle() {
-        #expect(abs(size(PillContentTests.dictation).width - 88) <= 2, "\(size(PillContentTests.dictation))")
-        let working = size(PillContent(glyph: .working(dot: true), accessibilityLabel: "Working"))
-        #expect(abs(working.width - 32) < 0.5 && abs(working.height - 32) < 0.5, "\(working)")
+    /// Leading 3, Hum 32, spacing 8, the wave of seven bars 42, trailing 13 (at M).
+    @Test func theDictationPillIsAbout98PointsAndAPillWithOnlyHumACircle() {
+        #expect(abs(size(PillContentTests.dictation).width - 98) <= 1, "\(size(PillContentTests.dictation))")
+        for glyph in [PillGlyph.working(dot: true), .done] {
+            for textSize in TextSize.allCases {
+                let drawn = size(PillContent(glyph: glyph, accessibilityLabel: ""), textSize)
+                let side = PillMetrics.height(textSize)
+                #expect(abs(drawn.width - side) < 0.5 && abs(drawn.height - side) < 0.5, "\(glyph) \(drawn)")
+            }
+        }
+    }
+
+    /// Hum (3 + 32 at M), spacing 8, a 26 pt button, then 6: the ✕'s larger hit area takes no room.
+    @Test func aButtonAtTheEndStandsSixPointsFromIt() {
+        let stop = PillContent(glyph: .live(dot: true), stop: PillContentTests.stop, accessibilityLabel: "")
+        let close = PillContent(
+            glyph: .live(dot: false), close: PillClose(id: "x", accessibilityName: "Close"), accessibilityLabel: "")
+        #expect(abs(size(stop).width - 75) < 0.5, "\(size(stop))")
+        #expect(abs(size(close).width - 75) < 0.5, "\(size(close))")
     }
 
     @Test func expandingAddsTheHoverContentWithinTheWiderLimit() {
@@ -199,8 +350,52 @@ struct LintelPillLayoutTests {
         #expect(size(saved, expanded: true) == size(saved))
     }
 
-    private func rings(_ content: PillContent, motion: LintelRingMotion) throws -> [RingLayerView] {
-        let host = NSHostingView(rootView: LintelPill(content).environment(\.lintelRingMotion, motion))
+    /// The drawn pill, not only the numbers: its amber pixels are a whole 8 pt dot where `PillMetrics.dotCenter` says.
+    @Test func theAmberDotIsDrawnBesideHum() throws {
+        let content = PillContent(glyph: .live(dot: false), badge: true, accessibilityLabel: "")
+        for textSize in TextSize.allCases {
+            let host = NSHostingView(
+                rootView: LintelPill(content).lintelTextSize(textSize).environment(\.lintelRingMotion, .frozen))
+            host.appearance = NSAppearance(named: .aqua)
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            var amber = CGRect.null
+            for x in 0..<bitmap.pixelsWide {
+                for y in 0..<bitmap.pixelsHigh {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.9,
+                        color.redComponent > 0.6, (0.3...0.46).contains(color.greenComponent),
+                        color.blueComponent < 0.2
+                    else { continue }
+                    amber = amber.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+            try #require(!amber.isNull, "\(textSize): no amber pixel")
+            let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+            let hum = PillMetrics.hum(textSize)
+            let centre = PillMetrics.dotCenter(textSize)
+            let expected = CGPoint(
+                x: PillMetrics.leadingPadding(textSize) + centre.x,
+                y: (PillMetrics.height(textSize) - hum) / 2 + centre.y)
+            #expect(abs(amber.midX / scale - expected.x) <= 1, "\(textSize): \(amber.midX / scale) \(expected.x)")
+            #expect(abs(amber.midY / scale - expected.y) <= 1, "\(textSize): \(amber.midY / scale) \(expected.y)")
+            #expect(abs(amber.width / scale - PillMetrics.dotSize) <= 1.5, "\(textSize): \(amber.width / scale)")
+            #expect(abs(amber.height / scale - PillMetrics.dotSize) <= 1.5, "\(textSize): \(amber.height / scale)")
+        }
+    }
+
+    /// Hosts the pill in an offscreen window and hands its layer views to `check` while the window still holds them:
+    /// a layer view that leaves its window drops its animations.
+    private func withLayerViews<Layers: NSView>(
+        _ type: Layers.Type, _ content: PillContent, motion: LintelRingMotion, check: ([Layers]) -> Void
+    ) {
+        withLayerViews(type, LintelPill(content), motion: motion, check: check)
+    }
+
+    private func withLayerViews<Layers: NSView>(
+        _ type: Layers.Type, _ view: some View, motion: LintelRingMotion, check: ([Layers]) -> Void
+    ) {
+        let host = NSHostingView(rootView: view.environment(\.lintelRingMotion, motion))
         let window = NSWindow(
             contentRect: NSRect(x: -20_000, y: -20_000, width: 300, height: 60), styleMask: [.borderless],
             backing: .buffered, defer: false)
@@ -215,24 +410,61 @@ struct LintelPillLayoutTests {
         host.displayIfNeeded()
         CATransaction.flush()
         host.layoutSubtreeIfNeeded()
-        func find(_ view: NSView) -> [RingLayerView] {
-            (view as? RingLayerView).map { [$0] } ?? view.subviews.flatMap(find)
+        func find(_ view: NSView) -> [Layers] {
+            (view as? Layers).map { [$0] } ?? view.subviews.flatMap(find)
         }
-        let found = find(host)
-        try #require(!found.isEmpty)
-        return found
+        check(find(host))
     }
 
-    @Test func theRingIsLintelRingAndUnderReducedMotionItIsStill() throws {
-        let live = try rings(PillContentTests.meeting, motion: .reduced)
-        #expect(live.allSatisfy { $0.look?.animates == false && $0.runningAnimationKeys.isEmpty })
-        let working = try rings(PillContent(glyph: .working(dot: true), accessibilityLabel: ""), motion: .reduced)
-        #expect(working.allSatisfy { $0.look?.sweep == LintelRingAppearance.reducedIndeterminateSweep })
-        // Without Reduce Motion the same ring turns (the system setting of the test machine is off).
-        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let moving = try rings(PillContentTests.meeting, motion: .system)
-            #expect(moving.allSatisfy { $0.look?.animates == true })
+    @Test func humLeadsThePillAndUnderReducedMotionItIsStill() {
+        for content in [PillContentTests.meeting, PillContent(glyph: .working(dot: true), accessibilityLabel: "")] {
+            withLayerViews(HumLayerView.self, content, motion: .reduced) { still in
+                #expect(still.count == 1 && still.allSatisfy { $0.runningAnimationKeys.isEmpty })
+                #expect(still.first?.drawing?.pose == content.hum)
+            }
+            // Without Reduce Motion the same Hum moves (the system setting of the test machine is off).
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                withLayerViews(HumLayerView.self, content, motion: .system) { moving in
+                    #expect(moving.count == 1 && moving.allSatisfy { !$0.runningAnimationKeys.isEmpty })
+                }
+            }
         }
+    }
+
+    /// A pill that gave Hum to a newer one (`lintelHumAllowed`): the ring or the sign stands in Hum's place.
+    @Test func aPillWithoutHumDrawsItsOwnRingOrSignInHumsPlace() {
+        func width(_ content: PillContent, allowed: Bool) -> CGFloat {
+            NSHostingView(
+                rootView: LintelPill(content).environment(\.lintelRingMotion, .frozen)
+                    .environment(\.lintelHumAllowed, allowed)
+            ).fittingSize.width
+        }
+        // A person's sign takes Hum's square, so nothing moves.
+        let suggestion = PillContent(glyph: .person, text: "Meeting in Zoom", accessibilityLabel: "")
+        #expect(abs(width(suggestion, allowed: false) - width(suggestion, allowed: true)) < 0.5)
+        // A sign that stood after Hum is drawn once, in Hum's place.
+        let problem = PillContent(glyph: .attention, text: "Nothing heard", accessibilityLabel: "")
+        let saved = width(problem, allowed: true) - width(problem, allowed: false)
+        #expect(abs(saved - PillMetrics.glyph(.medium) - PillMetrics.spacing) < 0.5, "\(saved)")
+        // A live pill draws its ring, a warning one for the amber dot; no Hum is left.
+        let live = PillContent(glyph: .live(dot: true), badge: true, text: "End?", accessibilityLabel: "")
+        let host = LintelPill(live).environment(\.lintelHumAllowed, false)
+        withLayerViews(RingLayerView.self, host, motion: .reduced) { rings in
+            #expect(rings.count == 1 && rings.first?.look?.dotTone == .attention)
+        }
+        withLayerViews(HumLayerView.self, host, motion: .reduced) { #expect($0.isEmpty) }
+    }
+
+    @Test func theSignOfAReconnectingLineIsStillTheRing() {
+        let retrying = PillContent(
+            glyph: .live(dot: true), lineGlyph: .working(dot: false), text: "Reconnecting the mic…",
+            accessibilityLabel: "")
+        withLayerViews(RingLayerView.self, retrying, motion: .reduced) { rings in
+            #expect(rings.count == 1 && rings.allSatisfy { $0.look?.animates == false })
+            #expect(rings.first?.look?.sweep == LintelRingAppearance.reducedIndeterminateSweep)
+        }
+        // No pill without that line has a ring.
+        withLayerViews(RingLayerView.self, PillContentTests.meeting, motion: .reduced) { #expect($0.isEmpty) }
     }
 }
 

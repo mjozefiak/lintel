@@ -1,8 +1,8 @@
 #if DEBUG
 import SwiftUI
 
-/// DEBUG only: the owner sheet of the minimal HUD's Phase 1 (spec `2026-11-25-minimal-hud`): the real `LintelPill`
-/// in every variant of the family over fictional texts. The texts are the spec's copy table in the language of the
+/// DEBUG only: the owner sheet of the minimal HUD's Phase 1 (spec `2026-11-25-minimal-hud`, with the look of
+/// `2026-12-23-hum-pills`): the real `LintelPill` in every variant of the family over fictional texts. The texts are the spec's copy table in the language of the
 /// process (a picture in Polish comes from the app bundle run with `-AppleLanguages "(pl)"`); the pill reads no
 /// catalog key itself. The widest strings of the spec are here on purpose, so the XL pictures prove the width limit.
 @MainActor enum LintelPillGallery {
@@ -11,17 +11,17 @@ import SwiftUI
     }
 
     /// `en` or `pl`, from the process (`GalleryRenderer.processLanguage`).
-    private static func text(_ english: String, _ polish: String) -> String {
+    static func text(_ english: String, _ polish: String) -> String {
         GalleryRenderer.processLanguage == "pl" ? polish : english
     }
 
-    private enum Look {
+    enum Look {
         case plain
         case reduced
         case contrast
     }
 
-    private static func state(
+    static func state(
         _ id: String, _ summary: String, expanded: Bool = false, look: Look = .plain,
         _ content: @escaping @MainActor @Sendable () -> PillContent
     ) -> GalleryState {
@@ -91,7 +91,7 @@ import SwiftUI
         [
             state(
                 "live-wave",
-                "Dictation, recording: the turning ring (no dot) and the voice wave, 88 pt at M. Nothing else (OD-2: the time and the ✕ are on hover; Esc cancels)."
+                "Dictation, recording: the listening Hum and the voice wave, 98 pt at M. Nothing else (OD-2: the time and the ✕ are on hover; Esc cancels)."
             ) { dictation },
             state(
                 "live-wave-hover",
@@ -116,7 +116,7 @@ import SwiftUI
             },
             state(
                 "live-wave-fallback-line",
-                "Dictation from another microphone (OD-11): the ring with the amber dot, the wave and the device name for 3 s, shortened in the middle when long."
+                "Dictation from another microphone (OD-11): Hum with the amber dot, the wave and the device name for 3 s, shortened in the middle when long."
             ) {
                 var content = dictation
                 content.badge = true
@@ -127,7 +127,7 @@ import SwiftUI
             },
             state(
                 "live-wave-amber-dot",
-                "Dictation after the 3 s line: the collapsed pill keeps the amber dot on the ring (a dictation ring gets the dot too)."
+                "Dictation after the 3 s line: the collapsed pill keeps the amber dot beside Hum."
             ) {
                 var content = dictation
                 content.badge = true
@@ -135,7 +135,7 @@ import SwiftUI
             },
             state(
                 "live-clock",
-                "Meeting, recording: the ring with its breathing dot, the time and the stop button (about 120 pt). No meters, no words (OD-1, OD-5)."
+                "Meeting, recording: the listening Hum, the time and the stop button. No meters, no words (OD-1, OD-5)."
             ) { meeting },
             state(
                 "live-clock-hover",
@@ -144,7 +144,7 @@ import SwiftUI
             ) { meeting },
             state(
                 "live-clock-problem",
-                "Meeting with a problem: the time steps aside for one line with its glyph, one action and the stop button."
+                "Meeting with a problem: the time steps aside for one line with its sign, one action and the stop button; Hum keeps listening."
             ) {
                 var content = meeting
                 content.live = []
@@ -155,7 +155,7 @@ import SwiftUI
             },
             state(
                 "live-clock-retrying",
-                "Meeting reconnecting the microphone: the line's glyph is the working ring (static under Reduce Motion), no action."
+                "Meeting reconnecting the microphone: the line's sign is the small working ring (static under Reduce Motion), no action."
             ) {
                 var content = meeting
                 content.live = []
@@ -176,7 +176,7 @@ import SwiftUI
             },
             state(
                 "live-clock-amber-dot",
-                "Meeting after a problem line's 10 s (OD-8): back to the time with an amber dot on the ring."
+                "Meeting after a problem line's 10 s (OD-8): back to the time with an amber dot beside Hum."
             ) {
                 var content = meeting
                 content.badge = true
@@ -184,12 +184,16 @@ import SwiftUI
             },
             state(
                 "live-clock-amber-dot-hover",
-                "The collapsed problem, hovered: the line comes back as hover text before the meters.",
+                "The collapsed problem, hovered: the line comes back with its button and End; the time and the meters step aside while it shows.",
                 expanded: true
             ) {
                 var content = meeting
                 content.badge = true
-                content.hoverText = cannotHear
+                content.live = []
+                content.hoverLevels = []
+                content.lineGlyph = .attention
+                content.text = cannotHear
+                content.action = PillAction(id: "fix", title: text("Fix", "Napraw"))
                 return content
             },
             state(
@@ -202,7 +206,7 @@ import SwiftUI
             },
             state(
                 "working",
-                "Working (finishing a dictation, processing a meeting): only the closing ring, a 32 pt circle (OD-9)."
+                "Working (finishing a dictation, processing a meeting): only Hum at work, a circle of 38 pt at M."
             ) {
                 PillContent(
                     glyph: .working(dot: true), accessibilityLabel: text("Saving the meeting", "Zapisywanie spotkania"))
@@ -218,7 +222,7 @@ import SwiftUI
             },
             state(
                 "message-done",
-                "A done message: ✓ in the live colour, one word and one button."
+                "A done message: a happy Hum, ✓ in the live colour, one word and one button."
             ) {
                 PillContent(
                     glyph: .done, text: text("Saved", "Zapisano"),
@@ -227,7 +231,7 @@ import SwiftUI
             },
             state(
                 "message-error",
-                "A failure: the red triangle, one short line and one action."
+                "A failure: a dazed Hum, the red triangle, one short line and one action."
             ) {
                 PillContent(
                     glyph: .error, text: text("No speech model", "Brak modelu mowy"),
@@ -259,7 +263,7 @@ import SwiftUI
             },
             state(
                 "prompt",
-                "A suggestion: the person glyph, one line, Record in the live colour and the ✕ (= Not now, OD-10)."
+                "A suggestion: a waiting Hum, one line, Record in the live colour and the ✕ (= Not now, OD-10)."
             ) { suggestion },
             state(
                 "prompt-hover",
@@ -278,12 +282,12 @@ import SwiftUI
             },
             state(
                 "reduced-motion-live",
-                "Reduce Motion, dictation: the ring does not turn and the wave stays flat at the current level, with no animation.",
+                "Reduce Motion, dictation: Hum is still and the wave stays flat at the current level, with no animation.",
                 look: .reduced
             ) { dictation },
             state(
                 "reduced-motion-working",
-                "Reduce Motion, working: the static part ring with its track, no spinner.",
+                "Reduce Motion, working: the still half ring around Hum, no spinner.",
                 look: .reduced
             ) {
                 PillContent(
@@ -306,7 +310,7 @@ import SwiftUI
                 content.action = PillAction(id: "fix", title: text("Fix", "Napraw"))
                 return content
             },
-        ]
+        ] + humStates
     }
 }
 #endif

@@ -4931,6 +4931,40 @@
         }
       }
     },
+    "Can't hear the others" : {
+      "comment" : "HUD pill: meeting, the system audio is silent",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't hear the others"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie słychać rozmówców"
+          }
+        }
+      }
+    },
+    "Can't hear your microphone" : {
+      "comment" : "HUD pill: meeting, the microphone is silent",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't hear your microphone"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie słychać Twojego mikrofonu"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "comment" : "Button that cancels the model download",
       "extractionState" : "manual",
@@ -8029,6 +8063,24 @@
         }
       }
     },
+    "Don't ask again for %@" : {
+      "comment" : "HUD pill, VoiceOver: the link that stops suggestions, with the app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don't ask again for %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie pytaj więcej dla aplikacji %@"
+          }
+        }
+      }
+    },
     "Don't ask for this app" : {
       "comment" : "Meeting suggestion HUD button that stops suggestions for the app for good",
       "extractionState" : "manual",
@@ -8691,6 +8743,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaszyfrowana na tym Macu."
+          }
+        }
+      }
+    },
+    "End" : {
+      "comment" : "HUD pill: the button that ends the recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zakończ"
           }
         }
       }
@@ -13506,6 +13576,24 @@
         }
       }
     },
+    "Meeting in %@" : {
+      "comment" : "HUD pill: meeting suggestion; the placeholder is the name of the app that uses the microphone",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting in %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotkanie w %@"
+          }
+        }
+      }
+    },
     "Meeting Library" : {
       "comment" : "Menu item and command that opens the list of meetings",
       "extractionState" : "manual",
@@ -15613,7 +15701,7 @@
       }
     },
     "Not now" : {
-      "comment" : "Meeting suggestion HUD button that dismisses the suggestion",
+      "comment" : "HUD pill, VoiceOver: the ✕ of the meeting suggestion; also a button that postpones a choice",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -16655,6 +16743,23 @@
         }
       }
     },
+    "Only the others" : {
+      "comment" : "HUD pill: record the other people without your microphone",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the others"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko rozmówcy"
+          }
+        }
+      }
+    },
     "Only workspaces with windows" : {
       "comment" : "Window Management strip mode",
       "extractionState" : "manual",
@@ -17285,6 +17390,23 @@
         }
       }
     },
+    "Others" : {
+      "comment" : "HUD pill: the level meter of the other people",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Others"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozmówcy"
+          }
+        }
+      }
+    },
     "Paragraph" : {
       "comment" : "Format bar: turn the line into a paragraph",
       "extractionState" : "manual",
@@ -17767,6 +17889,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Poprzednie 7 dni"
+          }
+        }
+      }
+    },
+    "Previous meeting still saving" : {
+      "comment" : "HUD pill: a new recording was asked for while the last one is processed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous meeting still saving"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poprzednie spotkanie wciąż się zapisuje"
           }
         }
       }
@@ -18311,8 +18450,25 @@
         }
       }
     },
+    "Reconnecting the mic…" : {
+      "comment" : "HUD pill: meeting, the microphone is started again",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnecting the mic…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łączenie z mikrofonem…"
+          }
+        }
+      }
+    },
     "Record" : {
-      "comment" : "Meeting suggestion HUD button that starts a recording",
+      "comment" : "HUD pill: meeting suggestion, the button that starts a recording",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -18324,7 +18480,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nagrywaj"
+            "value" : "Nagraj"
           }
         }
       }
@@ -18397,6 +18553,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywaj spotkania i dostawaj transkrypt z rozróżnionymi mówcami. Domyślnie wszystko działa na tym Macu i nic nie jest wysyłane."
+          }
+        }
+      }
+    },
+    "Record others only" : {
+      "comment" : "HUD pill, VoiceOver: the full name of the button",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record others only"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagraj tylko rozmówców"
           }
         }
       }
@@ -20214,6 +20387,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zapisuje spotkanie jako plik Markdown"
+          }
+        }
+      }
+    },
+    "Saving the meeting" : {
+      "comment" : "HUD pill: hover, the recording is being saved. Recording panel: the recording ended and is being saved",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving the meeting"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisywanie spotkania"
           }
         }
       }
@@ -28710,6 +28901,23 @@
         }
       }
     },
+    "Your mic isn't recording" : {
+      "comment" : "HUD pill: meeting, the microphone did not start",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your mic isn't recording"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon nie nagrywa"
+          }
+        }
+      }
+    },
     "Your microphone is not being recorded" : {
       "comment" : "Meeting HUD notice when the microphone could not be started, only the system audio is recorded",
       "extractionState" : "manual",
@@ -30200,6 +30408,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Powitanie"
+          }
+        }
+      }
+    },
+    "sidebar.record" : {
+      "comment" : "Main window sidebar: record button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagraj"
+          }
+        }
+      }
+    },
+    "sidebar.recording" : {
+      "comment" : "Main window sidebar: the record button while a recording runs",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagrywam"
           }
         }
       }

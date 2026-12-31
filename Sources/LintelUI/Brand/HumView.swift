@@ -1,6 +1,12 @@
 import AppKit
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Whether Hum may be drawn here (spec `2026-12-23-hum-pills`, "One Hum at a time"). Where it is `false`, a
+    /// `HumView` keeps its place and draws nothing, so the screen never shows two and nothing moves around it.
+    @Entry public var lintelHumAllowed = true
+}
+
 /// Hum, Lintel's mascot (spec `2026-12-23-hum-pills`, "Hum in SwiftUI"): a flat teal orb with a face, drawn as Core
 /// Animation layers like `LintelRing`, so the motion runs on the render server. It follows `lintelRingMotion`: under
 /// Reduce Motion and in a still picture nothing moves. It is decoration: always hidden from VoiceOver, so the text
@@ -9,6 +15,7 @@ public struct HumView: View {
     private let pose: HumPose
     private let size: CGFloat
 
+    @Environment(\.lintelHumAllowed) private var allowed
     @Environment(\.lintelRingMotion) private var motion
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
@@ -22,9 +29,14 @@ public struct HumView: View {
 
     public var body: some View {
         let drawing = HumDrawing(pose: pose, size: size)
-        HumLayers(drawing: drawing, moves: PillMotion.animates(motion, system: systemReduceMotion))
-            .frame(width: drawing.size, height: drawing.size)
-            .accessibilityHidden(true)
+        // A `ZStack` keeps the frame when it is empty. The layers go too, so nothing animates unseen.
+        ZStack {
+            if allowed {
+                HumLayers(drawing: drawing, moves: PillMotion.animates(motion, system: systemReduceMotion))
+            }
+        }
+        .frame(width: drawing.size, height: drawing.size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -57,6 +69,8 @@ final class HumLayerView: NSView {
     private var appliedMotion: HumMotion?
     /// How many times the looping animations were (re)made, for tests.
     private(set) var animationRestarts = 0
+    /// How many cross-fades were started, for tests: a fade itself is gone a moment after it began.
+    private(set) var faceFades = 0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -88,6 +102,7 @@ final class HumLayerView: NSView {
             fade.type = .fade
             fade.duration = HumMotion.faceSeconds
             faceLayer.add(fade, forKey: Self.faceKey)
+            faceFades += 1
         }
         rebuild()
     }

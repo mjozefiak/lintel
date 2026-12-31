@@ -65,8 +65,11 @@ struct DictationGalleryTests {
     }
 
     /// States whose pictures are the same on purpose: a recording while the speech model loads draws the same pill as
-    /// a recording (OD-7, Q3 (a); `HUDPillGallery` says so) — the gallery's own bug report would be that pair.
-    private static let aliasGroups: [Set<String>] = [["recording", "recording-loading-model"]]
+    /// a recording (OD-7, Q3 (a); `HUDPillGallery` says so), and a still Hum at work is the same picture under Reduce
+    /// Motion (its half ring stands either way; only the moving app turns it).
+    private static let aliasGroups: [Set<String>] = [
+        ["recording", "recording-loading-model"], ["finishing", "reduced-motion-finishing"],
+    ]
 
     @Test("a state is made fresh each time, and the states differ from one another")
     func statesAreIndependent() async throws {

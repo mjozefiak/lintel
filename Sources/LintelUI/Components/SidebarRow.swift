@@ -25,10 +25,16 @@ public struct SidebarRow: View {
     @Environment(\.lintelTextSize) private var textSize
     @Environment(\.lintelSidebarRail) private var rail
 
-    /// The sidebar's metrics (the Settings sidebar uses the same): row padding 5 × 8, 29 pt at Medium, 7 pt corners.
+    /// The sidebar's metrics (the Settings sidebar uses the same): row padding 5 × 8, 29 pt at Medium. The selected
+    /// row is a capsule, like the buttons.
     public static let rowInset: CGFloat = 8
     public static let rowHeight: CGFloat = 29
-    public static let rowCornerRadius: CGFloat = 7
+
+    /// The count's colour. On the selected row's tint `secondaryText` is under 4.5:1, so the count takes the row's
+    /// accent text there.
+    static func countColor(isSelected: Bool) -> Color {
+        isSelected ? LintelBrand.accentText : LintelBrand.secondaryText
+    }
 
     public init(title: String, symbolName: String, count: Int? = nil, isSelected: Bool, action: @escaping () -> Void) {
         self.title = title
@@ -56,7 +62,7 @@ public struct SidebarRow: View {
                 if !rail, let count {
                     Text(verbatim: "\(count)")
                         .font(textSize.font(.callout))
-                        .foregroundStyle(LintelBrand.secondaryText)
+                        .foregroundStyle(Self.countColor(isSelected: isSelected))
                         .monospacedDigit()
                 }
             }
@@ -67,9 +73,10 @@ public struct SidebarRow: View {
             )
             .background(
                 isSelected ? LintelBrand.windowSelectionTint : Color.clear,
-                in: RoundedRectangle(cornerRadius: Self.rowCornerRadius)
+                in: LintelButtonMetrics.capsule
             )
-            .contentShape(Rectangle())
+            .contentShape(.interaction, Rectangle())
+            .contentShape(.focusEffect, LintelButtonMetrics.capsule)
         }
         .buttonStyle(.plain)
         .help(rail ? title : "")
