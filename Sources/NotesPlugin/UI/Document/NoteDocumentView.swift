@@ -382,12 +382,14 @@ struct NoteTitleField: View {
     }
 
     var body: some View {
-        // A line field: it is as tall as its own letters, and a long title wraps to up to three lines.
+        // A line field: it is as tall as its own letters, and a long title wraps to up to three lines. While it has
+        // the cursor it is as tall as all of the title (at most 200 characters), so no further line shows under it.
         LintelLineField(
             String(localized: "Title", comment: "Accessibility label of a note's title field"), text: $draft,
             prompt: document.isManual
                 ? Text("Untitled note", comment: "Notes: placeholder of a note's title field")
-                : Text(verbatim: model.presentation.title(summary))
+                : Text(verbatim: model.presentation.title(summary)),
+            lines: focused ? 20 : 3
         )
         .textFieldStyle(.plain)
         .font(textSize.lintelFont(.screenTitle))
