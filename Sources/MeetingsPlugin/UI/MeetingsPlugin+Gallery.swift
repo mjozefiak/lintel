@@ -22,6 +22,10 @@ extension MeetingsPlugin: GalleryProviding {
     var notesEnabled = true
     /// The place of the built-in notes model; `installed` keeps the older states as they were.
     var notesModel = NotesDownloadQAState.installed
+    /// The built-in model chosen for the notes; `nil` is the default one.
+    var builtInModel: LLMModel?
+    /// What the store holds before the rig's own choices.
+    var stored: [String: SettingValue] = [:]
     /// What the fake probe finds; `nil` is a probe that never answers ("Checking…").
     var probe: ProviderStatusReport? = ProviderStatusReport(status: .ready, version: "2.1.329")
     var failure: ProviderJobFailure.Reason?
@@ -54,7 +58,7 @@ enum NotesProviderGalleryTryOut {
     static let meetingTitle = "Orchard weekly sync"
 
     init(_ scenario: NotesProviderGalleryCase) {
-        let store = GallerySettingsStore()
+        let store = GallerySettingsStore(scenario.stored)
         let settings = MeetingsSettings(
             PluginSettings(pluginID: MeetingsPlugin.manifest.id, store: store), physicalMemory: Self.physicalMemory)
         settings.setNotesEnabled(scenario.notesEnabled)

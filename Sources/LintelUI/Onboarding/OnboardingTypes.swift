@@ -7,13 +7,14 @@ public nonisolated enum OnboardingLayout {
     public static let windowWidth: CGFloat = 820
     public static let windowHeight: CGFloat = 580
     public static let railWidth: CGFloat = 240
+    public static let railHumSize: CGFloat = 84
     /// The page's inset (prototype `.obody` padding: 44 pt on the sides).
     public static let bodyInset: CGFloat = 44
     /// The top of the page: less than the sides so that the longest Polish page still fits at XL.
     public static let bodyTopInset: CGFloat = 32
     public static let footerHorizontalPadding: CGFloat = 20
     public static let footerVerticalPadding: CGFloat = 14
-    public static let cornerRadius: CGFloat = 10
+    public static let cornerRadius: CGFloat = LintelRadius.card
 }
 
 /// What the user wants Lintel to do (step 1). The page draws the three choices; what a choice turns on or off is

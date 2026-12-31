@@ -212,7 +212,7 @@ struct MeetingsModelCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        HStack {
+        LintelButtonLine {
             if !card.isInstalled || card.location == .missing {
                 Button {
                     card.download()
