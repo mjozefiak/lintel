@@ -25,8 +25,10 @@ import SwiftUI
     }
 
     private static func model(_ id: String) -> VocabularyPanelModel {
+        // Its own for every process: CI draws both languages side by side, and each would delete the other's file.
         let directory = FileManager.default.temporaryDirectory.appending(
-            path: "lintel-gallery-dictionary-\(id)", directoryHint: .isDirectory)
+            path: "lintel-gallery-dictionary-\(ProcessInfo.processInfo.processIdentifier)-\(id)",
+            directoryHint: .isDirectory)
         try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let store = VocabularyStore(directory: directory)
