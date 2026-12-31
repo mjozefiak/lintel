@@ -244,7 +244,8 @@ struct NoteFormatBar: View {
                 }
             }
             Spacer(minLength: 0)
-            commentButton
+            // Offered all the room left, so the label gives up its parts only when they do not fit.
+            commentButton.layoutPriority(1)
         }
         .padding(.horizontal, 12 * textSize.scale)
         .frame(height: 33.75 * textSize.scale)
@@ -276,10 +277,11 @@ struct NoteFormatBar: View {
         Button {
             onComment()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "text.bubble")
-                Text("Comment", comment: "Format bar: comment on the selected text")
-                Text(verbatim: "⇧⌘M").font(textSize.font(.footnote)).foregroundStyle(LintelBrand.secondaryText)
+            // One line at every width: the shortcut gives way first, then the word. The button keeps its name.
+            ViewThatFits(in: .horizontal) {
+                commentLabel(word: true, shortcut: true)
+                commentLabel(word: true, shortcut: false)
+                commentLabel(word: false, shortcut: false)
             }
             .font(textSize.font(.callout, weight: .semibold))
             .foregroundStyle(LintelBrand.accentText)
@@ -301,6 +303,17 @@ struct NoteFormatBar: View {
                 : Text(
                     "Select text first. Opens a field for your comment.",
                     comment: "Accessibility hint of the format bar's Comment button"))
+    }
+
+    private func commentLabel(word: Bool, shortcut: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "text.bubble")
+            if word { Text("Comment", comment: "Format bar: comment on the selected text").lineLimit(1) }
+            if shortcut {
+                Text(verbatim: "⇧⌘M").font(textSize.font(.footnote)).foregroundStyle(LintelBrand.secondaryText)
+                    .lineLimit(1)
+            }
+        }
     }
 
     /// Why Comment is off for a long selection.
