@@ -10,6 +10,12 @@ struct GalleryPendingKey: PreferenceKey {
 /// What the renderer heard last.
 @MainActor final class GalleryPendingBox {
     var isPending = false
+
+    /// Keeps `value` and draws nothing: what `GalleryRoot` puts behind its content.
+    func hold(_ value: Bool) -> Color {
+        isPending = value
+        return .clear
+    }
 }
 
 extension View {

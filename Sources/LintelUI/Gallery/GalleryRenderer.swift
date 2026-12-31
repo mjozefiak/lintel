@@ -282,8 +282,10 @@ struct GalleryRoot: View {
             .lintelTextSize(variant.textSize)
             .environment(\.locale, Locale(identifier: variant.language))
             .transaction { $0.disablesAnimations = true }
-            .onPreferenceChange(GalleryPendingKey.self) { [pending] isPending in
-                MainActor.assumeIsolated { pending.isPending = isPending }
+            // Read as the view is built, so the last value is the one kept. `onPreferenceChange` is not called for a
+            // value that changed more than once before the next frame, and no frame passes in a window never shown.
+            .backgroundPreferenceValue(GalleryPendingKey.self) { [pending] isPending in
+                pending.hold(isPending)
             }
             .environment(\.galleryReady, ready)
     }
