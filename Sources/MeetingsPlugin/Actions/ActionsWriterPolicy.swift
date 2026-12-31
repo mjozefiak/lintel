@@ -1,4 +1,5 @@
 import Foundation
+import LintelProviders
 import LintelSpeech
 
 /// Who looks for the actions of one meeting (spec `.ai/specs/2026-12-09-post-meeting-actions.md`, "Writer
@@ -9,26 +10,49 @@ import LintelSpeech
 /// same input always gives the same decision. The job never switches to another writer by itself: a decision
 /// that names no writer leaves `actions_status = 'needsWriter'` and runs nothing.
 ///
+/// While `isMacModelReleased` is off the actions model on this Mac does not exist for the decision: every rule that
+/// would name it or offer its download gives the writer choice instead (`.chooseWriter`, after "Not now"
+/// `.needsWriter`), whatever the disk holds. The rules below that speak of that model are those of the switch on,
+/// which this build is.
+///
 /// The rules, in order:
 /// 1. No consent (D11): nothing runs — `.noProcess`.
-/// 2. Notes written by Claude (`notes_provider = 'claude-code'`): `.claude` through the provider runner. The
-///    local model, the memory, the user's choice and the server are not consulted (the notes choice is the
-///    consent for actions too).
-/// 3. Notes written on this Mac and an explicit choice in `plugins.meetings.actionsWriter`: the choice wins, also
-///    over a downloaded actions model (owner decision 2026-12-23), so a download never changes who writes:
+/// 2. An explicit choice in `plugins.meetings.actionsWriter` wins, whoever wrote the notes and also over a
+///    downloaded actions model (owner decisions of 2026-12-23), so neither the notes nor a download change who writes:
 ///    - `claude`: `.claude` (consent for actions only, D11);
 ///    - `server`: `.server` for a loopback address (`ActionsServerAddress`), or `.needsWriter` when the
-///      address is missing or is not on this Mac — never another writer.
-/// 4. With no choice, the actions model downloaded and fitting the memory of a capable Mac: `.localModel`.
-///    Only `LLMModelCatalog.actionsModel` (Qwen3.6-35B-A3B) is ever chosen; the 4B is never used for
-///    actions (D8).
-/// 5. With no choice and no such model:
+///      address is missing or is not on this Mac — never another writer;
+///    - `thisMac`: the actions model on this Mac: `.localModel`, `.offerDownload` while it is not downloaded and
+///      "Not now" was not answered, else `.needsWriter` — never Claude.
+/// 3. With no choice, notes written by Claude (`notes_provider = 'claude-code'`): `.claude` through the provider
+///    runner only when the choice for the notes covers the actions (`ClaudeNotesConsent`), else `.needsWriter` —
+///    the meeting waits until the user says yes, and no other writer is taken meanwhile.
+/// 4. With no choice the model on this Mac never writes, also when its file is on the disk (decision of
+///    2026-12-29): it runs only where it was chosen (rule 2), under the words that say what it misses. Only
+///    `LLMModelCatalog.actionsModel` (Qwen3.6-35B-A3B) is ever that model; the 4B is never used for actions (D8).
+/// 5. With no choice and notes written on this Mac:
 ///    - a Mac that can run the actions model but has not downloaded it: `.offerDownload` (R1): the download
 ///      with its size is offered first and nothing downloads without the click;
-///    - a Mac too weak for the actions model (or a model that does not fit its memory): `.chooseWriter`, the
-///      D8 choice (Claude or My server), or `.needsWriter` once the user answered "Not now"
-///      (`plugins.meetings.actionsWriterAsked`, I7), after which only the paused state remains.
+///    - every other Mac, the one with the model's file too: `.chooseWriter`, the D8 choice, or `.needsWriter`
+///      once the user answered "Not now" (`plugins.meetings.actionsWriterAsked`, I7), after which only the paused
+///      state remains.
 enum ActionsWriterPolicy {
+    /// **The one switch of the actions model on this Mac, on**: enabled by the owner's decision of 2026-12-29 despite
+    /// the failed bar of that day's measurement, with a warning wherever it is chosen (`ActionsWriterText`). It has
+    /// not passed a measurement. Off, nothing runs that model and nothing offers it, also where its file is on the
+    /// disk; the file is left alone.
+    static let isMacModelReleased = true
+
+    /// **The one place that names the Claude model of the actions** (LIN-124): the exact version the measurements ran
+    /// on, never an alias and never the model chosen for the notes. It is in no menu. A model the account or Claude
+    /// does not have fails the run (`writerModelNotAvailable`): nothing moves to another or a newer one by itself. A
+    /// change of it is a new measurement.
+    static let claudeSelection = NotesProviderSelection(provider: .claudeCode, model: "claude-sonnet-5-6")
+
+    /// The oldest Claude Code that runs `claudeSelection`: "Use Claude Code v2.1.354 or later with Opus 5.6 and
+    /// Sonnet 5.6" (https://code.claude.com/docs/en/model-config). The actions only, and it changes with the model.
+    static let claudeMinimumVersion = ProviderVersion([2, 1, 354])
+
     /// Where the meeting's notes were written.
     enum NotesSource: Equatable, Sendable {
         /// Written by Claude (`notes_provider = 'claude-code'`).
@@ -43,15 +67,18 @@ enum ActionsWriterPolicy {
         case claude
         /// `server`: the user's own server on this Mac at `plugins.meetings.actionsServerURL`.
         case server
+        /// `thisMac`: the actions model on this Mac.
+        case thisMac
         /// Unset, `notes` (the default), an unknown value or no choice yet.
         case none
 
-        /// Reads the stored string. Only `claude` and `server` name a writer; every other value is `.none`,
-        /// so a hand-edited value never picks a writer.
+        /// Reads the stored string. Only `claude`, `server` and `thisMac` name a writer; every other value is
+        /// `.none`, so a hand-edited value never picks a writer.
         init(stored: String?) {
             switch stored {
             case "claude": self = .claude
             case "server": self = .server
+            case "thisMac": self = .thisMac
             default: self = .none
             }
         }
@@ -78,6 +105,11 @@ enum ActionsWriterPolicy {
         var serverURL: URL?
         /// `plugins.meetings.actionsWriterAsked`: the user answered "Not now" once (I7).
         var writerAsked: Bool
+        /// The choice of Claude for the notes is the consent for actions too (`ClaudeNotesConsent`); read only
+        /// without a choice for actions.
+        var notesChoiceCoversActions: Bool
+        /// `ActionsWriterPolicy.isMacModelReleased`; a test sets it to hold both.
+        var isMacModelReleased: Bool
 
         init(
             notes: NotesSource,
@@ -88,7 +120,9 @@ enum ActionsWriterPolicy {
             choice: UserChoice = .none,
             consent: Bool,
             serverURL: URL? = nil,
-            writerAsked: Bool = false
+            writerAsked: Bool = false,
+            notesChoiceCoversActions: Bool = false,
+            isMacModelReleased: Bool = ActionsWriterPolicy.isMacModelReleased
         ) {
             self.notes = notes
             self.localModel = localModel
@@ -99,6 +133,8 @@ enum ActionsWriterPolicy {
             self.consent = consent
             self.serverURL = serverURL
             self.writerAsked = writerAsked
+            self.notesChoiceCoversActions = notesChoiceCoversActions
+            self.isMacModelReleased = isMacModelReleased
         }
     }
 
@@ -113,8 +149,8 @@ enum ActionsWriterPolicy {
         /// R1: the Mac can run the actions model but it is not downloaded. Show the download offer with its
         /// size; Claude and My server are the alternatives. Nothing downloads without the click.
         case offerDownload(LLMModel)
-        /// D8: the Mac is too weak for the actions model and no writer is chosen yet. Show the writer choice
-        /// (Claude or My server).
+        /// D8: no writer is chosen and there is nothing to download: show the writer choice (Claude, My server, or
+        /// the model that is already on this Mac).
         case chooseWriter
         /// The user's own server on this Mac, at an address that passed the loopback check.
         case server(URL)
@@ -126,7 +162,6 @@ enum ActionsWriterPolicy {
 
     static func decide(_ input: Input) -> Decision {
         guard input.consent else { return .noProcess }
-        if input.notes == .claude { return .claude }
 
         switch input.choice {
         case .claude:
@@ -136,13 +171,34 @@ enum ActionsWriterPolicy {
                 return .needsWriter
             }
             return .server(address)
+        case .thisMac:
+            guard input.isMacModelReleased else { return askForWriter(input) }
+            guard input.macIsCapable, input.modelFitsMemory else { return .needsWriter }
+            return actionsModel(input)
         case .none:
-            guard input.macIsCapable, input.modelFitsMemory else {
-                return input.writerAsked ? .needsWriter : .chooseWriter
+            if input.notes == .claude { return input.notesChoiceCoversActions ? .claude : .needsWriter }
+            // A file on the disk enables nothing: without a choice only the download is offered.
+            guard input.isMacModelReleased, input.macIsCapable, input.modelFitsMemory, !hasActionsModel(input) else {
+                return askForWriter(input)
             }
-            let model = LLMModelCatalog.actionsModel
-            if input.localModel?.id == model.id, input.modelDownloaded { return .localModel(model) }
-            return input.writerAsked ? .needsWriter : .offerDownload(model)
+            return actionsModel(input)
         }
+    }
+
+    /// The writer choice, and after "Not now" only the paused state (I7).
+    private static func askForWriter(_ input: Input) -> Decision {
+        input.writerAsked ? .needsWriter : .chooseWriter
+    }
+
+    /// The actions model and no other one is on this Mac.
+    private static func hasActionsModel(_ input: Input) -> Bool {
+        input.localModel?.id == LLMModelCatalog.actionsModel.id && input.modelDownloaded
+    }
+
+    /// For a Mac that can run the actions model.
+    private static func actionsModel(_ input: Input) -> Decision {
+        let model = LLMModelCatalog.actionsModel
+        if hasActionsModel(input) { return .localModel(model) }
+        return input.writerAsked ? .needsWriter : .offerDownload(model)
     }
 }

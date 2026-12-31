@@ -83,25 +83,34 @@ import Testing
                 description: "Dotyczy 300 klientów.", assignee: ActionPerson(name: "Zbigniew"),
                 toEmails: ["ola@firma.pl"])
         ])
-        // Not the invented person: the promise is the line's speaker's (spec rule 4).
-        #expect(kept.first?.proposal.assignee?.name == "Marta")
-        #expect(kept.first?.proposal.description == "")
+        // Not the invented person. The line gives it to Ola ("przypiszę Oli"), so not the speaker either: the card asks.
+        #expect(kept.first?.proposal.assignee == nil)
+        #expect(kept.first?.asksWhoDoesIt == true)
+        #expect(kept.first?.proposal.description == "Dotyczy 300 klientów.")
+        #expect(kept.first?.proposal.uncheckedNumbers == ["300"])
         #expect(kept.first?.proposal.toEmails == [])
         #expect((report.personRemoved, report.descriptionNumber, report.emailRemoved) == (1, 1, 1))
-        let (dropped, droppedReport, _) = ActionGuard(meeting: meeting).check([
+        let (quoted, quotedReport, _) = ActionGuard(meeting: meeting).check([
             action(title: "Eksport CSV dla 300 klientów")
         ])
-        #expect(dropped.isEmpty)
-        #expect(droppedReport.droppedTitleNumber == 1)
+        #expect(quoted.first?.proposal.title.contains("300") == false)
+        #expect(quoted.first?.proposal.isTitleFromQuote == true)
+        #expect(quotedReport.quotedTitleNumber == 1)
     }
 
     /// Python `GuardTests.test_dates`. The spike read the quote's line when the model gave no phrase, and kept the
     /// model's date when it was one of several readings; spec rule 6 computes the date from the phrase alone.
     @Test func dates() {
         let guardInstance = ActionGuard(meeting: meeting)
-        let fixed = guardInstance.check([action(date: day(2026, 11, 21))])
+        let fixed = guardInstance.check([action(date: nil)])
         #expect(fixed.kept.first?.proposal.date == day(2026, 11, 20))
         #expect(fixed.report.dateFixed == 1)
+        // Another day of the model is two readings of one promise: neither is taken (LIN-124).
+        let disputed = guardInstance.check([action(date: day(2026, 11, 21))])
+        #expect(disputed.kept.first?.proposal.date == nil)
+        #expect(disputed.kept.first?.proposal.unconfirmedDate == nil)
+        #expect(disputed.kept.first?.proposal.isDateUnconfirmed == true)
+        #expect(disputed.report.dateRemoved == 1)
         for given in [day(2026, 11, 20), day(2026, 11, 21)] {
             let removed = guardInstance.check([action(date: given, datePhrase: nil)])
             #expect(removed.kept.first?.proposal.date == nil)
@@ -520,14 +529,19 @@ import Testing
                 ActionTestFixtures.speaker("marta", "Marta", isSelf: true, channel: .mic),
                 ActionTestFixtures.speaker("natalia", "Natalia"),
             ])
-        for proposed in [ActionPerson(name: "Marta"), nil] {
+        for proposed in [ActionPerson(name: "Natalia"), nil, ActionPerson(name: "Marta")] {
             let result = ActionGuard(meeting: promised).check([
                 ActionGuard.Proposal(
                     kind: .task, quote: "I ja przy okazji założę ticket na uzupełnienie dokumentacji tego endpointu",
                     speaker: "Marta", title: "Uzupełnienie dokumentacji", assignee: proposed)
             ])
             #expect(result.kept.first?.speaker.role == .other)
-            #expect(result.kept.first?.proposal.assignee == ActionPerson(name: "Natalia", speakerID: "natalia"))
+            // A writer that says Marta does it, against the line's speaker, or names nobody, makes the card ask.
+            let isNatalia = proposed?.name == "Natalia"
+            #expect(
+                result.kept.first?.proposal.assignee
+                    == (isNatalia ? ActionPerson(name: "Natalia", speakerID: "natalia") : nil))
+            #expect(result.kept.first?.asksWhoDoesIt == (proposed?.name == "Marta"))
             #expect(result.kept.first?.isAssigneeNamed == false)
         }
     }
@@ -556,11 +570,13 @@ import Testing
         }
         let natalia = ActionPerson(name: "Natalia", speakerID: "natalia")
         #expect(assignee("Ola założy ticket na dokumentację", "Ola") == ActionPerson(name: "Ola", speakerID: "ola"))
-        // Named somewhere else, only called, one of two Jans, and nobody who takes part.
-        #expect(assignee("założę ten ticket na testy", "Ola") == natalia)
-        #expect(assignee("Marta, założę ten ticket na testy", "Marta") == natalia)
-        #expect(assignee("Ticket na raport dam Janowi", "Jan") == natalia)
-        #expect(assignee("Ticket na logo dam Kubie", "Kuba") == natalia)
+        // Named somewhere else and only called: the writer's person is not borne out, so nobody is written in.
+        #expect(assignee("założę ten ticket na testy", "Ola") == nil)
+        #expect(assignee("Marta, założę ten ticket na testy", "Marta") == nil)
+        #expect(assignee("założę ten ticket na testy", "Natalia") == natalia)
+        // Given away, to one of two Jans or to nobody who takes part: nobody is written in.
+        #expect(assignee("Ticket na raport dam Janowi", "Jan") == nil)
+        #expect(assignee("Ticket na logo dam Kubie", "Kuba") == nil)
         #expect(
             assignee("Ticket na eksport dam Janowi Nowakowi", "Jan Nowak")
                 == ActionPerson(name: "Jan Nowak", speakerID: "jan1"))
@@ -572,7 +588,8 @@ import Testing
                 kind: .task, quote: "Ola założy ticket na dokumentację", speaker: "Natalia", title: "Ticket",
                 assignee: ActionPerson(name: "Ola"))
         ])
-        #expect(ofTwins.kept.first?.proposal.assignee == natalia)
+        #expect(ofTwins.kept.first?.proposal.assignee == nil)
+        #expect(ofTwins.kept.first?.asksWhoDoesIt == true)
         // A guest of the invite who said nothing takes part too.
         #expect(
             assignee("Ticket na stronę dam Ewie Lis", "Ewa Lis")
@@ -580,11 +597,12 @@ import Testing
     }
 
     /// Spec rule 4 and line 710: naming somebody is not giving them the task. The speaker's own promise keeps it with the
-    /// speaker; the task goes to the person the quote gives it to, who does it, or who is asked to.
+    /// speaker; the task goes to the person the quote gives it to, who does it, who is asked to, or whom the speaker's
+    /// new ticket is for.
     static let assignments: [(String, String?)] = [
         // Only mentioned: the speaker does it.
-        ("I'll file the ticket for Ola", nil), ("I'll file the ticket Ola asked for", nil),
-        ("Założę ticket dla Oli", nil), ("Założę ticket, Ola o to prosiła", nil), ("Wyślę Oli ticket na testy", nil),
+        ("I'll file the ticket Ola asked for", nil), ("Wyślę ticket dla Oli", nil),
+        ("Założę ticket, Ola o to prosiła", nil), ("Wyślę Oli ticket na testy", nil),
         ("Założę ticket i dam Oli znać", nil), ("Założę ticket i dam Oli dostęp", nil),
         ("I'll open a ticket and give Ola access", nil), ("I'll open a ticket to give Ola a hand", nil),
         ("Założę ticket z Olą", nil), ("Ticket po Oli przejmę", nil), ("I'll check Ola's ticket", nil),
@@ -592,6 +610,8 @@ import Testing
         ("Nie przypiszę Oli tego ticketu", nil), ("I won't assign it to Ola", nil), ("Ola nie założy ticketu", nil),
         ("Ola założyła ticket", nil), ("Ola ma problem, trzeba ticket", nil), ("Ola will not file it", nil),
         ("Ola prosiła o ticket", nil), ("Ola, założę ten ticket", nil),
+        // The speaker's own new ticket for Ola (`ActionTicketFor`, an assumption of 2026-12-23).
+        ("I'll file the ticket for Ola", "Ola"), ("Założę ticket dla Oli", "Ola"),
         // Given to Ola.
         ("Założę ticket i przypiszę Oli", "Ola"), ("Ticket na testy dam Oli", "Ola"),
         ("Zakładam ticket i daję go Oli", "Ola"),
@@ -621,11 +641,11 @@ import Testing
                 ActionGuard.Proposal(
                     kind: .task, quote: line, speaker: "Natalia", title: "Ticket", assignee: ActionPerson(name: "Ola"))
             ]).kept.first)
+        // Where the words do not give it to Ola, whom the writer named, the card asks.
         #expect(
-            kept.proposal.assignee
-                == ActionPerson(name: expected ?? "Natalia", speakerID: (expected ?? "Natalia").lowercased()), "\(line)"
-        )
+            kept.proposal.assignee == expected.map { ActionPerson(name: $0, speakerID: $0.lowercased()) }, "\(line)")
         #expect(kept.refused.contains(.assignee) == (expected == nil), "\(line)")
+        #expect(kept.asksWhoDoesIt == (expected == nil), "\(line)")
     }
 
     /// The quote ends at the name, the line does not: "dam Oli znać" gives nobody a task.
@@ -641,11 +661,11 @@ import Testing
                 kind: .task, quote: "Założę ticket i dam Tomkowi", speaker: "Marta", title: "Ticket",
                 assignee: ActionPerson(name: "Tomek"))
         ])
-        #expect(result.kept.first?.proposal.assignee?.name == "Marta")
+        #expect(result.kept.first?.proposal.assignee == nil && result.kept.first?.asksWhoDoesIt == true)
     }
 
-    /// "Anna" can be Ann: the task goes to neither of them.
-    @Test func aTaskForOneOfTwoNamesakesStaysWithTheSpeaker() {
+    /// "Anna" can be Ann: the task goes to neither of them, and not to the speaker either.
+    @Test func aTaskForOneOfTwoNamesakesAsks() {
         let planning = talk(
             [("Marta", "Ticket na testy dam Anna Lee")],
             speakers: [
@@ -658,7 +678,8 @@ import Testing
                     kind: .task, quote: "Ticket na testy dam Anna Lee", speaker: "Marta", title: "Testy",
                     assignee: ActionPerson(name: name))
             ])
-            #expect(result.kept.first?.proposal.assignee?.speakerID == "marta")
+            #expect(result.kept.first?.proposal.assignee == nil)
+            #expect(result.kept.first?.asksWhoDoesIt == true)
         }
     }
 
@@ -820,10 +841,10 @@ import Testing
     @Test func anInventedNumberInWordsIsRefused() {
         let guardInstance = ActionGuard(meeting: meeting)
         for title in ["Eksport dla trzystu klientów", "Eksport dla ３００ klientów", "Eksport dla 300 tysięcy"] {
-            #expect(guardInstance.check([action(title: title)]).report.droppedTitleNumber == 1, "\(title)")
+            #expect(guardInstance.check([action(title: title)]).report.quotedTitleNumber == 1, "\(title)")
         }
         let text = guardInstance.check([action(description: "Dotyczy dwóch miliardów wierszy.")])
-        #expect(text.kept.first?.proposal.description == "")
+        #expect(text.kept.first?.proposal.uncheckedNumbers.isEmpty == false)
         let said = ActionGuard(meeting: ActionTestFixtures.longAgency()).check([
             ActionGuard.Proposal(
                 kind: .mail, quote: "tak wyślę Oskarowi wycenę", speaker: "Ja", title: "Wycena: 42 tysiące",
@@ -843,9 +864,9 @@ import Testing
                     kind: .mail, quote: "I will write the summary for them", speaker: "Marta", title: title)
             ]).report
         }
-        #expect(report("Summary for five customers").droppedTitleNumber == 1)
-        #expect(report("Summary for 5 customers").droppedTitleNumber == 1)
-        #expect(report("Summary for three customers").kept == 1)
+        #expect(report("Summary for five customers").quotedTitleNumber == 1)
+        #expect(report("Summary for 5 customers").quotedTitleNumber == 1)
+        #expect(report("Summary for three customers").quotedTitleNumber == 0)
     }
 
     /// The set of the user's links is made once for the meeting, not again for every field of every proposal: checking

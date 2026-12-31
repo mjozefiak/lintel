@@ -48,6 +48,18 @@ import Testing
         #expect(claim.holder == nil)
     }
 
+    @Test func aDictationIsSeenAlsoWhileTheAnswerNamesTheMeeting() throws {
+        let claim = RecordingClaim()
+        let meeting = try claim.take(.meeting)
+        #expect(claim.isHeld(by: .meeting) && !claim.isHeld(by: .dictation))
+        let dictation = try claim.take(.dictation)
+        #expect(claim.holder == .meeting && claim.isHeld(by: .dictation))
+        dictation.release()
+        #expect(!claim.isHeld(by: .dictation) && claim.isHeld(by: .meeting))
+        meeting.release()
+        #expect(!claim.isHeld(by: .meeting) && !claim.isHeld(by: .voiceNote))
+    }
+
     @Test func releasingTwiceFreesNobodyElse() throws {
         let claim = RecordingClaim()
         let first = try claim.take(.dictation)

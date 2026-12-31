@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The bar of the full window (notes explorer spec, phase 3b): "‹ All notes" back to the list (⌘[, Esc), then the
 /// actions of the open note that the path bar had: the editor mode, the pen, Make note, Copy Markdown (⌘⇧C), the
-/// inspector button and Save .md…. The strips of the note run under it.
+/// inspector button and Save .md…. The strips of the note run under it. On the Actions tab the note's text is not on
+/// screen, so only the inspector button stays.
 struct NoteFullWindowBar: View {
     let model: NotesWorkspaceModel
     @Environment(\.lintelTextSize) private var textSize
@@ -49,7 +50,8 @@ struct NoteFullWindowBar: View {
         .accessibilityElement(children: .contain)
         .task(id: model.feedbackSerial) {
             guard let feedback = model.feedback else { return }
-            AccessibilityNotification.Announcement(Self.text(feedback)).post()
+            let said = [Self.text(feedback), Self.detail(feedback)].compactMap { $0 }.joined(separator: " ")
+            AccessibilityNotification.Announcement(said).post()
             // The save-error strip stays until it is dismissed or the save is tried again.
             guard !feedback.isStrip else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -84,9 +86,10 @@ struct NoteFullWindowBar: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 2) {
-            if model.canSwitchEditorMode { NoteEditorModeSwitch(model: model) }
-            if let document = model.currentDocument, model.canEdit(document) || document.isEditing {
+        let showsText = !model.showsFullWindowActions
+        return HStack(spacing: 2) {
+            if showsText && model.canSwitchEditorMode { NoteEditorModeSwitch(model: model) }
+            if showsText, let document = model.currentDocument, model.canEdit(document) || document.isEditing {
                 // Prototype `.ib.on`: the pen is lit while the note is in the editor.
                 iconButton(
                     "pencil",
@@ -113,11 +116,14 @@ struct NoteFullWindowBar: View {
                 }
                 .disabled(!model.canMakeNote(document.id) || document.phase != .loaded)
             }
-            iconButton("doc.on.doc", label: Text("Copy Markdown", comment: "Full window: copies the note as Markdown"))
-            {
-                model.copyMarkdown()
+            if showsText {
+                iconButton(
+                    "doc.on.doc", label: Text("Copy Markdown", comment: "Full window: copies the note as Markdown")
+                ) {
+                    model.copyMarkdown()
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
             }
-            .keyboardShortcut("c", modifiers: [.command, .shift])
             if !model.inspectorVisible {
                 iconButton(
                     "sidebar.right", label: Text("Show the inspector", comment: "Full window: shows the inspector")
@@ -125,11 +131,13 @@ struct NoteFullWindowBar: View {
                     model.setInspectorVisible(true)
                 }
             }
-            iconButton(
-                "square.and.arrow.down",
-                label: Text("Save .md…", comment: "Full window: saves the note as a Markdown file")
-            ) {
-                Task { await model.saveMarkdown() }
+            if showsText {
+                iconButton(
+                    "square.and.arrow.down",
+                    label: Text("Save .md…", comment: "Full window: saves the note as a Markdown file")
+                ) {
+                    Task { await model.saveMarkdown() }
+                }
             }
         }
     }
@@ -149,6 +157,14 @@ struct NoteFullWindowBar: View {
         .help(label)
     }
 
+    /// The second sentence of a message, where it has one.
+    static func detail(_ feedback: NotesWorkspaceModel.Feedback) -> String? {
+        guard feedback == .recordingRemovedNotesStay else { return nil }
+        return String(
+            localized: "Your notes stay.",
+            comment: "Notes strip under the removed recording: what was typed in My notes is kept")
+    }
+
     static func text(_ feedback: NotesWorkspaceModel.Feedback) -> String {
         switch feedback {
         case .copied: String(localized: "Copied", comment: "Full window: the Markdown was copied")
@@ -157,6 +173,12 @@ struct NoteFullWindowBar: View {
             String(
                 localized: "The .md file couldn’t be saved. Check that the folder is writable.",
                 comment: "Notes: saving the Markdown file failed")
+        case .nothingHeard:
+            String(localized: "Nothing heard", comment: "Meeting HUD when nothing was heard and nothing saved")
+        case .recordingRemoved, .recordingRemovedNotesStay:
+            String(
+                localized: "Nothing was heard, so the recording was removed.",
+                comment: "Recording panel and Notes strip: a short silent recording whose removal is confirmed")
         case .createFailed:
             String(localized: "The note couldn’t be created.", comment: "Notes: a new note could not be written")
         case .noteMade:

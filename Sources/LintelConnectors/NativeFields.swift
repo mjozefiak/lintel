@@ -52,6 +52,8 @@ extension ActionDraft {
             && !address.unicodeScalars.contains { scalar in
                 ",;<>\"".unicodeScalars.contains(scalar) || scalar.properties.isWhitespace
                     || scalar.properties.generalCategory == .control
+                    // Draws nothing or turns the text around: the address on screen would not be the one sent to.
+                    || scalar.properties.generalCategory == .format
             }
     }
 

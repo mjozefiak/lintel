@@ -76,10 +76,16 @@ import Testing
             messages: [ChatMessage(role: "system", content: "interactive")], maxTokens: 8)
         #expect(answer.text == "dictation")
         #expect(!both.isSet)
+        // Dictation keeps the model until the notes were refused: a release while they are still asking can fall
+        // between the lease's grace check and its take.
+        await stepper.changed.wait { stepper.pending == 1 }
         await dictation.release()
-        // The notes wait for dictation's grace period (it may speak again), then take the model back.
-        await expectSpin { stepper.pending == 1 }
+        // The notes wait for dictation's grace period (it may speak again): asked again at once, they are refused
+        // although nobody holds the model. Then they take it back.
+        stepper.fire()
+        await stepper.changed.wait { stepper.pending == 1 }
         #expect(log.all.last == .waitingForModel)
+        #expect(!rig.llm.isLoaded)
         rig.clock.advance(.seconds(15))
         stepper.fire()
 

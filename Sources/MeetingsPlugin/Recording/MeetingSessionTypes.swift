@@ -90,6 +90,8 @@ struct MeetingSessionOutcome: Equatable, Sendable {
 
     var result: Result
     var meetingID: Int64?
+    /// Of a `discarded` recording: its removal from the disk is confirmed.
+    var recordingRemoved = false
     var segmentCount = 0
     var durationMs = 0
     /// Segments that could not be transcribed.

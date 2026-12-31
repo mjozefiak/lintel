@@ -181,19 +181,44 @@ import Testing
                 recorder.states.append(state)
                 return AnyView(EmptyView())
             })
+        controller.makeWindow = OffScreenShellWindow.holding
         controller.activatesApp = false
         return controller
     }
 
-    @Test func onlySettingsModeHasTheTransparentTitleBar() {
+    /// Neither mode draws a title-bar band of its own colour or a title; both run their content under the bar. The
+    /// title stays set (the Window menu, VoiceOver) and the window keeps its title bar to drag it by.
+    @Test func theContentRunsUnderATransparentTitleBar() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
-        MainWindowController.applyChrome(to: window, mode: .settings)
-        #expect(window.styleMask.contains(.fullSizeContentView) && window.titlebarAppearsTransparent)
-        MainWindowController.applyChrome(to: window, mode: .workspace)
-        #expect(!window.styleMask.contains(.fullSizeContentView) && !window.titlebarAppearsTransparent)
-        #expect(window.titleVisibility == .visible)
+        window.title = "Lintel"
+        MainWindowController.applyChrome(to: window)
+        #expect(window.styleMask.contains(.fullSizeContentView))
+        #expect(window.titlebarAppearsTransparent)
+        #expect(window.titleVisibility == .hidden)
+        #expect(window.titlebarSeparatorStyle == .none)
+        #expect(window.title == "Lintel")
+        #expect(window.styleMask.contains(.titled))
+    }
+
+    /// What the sidebar said about a refused recording is put away with the Workspace.
+    @Test func leavingTheWorkspaceIsToldOnSettingsAndOnClose() async {
+        let recorder = Recorder()
+        let controller = makeController(
+            settings: InMemorySettingsStore(), sections: [section("notes", order: 1)], recorder: recorder)
+        defer { controller.close() }
+        var left = 0
+        controller.onWorkspaceLeft = { left += 1 }
+        controller.showWorkspace()
+        #expect(left == 0)
+        // Waits for the visible section's `willHide`.
+        await controller.showSettings()?.value
+        #expect(left == 1)
+        controller.showWorkspace()
+        #expect(left == 1)
+        controller.close()
+        #expect(left == 2)
     }
 
     @Test func theWindowIsBuiltOnceWithTheSpecSizes() throws {
@@ -204,8 +229,8 @@ import Testing
         let window = try #require(controller.window)
         #expect(window.title == "Lintel")
         #expect(window.contentMinSize == MainWindowController.minimumSize)
-        // Settings mode (step 6.5a): the content runs under a transparent title bar, so the window is the
-        // prototype's 1180 × 720 with the traffic lights over the sidebar.
+        // The content runs under a transparent title bar, so the window is the prototype's 1180 × 720 with the
+        // traffic lights over the sidebar.
         // AppKit fits a titled window to the real screen when it is ordered front: a CI runner's display can be
         // smaller than 1180 × 720, and there the window is only expected not to grow past the spec size.
         let size = MainWindowController.defaultSize

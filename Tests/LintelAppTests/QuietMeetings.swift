@@ -22,7 +22,8 @@ enum QuietMeetings {
                 ProviderRunner(
                     system: .quiet, descriptors: [.claudeCode], cachesDirectory: directory, manualBinaryPath: manual,
                     temporaryDirectory: TestDirectory.root)
-            })
+            },
+            makeSleepCenter: { NotificationCenter() })
         #expect(
             MeetingsSystem.liveUses.isEmpty, "a test built the real \(MeetingsSystem.liveUses.sorted())")
         QuietDictation.install()
@@ -33,6 +34,7 @@ enum QuietMeetings {
 private final class SilentHUD: HUDPresenter {
     func show(_ state: MeetingHUDState) {}
     func hide() {}
+    func dismissMessage() {}
 }
 
 @MainActor

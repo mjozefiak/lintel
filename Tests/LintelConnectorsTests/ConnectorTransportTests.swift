@@ -102,7 +102,8 @@ import Testing
         let error = await connectorError { () throws(ConnectorError) in
             _ = try await HTTPSession().send(Self.request(server, effect, body: effect == .write ? "x" : nil))
         }
-        #expect(error == .rejected(httpStatus: status))
+        // A write that was redirected may have been done before the answer.
+        #expect(error == (effect == .write ? .unknownOutcome : .rejected(httpStatus: status)))
         #expect(server.requests.count == 1)
         #expect(target.requests.isEmpty)
     }

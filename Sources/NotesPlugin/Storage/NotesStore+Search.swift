@@ -88,7 +88,8 @@ enum NotesSearchMerge {
     ///   - liveOverlayLayers: for each live key, the layers that have a live overlay.
     ///   - ftsHits: `NotesStore.search`.
     /// For a layer with a live overlay only `note_fts` decides: the source's match on it is dropped, and a source
-    /// hit left with no layer match and no title match is dropped. A detached hit is never merged into a live
+    /// hit of a note with such a layer, left with no layer match and no title match, is dropped. A note with no
+    /// corrected layer is the source's to decide, also when it reports no layer match. A detached hit is never merged into a live
     /// note: it is grouped by `NoteItemID.detached(key, startedAtMs)` (one result with every matched layer).
     static func merge(
         sourceHits: [NoteSummary], liveOverlayLayers: [NoteKey: Set<String>], ftsHits: [NoteSearchHit]
@@ -108,7 +109,7 @@ enum NotesSearchMerge {
         for summary in sourceHits {
             let overlaid = liveOverlayLayers[summary.id] ?? []
             let kept = summary.matches.filter { !overlaid.contains($0.layerID) }
-            guard !kept.isEmpty || summary.titleMatched else { continue }
+            guard overlaid.isEmpty || !kept.isEmpty || summary.titleMatched else { continue }
             add(.live(summary.id), kept, title: summary.titleMatched)
         }
         for hit in ftsHits {

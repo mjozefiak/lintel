@@ -231,6 +231,8 @@ public enum GalleryError: Error, Equatable, CustomStringConvertible {
     /// Two renders in a row never came out the same within the settle limit (an animation that does not stop, a task
     /// that keeps changing the view): the picture would not be a golden.
     case didNotSettle(String)
+    /// The view said all along that its content is not there yet (`galleryPending`): a read that never ended.
+    case contentNeverCame(String)
     /// A state that awaits `\.galleryReady` never called it: the picture would be of a view still empty.
     case notReady(String)
 
@@ -241,6 +243,7 @@ public enum GalleryError: Error, Equatable, CustomStringConvertible {
             "gallery state \(state): variant \(variant) is not drawn in this process (language \(process))"
         case .bitmap(let message): "gallery bitmap: \(message)"
         case .didNotSettle(let id): "gallery state \(id) did not settle: two renders in a row never matched"
+        case .contentNeverCame(let id): "gallery state \(id): its content never came (a read that did not end)"
         case .notReady(let id): "gallery state \(id) never said it was ready"
         }
     }

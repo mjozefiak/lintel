@@ -116,9 +116,9 @@ struct TidyUpRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 TidyUpText.title.font(textSize.font(.body))
-                TidyUpText.help(choice).font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                TidyUpText.help(choice).settingsExplanation()
                 if showsSmallModelHint {
-                    TidyUpText.smallModelHint.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                    TidyUpText.smallModelHint.settingsExplanation()
                 }
                 if let example = TidyUpText.example(choice) {
                     TidyUpExample(example: example).padding(.top, 2)
@@ -138,7 +138,8 @@ struct TidyUpExample: View {
             Text(verbatim: "“\(example.before)”").foregroundStyle(LintelBrand.secondaryText)
             Text(verbatim: "→ “\(example.after)”")
         }
-        .font(textSize.font(.callout))
+        .font(textSize.lintelFont(.explanation))
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: TidyUpText.spokenExample(example)))
     }

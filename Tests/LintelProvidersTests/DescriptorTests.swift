@@ -143,6 +143,52 @@ import Testing
         #expect(descriptor.classify(stdout: Data(stdout.utf8), stderr: Data(stderr.utf8), exitCode: 1) == expected)
     }
 
+    /// The texts of Claude Code's error reference, each as the `result` of a failed run.
+    @Test(arguments: [
+        ("You've hit your session limit · resets 3:45pm", ProviderFailure.rateLimited),
+        ("You’ve hit your session limit · resets 3:45pm", .rateLimited),
+        ("You've hit your weekly limit · resets Mon 12:00am", .rateLimited),
+        ("You’ve hit your Opus limit · resets 3:45pm", .rateLimited),
+        ("You've hit your Sonnet limit", .rateLimited),
+        ("Claude usage limit reached", .rateLimited),
+        ("API Error: 429 rate_limit_error", .rateLimited),
+        ("You've hit your monthly spend limit · raise it at https://claude.ai/settings/usage", .spendLimited),
+        ("You’ve hit your monthly spend limit", .spendLimited),
+        ("You've hit your individual spend limit · ask your admin for a higher limit", .spendLimited),
+        ("You've hit your individual usage limit · ask your admin for a higher limit", .spendLimited),
+        ("You've hit your org's monthly spend limit", .spendLimited),
+        ("You’ve hit your org’s monthly spend limit", .spendLimited),
+        ("You've hit your team's shared budget · ask your admin to raise it", .spendLimited),
+        (
+            "Claude Opus is not available with the Claude Pro plan. If you have updated your subscription plan "
+                + "recently, run /logout and /login for the plan to take effect.", .modelNotAvailable
+        ),
+        (
+            "There's an issue with the selected model (claude-opus-5). It may not exist or you may not have access to "
+                + "it. Run /model to pick a different model.", .modelNotAvailable
+        ),
+        ("There’s an issue with the selected model (opus). It may not exist.", .modelNotAvailable),
+        ("This model is not available on your plan", .modelNotAvailable),
+        ("Not logged in · Please run /login", .notSignedIn),
+        ("Login expired · Please run /login", .notSignedIn),
+        ("OAuth token revoked · Please run /login", .notSignedIn),
+        ("API Error: 401 Invalid authentication credentials", .notSignedIn),
+        // A busy server: no screen may say that the user's limit is reached.
+        ("API Error: Repeated 529 Overloaded errors. The API is at capacity — this is usually temporary.", .other),
+        ("API Error: 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\"}}", .other),
+        ("API Error: Server is temporarily limiting requests (not your usage limit)", .other),
+        ("API Error: Request rejected (429) · this may be a temporary capacity issue", .other),
+        ("Opus is experiencing high load, please use /model to switch to Sonnet", .other),
+        ("fetch failed ENOTFOUND", .network),
+        ("All fine, really.", .other),
+    ])
+    func classifiesTheTextsOfClaudeCode(text: String, expected: ProviderFailure) throws {
+        let json = try JSONSerialization.data(withJSONObject: ["is_error": true, "result": text])
+        #expect(descriptor.classify(stdout: json, stderr: Data(), exitCode: 1) == expected)
+        #expect(descriptor.parseOutput(json) == .failure(expected))
+        #expect(descriptor.classify(stdout: Data(), stderr: Data(text.utf8), exitCode: 1) == expected)
+    }
+
     // MARK: version and status
 
     @Test func parsesVersions() {

@@ -12,10 +12,11 @@ import Testing
             date: ActionTestFixtures.day(2026, 12, 3),
             speakers: [ActionTestFixtures.speaker("colin", "Colin", isSelf: true, channel: .mic)],
             utterances: [ActionTestFixtures.utterance(1, "Colin", line)])
-        return ActionGuard(meeting: meeting).check([
-            ActionGuard.Proposal(
-                kind: .event, quote: line, speaker: "Colin", title: title, time: time, timePhrase: timePhrase)
-        ]).kept.first?.proposal
+        return ActionReviewLine.taken(
+            ActionGuard(meeting: meeting).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: line, speaker: "Colin", title: title, time: time, timePhrase: timePhrase)
+            ]).kept.first?.proposal)
     }
 
     struct Hour: Sendable, CustomTestStringConvertible {

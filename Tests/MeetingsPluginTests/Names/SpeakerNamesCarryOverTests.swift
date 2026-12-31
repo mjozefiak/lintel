@@ -863,22 +863,22 @@ import Testing
         #expect(other.source == .default)
     }
 
-    /// The known name list reaches the resolver through `Resolution` (review n1): a sure announcement is applied
-    /// only when the name stands on the list the platform or the calendar gave.
-    @Test func theKnownNamesDecideASureAnnouncement() async throws {
+    /// The known name list reaches the resolver through `Resolution` (review n1): a sure self introduction is only
+    /// a suggestion when its name is not on the list the platform or the calendar gave.
+    @Test func theKnownNamesDecideASureIntroduction() async throws {
         let f = try fixture(texts: [
-            "Zaczynamy spotkanie.", "Dziękuję, głos ma Marek.", "Tak, budżet jest gotowy.",
+            "Zaczynamy spotkanie.", "Dziękuję bardzo.", "Tak, tu Marek. Budżet jest gotowy.",
             "Zaczynamy od harmonogramu.", "Omawiamy jeszcze szczegóły.", "Do zobaczenia.",
         ])
         defer { withExtendedLifetime(f.directory) {} }
         try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
         let answer = """
-            [{"speaker": "Mówca 2", "name": "Marek", "kind": "announced", "quote": "głos ma Marek", \
+            [{"speaker": "Mówca 1", "name": "Marek", "kind": "introduction", "quote": "tu Marek", \
             "confidence": "high"}]
             """
 
-        // Without a list the name is only a suggestion.
-        #expect(try await refresh(f, generator: .answering(answer)).written)
+        // Outside the list the name is only a suggestion.
+        #expect(try await refresh(f, generator: .answering(answer), knownNames: ["Anna"]).written)
         let suggested = try state(f, segment: 2)
         #expect(suggested.label == "Mówca 1")
         #expect(suggested.suggestedName == "Marek")
@@ -890,6 +890,27 @@ import Testing
         #expect(applied.label == "Marek")
         #expect(applied.suggestedName == nil)
         #expect(applied.source == .transcript && applied.status == .applied)
+    }
+
+    /// An announced name is written nowhere, also when the list holds it.
+    @Test(arguments: [[], ["Marek"]])
+    func anAnnouncementAloneWritesNoName(knownNames: [String]) async throws {
+        let f = try fixture(texts: [
+            "Zaczynamy spotkanie.", "Dziękuję, głos ma Marek.", "Tak, budżet jest gotowy.",
+            "Zaczynamy od harmonogramu.", "Omawiamy jeszcze szczegóły.", "Do zobaczenia.",
+        ])
+        defer { withExtendedLifetime(f.directory) {} }
+        try f.store.applySpeakerPlan(plan(f), meetingID: f.meeting, diarizationModelID: nil)
+        let answer = """
+            [{"speaker": "Mówca 2", "name": "Marek", "kind": "announced", "quote": "głos ma Marek", \
+            "confidence": "high"}]
+            """
+
+        #expect(try await refresh(f, generator: .answering(answer), knownNames: knownNames).written)
+        let state = try state(f, segment: 2)
+        #expect(state.label == "Mówca 1")
+        #expect(state.suggestedName == nil)
+        #expect(state.source == .default)
     }
 }
 

@@ -73,6 +73,8 @@ final class RecordingSuggestionPresenter: SuggestionPresenter {
     private(set) var prompts: [SuggestionPrompt] = []
     private(set) var hides = 0
 
+    private(set) var meetingPillHeights: [CGFloat?] = []
+
     var last: SuggestionPrompt? { prompts.last }
 
     func show(_ prompt: SuggestionPrompt) {
@@ -82,6 +84,11 @@ final class RecordingSuggestionPresenter: SuggestionPresenter {
 
     func hide() {
         hides += 1
+        ChangeSignal.shared.fire()
+    }
+
+    func meetingPillChanged(height: CGFloat?) {
+        meetingPillHeights.append(height)
         ChangeSignal.shared.fire()
     }
 }

@@ -14,7 +14,8 @@ actor DictationSession {
         /// The model is not in memory yet and is being loaded; recording already runs.
         case loadingModel
         case modelLoaded
-        /// The recording will stop by itself in this many seconds.
+        /// The recording will stop by itself in this many seconds. Sent when the countdown starts and then each time the
+        /// number changes, down to 0; the recorded audio is the clock.
         case limitApproaching(secondsLeft: Int)
         case limitReached
         /// The microphone went away (device unplugged, Mac asleep); what was said so far can still be finished.
@@ -115,11 +116,14 @@ actor DictationSession {
     private var releasing: Task<Void, Never>?
     private var started = false
     private(set) var finishing = false
+    /// Set for a quit: what is composed from now on stays as spoken, and nothing more goes to a formatter.
+    private var formattingStopped = false
     /// Set when this dictation is dropped, and never cleared: nothing that takes its text starts from then on.
     /// Set from outside the actor, so it holds at the moment of the drop, before `drop()` gets its turn.
     private nonisolated let dropped = Flag()
     private var cancelled: Bool { dropped.value }
-    private var warned = false
+    /// The last number `limitApproaching` carried, so none is sent twice.
+    private var secondsLeftSent: Int?
     private var limitSignalled = false
 
     /// - Parameters:
@@ -235,6 +239,15 @@ actor DictationSession {
         }
     }
 
+    /// Closes the microphone now and keeps what was recorded, for the sleep or lock that ends a dictation: `finish()`
+    /// produces the text from it, later if need be. A microphone that is still opening is closed once it is open.
+    func closeForInterruption() async {
+        finishing = true
+        await audio.stop()
+        _ = await opening?.result
+        await audio.stop()
+    }
+
     /// Stops recording and returns the text of everything said.
     func finish() async throws -> Output {
         do {
@@ -272,32 +285,15 @@ actor DictationSession {
         startReleaseDeadline()
         defer { deadlineTimer?.cancel() }
         // Ended while the microphone was still opening: the stop below has to come after that.
-        _ = await opening?.result
-        await audio.stop()
-        await consumeTask?.value
-        if let start = speechStart {
-            closeSegment(start..<store.count)
-            speechStart = nil
-        }
-        let tasks = segments
-        var parts: [String] = []
-        var failed = 0
-        for task in tasks {
-            if let text = await task.value {
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { parts.append(trimmed) }
-            } else {
-                failed += 1
-            }
-        }
+        let (parts, failed, tasks) = await hearTheRest()
         // Every segment is transcribed: the engine is not needed any more while the text is formatted.
         await releaseLease()
         if cancelled { throw Failure.cancelled }
         if loadWasBusy.value { throw Failure.busy }
         // With a failed detector, no text does not mean nothing was said.
         let empty: Failure = detectionFailed ? .engine : .silence
-        guard !tasks.isEmpty else { throw empty }
-        guard failed < tasks.count else { throw Failure.engine }
+        guard tasks > 0 else { throw empty }
+        guard failed < tasks else { throw Failure.engine }
         guard !parts.isEmpty else { throw empty }
         let raw = parts.joined(separator: " ")
         var text = raw
@@ -317,10 +313,48 @@ actor DictationSession {
         return Output(
             text: replaceTerms(text),
             duration: Double(store.count) / Double(AudioFormat.sampleRate),
-            segmentCount: tasks.count,
+            segmentCount: tasks,
             failedSegments: failed,
             rawText: raw,
             formatting: summary)
+    }
+
+    /// What the speech engine heard, without formatting, for a quit that comes while the text is composed: closes the
+    /// microphone, waits for the transcription only, and nothing more goes to a formatter. `nil` when there is nothing.
+    func transcript() async -> Output? {
+        guard started, !cancelled else { return nil }
+        finishing = true
+        formattingStopped = true
+        let (parts, failed, tasks) = await hearTheRest()
+        guard !parts.isEmpty else { return nil }
+        let raw = parts.joined(separator: " ")
+        return Output(
+            text: replaceTerms(raw), duration: Double(store.count) / Double(AudioFormat.sampleRate),
+            segmentCount: tasks, failedSegments: failed, rawText: raw, formatting: FormattingSummary())
+    }
+
+    /// Closes the microphone and waits until everything said is transcribed: the words, and how many of the segments
+    /// could not be.
+    private func hearTheRest() async -> (parts: [String], failed: Int, segments: Int) {
+        _ = await opening?.result
+        await audio.stop()
+        await consumeTask?.value
+        if let start = speechStart {
+            closeSegment(start..<store.count)
+            speechStart = nil
+        }
+        let tasks = segments
+        var parts: [String] = []
+        var failed = 0
+        for task in tasks {
+            if let text = await task.value {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { parts.append(trimmed) }
+            } else {
+                failed += 1
+            }
+        }
+        return (parts, failed, tasks.count)
     }
 
     /// Starts the limit that counts from the key release (spec A10, A11): when it runs out, the requests still at the
@@ -416,9 +450,12 @@ actor DictationSession {
         guard !cancelled else { return }
         store.append(chunk)
         let total = store.count
-        if !warned, warning > 0, total >= warning {
-            warned = true
-            onEvent(.limitApproaching(secondsLeft: max(0, (limit - total) / AudioFormat.sampleRate)))
+        if warning > 0, total >= warning {
+            let secondsLeft = max(0, (limit - total) / AudioFormat.sampleRate)
+            if secondsLeft != secondsLeftSent {
+                secondsLeftSent = secondsLeft
+                onEvent(.limitApproaching(secondsLeft: secondsLeft))
+            }
         }
         do {
             for event in try await vad.process(chunk) {
@@ -503,7 +540,7 @@ actor DictationSession {
 
     /// Sends one chunk to the formatter now, with the end of the previous chunk as context.
     private func startFormatting(_ chunk: Segmenter.Chunk) {
-        guard let formatter, !cancelled else { return }
+        guard let formatter, !cancelled, !formattingStopped else { return }
         let context = lastChunkText.map { String($0.suffix(300)) }
         lastChunkText = chunk.text
         if deadlineReached {

@@ -26,6 +26,10 @@ struct ActionsDetector: ActionsDetecting {
         var transport: any HTTPTransport = LoopbackTransport()
         var timeZone: @Sendable () -> TimeZone = { .current }
         var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        /// `ActionWithdrawalAsk.isEnabled`; a test sets it to check both.
+        var asksAboutWithdrawals = ActionWithdrawalAsk.isEnabled
+        /// Told before an unreadable answer is asked for again, for the log: it takes nothing of the meeting.
+        var askedAgain: @Sendable () -> Void = {}
     }
 
     let deps: Dependencies
@@ -40,11 +44,48 @@ struct ActionsDetector: ActionsDetecting {
         let targets = await deps.targets().map(\.promptTarget)
         let pipeline = ActionsPipeline(
             ActionsPipeline.Material(
-                document: material.document, selfName: material.selfName, targets: targets, timeZone: deps.timeZone()))
+                document: material.document, selfName: material.selfName, targets: targets, timeZone: deps.timeZone(),
+                trustsNameInQuote: authorization.writer.trustsNameInQuote))
         guard !pipeline.isEmpty else { throw .nothingToAsk }
         guard !Task.isCancelled else { throw .cancelled }
         let messages = pipeline.messages()
 
+        var reply = try await ask(messages, authorization: authorization)
+        var read = try? pipeline.detect([reply.answer])
+        // An answer that came whole and cannot be read is asked for once more (LIN-124): the same text, writer and
+        // model, with the checks of the first question. Nothing of the first answer is kept. One the token limit cut
+        // is not asked again, and there is no third question.
+        if read == nil, !reply.answer.stoppedByTokenLimit {
+            deps.askedAgain()
+            guard !Task.isCancelled else { throw .cancelled }
+            reply = try await ask(messages, authorization: authorization.askingAgain(), served: reply.servedModel)
+            read = try? pipeline.detect([reply.answer])
+        }
+        guard var outcome = read else { throw .unusableAnswer }
+        // The cards are returned, and stored, once: after the second question or its limit. `ActionWithdrawalAsk` asks
+        // only Claude.
+        if deps.asksAboutWithdrawals, let second = outcome.second {
+            let ask = ActionWithdrawalAsk(runner: deps.runner, authorization: authorization, sleep: deps.sleep)
+            let answers = await ask.answers(second.messages)
+            guard !Task.isCancelled else { throw .cancelled }
+            outcome.takeOffQuestion(of: ActionWithdrawalCheck.cleared(second.meeting, answers: answers))
+        }
+        return ActionsDetection(
+            actions: outcome.actions, promptVersion: ActionsPrompt.version, isPartial: outcome.isPartial,
+            servedModel: reply.servedModel)
+    }
+
+    private struct Reply {
+        var answer: ActionsPipeline.Answer
+        /// The model the user's server was asked; `nil` for the other writers.
+        var servedModel: String?
+    }
+
+    /// One question to the writer of the job and to no other. `served`: the model of the user's server that was asked
+    /// the first time, so that asked again it is that one, whatever the server lists by then.
+    private func ask(
+        _ messages: [ChatMessage], authorization: ActionsAuthorization, served: String? = nil
+    ) async throws(ActionsDetectionFailure) -> Reply {
         let result: GenerationResult
         var servedModel: String?
         switch authorization.writer {
@@ -52,38 +93,32 @@ struct ActionsDetector: ActionsDetecting {
             result = try await ActionsProviderCall(runner: deps.runner, authorization: authorization).run(messages)
         case .localModel(let model):
             result = try await generate(messages, on: model, authorization: authorization)
-        case .server(let url):
+        case .server(let url, let chosen):
             let client = ActionsServerClient(transport: deps.transport)
             guard await authorization.isAllowed() else { throw .notAuthorized }
-            let model = try await client.model(at: url)
+            let model: String
+            if let served { model = served } else { model = try await client.model(at: url, chosen: chosen) }
+            // Where the model runs is asked again, and the consent after it, directly before the transcript goes.
+            try await client.confirm(model, at: url, chosen: chosen)
             guard await authorization.isAllowed() else { throw .notAuthorized }
             result = try await client.answer(at: url, model: model, messages: messages)
             servedModel = model
         }
-
-        let outcome: ActionsPipeline.Outcome
-        do {
-            outcome = try pipeline.detect([
-                ActionsPipeline.Answer(text: result.text, stoppedByTokenLimit: result.stoppedByTokenLimit)
-            ])
-        } catch {
-            throw .unusableAnswer
-        }
-        return ActionsDetection(
-            actions: outcome.actions, promptVersion: ActionsPrompt.version, isPartial: outcome.isPartial,
+        return Reply(
+            answer: ActionsPipeline.Answer(text: result.text, stoppedByTokenLimit: result.stoppedByTokenLimit),
             servedModel: servedModel)
     }
 
-    /// One generation on the actions model, at `background` priority. That does not put dictation first here:
-    /// `LLMLease` hands a model over only for the same file, and this one is never dictation's, so while it loads and
-    /// writes, dictation with the built-in model finds the lease busy and pastes the raw text. To change before the
-    /// release gate opens (spec, step 2.10).
+    /// One generation on the actions model, at `background` priority. Dictation goes first: the lease gives way, the
+    /// generation stops, and `NotesLease` waits and asks the whole request again, which is not a failure. The model is
+    /// never dictation's file, so the notes' rule (the same file) would not be enough (`LLMLease`, `givesWay`).
     private func generate(
         _ messages: [ChatMessage], on model: LLMModel, authorization: ActionsAuthorization
     ) async throws(ActionsDetectionFailure) -> GenerationResult {
         guard let file = await deps.modelFile(model) else { throw .writerMissing }
         var actions = NotesModel(lease: deps.lease, runtime: deps.makeRuntime(), modelURL: file)
         actions.mayStart = authorization.mayStart
+        actions.givesWay = true
         let lease = NotesLease(
             model: actions,
             configuration: NotesPipeline.Configuration(), sleep: deps.sleep, onEvent: { _ in })

@@ -25,14 +25,17 @@ public struct SystemMicrophoneAuthorizer: MicrophoneAuthorizer {
 public enum CaptureError: Error, CustomStringConvertible {
     case noInputDevice
     case converterUnavailable
-    case engineFailed(String)
+    /// The system's status code.
+    case engineFailed(Int)
 
-    /// The case only (and the system's error text for `engineFailed`), for a log line: never audio.
+    static func engineFailure(_ error: any Error) -> CaptureError { .engineFailed((error as NSError).code) }
+
+    /// The case and the system's status code, for a log line: never audio.
     public var description: String {
         switch self {
         case .noInputDevice: "noInputDevice"
         case .converterUnavailable: "converterUnavailable"
-        case .engineFailed(let message): "engineFailed(\(message))"
+        case .engineFailed(let code): "engineFailed(\(code))"
         }
     }
 }
@@ -111,7 +114,7 @@ final class SystemCaptureEngine: CaptureEngine, @unchecked Sendable {
         do {
             try engine.start()
         } catch {
-            throw CaptureError.engineFailed(error.localizedDescription)
+            throw CaptureError.engineFailure(error)
         }
     }
 
@@ -127,6 +130,25 @@ final class SystemCaptureEngine: CaptureEngine, @unchecked Sendable {
 /// device is gone, on the default input, reported as a `fallback`) and the stream goes on, with the short gap
 /// filled with silence so a timeline stays right. The stream ends only when no input can be started again.
 public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendable {
+    /// How long a capture whose input was lost goes on trying after its first attempts: every `interval`, and at
+    /// once when the inputs change, until `limit` after the loss. Without it the first attempts are the last.
+    public struct InputWait: Sendable {
+        let limit: Duration
+        let interval: Duration
+        let inputChanges: @Sendable () -> AsyncStream<Void>
+
+        public init(
+            limit: Duration, interval: Duration,
+            inputChanges: @escaping @Sendable () -> AsyncStream<Void> = { MicrophoneCapture.defaultInputChanges() }
+        ) {
+            self.limit = limit
+            self.interval = interval
+            self.inputChanges = inputChanges
+        }
+    }
+
+    let inputWait: InputWait?
+    private let now: @Sendable () -> ContinuousClock.Instant
     private let deviceUID: String?
     private let deviceName: String?
     private let devices: @Sendable () -> [InputDevice]
@@ -149,6 +171,12 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
     private var stops = 0
     /// Counts the starts that took over: a start that fails takes down only what is still its own.
     private var starts = 0
+    /// When the input was lost, kept over later notifications until one is running again.
+    private var lostAt: ContinuousClock.Instant?
+    /// Ends the wait between two attempts early.
+    private var wake: AsyncStream<Void>.Continuation?
+    /// An input changed during an attempt: the next one does not wait.
+    private var inputsChanged = false
 
     /// What runs right now: the engine, the observer of its configuration and the stream it feeds.
     private struct Running {
@@ -164,7 +192,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
     ///   - deviceName: the name stored with that choice, for the message; read from a USB UID when `nil`.
     ///   - devices, defaultInputName: where the devices come from (Core Audio; tests give lists).
     public convenience init(
-        deviceUID: String? = nil, deviceName: String? = nil,
+        deviceUID: String? = nil, deviceName: String? = nil, inputWait: InputWait? = nil,
         devices: @escaping @Sendable () -> [InputDevice] = { MicrophoneCapture.inputDevices() },
         defaultInputName: @escaping @Sendable () -> String? = { MicrophoneCapture.defaultInputInfo()?.name }
     ) {
@@ -172,15 +200,18 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
             deviceUID: deviceUID, deviceName: deviceName, devices: devices, defaultInputName: defaultInputName,
             makeEngine: { SystemCaptureEngine() }, notifications: .default,
             restartDelays: [.milliseconds(100), .milliseconds(250), .milliseconds(500)],
-            sleep: { try? await Task.sleep(for: $0) })
+            sleep: { try? await Task.sleep(for: $0) }, inputWait: inputWait)
     }
 
     init(
         deviceUID: String?, deviceName: String?, devices: @escaping @Sendable () -> [InputDevice],
         defaultInputName: @escaping @Sendable () -> String?, makeEngine: @escaping @Sendable () -> any CaptureEngine,
         notifications: NotificationCenter, restartDelays: [Duration],
-        sleep: @escaping @Sendable (Duration) async -> Void
+        sleep: @escaping @Sendable (Duration) async -> Void, inputWait: InputWait? = nil,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) {
+        self.inputWait = inputWait
+        self.now = now
         self.deviceUID = deviceUID
         self.deviceName = deviceName
         self.devices = devices
@@ -259,6 +290,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
             // A restart that is under way notices and gives its new engine back.
             generation += 1
             stops += 1
+            wake?.yield()
             return takeRunning()
         }
         close(running)
@@ -271,6 +303,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
             observer = nil
             continuation = nil
             onLevel = nil
+            lostAt = nil
         }
         return Running(engine: engine, observer: observer, continuation: continuation)
     }
@@ -369,7 +402,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
     func restart(
         _ token: Int, continuation: AsyncStream<[Float]>.Continuation, onLevel: @escaping @Sendable (Float) -> Void
     ) async {
-        let began = ContinuousClock.now
+        let began = now()
         let old = lock.withLock { () -> ((any CaptureEngine)?, (any NSObjectProtocol)?) in
             // It runs in a task of its own, so a stop and a new start may have come first: that engine is not its to stop.
             guard generation == token else { return (nil, nil) }
@@ -384,9 +417,23 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
         old.0?.stop()
         // Silence already put into the stream for the gap, so an attempt that fails does not count it twice.
         var filled = 0
-        for (index, delay) in restartDelays.enumerated() {
+        let lost = lock.withLock { () -> ContinuousClock.Instant in
+            let lost = lostAt ?? began
+            lostAt = lost
+            inputsChanged = false
+            return lost
+        }
+        let watcher = inputWait.map { wait in
+            Task { [weak self] in
+                for await _ in wait.inputChanges() { self?.inputChanged() }
+            }
+        }
+        defer { watcher?.cancel() }
+        var index = 0
+        while let delay = delayBeforeAttempt(index, lost: lost) {
             // The device list is inconsistent for a moment while hardware comes and goes.
-            await sleep(delay)
+            await pause(for: delay)
+            defer { index += 1 }
             guard lock.withLock({ generation == token && self.continuation != nil }) else { return }
             let fresh = makeEngine()
             do {
@@ -407,7 +454,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
                 }
                 // The gap is silence, so a timeline that counts samples stays in step with the clock. It goes in
                 // before the engine starts: the tap's first buffer may arrive before `start()` returns.
-                let gap = began.duration(to: .now)
+                let gap = began.duration(to: now())
                 let seconds = min(max(0, Double(gap.components.seconds) + Double(gap.components.attoseconds) / 1e18), 2)
                 let silent = Int(seconds * Double(AudioFormat.sampleRate)) - filled
                 if silent > 0 {
@@ -432,6 +479,7 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
                     guard generation == token, engine === fresh else { return nil }
                     let changed = activeFallback != used
                     activeFallback = used
+                    lostAt = nil
                     return (fallbackHandler, changed)
                 }
                 guard let (handler, changed) = current else {
@@ -456,11 +504,56 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
         let ended = lock.withLock { () -> Bool in
             guard generation == token else { return false }
             self.continuation = nil
+            lostAt = nil
             return true
         }
         guard ended else { return }
         logger.error("Audio capture lost: no input could be started after the configuration change")
         continuation.finish()
+    }
+
+    /// How long to wait before the attempt number `index` (from 0), or `nil` when there is none left.
+    private func delayBeforeAttempt(_ index: Int, lost: ContinuousClock.Instant) -> Duration? {
+        if index < restartDelays.count { return restartDelays[index] }
+        guard let inputWait else { return nil }
+        let left = inputWait.limit - lost.duration(to: now())
+        return left > .zero ? min(inputWait.interval, left) : nil
+    }
+
+    /// One wait between two attempts. With an `inputWait`, a change of the inputs or `stop()` ends it early.
+    private func pause(for delay: Duration) async {
+        guard inputWait != nil else { return await sleep(delay) }
+        let (woken, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        lock.withLock {
+            if inputsChanged { wake.yield() }
+            self.wake = wake
+        }
+        let timer = Task { [sleep] in
+            await sleep(delay)
+            wake.yield()
+        }
+        for await _ in woken { break }
+        timer.cancel()
+        lock.withLock {
+            inputsChanged = false
+            self.wake = nil
+        }
+    }
+
+    private func inputChanged() {
+        lock.withLock {
+            inputsChanged = true
+            wake?.yield()
+        }
+    }
+
+    /// Yields once per change of the system's default input, until cancelled. Reads and opens nothing.
+    public static func defaultInputChanges() -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let listener = DefaultInputListener { continuation.yield() }
+            guard listener.install() else { return continuation.finish() }
+            continuation.onTermination = { _ in listener.remove() }
+        }
     }
 
     /// The lowest level of a chunk that holds any sound at all: a working microphone's quietest room noise
@@ -577,5 +670,26 @@ public final class MicrophoneCapture: InputFallbackReporting, @unchecked Sendabl
                 &device)
         }
         return status == noErr && device != 0 ? device : nil
+    }
+}
+
+/// One Core Audio property listener on the system's default input device.
+private final class DefaultInputListener: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.lintelapp.capture.default-input", qos: .utility)
+    private var address = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    private let block: AudioObjectPropertyListenerBlock
+
+    init(_ changed: @escaping @Sendable () -> Void) {
+        block = { _, _ in changed() }
+    }
+
+    func install() -> Bool {
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, block) == noErr
+    }
+
+    func remove() {
+        AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, queue, block)
     }
 }

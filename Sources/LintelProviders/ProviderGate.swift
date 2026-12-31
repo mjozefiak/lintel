@@ -9,10 +9,16 @@ public enum ProviderLane: String, Sendable, Hashable, CaseIterable {
     case background
     /// Work the user waits for right after releasing a key: dictation.
     case interactive
+    /// The short follow-up questions about one meeting's actions: several at once, so a meeting does not wait for each
+    /// in turn, beside the other lanes.
+    case followUp
+
+    /// How many requests of one provider run at once in this lane.
+    public var width: Int { self == .followUp ? 4 : 1 }
 }
 
-/// One request at a time per provider and lane, first in, first out (spec: `ProviderGate`). Two lanes, so at most one
-/// process of each runs at the same time.
+/// At most `ProviderLane.width` requests per provider and lane, first in, first out (spec: `ProviderGate`): one each
+/// for `background` and `interactive`, four for `followUp`.
 public actor ProviderGate {
     public static let shared = ProviderGate()
 
@@ -26,7 +32,7 @@ public actor ProviderGate {
         let lane: ProviderLane
     }
 
-    private var busy: Set<Key> = []
+    private var running: [Key: Int] = [:]
     private var waiters: [Key: [Waiter]] = [:]
 
     public init() {}
@@ -46,8 +52,8 @@ public actor ProviderGate {
 
     private func acquire(_ key: Key) async throws {
         try Task.checkCancellation()
-        if !busy.contains(key) {
-            busy.insert(key)
+        if running[key, default: 0] < key.lane.width {
+            running[key, default: 0] += 1
             return
         }
         let id = UUID()
@@ -70,9 +76,9 @@ public actor ProviderGate {
         if var queue = waiters[key], !queue.isEmpty {
             let next = queue.removeFirst()
             waiters[key] = queue
-            next.continuation.resume()  // the slot passes on; `busy` stays set
+            next.continuation.resume()  // the slot passes on; the count stays
         } else {
-            busy.remove(key)
+            running[key, default: 1] -= 1
         }
     }
 }

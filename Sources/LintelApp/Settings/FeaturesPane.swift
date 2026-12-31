@@ -127,8 +127,8 @@ enum FeatureAccessory: Equatable {
 }
 
 extension PluginID {
-    /// Row ids per section: the grouped form is one list, and equal ids in two sections make it draw a row in the
-    /// wrong place.
+    /// Row ids per section: a form is one list, and equal ids in two sections make it draw a row in the wrong
+    /// place.
     fileprivate var resultOrderRowID: String { "result-order:\(rawValue)" }
     fileprivate var eraseRowID: String { "erase:\(rawValue)" }
 }
@@ -239,9 +239,7 @@ struct FeatureSwitchRow: View {
             }
             if let summary = manifest.summary {
                 Text(summary)
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsExplanation()
             }
             if let detail = Self.detail(for: state) {
                 Text(verbatim: detail)
@@ -255,9 +253,8 @@ struct FeatureSwitchRow: View {
     var body: some View {
         switch FeatureAccessory(manifest) {
         case .alwaysOn:
-            HStack(spacing: 10) {
-                text
-                Spacer(minLength: 12)
+            SettingsRowLayout(textSize: textSize) {
+                text.settingsRowLabel()
                 AlwaysOnChip()
             }
             .accessibilityElement(children: .combine)
@@ -268,7 +265,6 @@ struct FeatureSwitchRow: View {
             Toggle(isOn: Binding(get: { isEnabled }, set: { setEnabled($0) })) {
                 text
             }
-            .toggleStyle(.switch)
         }
     }
 }

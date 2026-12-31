@@ -254,11 +254,23 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(plugin.actionSources.map(\.pluginID) == ["meetings"])
     }
 
+    @Test func aQuestionThatSaysNothingAboutTheQuoteNamesNobodyElse() {
+        #expect(!ActionQuestion(kind: .maybeTwoMatters, names: ["Ola"]).quoteNamesSomebodyElse)
+    }
+
+    @Test func aSourceThatSaysNothingLooksForActions() {
+        let source: any ActionSource = ScriptedActions()
+        #expect(source.looksForActions)
+    }
+
     /// `TestContext.make` does not pass the three values, so these are the defaults of `PluginContext.init`.
     @MainActor @Test func aContextWithoutAHostHasNoActionsAndNothingConnected() async {
         let context = TestContext.make()
         #expect(context.actionSources().isEmpty)
         #expect(context.connectors is NoConnectors)
+        // A view cannot be compared, so only whether there is one.
+        let drawsConnectedApps = context.makeConnectedApps(true) != nil
+        #expect(!drawsConnectedApps)
         context.setMenuBarAttention(.actionsWaiting)
         context.setMenuBarAttention(.none)
     }
@@ -316,6 +328,45 @@ private struct EnablingConnectors: ActionConnectors {
         var changes = 0
         for await _ in connectors.changes() { changes += 1 }
         #expect(changes == 0)
+    }
+
+    /// A host written before removal compiles unchanged and removes nothing; `NoConnectors` says, as for everything
+    /// that would reach an app, that none is connected. A card starts without the warning of an unanswered try.
+    @Test func removalAndTheWarningOfATryAreOffByDefault() async {
+        let google = ConnectorID(rawValue: "google")
+        let older: any ActionConnectors = PlainConnectors(log: ActionLog())
+        await #expect(throws: ActionFailure.unsupported) {
+            try await older.revert(kind: .task, connector: google, remoteID: "r")
+        }
+        let none: any ActionConnectors = NoConnectors()
+        await #expect(throws: ActionFailure.notConnected) {
+            try await none.revert(kind: .task, connector: google, remoteID: "r")
+        }
+        #expect(card(revision: "r").unconfirmedEarlierTry == false)
+    }
+
+    /// A source written before the confirmation has none to give.
+    @Test func aSourceWithoutPromisesConfirmsNothing() async {
+        let source: any ActionSource = ScriptedActions()
+        await #expect(throws: ActionFailure.unsupported) {
+            _ = try await source.confirmPromise(ActionKey(pluginID: "meetings", id: "1"))
+        }
+    }
+
+    /// A source written before cards of other models were asked about has nothing to check.
+    @Test func aSourceWithoutModelQuestionsChecksNothing() async {
+        let source: any ActionSource = ScriptedActions()
+        await #expect(throws: ActionFailure.unsupported) {
+            _ = try await source.confirmChecked(ActionKey(pluginID: "meetings", id: "1"))
+        }
+    }
+
+    /// A source written before two lists of people were asked about has nothing to answer.
+    @Test func aSourceWithoutTheQuestionAboutTwoMattersAnswersNothing() async {
+        let source: any ActionSource = ScriptedActions()
+        await #expect(throws: ActionFailure.unsupported) {
+            _ = try await source.confirmMergedPeople(ActionKey(pluginID: "meetings", id: "1"))
+        }
     }
 
     /// It runs nothing, so nothing waits.
@@ -620,6 +671,16 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(ActionSpeaker.Role.allCases.map(\.rawValue) == ["self", "other", "unsure"])
     }
 
+    /// A source written before `isAsked` keeps its cards asking who said the words.
+    @Test func anUnsureSpeakerIsAskedUnlessTheSourceSaysNot() {
+        var speaker = ActionSpeaker(name: "?", role: .unsure)
+        #expect(speaker.isAsked && speaker.awaitsChoice)
+        speaker.isAsked = false
+        #expect(!speaker.awaitsChoice)
+        #expect(!ActionSpeaker(name: "?", role: .unsure, chosenCandidateID: "1").awaitsChoice)
+        #expect(!ActionSpeaker(name: "Ann", role: .other).awaitsChoice)
+    }
+
     @Test func aFieldStartsEmptyOptionalAndEditable() {
         let field = ActionField(id: ActionFieldID(rawValue: "cycle"), label: .verbatim("Cycle"), type: .choice)
         #expect(field.value == .empty)
@@ -834,8 +895,10 @@ private struct EnablingConnectors: ActionConnectors {
         #expect(
             Mirror(reflecting: draft).children.compactMap(\.label) == [
                 "kind", "connectorID", "target", "values", "account",
+                // Only what the card announced before the click: the guests' names, for this Mac's calendar (LIN-124).
+                "descriptionLine",
             ])
-        #expect(draft.account == nil)
+        #expect(draft.account == nil && draft.descriptionLine == nil)
     }
 
     // MARK: Closed sets

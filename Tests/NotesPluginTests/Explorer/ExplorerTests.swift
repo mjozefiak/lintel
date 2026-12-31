@@ -106,12 +106,15 @@ struct ExplorerEmptyContentTests {
         #expect(on.message.contains("⌥Space"))
     }
 
-    @Test("a search in one collection offers Search All Notes; in All notes it does not")
+    @Test("a search that found nothing offers Clear, and outside All notes Search All Notes under it")
     func noResults() {
-        #expect(ExplorerEmptyContent.noResults(query: "x", collection: .all).action == nil)
-        #expect(ExplorerEmptyContent.noResults(query: "x", collection: .meetings).action == .searchAllNotes)
-        #expect(ExplorerEmptyContent.noResults(query: "x", collection: .dictations).action == .searchAllNotes)
-        #expect(ExplorerEmptyContent.noResults(query: "zzz", collection: .all).message.contains("zzz"))
+        for collection in NoteCollection.allCases {
+            let nothing = ExplorerEmptyContent.noResults(collection: collection)
+            #expect(nothing.message == "Nothing matches this word")
+            #expect(nothing.hint == "Try a shorter word or clear the field.")
+            #expect(nothing.action == .clearSearch)
+            #expect(nothing.secondaryAction == (collection == .all ? nil : .searchAllNotes))
+        }
     }
 
     @Test("every sentence is at most 15 words and no help line is long (C6)")
@@ -128,7 +131,7 @@ struct ExplorerEmptyContentTests {
                     }
                 }
             }
-            all.append(.noResults(query: "q", collection: collection))
+            all.append(.noResults(collection: collection))
         }
         all.append(.locked)
         for content in all {

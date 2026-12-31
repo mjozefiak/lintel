@@ -13,92 +13,84 @@ struct ModelsPane: View {
 
     @Environment(\.lintelTextSize) private var textSize
     @State private var storageExpanded = false
+    /// The states have been read, so the rows have their final height and a scroll ends where it should.
+    @State private var hasRead = false
 
     private func footerText(_ text: String) -> some View {
-        Text(verbatim: text)
-            .font(textSize.font(.callout))
-            .foregroundStyle(LintelBrand.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: text).settingsExplanation()
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            SettingsPane {
-                ForEach(model.sections) { section in
-                    Section {
-                        ForEach(model.rows(in: section)) { row in
-                            ModelRow(
-                                row: row,
-                                download: { model.download(row.id) },
-                                cancel: { model.cancelDownload(row.id) },
-                                remove: { model.requestRemoval(row.id) },
-                                chooseFolder: { pluginID in Task { await model.chooseFolder(row.id, for: pluginID) } }
-                            )
-                            .id(row.id)
-                        }
-                    } header: {
-                        Text(verbatim: section.title)
-                            .settingsSectionHeader()
-                    } footer: {
-                        if section.id == "writing", let footer = model.writingMemoryFooter {
-                            footerText(footer)
-                        }
-                    }
-                }
-                SettingsDisclosureSection(isExpanded: $storageExpanded) {
-                    LabeledContent {
-                        Button {
-                            model.showInFinder()
-                        } label: {
-                            Label {
-                                Text("Show in Finder", comment: "Models pane: reveals the models folder")
-                            } icon: {
-                                Image(systemName: "folder")
+        SettingsPane {
+            ForEach(model.sections) { section in
+                Section {
+                    ForEach(model.rows(in: section)) { row in
+                        ModelRow(
+                            row: row,
+                            download: { model.download(row.id) },
+                            cancel: { model.cancelDownload(row.id) },
+                            remove: { model.requestRemoval(row.id) },
+                            chooseFolder: { pluginID in Task { await model.chooseFolder(row.id, for: pluginID) } }
+                        )
+                        .background {
+                            SettingsScrollAnchor(isWanted: hasRead && model.scrollTarget == row.id) {
+                                model.scrollTarget = nil
                             }
-                            .font(textSize.font(.body))
-                        }
-                        .buttonStyle(LintelSecondaryButtonStyle())
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("On this Mac", comment: "Models pane storage: where the models live")
-                                .font(textSize.font(.body))
-                            Text(verbatim: model.storageDetail)
-                                .font(textSize.font(.callout))
-                                .foregroundStyle(LintelBrand.secondaryText)
                         }
                     }
-                } label: {
-                    Text("Storage", comment: "Models pane: disclosure group for where models are kept")
+                } header: {
+                    Text(verbatim: section.title)
+                        .settingsSectionHeader()
                 } footer: {
-                    footerText(
-                        String(
-                            localized: "These models run on this Mac. Audio never leaves it.",
-                            comment: "Models pane footer: models run locally"))
+                    if section.id == "writing", let footer = model.writingMemoryFooter {
+                        footerText(footer)
+                    }
                 }
             }
-            .destructiveConfirmation(
-                isPresented: Binding(
-                    get: { model.pendingRemoval != nil }, set: { if !$0 { model.cancelRemoval() } }),
-                model.removalConfirmation
-            ) {
-                model.confirmRemoval()
-            }
-            .task {
-                if let target = takeScrollTarget() { model.scrollTarget = target }
-                await model.refresh()
-                if let target = model.scrollTarget {
-                    proxy.scrollTo(target, anchor: .top)
-                    model.scrollTarget = nil
+            SettingsDisclosureSection(isExpanded: $storageExpanded) {
+                LabeledContent {
+                    Button {
+                        model.showInFinder()
+                    } label: {
+                        Label {
+                            Text("Show in Finder", comment: "Models pane: reveals the models folder")
+                        } icon: {
+                            Image(systemName: "folder")
+                        }
+                        .font(textSize.font(.body))
+                    }
+                    .buttonStyle(LintelSecondaryButtonStyle())
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("On this Mac", comment: "Models pane storage: where the models live")
+                            .font(textSize.font(.body))
+                        Text(verbatim: model.storageDetail)
+                            .settingsExplanation()
+                    }
                 }
+            } label: {
+                Text("Storage", comment: "Models pane: disclosure group for where models are kept")
+            } footer: {
+                footerText(
+                    String(
+                        localized: "These models run on this Mac. Audio never leaves it.",
+                        comment: "Models pane footer: models run locally"))
             }
-            .onChange(of: model.scrollTarget) { _, target in
-                guard let target else { return }
-                proxy.scrollTo(target, anchor: .top)
-                model.scrollTarget = nil
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                Task { await model.refresh() }
-            }
+        }
+        .destructiveConfirmation(
+            isPresented: Binding(
+                get: { model.pendingRemoval != nil }, set: { if !$0 { model.cancelRemoval() } }),
+            model.removalConfirmation
+        ) {
+            model.confirmRemoval()
+        }
+        .task {
+            if let target = takeScrollTarget() { model.scrollTarget = target }
+            await model.refresh()
+            hasRead = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.refresh() }
         }
     }
 }

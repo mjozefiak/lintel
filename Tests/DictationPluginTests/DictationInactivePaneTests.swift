@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LintelKit
+import LintelTestWindows
 import SwiftUI
 import Testing
 
@@ -27,12 +28,12 @@ import Testing
             vocabulary: VocabularyPanelModel(
                 store: VocabularyStore(directory: rig.harness.directory.url), settings: settings),
             recorder: AnyView(EmptyView()), isActive: isActive)
-        let window = NSWindow(
+        let window = OffScreenWindow(
             contentRect: NSRect(x: -10_000, y: -10_000, width: 600, height: 800), styleMask: [.titled],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: pane)
-        window.orderFrontRegardless()
+        window.show()
         defer { window.close() }
         for _ in 0..<50 {
             try await Task.sleep(for: .milliseconds(10))

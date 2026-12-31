@@ -23,12 +23,26 @@ struct NoteStripView: View {
             LintelDivider()
         }
         .accessibilityElement(children: .contain)
+        // The information about the actions counts only when it was in a window the user could see: shown and not
+        // wholly covered, not merely built.
+        .background {
+            if strip.id == NotesWorkspaceModel.actionsNoticeID {
+                StartWindowReader(countsCover: true) { if $0 { model.actions.searchNoticeWasShown() } }
+            }
+        }
     }
 
     private var sentence: some View {
-        Text(verbatim: strip.text)
+        VStack(alignment: .leading, spacing: 2 * textSize.scale) {
+            line(strip.text, LintelBrand.ink)
+            if let detail = strip.detail { line(detail, LintelBrand.secondaryText) }
+        }
+    }
+
+    private func line(_ text: String, _ colour: Color) -> some View {
+        Text(verbatim: text)
             .font(textSize.font(.callout))
-            .foregroundStyle(LintelBrand.ink)
+            .foregroundStyle(colour)
             .fixedSize(horizontal: false, vertical: true)
     }
 

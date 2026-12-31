@@ -45,6 +45,13 @@ import Testing
             recorder: AnyView(EmptyView()), isActive: false)
     }
 
+    /// The types the speech model's row holds; the pane's own `body` holds only the row views.
+    private func speechRowTypes(
+        _ rig: DictationSettingsModelTests.Rig, model: DictationSettingsModel? = nil
+    ) -> Set<String> {
+        ViewTree.typeNames(in: DictationSpeechModelRow(model: model ?? rig.model(), openModels: { _ in }).body)
+    }
+
     // MARK: Structure
 
     @Test func theMainWindowPaneUsesTheTemplateAndNoModelCards() throws {
@@ -52,19 +59,20 @@ import Testing
         defer { rig.harness.tearDown() }
         let types = ViewTree.typeNames(in: content(rig).body)
         #expect(types.contains("SettingsPane"))
-        #expect(types.contains("ModelChoiceRow"))
-        #expect(!types.contains("SpeechModelCard"))
+        #expect(speechRowTypes(rig).contains("ModelChoiceRow"))
+        #expect(!types.union(speechRowTypes(rig)).contains("SpeechModelCard"))
     }
 
     @Test func theRowsFollowThePrototypeOrder() throws {
         let source = try Self.paneSource()
+        // The order in which the pane puts its row views together.
         let rows = [
-            "\"Basics\"", "\"Dictate\"", "\"Speech model\"", "SpeechLanguagesSetting(", "TidyUpRow(",
-            "\"Input device\"",
-            "\"Restore the clipboard after pasting\"", "\"Keep a history\"", "\"Keep for\"", "\"At most\"",
-            "\"Clear History…\"",
+            "DictationShortcutRow(recorder", "DictationSpeechModelRow(model", "DictationLanguagesRow(model",
+            "DictationTidyUpRow(formatting", "DictationTextModelRows(formatting", "\"Basics\"",
+            "DictationInputDeviceRow(model", "DictationRestoreClipboardRows(model", "DictationHistoryRows(history",
+            "DictationHistoryLimitRow(history", "DictationClearHistoryRows(history",
         ]
-        var position = source.startIndex
+        var position = source.range(of: "struct DictationPaneContent")?.upperBound ?? source.startIndex
         for row in rows {
             let found = try #require(source.range(of: row, range: position..<source.endIndex), "\(row) out of order")
             position = found.upperBound
@@ -330,7 +338,7 @@ import Testing
         let model = rig.model()
         await model.refresh()
         #expect(!model.usesCustomFolder)
-        #expect(!ViewTree.typeNames(in: content(rig, model: model).body).contains("UseDownloadedModelButton"))
+        #expect(!speechRowTypes(rig, model: model).contains("UseDownloadedModelButton"))
 
         for folder in [
             rig.harness.directory.url.appending(path: "gone", directoryHint: .isDirectory),
@@ -339,7 +347,7 @@ import Testing
             settings.setSpeechModelFolder(folder)
             await model.refresh()
             #expect(model.usesCustomFolder, "\(model.location)")
-            #expect(ViewTree.typeNames(in: content(rig, model: model).body).contains("UseDownloadedModelButton"))
+            #expect(speechRowTypes(rig, model: model).contains("UseDownloadedModelButton"))
 
             model.useDownloadedModel()
             #expect(settings.speechModelFolder == nil)

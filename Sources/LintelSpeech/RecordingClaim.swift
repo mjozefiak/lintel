@@ -64,6 +64,10 @@ public final class RecordingClaim: Sendable {
     /// Who is recording now; `nil` when nobody is.
     public var holder: Holder? { state.withLock { $0.holder } }
 
+    /// Whether `holder` has a place now, also when the property `holder` answers with another one: a dictation
+    /// during a meeting.
+    public func isHeld(by holder: Holder) -> Bool { state.withLock { $0.held.values.contains(holder) } }
+
     /// Takes the claim for `holder`, or throws saying who is in the way.
     public func take(_ holder: Holder) throws(Refusal) -> Token {
         let id: UInt64 = try state.withLock { state throws(Refusal) in

@@ -7,6 +7,8 @@ import SwiftUI
 struct NoteDocumentView: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
+    /// The meeting's Actions tab, the same as beside the list; `nil` while it has none.
+    var actions: NotePreviewActions?
     @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
@@ -43,10 +45,12 @@ struct NoteDocumentView: View {
             if let compare = document.compare {
                 NoteCompareView(model: model, document: document, compare: compare)
                     .notesFade(.editorSwitch)
+            } else if let actions, model.showsFullWindowActions {
+                actionsTab(actions).notesFade(.editorSwitch)
             } else if document.showsMine {
                 VStack(alignment: .leading, spacing: 0) {
                     if let summary = document.summary {
-                        NoteDocumentHeader(model: model, document: document, summary: summary)
+                        NoteDocumentHeader(model: model, document: document, summary: summary, actions: actions)
                     }
                     if let pad = document.myNotes {
                         MyNotesEditor(model: model, document: document, pad: pad).id(ObjectIdentifier(pad))
@@ -58,17 +62,36 @@ struct NoteDocumentView: View {
             } else if document.isAwaited {
                 awaited
             } else if let session = document.session {
-                NoteEditingDocument(model: model, document: document, session: session)
-                    .id(document.layerID)
+                // A new session makes a new view: its buffer starts from that session's text, never from the last.
+                NoteEditingDocument(model: model, document: document, session: session, actions: actions)
+                    .id(ObjectIdentifier(session))
                     .notesFade(.editorSwitch)
             } else {
-                NoteDocumentBody(model: model, document: document)
+                NoteDocumentBody(model: model, document: document, actions: actions)
                     .notesFade(.editorSwitch)
             }
         }
         .notesAnimation(.editorSwitch, value: document.isEditing)
         .notesAnimation(.editorSwitch, value: document.compare != nil)
         .notesAnimation(.editorSwitch, value: document.showsMine)
+        .notesAnimation(.editorSwitch, value: model.showsFullWindowActions)
+    }
+
+    /// The Actions tab: the header stays, the cards scroll, and their left edge is the text's.
+    private func actionsTab(_ actions: NotePreviewActions) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let summary = document.summary {
+                NoteDocumentHeader(model: model, document: document, summary: summary, actions: actions)
+            }
+            ScrollView {
+                actions.content()
+                    .environment(\.actionsEscapeLeavesText, true)
+                    .environment(\.noteHolder, document)
+                    .padding(.leading, 5.4 * 12.5 * textSize.scale)
+                    .padding(.trailing, 24 * textSize.scale)
+                    .padding(.vertical, 8 * textSize.scale)
+            }
+        }
     }
 
     /// Another layer of a note whose source's text is awaited: the switch back to My notes, and the wait or, once
@@ -106,14 +129,15 @@ struct NoteDocumentView: View {
 struct NoteDocumentBody: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
+    var actions: NotePreviewActions?
     @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let summary = document.summary {
-                        NoteDocumentHeader(model: model, document: document, summary: summary)
+                        NoteDocumentHeader(model: model, document: document, summary: summary, actions: actions)
                     }
                     NoteLayerNotices(
                         layer: document.selectedLayer, leading: 5.4 * 12.5 * textSize.scale,
@@ -127,18 +151,16 @@ struct NoteDocumentBody: View {
                             .padding(.leading, 5.4 * 12.5 * textSize.scale)
                             .padding(.top, 8 * textSize.scale)
                     }
-                    ForEach(document.blocks) { block in
+                    // Opened on a sentence the preview already went to (a search result, Show in Transcript), the
+                    // window shows it too.
+                    TranscriptRows(document: document, proxy: proxy, opensOnHighlight: true) { block in
                         NoteBlockRow(document: document, block: block, previous: previous(of: block))
-                            .id(block.index)
                     }
                 }
                 .padding(.bottom, 24 * textSize.scale)
             }
-            .onChange(of: document.scrollRequest) { _, request in
-                guard let request else { return }
-                proxy.scrollTo(request.blockIndex, anchor: .center)
-            }
         }
+        .modifier(TranscriptLayoutScope(document: document))
     }
 
     private func previous(of block: NoteBlock) -> NoteBlock? {
@@ -168,11 +190,12 @@ struct NoteLayerNotices: View {
     }
 }
 
-/// Title, meta chips and the layer switch (prototype `.dh`).
+/// Title, the line of facts and the layer switch (prototype `.dh`).
 struct NoteDocumentHeader: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
     let summary: NoteSummary
+    var actions: NotePreviewActions?
     @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
@@ -183,50 +206,30 @@ struct NoteDocumentHeader: View {
                 NoteTitleField(model: model, document: document, summary: summary)
             } else {
                 Text(verbatim: model.shown(model.presentation.title(summary)))
-                    .font(textSize.font(.title1, weight: .bold))
+                    .font(textSize.lintelFont(.screenTitle))
                     .foregroundStyle(LintelBrand.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
             }
-            // The prototype's `.dm{display:flex;flex-wrap:wrap}`: the layer switch drops to its own line when the
-            // chips and the switch do not fit (narrow window, large text, Polish).
-            NoteWrapLayout(spacing: 6 * textSize.scale, lineSpacing: 6 * textSize.scale) {
-                ForEach(chips, id: \.self) { chip in
-                    Text(verbatim: chip)
-                        .font(textSize.font(.footnote))
-                        .foregroundStyle(LintelBrand.secondaryText)
-                        .lineLimit(1)
-                        .padding(.horizontal, 8)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(LintelBrand.hairline))
-                }
-                if LayerSwitch.segments(of: document).count > 1 {
-                    LayerSwitch(model: model, document: document)
-                        .layoutValue(key: NoteWrapTrailingKey.self, value: true)
-                }
+            NoteFactsLine(model: model, summary: summary, speakers: document.speakers)
+            if LayerSwitch.segments(of: document).count + (actions == nil ? 0 : 1) > 1 {
+                LayerSwitch(model: model, document: document, offersActions: actions != nil)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 20 * textSize.scale)
         .padding(.bottom, 8 * textSize.scale)
         .padding(.leading, 5.4 * 12.5 * textSize.scale)
         .padding(.trailing, 24 * textSize.scale)
     }
-
-    private var chips: [String] {
-        var result = [model.presentation.dateTime(summary.startedAt)]
-        if let ms = summary.durationMs, ms > 0 {
-            result.append(model.presentation.duration(milliseconds: ms, kind: summary.kind))
-        }
-        if let app = summary.sourceApp, !app.isEmpty { result.append(app) }
-        let names = document.speakers.map(\.name).filter { !$0.isEmpty }
-        if !names.isEmpty { result.append(names.joined(separator: " · ")) }
-        return result
-    }
 }
 
-/// The segmented switch between layers (prototype `.vs`): Notes and Transcript, Cleaned and Original.
+/// The segmented switch between layers (prototype `.vs`): Notes and Transcript, Cleaned and Original. A meeting
+/// with actions has their tab in it, after its notes.
 struct LayerSwitch: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
+    var offersActions = false
     @Environment(\.lintelTextSize) private var textSize
 
     /// One segment per layer, and for a meeting My notes after its notes (Notes · My notes · Transcript, like the
@@ -239,31 +242,63 @@ struct LayerSwitch: View {
         return result
     }
 
+    /// One segment as it is drawn: a layer, My notes (`layer` is `nil`), or Actions, which is not a text of the note.
+    private enum Segment: Hashable {
+        case text(layer: String?)
+        case actions
+    }
+
+    private var shownSegments: [Segment] {
+        var result = Self.segments(of: document).map { Segment.text(layer: $0) }
+        guard offersActions else { return result }
+        let notes = result.firstIndex(of: .text(layer: "notes")).map { $0 + 1 } ?? 0
+        result.insert(.actions, at: notes)
+        return result
+    }
+
+    private func isOn(_ segment: Segment) -> Bool {
+        if model.showsFullWindowActions { return segment == .actions }
+        guard case .text(let layer) = segment else { return false }
+        return layer == nil ? document.showsMine : (!document.showsMine && layer == document.layerID)
+    }
+
+    private func title(_ segment: Segment) -> String {
+        switch segment {
+        case .actions: ActionStrings.tabTitle
+        case .text(let layer):
+            layer.map { NoteDocumentModel.title(ofLayer: $0) } ?? NotePreviewView.title(of: .mine)
+        }
+    }
+
+    private func choose(_ segment: Segment) {
+        guard case .text(let layer) = segment else { return model.showFullWindowActions(document) }
+        model.leaveFullWindowActions()
+        if let layer { model.showLayer(layer, of: document) } else { model.showMyNotes(document) }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Self.segments(of: document), id: \.self) { layer in
-                let isOn = layer == nil ? document.showsMine : (!document.showsMine && layer == document.layerID)
+            ForEach(shownSegments, id: \.self) { segment in
+                let isOn = isOn(segment)
                 Button {
-                    if let layer { model.showLayer(layer, of: document) } else { model.showMyNotes(document) }
+                    choose(segment)
                 } label: {
-                    Text(
-                        verbatim: layer.map { NoteDocumentModel.title(ofLayer: $0) } ?? NotePreviewView.title(of: .mine)
-                    )
-                    .font(textSize.font(.callout, weight: isOn ? .semibold : .regular))
-                    .foregroundStyle(isOn ? LintelBrand.ink : LintelBrand.secondaryText)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .padding(.horizontal, 12 * textSize.scale)
-                    .padding(.vertical, 2 * textSize.scale)
-                    .background(isOn ? LintelBrand.card : Color.clear, in: RoundedRectangle(cornerRadius: 5))
-                    .contentShape(Rectangle())
+                    Text(verbatim: title(segment))
+                        .font(textSize.font(.callout, weight: isOn ? .semibold : .regular))
+                        .foregroundStyle(isOn ? LintelBrand.ink : LintelBrand.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 12 * textSize.scale)
+                        .padding(.vertical, 2 * textSize.scale)
+                        .background(isOn ? LintelBrand.card : Color.clear, in: LintelButtonMetrics.capsule)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
         .padding(2)
-        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 7))
+        .background(LintelBrand.fill, in: LintelButtonMetrics.capsule)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Show", comment: "Accessibility label of the switch between a note's layers"))
     }
@@ -328,7 +363,7 @@ struct NoteWrapLayout: Layout {
 }
 
 /// The title of a manual note (`title_override`): a line you type over, in the header's face. It is written when
-/// you press Return or leave the field, never on every key. Empty means "Untitled note".
+/// you press Return or leave the field, never on every key. Empty means "Untitled note" for a note you wrote.
 struct NoteTitleField: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
@@ -347,16 +382,17 @@ struct NoteTitleField: View {
     }
 
     var body: some View {
-        TextField(
-            text: $draft,
+        // A line field: it is as tall as its own letters, and a long title wraps to up to three lines. While it has
+        // the cursor it is as tall as all of the title (at most 200 characters), so no further line shows under it.
+        LintelLineField(
+            String(localized: "Title", comment: "Accessibility label of a note's title field"), text: $draft,
             prompt: document.isManual
                 ? Text("Untitled note", comment: "Notes: placeholder of a note's title field")
-                : Text(verbatim: model.presentation.title(summary))
-        ) {
-            Text("Title", comment: "Accessibility label of a note's title field")
-        }
+                : Text(verbatim: model.presentation.title(summary)),
+            lines: focused ? 20 : 3
+        )
         .textFieldStyle(.plain)
-        .font(textSize.font(.title1, weight: .bold))
+        .font(textSize.lintelFont(.screenTitle))
         .foregroundStyle(LintelBrand.ink)
         .focused($focused)
         .onSubmit(commit)

@@ -305,6 +305,12 @@ import Testing
         #expect(titles(plan) == ["Choose Model"])
     }
 
+    /// The notes' sentence says that a limit is reached and promises no time, so it is true for a spend limit too.
+    @Test func aSpendLimitIsALimitForTheNotes() {
+        #expect(ProviderNotesGenerator.reason(of: .failed(.spendLimited)) == .rateLimited)
+        #expect(ProviderChoiceModel.reason(of: .spendLimited) == .rateLimited)
+    }
+
     @Test func aNewerCheckBeatsAnOlderFailure() {
         let status = ProviderStatusBanner.status(
             input(check: .known(.notSignedIn), failure: .timedOut), actions: actions)

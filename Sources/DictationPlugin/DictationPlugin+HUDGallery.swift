@@ -57,7 +57,7 @@ import SwiftUI
         [
             state(
                 "recording",
-                "Recording: the turning ring (no dot) and the voice wave, nothing else. The time and the ✕ are on hover (OD-2); Esc cancels.",
+                "Recording: Hum listening and the voice wave, nothing else. The time and the ✕ are on hover (OD-2); Esc cancels.",
                 recording()),
             state(
                 "recording-hover",
@@ -75,7 +75,7 @@ import SwiftUI
                 recording(level: 0.4, secondsLeft: 9)),
             state(
                 "recording-microphone-fallback",
-                "The chosen microphone is missing (OD-11): the ring with the amber dot, the wave and the name of the input used for 3 s.",
+                "The chosen microphone is missing (OD-11): Hum with the amber dot, the wave and the name of the input used for 3 s.",
                 recording(fallback: usb)),
             state(
                 "recording-microphone-fallback-unnamed",
@@ -89,14 +89,14 @@ import SwiftUI
                         requestedName: "USB Microphone", usingName: "Logitech BRIO Webcam Microphone Array"))),
             state(
                 "recording-microphone-fallback-collapsed",
-                "After the 3 s: the collapsed pill keeps the amber dot on the ring.",
+                "After the 3 s: the collapsed pill keeps the amber dot on Hum.",
                 recording(fallback: usb), lineCollapsed: true),
             state(
                 "recording-microphone-fallback-hover",
                 "The collapsed pill, hovered: the line comes back next to the time.",
                 recording(fallback: usb), expanded: true, lineCollapsed: true),
-            state("finishing", "Finishing: only the closing ring, a circle.", .finishing),
-            state("pasted", "Pasted: a ✓ for 0.6 s, then gone (OD-3).", .pasted),
+            state("finishing", "Finishing: only Hum at work, a circle.", .finishing),
+            state("pasted", "Pasted: Hum pleased with its ✓ for 0.6 s, then gone (OD-3).", .pasted),
             state(
                 "pasted-unformatted",
                 "The whole text is raw because cleanup failed: one line, 3 s, no hint (OD-4).",
@@ -105,6 +105,14 @@ import SwiftUI
                 "sent-outside", "Pasted, and the dictated text went to a model outside this Mac: one line, 3 s.",
                 .sentOutside),
             state("copied", "Copied but not pasted: one line, 3 s.", .copied(.targetGone)),
+            state(
+                "interrupted-in-history",
+                "Back after sleep or a lock ended a dictation: the text is in the history. One line, 8 s.",
+                .interrupted(.inHistory)),
+            state(
+                "interrupted-copied",
+                "The same with the history off, or when it could not save: the text is on the clipboard.",
+                .interrupted(.copied)),
             state(
                 "copied-no-accessibility",
                 "Copied because Accessibility is missing: the same line with Allow, which opens the Accessibility pane.",
@@ -124,11 +132,11 @@ import SwiftUI
             state("nothing-to-paste", "Paste the raw version with no earlier dictation.", .problem(.nothingToPaste)),
             state(
                 "reduced-motion-recording",
-                "Reduce Motion, recording: the ring does not turn and the wave stays flat at the current level.",
+                "Reduce Motion, recording: Hum stands still and the wave stays flat at the current level.",
                 recording(), look: .reduced),
             state(
                 "reduced-motion-finishing",
-                "Reduce Motion, finishing: the static part ring with its track, no spinner.", .finishing,
+                "Reduce Motion, finishing: Hum at work, standing still.", .finishing,
                 look: .reduced),
             state(
                 "increased-contrast-recording", "Increase Contrast: the 1 pt border around the pill.", recording(),

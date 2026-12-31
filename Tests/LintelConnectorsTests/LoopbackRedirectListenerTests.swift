@@ -93,6 +93,43 @@ import Testing
         #expect(query(await listener.wait(within: .seconds(300), sleep: Self.never)) == ["code": "a", "state": "b"])
     }
 
+    /// An app that takes one address only (Linear): the fixed port, either name, a browser on either loopback
+    /// address, and nothing bound anywhere else.
+    @Test(
+        arguments: [LoopbackRedirect.Host.localhost, .address],
+        [NWEndpoint.Host.ipv4(.loopback), .ipv6(.loopback)])
+    func aFixedPortAnswersOnBothLoopbackAddresses(
+        _ name: LoopbackRedirect.Host, _ address: NWEndpoint.Host
+    ) async throws {
+        let fixed = try Self.freePort()
+        let bound = Mutex<[NWEndpoint?]>([])
+        let listener = try await LoopbackRedirectListener.start(host: name, port: fixed) { host, port, queue in
+            let binding = await LoopbackRedirectListener.bind(host, port, queue)
+            bound.withLock { $0.append(binding.listener?.parameters.requiredLocalEndpoint) }
+            return binding
+        }
+        defer { listener.close() }
+        let port = try #require(NWEndpoint.Port(rawValue: fixed))
+        #expect(
+            bound.withLock { $0 }
+                == [.hostPort(host: .ipv4(.loopback), port: port), .hostPort(host: .ipv6(.loopback), port: port)])
+        let client = try #require(await LoopbackClient(port: fixed, at: address))
+        client.send(getRequest("/callback?code=a&state=b", host: "\(name.rawValue):\(fixed)"))
+        #expect(await client.answer().hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(query(await listener.wait(within: .seconds(300), sleep: Self.never)) == ["code": "a", "state": "b"])
+    }
+
+    /// Another program on `::1` alone, where a browser that resolves `localhost` may go first: the sign-in does not
+    /// start, and says which port.
+    @Test(arguments: [LoopbackRedirect.Host.localhost, .address])
+    func aFixedPortTakenOnTheSecondAddressIsSaid(_ name: LoopbackRedirect.Host) async throws {
+        let other = try OtherProgram(port: 0, AF_INET6, [])
+        await #expect(throws: ConnectorError.portInUse(other.port)) {
+            _ = try await LoopbackRedirectListener.start(host: name, port: other.port)
+        }
+        withExtendedLifetime(other) {}
+    }
+
     @Test func itListensOnlyOnTheLoopbackAddresses() async throws {
         let bound = Mutex<[NWEndpoint?]>([])
         let listener = try await LoopbackRedirectListener.start(host: .address) { host, port, queue in
@@ -173,6 +210,90 @@ import Testing
         }
         defer { listener.close() }
         #expect(await LoopbackClient(port: listener.redirect.port) != nil)
+    }
+
+    // MARK: A fixed port (an app that accepts only its registered address)
+
+    /// A port that was free a moment ago on both loopback addresses, below the range the system takes ports from by
+    /// itself (49152 and up on macOS): in there a connection of another test or program can hold the number again
+    /// before the test listens on it.
+    private static func freePort() throws -> UInt16 {
+        for _ in 0..<100 {
+            let port = UInt16.random(in: 20_000..<49_152)
+            if (try? OtherProgram(port: port, AF_INET, [])) != nil,
+                (try? OtherProgram(port: port, AF_INET6, [])) != nil
+            {
+                return port
+            }
+        }
+        throw POSIXError(.EADDRINUSE)
+    }
+
+    @Test func aFixedPortIsTheOneThatListens() async throws {
+        let port = try Self.freePort()
+        let listener = try await LoopbackRedirectListener.start(host: .address, port: port)
+        defer { listener.close() }
+        #expect(listener.redirect.uri == "http://127.0.0.1:\(port)/callback")
+        let client = try #require(await LoopbackClient(port: port))
+        client.send(getRequest("/callback?code=a&state=b", host: "127.0.0.1:\(port)"))
+        #expect(await client.answer().hasPrefix("HTTP/1.1 200 OK\r\n"))
+        // The next sign-in gets the same port at once, although a connection was just closed on it.
+        listener.close()
+        let again = try await LoopbackRedirectListener.start(host: .address, port: port)
+        defer { again.close() }
+        #expect(again.redirect.port == port)
+    }
+
+    /// Another program on the port ends the sign-in: no other port is tried.
+    @Test(arguments: sharing, [AF_INET, AF_INET6])
+    func aFixedPortThatIsTakenIsNotReplaced(_ options: [Int32], _ family: Int32) async throws {
+        let other = try OtherProgram(port: 0, family, options)
+        let port = other.port
+        let error = await connectorError { () throws(ConnectorError) in
+            let listener = try await LoopbackRedirectListener.start(host: .address, port: port)
+            listener.close()
+        }
+        #expect(error == .portInUse(port))
+    }
+
+    /// The port of the sign-in before is let go a few milliseconds after `close()`. No real fixed port is bound: the
+    /// first listener takes one of the system's.
+    @Test func aFixedPortThatIsStillClosingIsTriedAgain() async throws {
+        let tries = Mutex(0)
+        let paused = Mutex<[Duration]>([])
+        let listener = try await LoopbackRedirectListener.start(
+            host: .address, port: 1234,
+            bind: { host, port, queue in
+                guard host == .ipv4(.loopback) else { return await LoopbackRedirectListener.bind(host, port, queue) }
+                let attempt = tries.withLock {
+                    $0 += 1
+                    return $0
+                }
+                if attempt <= 3 { return .taken }
+                return await LoopbackRedirectListener.bind(host, .any, queue)
+            },
+            pause: { duration in paused.withLock { $0.append(duration) } })
+        defer { listener.close() }
+        #expect(tries.withLock { $0 } == 4)
+        #expect(paused.withLock { $0.count } == 3)
+    }
+
+    @Test func aFixedPortThatStaysTakenIsGivenUpWithinHalfASecond() async {
+        let tries = Mutex(0)
+        let paused = Mutex<[Duration]>([])
+        let error = await connectorError { () throws(ConnectorError) in
+            _ = try await LoopbackRedirectListener.start(
+                host: .address, port: 1234,
+                bind: { _, _, _ in
+                    tries.withLock { $0 += 1 }
+                    return .taken
+                },
+                pause: { duration in paused.withLock { $0.append(duration) } })
+        }
+        #expect(error == .portInUse(1234))
+        #expect(tries.withLock { $0 } > 1)
+        let waited = paused.withLock { $0.reduce(Duration.zero, +) }
+        #expect(waited > .zero && waited <= .milliseconds(500))
     }
 
     @Test func aMacThatGivesNoPortIsAnError() async {

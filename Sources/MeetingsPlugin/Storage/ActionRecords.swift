@@ -23,13 +23,10 @@ enum ActionStoreError: Error, Equatable {
     case evidenceNotOfMeeting
     /// "Open as Draft" hands a card to the mail app; only a mail action can be finished that way.
     case notMail
-    /// Undo from `done` deletes the event through EventKit; only an event this app created locally with no invited
-    /// guests carries that proof in its receipt.
-    case notALocalEvent
+    /// Undo from `done` removes what the card created; only a receipt that names it can come back.
+    case notRevertible
     /// An account id cannot hold a NUL.
     case accountWithNUL
-    /// A finished card cannot both have gone to a webhook and be an event this app created locally.
-    case contradictoryReceipt
 }
 
 /// How a detection that did not store a result ends (`MeetingsStore.settleDetection`).
@@ -146,6 +143,8 @@ struct StoredAction: Equatable, Sendable {
     var decidedAt: Date?
     var doneAt: Date?
     var createdAt: Date
+    /// `meeting.actions_writer`, for a card that does not say itself who wrote it (`ActionFlags.writtenBy`).
+    var meetingWriter: String?
 
     /// The card's "Edited" mark: the user changed a field. The account picked on it is kept in `edits` too and is no
     /// change to the content.
@@ -236,6 +235,21 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// The model reported that this promise was taken back (`ActionGuard.Question.withdrawalReported`), and the user has
     /// not answered yet. Such a card is never `ready`: `state(_:)`.
     var withdrawalReported = false
+    /// The card's day (`due`, or the day of `when`) is Lintel's suggestion and was not said: "do końca tygodnia"
+    /// (`ActionDateResolver.endOfWeek`). The card marks the field while the user has not changed it.
+    var suggestedDate = false
+    /// The end of an event is Lintel's: a day and an hour were said and no length, so it lasts
+    /// `ActionCardContent.suggestedMinutes`. The card marks the field while the user has not changed it.
+    var suggestedLength = false
+    /// A guest or a recipient was named and could not be confirmed as a person (a team, a name nobody said). The card
+    /// asks on every read until the user changes that field (`ActionQuestion.Kind.unconfirmedPerson`).
+    var personUnconfirmed = false
+    /// A call of this card ended without an answer at some time (`ActionItem.unconfirmedEarlierTry`, C12). Only a late
+    /// success of that very call takes it off, when no earlier try was unconfirmed (`completeLateAction`).
+    var unconfirmedTry = false
+    /// Beside a reported withdrawal the card asks about something else as well, so confirming the promise does not make
+    /// it `ready`.
+    var asksBesides = false
     /// The mail or message is to carry a file, which Lintel cannot add (L0, 2026-12-18); the card says so (LIN-58).
     var needsFile = false
     /// The file as the sentence of the promise names it; `nil` when it does not.
@@ -243,15 +257,119 @@ struct ActionFlags: Codable, Equatable, Sendable {
     /// The user answered that the card may go although Lintel adds no file (`MeetingActionSource.confirmNeededFile`).
     var fileConfirmed = false
 
+    /// The words leave open whose task it is, and no person was written in (`ActionGuard`). The card asks on every
+    /// read until the user changes the person, also to nobody (`ActionQuestion.Kind.owner`).
+    var ownerUnknown = false
+
+    /// A day or words for one were given and no day is borne out. The card asks on every read until the user changes
+    /// the day, also to none; `suggestedDate` says that the field has a day to take.
+    var unconfirmedDate = false
+    /// The speaker the model named for a task that is left open: the question offers them first.
+    var suggestedOwnerID: String?
+    /// The card asks only because its promise has a condition, no withdrawal was reported for it. The user answers it as
+    /// a reported withdrawal (`withdrawalReported` is set beside it); this says why, after that answer too.
+    var asksForCondition = false
+    /// The words the card's question is about: the ones that took its promise back, or its condition. Only words the
+    /// guard found in the transcript, and only where it is clear which they are (`ActionsPipeline.said`).
+    var said: Said?
+    /// Whom `personUnconfirmed` is about, where the meeting has their name (`ActionsPipeline.leftOut`).
+    var leftOut: [String]?
+    /// The texts the user said are right although they have an old name (`ActionOldNames.Found.key`); `nil` for none,
+    /// so a card without one stores no key.
+    var confirmedTexts: [String]?
+    /// The voices of a people field the user answered for, each under the name they saw, as "field/speaker id/words of
+    /// the name" (`ActionRenamedVoices`): that voice under that name is not asked about although the quote has an old
+    /// one; `nil` for none.
+    var confirmedVoices: [String]?
+    /// The card asked only who said the words, those of one voice: everything else was in order. "To ja" answers that
+    /// (LIN-144); `nil` otherwise, and on a card stored before, which goes on asking who.
+    var askedOnlyWho: Bool?
+    /// The speakers as they were when the card was approved (`StoredAction.speakers(asSent:)`).
+    var sent: SentSpeakers?
+    /// Who wrote the answer a detected card was made from, noted when it was stored (`ActionCardWriter`). `nil` for a
+    /// card made by hand and for one stored before this was noted; a value of a newer build counts as not Claude.
+    var writtenBy: String?
+    /// The user said they checked a card that Claude did not write (`MeetingActionSource.confirmChecked`); `nil`
+    /// until then.
+    var writerChecked: Bool?
+    /// The user said that what a try with no answer may have left is not there: the mail not in the Sent folder, the
+    /// Jira issue not in Jira (`MeetingActionSource.confirmNotSent`); `nil` until then, and removed again by every
+    /// such try.
+    var sentChecked: Bool?
+    /// The day of a mail's promise, which the mail has no field for: the card says it beside the form. Only a day the
+    /// guard bears out as it would a task's (`ActionsPipeline.spokenDay`); `nil` otherwise.
+    var spokenDay: SpokenDay?
+    /// The card's title is the quote because the writer's had a number nobody said. The card asks on every read until
+    /// the user changes the title, also to the same words (`ActionQuestion.Kind.titleFromQuote`); `nil` otherwise.
+    var titleFromQuote: Bool?
+    /// The numbers of the card's text that nobody said. The card asks on every read until the user changes the text,
+    /// also to the same words (`ActionQuestion.Kind.uncheckedNumber`); `nil` for none.
+    var uncheckedNumbers: [String]?
+    /// The people of the card's people field whom Lintel could not confirm and only suggests (LIN-124), by the name
+    /// written there. The card asks about that field, as `personUnconfirmed` or `ownerUnknown` says, until the user
+    /// changes it; `nil` for none, so a card without one stores no key.
+    var suggestedPeople: [String]?
+    /// Whom a card that asks whose ticket it is offers under that question, none of them in the field: one, or two
+    /// that may equally be meant, in the order of the conversation (LIN-54); `nil` for none.
+    var offeredPeople: [Offered]?
+    /// The hour in the card's "when" is Lintel's suggestion (LIN-124): the card asks about it with its day, as
+    /// `unconfirmedDate`, until the user changes the field; `nil` for none.
+    var suggestedTime: Bool?
+    /// An event found by a build that asks with whom (LIN-124): while its guest list is empty the card asks on every
+    /// read (`MeetingActionMapping.asksGuests`); `nil` on any other card, and on one stored before.
+    var asksForGuests: Bool?
+    /// The user said that such an event has nobody to invite (`MeetingActionSource.answerNoGuests`); `nil` until then,
+    /// and removed again by every change of the guests, so that a list emptied again asks again.
+    var noGuests: Bool?
+
+    /// The card was made of mentions whose lists of people differ, so it may be two things: everybody they name, to say
+    /// under that question; `nil` on a card made of one list. Asked on every read until `mergedPeopleChecked`
+    /// (`asksAboutMergedPeople`), and like the file never written into the row's state.
+    var mergedPeople: [String]?
+    /// The user checked such a card (`MeetingActionSource.confirmMergedPeople`); `nil` until then. No other answer and
+    /// no change of the card sets it.
+    var mergedPeopleChecked: Bool?
+
+    struct Offered: Codable, Equatable, Sendable {
+        var name: String
+        /// The voice or the speaker; `nil` for a name that is no speaker's.
+        var speakerID: String?
+    }
+
+    struct SpokenDay: Codable, Equatable, Sendable {
+        var year: Int
+        var month: Int
+        var day: Int
+    }
+
+    struct Said: Codable, Equatable, Sendable {
+        var words: String
+        var startMs: Int
+        /// The voice that said them, where it is certain.
+        var speakerID: Int64?
+    }
+
+    struct SentSpeakers: Codable, Equatable, Sendable {
+        /// Labels by speaker id.
+        var names: [String: String]
+        /// The speaker marked as the user.
+        var me: Int64?
+    }
+
     /// The card asks about its file (`needsYou`) on every read, until `fileConfirmed`. Unlike a reported withdrawal it
     /// is never written into the row's state: the answer then leaves what else the card asks as it was.
     var asksForFile: Bool { needsFile && !fileConfirmed }
 
+    /// The card may be two things and the user has not checked it.
+    var asksAboutMergedPeople: Bool { mergedPeople != nil && mergedPeopleChecked != true }
     init(
         otherSpeakerAddress: Bool = false, ambiguousDate: Bool = false, conditional: Bool = false,
         fallbackLayout: Bool = false, vendorAIFields: [ActionFieldID] = [], notYetEnabled: Bool = false,
-        enabledInZapier: Bool = false, withdrawalReported: Bool = false, needsFile: Bool = false,
-        fileName: String? = nil, fileConfirmed: Bool = false
+        enabledInZapier: Bool = false, withdrawalReported: Bool = false, suggestedDate: Bool = false,
+        unconfirmedTry: Bool = false, asksBesides: Bool = false, needsFile: Bool = false, fileName: String? = nil,
+        fileConfirmed: Bool = false, ownerUnknown: Bool = false, suggestedLength: Bool = false,
+        personUnconfirmed: Bool = false, unconfirmedDate: Bool = false, suggestedOwnerID: String? = nil,
+        asksForCondition: Bool = false
     ) {
         self.otherSpeakerAddress = otherSpeakerAddress
         self.ambiguousDate = ambiguousDate
@@ -261,9 +379,18 @@ struct ActionFlags: Codable, Equatable, Sendable {
         self.notYetEnabled = notYetEnabled
         self.enabledInZapier = enabledInZapier
         self.withdrawalReported = withdrawalReported
+        self.suggestedDate = suggestedDate
+        self.unconfirmedTry = unconfirmedTry
+        self.asksBesides = asksBesides
         self.needsFile = needsFile
         self.fileName = fileName
         self.fileConfirmed = fileConfirmed
+        self.ownerUnknown = ownerUnknown
+        self.suggestedLength = suggestedLength
+        self.personUnconfirmed = personUnconfirmed
+        self.unconfirmedDate = unconfirmedDate
+        self.suggestedOwnerID = suggestedOwnerID
+        self.asksForCondition = asksForCondition
     }
 
     init(from decoder: any Decoder) throws {
@@ -277,9 +404,37 @@ struct ActionFlags: Codable, Equatable, Sendable {
         notYetEnabled = try flag(.notYetEnabled)
         enabledInZapier = try flag(.enabledInZapier)
         withdrawalReported = try flag(.withdrawalReported)
+        suggestedDate = try flag(.suggestedDate)
+        unconfirmedTry = try flag(.unconfirmedTry)
+        asksBesides = try flag(.asksBesides)
         needsFile = try flag(.needsFile)
         fileName = try values.decodeIfPresent(String.self, forKey: .fileName)
         fileConfirmed = try flag(.fileConfirmed)
+        ownerUnknown = try flag(.ownerUnknown)
+        suggestedLength = try flag(.suggestedLength)
+        personUnconfirmed = try flag(.personUnconfirmed)
+        unconfirmedDate = try flag(.unconfirmedDate)
+        suggestedOwnerID = try values.decodeIfPresent(String.self, forKey: .suggestedOwnerID)
+        asksForCondition = try flag(.asksForCondition)
+        said = try values.decodeIfPresent(Said.self, forKey: .said)
+        leftOut = try values.decodeIfPresent([String].self, forKey: .leftOut)
+        confirmedTexts = try values.decodeIfPresent([String].self, forKey: .confirmedTexts)
+        confirmedVoices = try values.decodeIfPresent([String].self, forKey: .confirmedVoices)
+        askedOnlyWho = try values.decodeIfPresent(Bool.self, forKey: .askedOnlyWho)
+        sent = try values.decodeIfPresent(SentSpeakers.self, forKey: .sent)
+        writtenBy = try values.decodeIfPresent(String.self, forKey: .writtenBy)
+        writerChecked = try values.decodeIfPresent(Bool.self, forKey: .writerChecked)
+        sentChecked = try values.decodeIfPresent(Bool.self, forKey: .sentChecked)
+        spokenDay = try values.decodeIfPresent(SpokenDay.self, forKey: .spokenDay)
+        titleFromQuote = try values.decodeIfPresent(Bool.self, forKey: .titleFromQuote)
+        uncheckedNumbers = try values.decodeIfPresent([String].self, forKey: .uncheckedNumbers)
+        suggestedPeople = try values.decodeIfPresent([String].self, forKey: .suggestedPeople)
+        offeredPeople = try values.decodeIfPresent([Offered].self, forKey: .offeredPeople)
+        suggestedTime = try values.decodeIfPresent(Bool.self, forKey: .suggestedTime)
+        asksForGuests = try values.decodeIfPresent(Bool.self, forKey: .asksForGuests)
+        noGuests = try values.decodeIfPresent(Bool.self, forKey: .noGuests)
+        mergedPeople = try values.decodeIfPresent([String].self, forKey: .mergedPeople)
+        mergedPeopleChecked = try values.decodeIfPresent(Bool.self, forKey: .mergedPeopleChecked)
     }
 
     /// The state of a card with these flags, where `state` is what its fields or its row say.
@@ -300,9 +455,20 @@ struct StoredActionReceipt: VersionedActionJSON, Equatable, Sendable {
     var executionID: String?
     /// The card was handed to the mail app, not sent.
     var openedAsDraft: Bool?
-    /// The card created an event in Calendar on this Mac with no invited guests. Only such an event can be undone
-    /// from `done` (`reopenEventAction`); an event created elsewhere or with guests never carries it.
-    var localEvent: Bool?
+    /// The event was added and its invitation draft did not open.
+    var invitationMissing: Bool?
+    /// The thing is an earlier try's, with what the card held then.
+    var earlierContent: Bool?
+    /// The address of the account it was made with; Undo is held to it.
+    var account: String?
+    /// The event was made with the guests' names in its description. Only that: never the names.
+    var guestsNamed: Bool?
+
+    /// The id of the one thing this card created in the card's own app; `nil` when there is nothing Undo could name.
+    var revertibleID: String? {
+        guard webhookID == nil, openedAsDraft != true, let remoteID, !remoteID.isEmpty else { return nil }
+        return remoteID
+    }
 }
 
 /// One field in `proposed_json`.

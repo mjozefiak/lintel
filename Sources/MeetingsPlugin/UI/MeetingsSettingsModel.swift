@@ -31,7 +31,7 @@ final class MeetingsSettingsModel {
             settings.setNamesFromConversation(namesFromConversation)
         }
     }
-    /// Keep the encrypted recording for `keptAudioDays` after the transcript is ready. Off by default. Turning it
+    /// Keep the encrypted recording for `keptAudioDays` days from the end of the meeting. Off by default. Turning it
     /// off keeps what is already kept (it ages out or is deleted by hand); the pane says so.
     var keepAudio: Bool {
         didSet { settings.setKeepAudio(keepAudio) }
@@ -145,6 +145,7 @@ final class MeetingsSettingsModel {
         namesFromConversation = settings.namesFromConversation
         suggestMeetings = settings.suggestMeetings
         reloadSuggestionLists()
+        provider.readNamesFromConversation = { [weak self] in self?.namesFromConversation ?? true }
         speech.onLocationChange = { [weak self] in self?.onStatusChange?() }
     }
 

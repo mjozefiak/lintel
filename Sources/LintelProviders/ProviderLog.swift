@@ -14,6 +14,8 @@ enum ProviderLogCode: String {
     case processCancelled
     case outputTooLarge
     case launchFailed
+    case answeredByAnotherModel
+    case answeredWithoutModelList
 }
 
 struct ProviderLog: Sendable {

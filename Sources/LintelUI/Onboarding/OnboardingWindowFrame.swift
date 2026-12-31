@@ -49,7 +49,7 @@ public struct OnboardingWindowFrame<Content: View>: View {
                                 .foregroundStyle(LintelBrand.secondaryText)
                         }
                         Text(heading)
-                            .font(textSize.font(.title1, weight: .bold))
+                            .font(textSize.lintelFont(.screenTitle))
                             .foregroundStyle(LintelBrand.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)

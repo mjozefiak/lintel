@@ -254,6 +254,8 @@ public struct ActionField: Sendable, Equatable, Identifiable {
     /// The line under the field, for example why it is empty.
     public var hint: LocalizedStringResource?
     public var constraints: ActionFieldConstraints
+    /// Lintel proposed the value and nobody said it, so the card marks the field.
+    public var isSuggested: Bool
 
     public init(
         id: ActionFieldID,
@@ -264,7 +266,8 @@ public struct ActionField: Sendable, Equatable, Identifiable {
         isEditable: Bool = true,
         isVendorAI: Bool = false,
         hint: LocalizedStringResource? = nil,
-        constraints: ActionFieldConstraints = ActionFieldConstraints()
+        constraints: ActionFieldConstraints = ActionFieldConstraints(),
+        isSuggested: Bool = false
     ) {
         self.id = id
         self.label = label
@@ -275,6 +278,7 @@ public struct ActionField: Sendable, Equatable, Identifiable {
         self.isVendorAI = isVendorAI
         self.hint = hint
         self.constraints = constraints
+        self.isSuggested = isSuggested
     }
 }
 
@@ -367,11 +371,21 @@ public struct ActionReceiptSummary: Sendable, Equatable {
     public var line: LocalizedStringResource
     public var completedAt: Date
     public var link: ActionLink?
+    /// The words of a button that opens a draft the result still lacks (the invitation of an event); it calls
+    /// `ActionSource.openAsDraft`. `nil` when nothing is missing. Added with LIN-59.
+    public var draftButton: LocalizedStringResource?
+    /// One sentence under the result that the user should know before trusting it. Added with LIN-61.
+    public var note: LocalizedStringResource?
 
-    public init(line: LocalizedStringResource, completedAt: Date, link: ActionLink? = nil) {
+    public init(
+        line: LocalizedStringResource, completedAt: Date, link: ActionLink? = nil,
+        draftButton: LocalizedStringResource? = nil, note: LocalizedStringResource? = nil
+    ) {
+        self.note = note
         self.line = line
         self.completedAt = completedAt
         self.link = link
+        self.draftButton = draftButton
     }
 }
 
@@ -406,6 +420,93 @@ public enum ActionDetectionStatus: Sendable, Equatable {
     case needsWriter(asked: Bool)
 }
 
+/// An assistant the words of a meeting leave Lintel for. A closed set.
+public enum ActionAssistant: Sendable, Equatable {
+    /// Claude: the words go to Anthropic.
+    case anthropic
+    /// The user's own server on this Mac.
+    case server
+}
+
+/// What a choice of the only assistant there is needs to say so. It carries no words of its own.
+public struct ActionOnlyAssistant: Sendable, Equatable {
+    /// The notes of new meetings are written on this Mac.
+    public var notesOnThisMac: Bool
+    /// Set where this Mac has too little memory for the model on it: the least it needs, in GB.
+    public var memoryNeeded: Int?
+
+    public init(notesOnThisMac: Bool, memoryNeeded: Int? = nil) {
+        self.notesOnThisMac = notesOnThisMac
+        self.memoryNeeded = memoryNeeded
+    }
+}
+
+/// The model on this Mac as one of the ways the choice on a meeting's tab offers. Its only words are the source's own
+/// `problem`.
+public struct ActionModelChoice: Sendable, Equatable {
+    public enum State: Sendable, Equatable {
+        /// Not on this Mac. `remaining` is what an interrupted download still has to fetch.
+        case download(bytes: Int64, remaining: Int64?)
+        case downloading(done: Int64, total: Int64)
+        /// On this Mac, and not what finds the actions.
+        case downloaded
+        /// The disk has no room for the download.
+        case noSpace(bytes: Int64)
+    }
+
+    public var state: State
+    /// The notes of new meetings are written on this Mac.
+    public var notesOnThisMac: Bool
+    /// Why the download cannot start or stopped, in the source's own words.
+    public var problem: String?
+
+    public init(_ state: State, notesOnThisMac: Bool, problem: String? = nil) {
+        self.state = state
+        self.notesOnThisMac = notesOnThisMac
+        self.problem = problem
+    }
+}
+
+/// Why a meeting was not looked at by itself although an assistant is chosen: it ended too early. A closed set, with no
+/// words of its own.
+public enum ActionSearchWait: Sendable, Equatable {
+    /// It ended before the user chose the model that finds actions.
+    case olderThanChoice
+    /// It ended before Lintel began to look for actions by itself.
+    case olderThanAutomaticSearch
+}
+
+/// The search a meeting that was never looked at offers on its tab (`ActionSource.firstSearch`).
+public struct ActionFirstSearch: Sendable, Equatable {
+    /// Where the words would leave Lintel for; `nil` when they stay on this Mac.
+    public var assistant: ActionAssistant?
+    /// The user asked for it and it waits for its turn.
+    public var isUnderWay: Bool
+
+    public init(assistant: ActionAssistant? = nil, isUnderWay: Bool = false) {
+        self.assistant = assistant
+        self.isUnderWay = isUnderWay
+    }
+}
+
+/// Why the assistant that finds actions cannot be used now. A closed set, with no words of its own: a screen has one
+/// sentence for each, and a next step where Lintel can name one. The first four come from a look at its program, which
+/// sends nothing of a meeting; the last two are its answer to a search, and nothing is tried again by itself.
+public enum ActionAssistantProblem: Error, Equatable, Sendable {
+    /// Its program is not on this Mac.
+    case notInstalled
+    /// The program is there, without a login.
+    case notSignedIn
+    /// The program is too old for this Lintel, or its answer could not be read.
+    case outdated
+    /// The program is newer than this Lintel supports.
+    case tooNew
+    /// The limit of the user's plan is reached; it renews by itself.
+    case limitReached
+    /// The user's plan or account cannot use the model Lintel asked for.
+    case modelNotAvailable
+}
+
 /// What the menu bar item points at. A closed set.
 public enum MenuBarAttention: Sendable, Hashable {
     case none
@@ -428,10 +529,14 @@ public struct ActionQuote: Sendable, Equatable {
     public var text: String
     /// Where Show in Transcript goes; `nil` when the transcript no longer has the sentence.
     public var startMs: Int?
+    /// The transcript fragment the words are in, as `NoteBlockProvenance.segmentRef` of the meeting's transcript
+    /// layer names it; `nil` when the source does not know one.
+    public var segmentRef: String?
 
-    public init(text: String, startMs: Int? = nil) {
+    public init(text: String, startMs: Int? = nil, segmentRef: String? = nil) {
         self.text = text
         self.startMs = startMs
+        self.segmentRef = segmentRef
     }
 }
 
@@ -452,11 +557,14 @@ public struct ActionSpeaker: Sendable, Equatable {
         public var id: String
         public var name: String
         public var isSelf: Bool
+        /// The number of a voice the meeting has no name for, on the one voice the model gave as taking the task.
+        public var unnamedVoice: Int?
 
-        public init(id: String, name: String, isSelf: Bool = false) {
+        public init(id: String, name: String, isSelf: Bool = false, unnamedVoice: Int? = nil) {
             self.id = id
             self.name = name
             self.isSelf = isSelf
+            self.unnamedVoice = unnamedVoice
         }
     }
 
@@ -466,12 +574,21 @@ public struct ActionSpeaker: Sendable, Equatable {
     public var candidates: [Candidate]
     /// The user's answer (`ActionSource.chooseOwner`); `nil` until there is one.
     public var chosenCandidateID: String?
+    /// `false` with `unsure`: the card asks about its people another way (a ticket with nobody on it asks whose it is,
+    /// in its person field), so nobody is asked who said the words. Added 2026-12-26.
+    public var isAsked: Bool
 
-    public init(name: String, role: Role, candidates: [Candidate] = [], chosenCandidateID: String? = nil) {
+    /// The card still waits to hear who said the words.
+    public var awaitsChoice: Bool { role == .unsure && isAsked && chosenCandidateID == nil }
+
+    public init(
+        name: String, role: Role, candidates: [Candidate] = [], chosenCandidateID: String? = nil, isAsked: Bool = true
+    ) {
         self.name = name
         self.role = role
         self.candidates = candidates
         self.chosenCandidateID = chosenCandidateID
+        self.isAsked = isAsked
     }
 }
 
@@ -514,6 +631,141 @@ public struct ActionTaskRef: Sendable, Hashable {
     }
 }
 
+/// One thing a card asks the user that its fields alone do not say (`ActionItem.questions`), so a screen can say why
+/// the card needs them. It decides nothing: what may be sent is the source's to decide.
+public struct ActionQuestion: Sendable, Equatable {
+    /// An open set: a screen says of a kind it does not know only that the card asks something.
+    public struct Kind: RawRepresentable, Hashable, Sendable {
+        public let rawValue: String
+        public init(rawValue: String) { self.rawValue = rawValue }
+
+        /// The promise has a condition and no withdrawal was reported: it may not hold. Answered by
+        /// `ActionSource.confirmPromise` only, as `withdrawnPromise`, which wins where both apply.
+        public static let unconfirmedCondition = Kind(rawValue: "unconfirmedCondition")
+        /// The title in `field` is the quote, because the writer's title had a number nobody said. Answered by changing
+        /// the text, or by sending it back as it is (`ActionSource.edit` with the field's value).
+        public static let titleFromQuote = Kind(rawValue: "titleFromQuote")
+        /// The text of `field` has numbers nobody said, `names`. Answered by changing the text, or by sending it back as
+        /// it is (`ActionSource.edit` with the field's value).
+        public static let uncheckedNumber = Kind(rawValue: "uncheckedNumber")
+        /// The text of `field` still has a name its speaker no longer has; `names` are the words as the text has them.
+        /// Answered by changing the text, or by sending it back as it is (`ActionSource.edit` with the field's value).
+        public static let outdatedName = Kind(rawValue: "outdatedName")
+        /// The card was written by a model on this Mac, which misses more than the one the cards are measured with: the
+        /// user checks it first. Answered by `ActionSource.confirmChecked` only, as the two kinds below.
+        public static let modelOnThisMac = Kind(rawValue: "modelOnThisMac")
+        /// The same for a model on the user's own server.
+        public static let modelOnServer = Kind(rawValue: "modelOnServer")
+        /// The same for a card that does not say which model wrote it.
+        public static let modelNotRecorded = Kind(rawValue: "modelNotRecorded")
+        /// A mail whose earlier try got no answer may already be sent: nothing of the card goes until the user says it
+        /// is not in the Sent folder. Answered by `ActionSource.confirmNotSent` only.
+        public static let unconfirmedSend = Kind(rawValue: "unconfirmedSend")
+        /// A tracker issue whose earlier try got no answer may be there: another try only looks for it, and no other
+        /// one is made until the user says it is not there. Nothing waits for this answer, so the card can be tried
+        /// again meanwhile. Answered by `ActionSource.confirmNotSent` only.
+        public static let unconfirmedIssue = Kind(rawValue: "unconfirmedIssue")
+        /// The card was made of mentions whose lists of people differ, so these may be two things with one card and one
+        /// text; `names` has everybody they name. Answered by `ActionSource.confirmMergedPeople` only: no other
+        /// confirmation and no change of the card answers it. Added 2026-12-29.
+        public static let maybeTwoMatters = Kind(rawValue: "maybeTwoMatters")
+        /// The promise may have been taken back. Answered by `ActionSource.confirmPromise` only.
+        public static let withdrawnPromise = Kind(rawValue: "withdrawnPromise")
+        /// A mail or message is to carry a file, which Lintel adds none of; `names` has the file's name when it was
+        /// said. Answered by `ActionSource.confirmNeededFile`.
+        public static let missingFile = Kind(rawValue: "missingFile")
+        /// The card's text says a file is attached or an action done. Answered by another text.
+        public static let textClaim = Kind(rawValue: "textClaim")
+        /// Whose task it is. Without `field`: answered by `ActionSource.chooseOwner` with a candidate's id. With
+        /// `field`: answered by an edit of that field, also one that leaves it empty; `candidates` are then only
+        /// suggestions, none picked beforehand: the meeting's people, first who said the quote, then whom it names. A
+        /// pick is an edit with `ActionPerson(name: candidate.name, speakerID: candidate.id)`; a name two people have is
+        /// one candidate, whose id is no speaker's.
+        public static let owner = Kind(rawValue: "owner")
+        /// A guest or a recipient was named and the card could not take them (a team, a name nobody said). Answered
+        /// by an edit of `field`. With `names`: the speaker those people of `field` were taken from is gone, or, with
+        /// `isSuggestion`, those people are only suggested.
+        public static let unconfirmedPerson = Kind(rawValue: "unconfirmedPerson")
+        /// An event has nobody on its guest list and the user has not said that it has nobody: who is it with?
+        /// `field` is the guests'. Answered by an edit of `field` that adds somebody, or by
+        /// `ActionSource.answerNoGuests`. `leftOut`: who was named and could not be taken. Added 2026-12-26.
+        public static let emptyGuestList = Kind(rawValue: "emptyGuestList")
+        /// A day, or words for one, were said or given and none is borne out. `field` is the day's; a value in it is
+        /// only a suggestion. Answered by an edit of `field`, with the same value to take it, or an empty one for no
+        /// day.
+        public static let unconfirmedDate = Kind(rawValue: "unconfirmedDate")
+        /// A person of a mail or an invitation has no address, so nothing would reach them; `names` says who.
+        /// Answered by an edit of `field`. Not asked for a mail that only opens as a draft on this Mac: a screen reads
+        /// who has no address from the field's people (`ActionPerson.address`).
+        public static let missingAddress = Kind(rawValue: "missingAddress")
+        /// Which of the people with this name is meant.
+        public static let whichPerson = Kind(rawValue: "whichPerson")
+        /// Lintel took the speaker to be somebody and nobody said so.
+        public static let assumedSpeaker = Kind(rawValue: "assumedSpeaker")
+    }
+
+    public var kind: Kind
+    /// The field the question is about, `nil` for the card as a whole.
+    public var field: ActionFieldID?
+    /// Words of the meeting the sentence of the screen names (a file, people). Shown verbatim and never logged.
+    public var names: [String]
+    /// The answers to pick from, where the question has them.
+    public var candidates: [ActionSpeaker.Candidate]
+    /// The words the question is about (a taken back promise, a condition), where they are known. Added 2026-12-25.
+    public var said: ActionSaid?
+    /// With `unconfirmedPerson`: the people left off the field, where their names are known. Added 2026-12-25.
+    public var leftOut: [String]
+    /// With `unconfirmedPerson` or `owner`: `names` are people already in `field` whom Lintel only suggests, so the
+    /// same value sent back confirms them. With `unconfirmedDate`: the hour in `field` is Lintel's suggestion too.
+    /// Added 2026-12-25.
+    public var isSuggestion: Bool
+    /// With `owner` and `field`: the first so many `candidates` are whom Lintel suggests, none of them in the field;
+    /// `names` are theirs. Two are suggested as equals. Added 2026-12-26.
+    public var suggestedCandidates: Int
+    /// With `owner` and `field`: the card may go with nobody there, and an empty edit of the field answers so. Added
+    /// 2026-12-27.
+    public var mayBeNobody: Bool
+    /// With `maybeTwoMatters`: the quote the card shows names somebody of `names` who is not in the field of its
+    /// people. `false` also where that is not known. Added 2026-12-31.
+    public var quoteNamesSomebodyElse: Bool
+    /// With `maybeTwoMatters`: every name in the quote the card shows is of somebody in the field of its people, of
+    /// the user or of who speaks. `false` also where that is not known. Added 2026-12-31.
+    public var quoteNamesNobodyElse: Bool
+
+    public init(
+        kind: Kind, field: ActionFieldID? = nil, names: [String] = [], candidates: [ActionSpeaker.Candidate] = [],
+        said: ActionSaid? = nil, leftOut: [String] = [], isSuggestion: Bool = false, suggestedCandidates: Int = 0,
+        mayBeNobody: Bool = false, quoteNamesSomebodyElse: Bool = false, quoteNamesNobodyElse: Bool = false
+    ) {
+        self.kind = kind
+        self.field = field
+        self.names = names
+        self.candidates = candidates
+        self.said = said
+        self.leftOut = leftOut
+        self.isSuggestion = isSuggestion
+        self.suggestedCandidates = suggestedCandidates
+        self.mayBeNobody = mayBeNobody
+        self.quoteNamesSomebodyElse = quoteNamesSomebodyElse
+        self.quoteNamesNobodyElse = quoteNamesNobodyElse
+    }
+}
+
+/// Words of the meeting and who said them. Shown verbatim and never logged.
+public struct ActionSaid: Sendable, Equatable {
+    /// The speaker's name as it is now; `nil` when nobody knows who said it.
+    public var speaker: String?
+    /// The speaker is the user.
+    public var isSelf: Bool
+    public var quote: ActionQuote
+
+    public init(speaker: String?, isSelf: Bool = false, quote: ActionQuote) {
+        self.speaker = speaker
+        self.isSelf = isSelf
+        self.quote = quote
+    }
+}
+
 /// One action, ready to draw. A detected one always has its quote and speaker: only `manual(…)` makes a card without
 /// them.
 public struct ActionItem: Sendable, Equatable, Identifiable {
@@ -546,6 +798,35 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
     public var isEdited: Bool
     public var taskRef: ActionTaskRef?
     public var createdAt: Date
+    /// The day of the promise where the card has no field for one (a mail), only one the source is sure of. The card
+    /// says it beside the form; it is nothing that is sent.
+    public var spokenDay: ActionDate? = nil
+    /// A call of this card ended without an answer at some time, so it may have gone through. It stays through later
+    /// tries, a failure that is certain, dismiss and restore: the card keeps its warning (spec C12).
+    public var unconfirmedEarlierTry = false
+    /// Why the card needs the user, beyond what its fields show; empty when it asks nothing, and on a card that is
+    /// past asking (under way, done, dismissed). In the order a screen offers them: a source may refuse an answer to a
+    /// later one while an earlier one is open.
+    public var questions: [ActionQuestion] = []
+    /// `ConnectionStatusSummary.needsSystemSettings` of the card's app, on a `notConnected` card: the screen offers
+    /// System Settings, not "Connect". Added with LIN-59.
+    public var needsSystemSettings = false
+    /// "Open <App>" outside a receipt, which has its own link; `nil` when the app has no address, and then the screen
+    /// offers no such button. Added with LIN-59.
+    public var appLink: ActionLink?
+    /// One sentence about the card that is no question: the account it goes with changed since it was shown or
+    /// approved, so it waits for a new approval. Added with LIN-59.
+    public var notice: LocalizedStringResource?
+    /// What a finished card created can be removed: a screen offers Undo (`ActionSource.undo`) only when this says
+    /// so. `false` by default, and never for a mail or a draft. Added with LIN-59.
+    public var canUndo = false
+    /// The user said this event has nobody to invite (`ActionSource.answerNoGuests`): a screen shows that answer in
+    /// the guests' field, with a way to take it back. Added 2026-12-26.
+    public var hasNoGuestsAnswer = false
+    /// For an event of an app that invites nobody and writes no guests: the names it writes into the description at the
+    /// approval, or wrote on a finished card. The card says so before the click. `nil` when it writes none. Set by the
+    /// source; never a field of the card.
+    public var guestsInDescription: ActionGuestsInDescription?
 
     public var id: ActionKey { key }
 
@@ -628,6 +909,65 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
     }
 }
 
+/// The guests named in the description of an event.
+public struct ActionGuestsInDescription: Sendable, Equatable {
+    /// The line as it is written ("Guests: Ola and Marek"), and as a card shows it.
+    public var line: String
+    /// The same names without the word before them.
+    public var names: String
+    /// `false` when somebody on the card is not named (known only by an address, by a phone number or as "Speaker 2").
+    public var isEveryone: Bool
+
+    public init(line: String, names: String, isEveryone: Bool) {
+        self.line = line
+        self.names = names
+        self.isEveryone = isEveryone
+    }
+}
+
+// MARK: - One click
+
+extension ActionItem {
+    /// The one field whose proposal a single click may confirm and approve (`ActionSource.approve(_:confirming:)`),
+    /// or `nil`. The card waits for one thing only, a day, a time or a person that already stands in that field, and
+    /// every required field has a value. A day with no hour on an event, a person with no address or with several
+    /// people, somebody who was left out and every other question have no such click.
+    public var oneClickField: ActionField? {
+        guard state == .needsYou, questions.count == 1, let question = questions.first,
+            let field = fields.first(where: { $0.id == question.field }), field.isEditable,
+            fields.allSatisfy({ !$0.isRequired || !$0.value.isBlank })
+        else { return nil }
+        switch question.kind {
+        case .unconfirmedDate:
+            return switch (field.type, field.value) {
+            case (.date, .date(.day)), (.dateTime, .date(.dateTime)), (.timeRange, .timeRange): field
+            default: nil
+            }
+        case .unconfirmedPerson:
+            // With no name the question is about somebody who is not on the card.
+            guard !question.names.isEmpty, question.leftOut.isEmpty, case .people(let people) = field.value,
+                people.count == 1, let address = people[0].address, !address.allSatisfy(\.isWhitespace)
+            else { return nil }
+            return field
+        default:
+            return nil
+        }
+    }
+}
+
+extension ActionValue {
+    fileprivate var isBlank: Bool {
+        switch self {
+        case .empty, .unsupported: true
+        case .text(let text), .longText(let text): text.allSatisfy(\.isWhitespace)
+        case .people(let people): people.isEmpty
+        case .choices(let choices): choices.isEmpty
+        case .textList(let list): list.isEmpty
+        case .date, .timeRange, .choice, .number, .toggle: false
+        }
+    }
+}
+
 // MARK: - Source
 
 /// The actions a plugin found, read and changed by the Notes section. The plugin keeps the data and runs the holds.
@@ -636,14 +976,23 @@ public struct ActionItem: Sendable, Equatable, Identifiable {
 ///
 /// - No action is run or handed over before `approve`, `sendToAutomation`, `openAsDraft` or `copyText`, each called
 ///   only from a click; the last two hand the text to the user's own mail app or clipboard and send nothing.
-/// - A method that throws changed nothing. The error is the source's own: the UI shows that nothing happened, never
-///   the error's text.
+/// - A method that throws changed nothing (`undo` alone still gives the card a new revision, see there). The error
+///   is the source's own: the UI shows that nothing happened, never the error's text.
+/// - A click (`approve`, `openAsDraft`) holds only until the next decision: whatever the user or the Mac does after
+///   it voids it (`approve`). A screen may still show the card as it was; its click then answers the card's state.
 /// - Every change of an action or of a detection status is announced on `changes()`.
 /// - An action found running after a quit becomes `unknownOutcome`; it is never run again by itself.
 public protocol ActionSource: Sendable {
     var pluginID: PluginID { get }
     /// The assistant that finds actions now ("This Mac", "Claude"), for the Connected apps footer.
     var detectorName: String { get }
+    /// Whether Lintel looks for actions in new meetings now. When it does not, an empty inbox means nobody looked, so
+    /// a screen never says that everything is checked. The actions found before stay available. The default is `true`.
+    var looksForActions: Bool { get }
+    /// Whether the next meeting that ends is looked at by itself, so that a screen may promise its actions: somebody
+    /// who can look is chosen and nothing holds the search back. In doubt `false`. Only words hang on it; the rows
+    /// and counts of the actions follow `looksForActions`. The default is `looksForActions`.
+    func findsActionsOfNewMeetings() async -> Bool
 
     /// The actions of one meeting in card order, finished and dismissed ones included.
     func actions(for note: NoteKey) async throws -> [ActionItem]
@@ -677,22 +1026,79 @@ public protocol ActionSource: Sendable {
     /// redraws from `changes()`. An action that is already holding, running, done or dismissed starts nothing, also
     /// with the current revision.
     ///
+    /// A click holds only until the next decision. An Undo, a Dismiss or a Restore, a move to Recently deleted and
+    /// back, and every change of the card give it a new revision, also when it looks as before, so a screen redraws
+    /// from `changes()` after `undo` and does not keep the revision it had. Undo, the source being switched off or
+    /// quit, and the Mac going to sleep also void clicks whose call has not returned yet. Of two clicks that wait on
+    /// one card the later one counts. A card that asks something starts nothing, whatever its revision.
+    ///
+    /// The source cannot see a change that is still on its way to it. So a screen keeps every way to this call inactive
+    /// (the button, its key, the VoiceOver action, and the same for `openAsDraft`) while a change of the card waits to
+    /// be saved or failed to save: the click would send the card as it was before that change.
+    ///
     /// `shownAccountID` is the account the card showed at the click (`ActionAccount.id`), `nil` for a card that shows
     /// none. The source sends from this one and never reads "last used" again. If the shown account is no longer
-    /// connected, the source answers with the card's normal failure, never another account.
+    /// connected, the source answers with the card's normal failure, never another account. A card that shows none
+    /// goes with the account its app was connected with when the card was read, in `ActionDraft.account`: connect
+    /// another one and the card has a new revision, and the app refuses a draft made for the former one.
     func approve(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
-    /// Cancels a hold. After an event without guests it deletes that event from Calendar on this Mac; it never
-    /// deletes anything else.
+    /// Cancels a hold: nothing is sent. For a finished card it removes what that card created, and only where the app
+    /// offers that (`ActionConnectors.revert`); it never removes anything else, and a calendar event is never
+    /// removed. Throws when there is nothing it can undo. The call counts as a decision even then: nothing of the
+    /// action changes, but it has a new revision, announced on `changes()`.
     func undo(_ key: ActionKey) async throws
     func dismiss(_ key: ActionKey) async throws
     /// Brings a dismissed action back.
     func restore(_ key: ActionKey) async throws
+    /// "I confirm the promise": the answer to a card that asks because the meeting seemed to take the promise back. It
+    /// clears that question and nothing else, so the card is then `ready`, or still `needsYou` when something else is
+    /// missing. It starts and sends nothing, and `approve` of a card that asks does not do it. Throws, changing
+    /// nothing, for a card with no such question.
+    @discardableResult
+    func confirmPromise(_ key: ActionKey) async throws -> ActionItem
+    /// The user says a card that needs a file may go although Lintel adds none (`ActionQuestion.Kind.missingFile`);
+    /// what else it asks stays. Throws for a card with no such question. Answers the card as it is now.
+    @discardableResult
+    func confirmNeededFile(_ key: ActionKey) async throws -> ActionItem
+    /// The user says they checked a card that a model other than Claude wrote (`ActionQuestion.Kind.modelOnThisMac`,
+    /// `modelOnServer`, `modelNotRecorded`). It answers that question and no other; returns the card as it is now.
+    @discardableResult
+    func confirmChecked(_ key: ActionKey) async throws -> ActionItem
+    /// The answer to `ActionQuestion.Kind.emptyGuestList`: the event has nobody to invite (`true`), or takes that
+    /// answer back (`false`), and then the card asks again. It sends nothing. Answers the card as it is now. Added
+    /// 2026-12-26.
+    @discardableResult
+    func answerNoGuests(_ key: ActionKey, _ isNone: Bool) async throws -> ActionItem
+    /// The user looked for what a try that got no answer may have sent or made, and it is not there
+    /// (`unconfirmedSend`, `unconfirmedIssue`). It answers that only and sends nothing; the card then goes by the
+    /// ordinary approval. The default throws `unsupported`.
+    @discardableResult
+    func confirmNotSent(_ key: ActionKey) async throws -> ActionItem
+    /// The user checked a card that may be two things (`ActionQuestion.Kind.maybeTwoMatters`). It answers that question
+    /// only, opens and sends nothing; returns the card as it is now. Added 2026-12-29. The default throws
+    /// `unsupported`.
+    @discardableResult
+    func confirmMergedPeople(_ key: ActionKey) async throws -> ActionItem
     /// Hands the email to the mail app; the action is then done, and the answer is the state it is in then. The stale
     /// rule of `approve` holds: a click on a card the action has moved on from (two windows can show the same
-    /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in.
+    /// action) hands nothing to the mail app and marks nothing done, and the answer is the state the action is in. The
+    /// call is a click like `approve`'s, in the same order, and a card that asks something is not handed over: the
+    /// answer is `needsYou`.
     /// `shownAccountID` is the account the card showed at the click, as in `approve`, with one difference: the draft
     /// goes to the mail app of the Mac and needs no connected account, so a missing account does not stop it.
+    /// A finished event whose summary has a `draftButton` also takes this call: it opens the invitation draft that is
+    /// missing, adds no second event, and the card stays done.
     func openAsDraft(_ key: ActionKey, revision: String, shownAccountID: String?) async throws -> ActionState
+    /// `approve` of a card whose only question is `field`, a day, a time or a person with one address that the card
+    /// shows as a proposal (`ActionOneClick.field`): the one click says the value shown is right and approves it. Both
+    /// happen together or not at all: a card that changed since `revision`, or that asks anything else, keeps its
+    /// question, stores nothing and starts nothing, and the answer is the state it is in. A click like `approve`'s in
+    /// every other way. The default throws `unsupported`.
+    func approve(_ key: ActionKey, confirming field: ActionFieldID, revision: String, shownAccountID: String?)
+        async throws -> ActionState
+    /// The same for a card whose way out is `openAsDraft`.
+    func openAsDraft(_ key: ActionKey, confirming field: ActionFieldID, revision: String, shownAccountID: String?)
+        async throws -> ActionState
     /// Copies the card's text.
     func copyText(_ key: ActionKey) async throws
     /// Sends the card to one of the user's webhooks (`ActionAutomation.id`) instead of its app; checks like `approve`
@@ -709,6 +1115,129 @@ public protocol ActionSource: Sendable {
     func detectionStatus(for note: NoteKey) -> ActionDetectionStatus
     /// Runs a failed detection again.
     func retryDetection(for note: NoteKey) async throws
+
+    /// Who would look for the actions of a meeting that waits for the user to ask: an assistant chosen outside this
+    /// meeting's time does not take it by itself. `nil` for every other meeting. The default is `nil`.
+    func searchOffer(for note: NoteKey) async -> ActionAssistant?
+    /// The user's click on that offer: looks for the actions of this one meeting, with the assistant the button named.
+    /// Throws when that one is not chosen any more or the meeting does not wait.
+    func findActions(for note: NoteKey, with assistant: ActionAssistant) async throws
+
+    /// The assistant that wrote this meeting's notes and may look for its actions only after the user says so: the
+    /// choice for the notes covers the notes only. The tab asks once; `nil` for every other meeting. The default is
+    /// `nil`.
+    func consentOffer(for note: NoteKey) async -> ActionAssistant?
+    /// The user's yes to that question: the consent for this meeting and every later one, and the search of this one.
+    /// Throws, and stores nothing, when the question is not the meeting's any more; throws
+    /// `ActionAssistantProblem` when the assistant cannot be used.
+    func allowActions(for note: NoteKey, with assistant: ActionAssistant) async throws
+
+    /// The assistant the user can choose for actions right here, on a meeting that waits while nothing was chosen for
+    /// them yet. The tab shows the choice with what is sent; `nil` for every other meeting. The default is `nil`.
+    func choiceOffer(for note: NoteKey) async -> ActionAssistant?
+    /// Set while the assistant of `choiceOffer` is the only one there is to choose, so that the choice says so;
+    /// `nil` while the user has other ways too, and the default.
+    func onlyAssistant(for note: NoteKey) async -> ActionOnlyAssistant?
+    /// The user's choice of that assistant, after they were shown what is sent: it is checked first, then stored for
+    /// this meeting and every later one, and this meeting's actions are looked for. Throws, and stores nothing, when
+    /// the choice is not the meeting's any more; throws `ActionAssistantProblem` when the assistant cannot be used.
+    func chooseAssistant(_ assistant: ActionAssistant, for note: NoteKey) async throws
+    /// "Not now" on that choice: Lintel does not ask again.
+    func declineAssistantChoice(for note: NoteKey) async
+    /// The same "Not now", stored before this returns: a screen calls it at the click, so that nothing chosen or sent
+    /// after the click gets ahead of it. The returned task ends when the rest has heard of it. `nil`, the default, where
+    /// the source cannot store at once: the screen calls `declineAssistantChoice` then.
+    @MainActor func declineAssistantChoiceAtOnce(for note: NoteKey) -> Task<Void, Never>?
+    /// The model on this Mac as a way the meeting's tab offers beside `choiceOffer`, and its download while it runs;
+    /// `nil` where it is no way, and the default. Reading it downloads and stores nothing.
+    func modelChoice(for note: NoteKey) async -> ActionModelChoice?
+    /// The user's click on "Download" there: the only click that downloads. Nothing when it is not offered any more.
+    func downloadModel(for note: NoteKey) async
+    /// Stops that download.
+    func cancelModelDownload() async
+    /// The user's choice of the downloaded model. Nothing when it is not offered any more.
+    func useModel(for note: NoteKey) async
+    /// The model on this Mac looked for this meeting's actions.
+    func searchedByTheModelOnThisMac(_ note: NoteKey) async -> Bool
+    /// Why the meeting's search could not start or failed, when the assistant could not be used; `nil` otherwise and
+    /// after a restart. The default is `nil`.
+    func assistantProblem(for note: NoteKey) async -> ActionAssistantProblem?
+    /// The first search of the meeting's actions began and Lintel closed, or the plugin went off, before it ended:
+    /// `detectionStatus` says `none`, and `retryDetection` looks again. Nothing looks again by itself.
+    func searchWasInterrupted(for note: NoteKey) -> Bool
+    /// The assistant that looks for the actions of each new meeting because the user chose it for the notes, while that
+    /// was never said to them and until they close it: a screen shows this as information, with no question. `nil` when
+    /// there is nothing to tell, and the default. A change of it is signalled through `changes()`.
+    func searchNotice() async -> ActionAssistant?
+    /// That information is on screen, in a window that is shown. Until a screen says so, the source sends nothing for
+    /// this choice.
+    func searchNoticeWasShown() async
+    /// The user closed the information: it does not come back.
+    func dismissSearchNotice() async
+    /// The search of a meeting that was never looked at (`detectionStatus` says `none`), or that waits
+    /// (`needsWriter`) while the model on this Mac is chosen and does not take it by itself, while its notes are
+    /// current and somebody chosen can look: its tab offers the click. `nil` for every other meeting, and the default.
+    /// Reading it sends and stores nothing.
+    func firstSearch(for note: NoteKey) async -> ActionFirstSearch?
+    /// The user's click on that offer: looks once, with the one it named (`nil`: this Mac). Throws when that is not
+    /// offered any more; throws `ActionAssistantProblem` when the assistant cannot be used.
+    func findFirstActions(for note: NoteKey, with assistant: ActionAssistant?) async throws
+
+    /// Why the meeting's search waits for the user's click (`searchOffer`, `firstSearch`), where the meeting's age is
+    /// the reason. `nil` for every other meeting, and the default.
+    func searchWait(for note: NoteKey) async -> ActionSearchWait?
+}
+
+extension ActionSource {
+    public var looksForActions: Bool { true }
+    public func findsActionsOfNewMeetings() async -> Bool { looksForActions }
+
+    /// A source that never asks about a promise has none to confirm.
+    @discardableResult
+    public func confirmPromise(_ key: ActionKey) async throws -> ActionItem { throw ActionFailure.unsupported }
+    public func confirmNeededFile(_ key: ActionKey) async throws -> ActionItem { throw ActionFailure.unsupported }
+    public func approve(
+        _ key: ActionKey, confirming field: ActionFieldID, revision: String, shownAccountID: String?
+    ) async throws -> ActionState { throw ActionFailure.unsupported }
+    public func openAsDraft(
+        _ key: ActionKey, confirming field: ActionFieldID, revision: String, shownAccountID: String?
+    ) async throws -> ActionState { throw ActionFailure.unsupported }
+    public func confirmChecked(_ key: ActionKey) async throws -> ActionItem { throw ActionFailure.unsupported }
+    public func answerNoGuests(_ key: ActionKey, _ isNone: Bool) async throws -> ActionItem {
+        throw ActionFailure.unsupported
+    }
+    public func confirmNotSent(_ key: ActionKey) async throws -> ActionItem { throw ActionFailure.unsupported }
+    public func confirmMergedPeople(_ key: ActionKey) async throws -> ActionItem { throw ActionFailure.unsupported }
+    public func searchOffer(for note: NoteKey) async -> ActionAssistant? { nil }
+    public func findActions(for note: NoteKey, with assistant: ActionAssistant) async throws {
+        throw ActionFailure.unsupported
+    }
+    public func consentOffer(for note: NoteKey) async -> ActionAssistant? { nil }
+    public func allowActions(for note: NoteKey, with assistant: ActionAssistant) async throws {
+        throw ActionFailure.unsupported
+    }
+    public func choiceOffer(for note: NoteKey) async -> ActionAssistant? { nil }
+    public func onlyAssistant(for note: NoteKey) async -> ActionOnlyAssistant? { nil }
+    public func chooseAssistant(_ assistant: ActionAssistant, for note: NoteKey) async throws {
+        throw ActionFailure.unsupported
+    }
+    public func declineAssistantChoice(for note: NoteKey) async {}
+    @MainActor public func declineAssistantChoiceAtOnce(for note: NoteKey) -> Task<Void, Never>? { nil }
+    public func modelChoice(for note: NoteKey) async -> ActionModelChoice? { nil }
+    public func downloadModel(for note: NoteKey) async {}
+    public func cancelModelDownload() async {}
+    public func useModel(for note: NoteKey) async {}
+    public func searchedByTheModelOnThisMac(_ note: NoteKey) async -> Bool { false }
+    public func assistantProblem(for note: NoteKey) async -> ActionAssistantProblem? { nil }
+    public func searchWasInterrupted(for note: NoteKey) -> Bool { false }
+    public func searchNotice() async -> ActionAssistant? { nil }
+    public func searchNoticeWasShown() async {}
+    public func dismissSearchNotice() async {}
+    public func searchWait(for note: NoteKey) async -> ActionSearchWait? { nil }
+    public func firstSearch(for note: NoteKey) async -> ActionFirstSearch? { nil }
+    public func findFirstActions(for note: NoteKey, with assistant: ActionAssistant?) async throws {
+        throw ActionFailure.unsupported
+    }
 }
 
 // MARK: - Connectors
@@ -747,6 +1276,11 @@ public struct ActionTarget: Sendable, Equatable {
         self.appName = appName
         self.content = content
     }
+}
+
+extension Sequence where Element == ActionTarget {
+    /// Whether an app here takes a task. A screen speaks of tickets only then (LIN-124).
+    public var takesTasks: Bool { contains { $0.content == .native(.task) } }
 }
 
 /// The part of an `ActionTarget` a model may read: names, types, listed entries, what is required and the cut
@@ -825,14 +1359,19 @@ public struct ActionDraft: Sendable, Equatable {
     public var values: [FieldValue]
     /// The account the card showed at the click.
     public var account: ActionAccount?
+    /// A line the app adds at the end of the description of what it makes, as the card announced it
+    /// (`ActionItem.guestsInDescription`). It is no value of a field, and a draft opened in the mail app has none of it.
+    public var descriptionLine: String?
 
     public init(
         kind: ActionKind,
         connectorID: ConnectorID,
         target: Target,
         values: [FieldValue],
-        account: ActionAccount? = nil
+        account: ActionAccount? = nil,
+        descriptionLine: String? = nil
     ) {
+        self.descriptionLine = descriptionLine
         self.kind = kind
         self.connectorID = connectorID
         self.target = target
@@ -874,11 +1413,28 @@ public struct ActionReceipt: Sendable, Equatable {
     /// Only a link whose host the connector allows.
     public var link: URL?
     public var completedAt: Date
+    /// The event was added and the email draft that invites its guests did not open. Added with LIN-59.
+    public var invitationMissing: Bool
+    /// The address of the account it was made with (`ActionAccount.address`), which `revert` is then held to. `nil`
+    /// for an app without accounts. A host that leaves it `nil` gets the draft's. Added with LIN-59.
+    public var account: String?
+    /// The thing is the one an earlier try made, with what the card held then: a change made to the card since may not
+    /// be in it. Added with LIN-61.
+    public var holdsEarlierContent: Bool
+    /// `ActionDraft.descriptionLine` was written into what was made.
+    public var wroteDescriptionLine: Bool
 
-    public init(remoteID: String? = nil, link: URL? = nil, completedAt: Date) {
+    public init(
+        remoteID: String? = nil, link: URL? = nil, completedAt: Date, invitationMissing: Bool = false,
+        account: String? = nil, holdsEarlierContent: Bool = false, wroteDescriptionLine: Bool = false
+    ) {
+        self.wroteDescriptionLine = wroteDescriptionLine
+        self.holdsEarlierContent = holdsEarlierContent
+        self.account = account
         self.remoteID = remoteID
         self.link = link
         self.completedAt = completedAt
+        self.invitationMissing = invitationMissing
     }
 }
 
@@ -919,13 +1475,25 @@ public struct ActionExecutionContext: Sendable {
     /// turns nothing on, runs nothing and answers a failure; the card is prepared again and asks anew.
     public var mayEnable: Bool
 
+    /// The card's own id, the same at every try of it, also after the user changed it and after a restart, and never
+    /// that of another card: what a connector can know an earlier try by, whatever the card says now. It is not sent to
+    /// the app. `nil` for a call that is not a card's approval. Added with LIN-59.
+    public var actionID: String?
+
+    /// `true` only when a try of this card got no answer and the user has since said that what it was to make is not
+    /// there (`ActionSource.confirmNotSent`); the default is `false`. A connector that makes nothing after such a try
+    /// without this answer (Jira) may then make it. It is not sent to the app. Added with LIN-126.
+    public var notThereConfirmed: Bool
+
     /// Without a receiver nothing is stored, so the answer is `false`; and nothing may be turned on.
     public init(
         reached: @escaping @Sendable (ActionCheckpoint) async -> Bool = { _ in false },
-        mayEnable: Bool = false
+        mayEnable: Bool = false, actionID: String? = nil, notThereConfirmed: Bool = false
     ) {
         self.reached = reached
         self.mayEnable = mayEnable
+        self.actionID = actionID
+        self.notThereConfirmed = notThereConfirmed
     }
 }
 
@@ -949,11 +1517,26 @@ public struct ConnectionStatusSummary: Sendable, Equatable {
     /// The app's name for "<App> isn't connected"; `nil` when nobody knows the connector.
     public var appName: String?
     public var account: ActionAccount?
+    /// macOS refused Lintel the access the app needs: only System Settings changes that, no "Connect". Added with
+    /// LIN-59.
+    public var needsSystemSettings: Bool
+    /// Where "Open <App>" leads; `nil` when the app has no such address. Added with LIN-59.
+    public var appURL: URL?
+    /// The app's sentence of how a card goes there (`ActionItem.viaLine`); `nil` when nobody knows the connector.
+    /// Added 2026-12-25.
+    public var sentNote: LocalizedStringResource?
+    /// The same for the user's own task, where the app writes no person for them; `nil` for any other app.
+    public var ownTaskNote: LocalizedStringResource?
 
-    public init(state: State, appName: String? = nil, account: ActionAccount? = nil) {
+    public init(
+        state: State, appName: String? = nil, account: ActionAccount? = nil, needsSystemSettings: Bool = false,
+        appURL: URL? = nil
+    ) {
         self.state = state
         self.appName = appName
         self.account = account
+        self.needsSystemSettings = needsSystemSettings
+        self.appURL = appURL
     }
 }
 
@@ -1076,9 +1659,66 @@ public protocol ActionConnectors: Sendable {
     func preferredMailAccount() async -> ActionAccount?
     /// Asks for the fields of a suggested action before its card is shown. It turns nothing on and runs nothing.
     func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation
+    /// Removes what `execute` created, for Undo of a finished card; `remoteID` is that receipt's. It removes only that
+    /// one thing. An app that offers no such thing answers `unsupported`, the default, and the card stays done.
+    /// Called only after the user's click.
+    func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure)
+    /// `revert` for a thing made with an account (`ActionReceipt.account`): with another account connected, or none,
+    /// nothing is removed and the answer is `notConnected` (`signInExpired` for one that ran out). A `nil` account
+    /// asks nothing of the connection. The default forwards to `revert(kind:connector:remoteID:)`.
+    func revert(
+        kind: ActionKind, connector: ConnectorID, remoteID: String, account: String?
+    ) async throws(ActionFailure)
+    /// `revert` for the Undo of a finished card, saying apart that the thing was left alone because it changed since
+    /// it was made. The default forwards to `revert(kind:connector:remoteID:account:)`, which cannot say that.
+    func removeUnlessChanged(
+        kind: ActionKind, connector: ConnectorID, remoteID: String, account: String?
+    ) async -> ActionRemoval
+    /// "Erase Data" of the plugin that holds the cards: forgets what is written down about the things Lintel made in
+    /// the apps, so none of them can be removed from Lintel afterwards. Connections, sign-ins and picks stay. The
+    /// default does nothing.
+    func eraseCreatedRecords() async throws
+}
+
+/// What became of an Undo of a finished card (`ActionConnectors.removeUnlessChanged`). A closed set.
+public enum ActionRemoval: Sendable, Equatable {
+    case removed
+    /// Somebody did something with it since it was made (a comment, an edit, a guest), so nothing was removed.
+    case changedSince
+    case failed(ActionFailure)
+}
+
+/// What `ActionSource.undo` throws when the thing was left in its app because it changed since it was made: the card
+/// stays finished, and the screen says that it can be removed in the app itself.
+public struct ActionChangedSinceMade: Error, Sendable, Equatable {
+    public init() {}
 }
 
 extension ActionConnectors {
+    public func revert(
+        kind: ActionKind, connector: ConnectorID, remoteID: String, account: String?
+    ) async throws(ActionFailure) {
+        try await revert(kind: kind, connector: connector, remoteID: remoteID)
+    }
+
+    public func removeUnlessChanged(
+        kind: ActionKind, connector: ConnectorID, remoteID: String, account: String?
+    ) async -> ActionRemoval {
+        do throws(ActionFailure) {
+            try await revert(kind: kind, connector: connector, remoteID: remoteID, account: account)
+            return .removed
+        } catch {
+            return .failed(error)
+        }
+    }
+
+    public func eraseCreatedRecords() async throws {}
+
+    /// Nothing can be removed.
+    public func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure) {
+        throw .unsupported
+    }
+
     /// `execute(_:context:)` for a caller that stores nothing on the way: the answer of every checkpoint is `false`,
     /// and nothing may be turned on.
     public func execute(_ draft: ActionDraft) async -> ActionExecution {
@@ -1114,5 +1754,8 @@ public struct NoConnectors: ActionConnectors {
     public func preferredMailAccount() async -> ActionAccount? { nil }
     public func prepareSuggestion(_ proposal: ActionSuggestionProposal) async -> ActionSuggestionPreparation {
         .drop(.notConnected)
+    }
+    public func revert(kind: ActionKind, connector: ConnectorID, remoteID: String) async throws(ActionFailure) {
+        throw .notConnected
     }
 }

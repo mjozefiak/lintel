@@ -27,7 +27,7 @@ jobs:
   record:
     name: Record gallery goldens
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
@@ -85,7 +85,8 @@ jobs:
       # Both languages come from the app bundle, the build the owner approves and CI compares (the accent colour and the
       # compiled string catalog are only there); the language is a property of the process (Q11).
       - name: Record the goldens and export the full matrix
-        timeout-minutes: 20
+        # About half a second a picture, and every picture is drawn twice (goldens and sheet) unless `scene` limits it.
+        timeout-minutes: 50
         env:
           LINTEL_GALLERY_RUN: ${{ github.run_id }}
           SCENE: ${{ inputs.scene }}

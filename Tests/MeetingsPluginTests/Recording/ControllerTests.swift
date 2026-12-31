@@ -7,7 +7,7 @@ import Testing
 @testable import MeetingsPlugin
 
 @MainActor
-@Suite struct MeetingControllerTests {
+@Suite(.endsControllerRigs) struct MeetingControllerTests {
     // MARK: Activity contract
 
     @Test func startIsRefusedWhileAModelIsBeingRemoved() async throws {
@@ -199,6 +199,25 @@ import Testing
         await rig.drainEvents()
         #expect(rig.sessions.count == 1)
         #expect(rig.controller.phase == .recording)
+    }
+
+    /// The lists hear of a recording as it starts, not only once it is saved (LIN-145): once, and never of a start
+    /// that failed.
+    @Test func theListsHearOfARecordingWhenItStarts() async throws {
+        let rig = try ControllerRig()
+        #expect(rig.changes.get() == 0)
+        await rig.startRecording()
+        await rig.drainEvents()
+        #expect(rig.changes.get() == 1)
+        rig.controller.stop()
+        await eventually { rig.hud.last == .saved }
+        #expect(rig.changes.get() == 2)
+
+        let failing = try ControllerRig()
+        failing.behaviour.startError = MeetingSessionError.noAudioInput
+        failing.controller.start()
+        await eventually { failing.hud.last == .problem(.noAudioInput) }
+        #expect(failing.changes.get() == 0)
     }
 
     @Test func stoppingProcessesAndSavesTheMeeting() async throws {
@@ -411,7 +430,8 @@ import Testing
         rig.authorizer.holdAnswers(until: answer)
         rig.controller.start()
         await eventually("the prompt") { rig.hud.last == .allowMicrophone }
-        #expect(rig.hud.last?.actions == [.dismiss])
+        // The system's dialog decides; the pill has no button of its own here.
+        #expect(rig.hud.last?.actions == [])
         rig.controller.perform(.dismiss)
         #expect(rig.controller.phase == .idle)
         #expect(!rig.activity.isActive)
@@ -524,12 +544,12 @@ import Testing
         let rig = try ControllerRig()
         await rig.startRecording()
         #expect(rig.hud.lastRecording?.showsConsent == true)
-        #expect(rig.hud.last?.detail == "Tell the participants you are recording")
+        #expect(rig.hud.last?.line == "Tell people you are recording")
         // Consent, microphone and system watchers.
         await eventually("the watchers") { rig.clock.sleepers >= 3 }
         await rig.advance(by: .seconds(8), firing: 1)
         #expect(rig.hud.lastRecording?.showsConsent == false)
-        #expect(rig.hud.last?.detail == nil)
+        #expect(rig.hud.last?.line == nil)
     }
 
     @Test func theModelLoadNoticeDoesNotHideTheConsentLine() async throws {
@@ -538,20 +558,20 @@ import Testing
         rig.session?.send(.loadingModel)
         await rig.drainEvents()
         #expect(rig.hud.lastRecording?.loadingModel == true)
-        #expect(rig.hud.last?.detail == "Tell the participants you are recording")
+        #expect(rig.hud.last?.line == "Tell people you are recording")
         // Once the consent window is over the load notice shows, as long as the model is loading.
         await eventually("the watchers") { rig.clock.sleepers >= 3 }
         await rig.advance(by: .seconds(8), firing: 1)
-        #expect(rig.hud.last?.detail == "Loading the speech model – recording continues")
+        #expect(rig.hud.last?.line == "Text comes after the meeting")
         rig.session?.send(.modelLoaded)
         await rig.drainEvents()
-        #expect(rig.hud.last?.detail == nil)
+        #expect(rig.hud.last?.line == nil)
     }
 
     @Test func theConsentLineIsOffWhenTheSettingIsOff() async throws {
         let rig = try ControllerRig(settings: ["plugins.meetings.consentReminder": .bool(false)])
         await rig.startRecording()
-        #expect(rig.hud.states.allSatisfy { ($0.detail ?? "") != "Tell the participants you are recording" })
+        #expect(rig.hud.states.allSatisfy { ($0.line ?? "") != "Tell people you are recording" })
         #expect(rig.hud.lastRecording?.showsConsent == false)
     }
 
@@ -592,8 +612,9 @@ import Testing
             notice
                 == .microphoneFallback(
                     .init(requested: "USB MICROPHONE", using: "MacBook Pro Microphone")))
-        let text = rig.hud.last?.detail
-        #expect(text == "“USB MICROPHONE” unavailable – using “MacBook Pro Microphone”")
+        #expect(rig.hud.last?.line == "Using MacBook Pro Microphone")
+        let spoken = try #require(rig.hud.last?.accessibilityLabel)
+        #expect(spoken.contains("“USB MICROPHONE” unavailable – using “MacBook Pro Microphone”"))
         #expect(rig.hud.last?.actions == [.stop])
         // Recording goes on: the preference is only ever read, never rewritten.
         #expect(rig.controller.phase == .recording)
@@ -652,7 +673,7 @@ import Testing
         await rig.advance(by: .seconds(1), firing: 1)
         #expect(rig.hud.lastRecording?.noSystemAudio == true)
         #expect(rig.hud.lastRecording?.notice == .noSystemAudio)
-        #expect(rig.hud.last?.detail == "Check the system audio recording permission")
+        #expect(rig.hud.last?.line == "Can't hear the others")
         #expect(rig.hud.last?.actions == [.openSettings, .stop])
         rig.controller.perform(.openSettings)
         #expect(rig.settingsOpened == 1)
@@ -702,7 +723,7 @@ import Testing
         await rig.advanceMicrophoneCheck(by: .seconds(10))
         #expect(rig.hud.lastRecording?.noMicrophoneAudio == true)
         #expect(rig.hud.lastRecording?.notice == .noMicrophoneAudio)
-        #expect(rig.hud.last?.detail == "No microphone audio – check the microphone permission and input")
+        #expect(rig.hud.last?.line == "Can't hear your microphone")
         #expect(rig.hud.last?.actions == [.openMicrophoneSettings, .stop])
         rig.session?.send(.level(.mic, 0.2))
         await eventually { rig.hud.lastRecording?.noMicrophoneAudio == false }
@@ -763,14 +784,15 @@ import Testing
         await rig.startRecording()
         rig.session?.send(.limitApproaching(secondsLeft: 540))
         await eventually { rig.hud.lastRecording?.secondsLeft == 540 }
-        #expect(rig.hud.last?.detail == "Recording ends in 9:00")
+        #expect(rig.hud.last?.line == "Ends in 9:00")
         rig.session?.send(.limitApproaching(secondsLeft: 539))
         await eventually { rig.hud.lastRecording?.secondsLeft == 539 }
-        #expect(rig.hud.last?.detail == "Recording ends in 8:59")
+        #expect(rig.hud.last?.line == "Ends in 8:59")
     }
 
     @Test func theModelLoadingIsShownWhileRecordingContinues() async throws {
-        let rig = try ControllerRig()
+        // Without the reminder, which stands first: a model that loads is no problem.
+        let rig = try ControllerRig(settings: ["plugins.meetings.consentReminder": .bool(false)])
         await rig.startRecording()
         rig.session?.send(.loadingModel)
         await eventually { rig.hud.lastRecording?.loadingModel == true }

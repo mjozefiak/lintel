@@ -59,6 +59,11 @@ enum ActionsAnswer {
     /// the object itself, spaces and a code fence aside, no reasoning tag may follow, and after a closed `actions`
     /// only spaces or a `,` may. The time is linear.
     static func completeActions(in answer: String, maxDepth: Int) -> Data? {
+        completed(in: answer, maxDepth: maxDepth)?.json
+    }
+
+    /// `completeActions`, and whether the list of withdrawals was closed, so that the cut took none of them.
+    static func completed(in answer: String, maxDepth: Int) -> (json: Data, hasAllWithdrawals: Bool)? {
         let bytes = Array(answer.utf8)
         // Everything up to the last closing tag was reasoning.
         var index = 0
@@ -120,15 +125,19 @@ enum ActionsAnswer {
         }
         guard let actions = closedObjects() else { return nil }
         var withdrawals: [UInt8] = []
+        var hasAllWithdrawals = false
         // After a closed array only a next key may come; other text makes the array a draft.
         if take("]") {
             skipSpaces()
             guard index >= bytes.count || bytes[index] == UInt8(ascii: ",") else { return nil }
-            if take(","), take("\"withdrawals\""), take(":"), take("[") { withdrawals = closedObjects() ?? [] }
+            if take(","), take("\"withdrawals\""), take(":"), take("["), let closed = closedObjects() {
+                (withdrawals, hasAllWithdrawals) = (closed, take("]"))
+            }
         }
         guard !actions.isEmpty else { return nil }
-        return Data("{\"actions\":[".utf8) + actions + Data("],\"withdrawals\":[".utf8) + withdrawals
-            + Data("]}".utf8)
+        let json: Data =
+            Data("{\"actions\":[".utf8) + actions + Data("],\"withdrawals\":[".utf8) + withdrawals + Data("]}".utf8)
+        return (json, hasAllWithdrawals)
     }
 
     /// Follows the arrays around the answer's object: the brackets, values and commas since a `[`, for as long as

@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 final class MeetingsUI {
     static let recordCommandID = "meetings.record"
+    static let hideMessageCommandID = "meetings.hide-recording-message"
     static let onboardingStepID = "meetings.setup"
     /// `Models/speech` is shared with dictation (ADR 0006); the diarization model has a folder of its own.
     static let speechDirectoryName = "speech"
@@ -59,8 +60,7 @@ final class MeetingsUI {
         let provider = ProviderChoiceModel(
             settings: settings, service: service,
             probe: { descriptor in
-                guard let providerRunner else { return ProviderStatusReport(status: .notInstalled, version: nil) }
-                return await providerRunner.report(of: descriptor.id)
+                await ProviderCheck.report(of: descriptor.id, runner: providerRunner, settings: providerSettings)
             },
             tryOut: { id, model in
                 guard let providerRunner else { return .unavailable }
@@ -151,13 +151,103 @@ extension MeetingsPlugin {
     }
 
     public func settingsPane() -> AnyView? {
-        // The recorder needs its command, which arrives with the record command (step 1.10).
-        let recorder =
-            commands.contains { $0.id == MeetingsUI.recordCommandID }
-            ? context.makeShortcutRecorder(MeetingsUI.recordCommandID) : nil
-        return AnyView(
+        AnyView(
             MeetingsSettingsPane(
-                model: ui.model, recorder: recorder, isActive: controller != nil, openModels: context.openModels))
+                model: ui.model, recorder: recordShortcutRecorder, isActive: controller != nil,
+                actions: actionsSettings, connectedApps: context.makeConnectedApps(controller != nil),
+                openModels: context.openModels))
+    }
+
+    /// The rows of the pane, for the pages of Settings. Like `settingsPane()` it opens nothing and starts nothing;
+    /// a view is made when its page draws it. The actions card and the shell's "Connected apps" card under it stay on
+    /// today's pane and have no section yet, and the system audio test stands with its permission
+    /// (`permissionAccessory`).
+    public func settingsSections() -> [SettingsSection] {
+        func section(
+            _ id: String, _ page: SettingsPageID, _ group: SettingsPageGroupID, order: Int, isMore: Bool = false,
+            rows: [SettingsRowInfo],
+            @ViewBuilder view: @escaping @MainActor @Sendable (MeetingsPlugin) -> some View
+        ) -> SettingsSection {
+            SettingsSection(
+                id: id, page: page, group: group, order: order, isMore: isMore, rows: rows,
+                onShow: { [self] in await refreshSettingsPage() },
+                makeView: { [self] in AnyView(view(self)) })
+        }
+        return [
+            section("meetings.shortcut", .meetings, .recording, order: 10, rows: MeetingsSettingsRows.shortcut) {
+                MeetingsShortcutRow(recorder: $0.recordShortcutRecorder)
+            },
+            section("meetings.suggest", .meetings, .recording, order: 20, rows: MeetingsSettingsRows.suggest) {
+                MeetingsSuggestRows(model: $0.ui.model)
+            },
+            section("meetings.yourName", .meetings, .recording, order: 30, rows: MeetingsSettingsRows.yourName) {
+                SelfNameRow(model: $0.ui.model)
+            },
+            section(
+                "meetings.writeNotes", .meetings, .afterMeeting, order: 10, rows: MeetingsSettingsRows.writeNotes
+            ) {
+                MeetingsWriteNotesRow(model: $0.ui.model)
+            },
+            section("meetings.retention", .meetings, .keeping, order: 10, rows: MeetingsSettingsRows.retention) {
+                MeetingsRetentionRow(model: $0.ui.model)
+            },
+            section(
+                "meetings.keepRecordings", .meetings, .keeping, order: 20, rows: MeetingsSettingsRows.keepRecordings
+            ) {
+                MeetingsKeepRecordingsRow(model: $0.ui.model)
+            },
+            section(
+                "meetings.reminder", .meetings, .keeping, order: 30, isMore: true,
+                rows: MeetingsSettingsRows.reminder
+            ) {
+                MeetingsReminderRow(model: $0.ui.model)
+            },
+            section("meetings.names", .meetings, .keeping, order: 40, isMore: true, rows: MeetingsSettingsRows.names) {
+                NamesFromConversationRow(model: $0.ui.model)
+            },
+            section(
+                "meetings.suggestionApps", .meetings, .keeping, order: 60, isMore: true,
+                rows: MeetingsSettingsRows.suggestionApps
+            ) {
+                MeetingsSuggestionAppsRows(model: $0.ui.model)
+            },
+            section(
+                "meetings.diagnostics", .meetings, .keeping, order: 80, isMore: true,
+                rows: MeetingsSettingsRows.diagnostics
+            ) {
+                MeetingsDiagnosticsRow(model: $0.ui.model)
+            },
+            section("meetings.inputDevice", .models, .input, order: 20, rows: MeetingsSettingsRows.inputDevice) {
+                MeetingsInputDeviceRow(model: $0.ui.model)
+            },
+            section("meetings.languages", .models, .input, order: 40, rows: MeetingsSettingsRows.languages) {
+                MeetingsLanguagesRow(model: $0.ui.model, openModels: $0.context.openModels)
+            },
+            section("meetings.speechModel", .models, .speech, order: 20, rows: MeetingsSettingsRows.speechModel) {
+                MeetingsSpeechModelRows(model: $0.ui.model, openModels: $0.context.openModels)
+            },
+            section("meetings.notesWriter", .models, .textModel, order: 20, rows: MeetingsSettingsRows.notesWriter) {
+                NotesWrittenBySections(
+                    provider: $0.ui.model.provider, notes: $0.ui.model.notes, openModels: $0.context.openModels)
+            },
+            section("meetings.erase", .general, .eraseData, order: 30, rows: MeetingsSettingsRows.erase) {
+                MeetingsClearLibraryRow(model: $0.ui.model)
+                MeetingsTemporaryRecordingsRow(model: $0.ui.model)
+                MeetingsKeptRecordingsRows(model: $0.ui.model)
+            },
+        ]
+    }
+
+    /// The recorder needs its command, which arrives with the record command (step 1.10).
+    private var recordShortcutRecorder: AnyView? {
+        commands.contains { $0.id == MeetingsUI.recordCommandID }
+            ? context.makeShortcutRecorder(MeetingsUI.recordCommandID) : nil
+    }
+
+    /// What a shown page of Settings starts, the same work as the pane's.
+    private func refreshSettingsPage() async {
+        await actionsSettings?.refresh()
+        await ui.model.refresh()
     }
 
     public func permissionAccessory(for permission: Permission) -> AnyView? {

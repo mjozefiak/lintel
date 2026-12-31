@@ -38,7 +38,8 @@ struct VocabularyFormView: View {
         .background {
             Group {
                 if isFirst {
-                    UnevenRoundedRectangle(topLeadingRadius: 9, topTrailingRadius: 9).fill(LintelBrand.fill)
+                    UnevenRoundedRectangle(topLeadingRadius: LintelRadius.card, topTrailingRadius: LintelRadius.card)
+                        .fill(LintelBrand.fill)
                 } else {
                     // The row above already ends with the list's hairline.
                     Rectangle().fill(LintelBrand.fill)
@@ -68,7 +69,7 @@ struct VocabularyFormView: View {
                 onReturn: { model.returnInTerm() }, onEscape: { model.cancelEditing() },
                 onFocusChange: { termFocused = $0 }
             )
-            .modifier(FieldFrame(focused: termFocused, failed: model.termMessage != nil))
+            .lintelFieldFrame(focused: termFocused, failed: model.termMessage != nil)
             if let message = model.termMessage {
                 VocabularyFieldMessage(text: message) {
                     if model.duplicateRowID != nil {
@@ -111,14 +112,12 @@ struct VocabularyFormView: View {
                 )
                 .frame(minWidth: 120)
             }
-            .modifier(FieldFrame(focused: aliasFocused, failed: model.aliasMessage != nil))
+            .lintelFieldFrame(focused: aliasFocused, failed: model.aliasMessage != nil)
             if let message = model.aliasMessage {
                 VocabularyFieldMessage(text: message) { EmptyView() }
             } else {
                 Text(hint)
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsExplanation()
             }
         }
     }
@@ -171,7 +170,7 @@ struct VocabularyFormView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LintelBrand.statusAttention.opacity(0.11), in: RoundedRectangle(cornerRadius: 8))
+        .background(LintelBrand.statusAttention.opacity(0.11), in: RoundedRectangle(cornerRadius: LintelRadius.field))
         .accessibilityElement(children: .contain)
         .onAppear { model.announce(warning) }
     }
@@ -191,7 +190,7 @@ struct VocabularyFormView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 8))
+        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: LintelRadius.field))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             Text("Replacement example", comment: "VoiceOver: the example of the replacement in the vocabulary form"))
@@ -257,34 +256,6 @@ struct VocabularyFormView: View {
         case .adding: return LocalizedStringResource("Add", comment: "Button that adds the entry of a form")
         case .editing: return LocalizedStringResource("Save", comment: "Button that saves the entry of a form")
         }
-    }
-}
-
-/// The border of a field: a hairline, the accent with a tint ring while it has the keyboard, the error colour
-/// with a ring after a problem (prototype `.inp`, `.foc`, `.bad`).
-private struct FieldFrame: ViewModifier {
-    let focused: Bool
-    let failed: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .background(LintelBrand.card, in: RoundedRectangle(cornerRadius: 7))
-            .overlay {
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(
-                        failed ? LintelBrand.statusError : focused ? LintelBrand.accent : LintelBrand.hairline,
-                        lineWidth: failed || focused ? 1.5 : 1)
-            }
-            .background {
-                if failed || focused {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(failed ? LintelBrand.statusError.opacity(0.15) : LintelBrand.windowSelectionTint)
-                        .padding(-2)
-                }
-            }
     }
 }
 

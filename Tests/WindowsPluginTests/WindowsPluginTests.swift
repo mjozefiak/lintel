@@ -35,6 +35,8 @@ import Testing
     @Test func activationSucceedsWhenTheClientIsAvailable() async throws {
         let harness = try WindowsHarness()
         defer { harness.tearDown() }
+        // The boxes are a status item of the real menu bar, which a test never puts there.
+        harness.pluginSettings.set(false, for: WindowsSettings.Key.stripEnabled)
         let plugin = WindowsPlugin(context: harness.context(windows: AvailableClient()))
         try await plugin.activate()
         await plugin.deactivate()

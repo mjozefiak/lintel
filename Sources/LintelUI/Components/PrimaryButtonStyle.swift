@@ -1,24 +1,22 @@
 import SwiftUI
 
-/// The prototype's primary button (`.btn.pri`): accent fill, `onAccent` text, 8 pt corners. Used for the one
-/// action the user has to take (Download on a needed model); secondary actions stay `.bordered`.
+/// The primary button: an accent capsule with `onAccent` text. Used for the one action the user has to take
+/// (Download on a needed model); every other action takes `LintelSecondaryButtonStyle`.
+///
+/// `isTinted` is the same capsule while its press starts nothing yet (a card that still asks): `accentText` on the
+/// selection tint. It is a look only, never `.disabled`: the press answers with the question.
 public struct LintelPrimaryButtonStyle: ButtonStyle {
-    /// Corner radius of the prototype's `.btn`.
-    public static let cornerRadius: CGFloat = 8
+    let isTinted: Bool
 
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.lintelTextSize) private var textSize
+    public init(isTinted: Bool = false) { self.isTinted = isTinted }
 
-    public init() {}
+    var appearance: LintelCapsuleAppearance {
+        LintelCapsuleAppearance(
+            text: isTinted ? LintelBrand.accentText : LintelBrand.onAccent,
+            fill: isTinted ? LintelBrand.windowSelectionTint : LintelBrand.accent, hoverOpacity: 0.9)
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(LintelBorderedButton.font(textSize))
-            .fontWeight(.semibold)
-            .foregroundStyle(LintelBrand.onAccent)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 3)
-            .background(LintelBrand.accent, in: RoundedRectangle(cornerRadius: Self.cornerRadius))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+        LintelCapsuleButton(configuration: configuration, appearance: appearance)
     }
 }

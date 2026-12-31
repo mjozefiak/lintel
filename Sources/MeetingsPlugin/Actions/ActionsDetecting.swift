@@ -5,12 +5,19 @@ import LintelSpeech
 /// Who looks for the actions of one meeting, as `ActionsWriterPolicy` named it when the job was queued. It never
 /// changes for the job: the job ends when the policy names another writer.
 enum ActionsWriter: Equatable, Sendable {
-    /// Claude through the provider runner, with the model alias the user chose.
+    /// Claude through the provider runner, with the model of the actions (`ActionsWriterPolicy.claudeSelection`).
     case provider(NotesProviderSelection)
     /// The actions model on this Mac.
     case localModel(LLMModel)
-    /// The user's own server on this Mac, at an address that passed the loopback check.
-    case server(URL)
+    /// The user's own server on this Mac, at an address that passed the loopback check, with the model the user
+    /// chose there; `nil` while none is chosen.
+    case server(URL, model: ActionsServerModel? = nil)
+
+    /// **The one place that says whose name in the quote is believed** (`ActionGuard.Meeting.trustsNameInQuote`).
+    /// Claude passed the sets of traps; the model on this Mac and the user's server have not been run on them.
+    var trustsNameInQuote: Bool {
+        if case .provider(let selection) = self { selection.provider == .claudeCode } else { false }
+    }
 
     /// `meeting.actions_writer`. `served` is the model the user's server answered with.
     func mark(served: String? = nil) -> String {
@@ -18,6 +25,31 @@ enum ActionsWriter: Equatable, Sendable {
         case .provider(let selection): "cli:\(selection.provider.rawValue)/\(selection.model)"
         case .localModel(let model): "thisMac:\(model.id)"
         case .server: "server:\(served ?? "")"
+        }
+    }
+}
+
+/// Who wrote the answer a card was made from, as the card keeps it (`ActionFlags.writtenBy`). Only Claude's cards may
+/// stand ready after detection (decision of 2026-12-25): the other writers miss many withdrawals, so
+/// their cards ask the user first.
+enum ActionCardWriter: String, Sendable {
+    case claude
+    case thisMac
+    case server
+
+    /// What a card keeps for a mark that names none of the three; it is no writer, so the card asks.
+    static let unknown = "unknown"
+
+    /// Read from `ActionsWriter.mark`; `nil` for a mark that names none of the three.
+    init?(mark: String) {
+        if mark.hasPrefix("cli:\(ProviderID.claudeCode.rawValue)/") {
+            self = .claude
+        } else if mark.hasPrefix("thisMac:") {
+            self = .thisMac
+        } else if mark.hasPrefix("server:") {
+            self = .server
+        } else {
+            return nil
         }
     }
 }
@@ -51,14 +83,21 @@ enum ActionsDetectionFailure: String, Error, Sendable {
     case cancelled
     /// The authorization said no before a process started; treated like a cancellation.
     case notAuthorized
-    /// The writer is missing (the model is gone, the server lists no one model to use): the meeting goes to
-    /// `needsWriter`, and no other writer takes over.
+    /// The writer is missing (the model is gone, or the server has no model that may be asked without the user's
+    /// choice): the meeting goes to `needsWriter`, and no other writer takes over.
     case writerMissing
+    /// The user's server did not answer when asked which models it has and where they run; nothing of the meeting
+    /// was sent.
+    case serverSilent
     /// The writer cannot work however often it is asked (no CLI, no isolation proof, a bad model id).
     case writerUnavailable
     case timedOut
     /// The writer answered with an error.
     case writerFailed
+    /// The writer answered that the limit of the user's plan is reached; it renews by itself.
+    case writerLimitReached
+    /// The writer answered that the account cannot use the model it was asked for.
+    case writerModelNotAvailable
     /// The answer held no usable action list.
     case unusableAnswer
 }

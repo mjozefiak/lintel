@@ -143,6 +143,30 @@ public struct NoteLayerMatch: Sendable, Equatable {
     }
 }
 
+/// Why a note is not simply ready, in the words of its source, for a note whose `NoteState` alone says too little
+/// (a voice note waiting for its words). The consumer shows these sentences in place of its own for the state.
+/// Added with voice notes (LIN-139).
+public struct NoteNotice: Sendable, Equatable {
+    /// The state line of a row: a few words.
+    public var label: LocalizedStringResource
+    /// The sentence where the note is read.
+    public var message: LocalizedStringResource
+    /// The reader may ask the source to try again (`NoteSourceRecognizing`).
+    public var canRetry: Bool
+    /// A download would help: the reader offers to open Models.
+    public var offersModels: Bool
+
+    public init(
+        label: LocalizedStringResource, message: LocalizedStringResource, canRetry: Bool = false,
+        offersModels: Bool = false
+    ) {
+        self.label = label
+        self.message = message
+        self.canRetry = canRetry
+        self.offersModels = offersModels
+    }
+}
+
 /// A row of the explorer.
 public struct NoteSummary: Sendable, Identifiable, Equatable {
     public var id: NoteKey
@@ -173,6 +197,8 @@ public struct NoteSummary: Sendable, Identifiable, Equatable {
     /// When a note that is being recorded now started ("Now" row timer); set only for `NoteState.recording` and
     /// `NoteState.processing`. Added with the notes explorer.
     public var liveSince: Date?
+    /// The source's own sentences about the note's state; `nil` when `state` says it all. Added with voice notes.
+    public var notice: NoteNotice?
 
     public init(
         id: NoteKey,
@@ -188,7 +214,8 @@ public struct NoteSummary: Sendable, Identifiable, Equatable {
         purgeAt: Date? = nil,
         taskCount: Int? = nil,
         wordCount: Int? = nil,
-        liveSince: Date? = nil
+        liveSince: Date? = nil,
+        notice: NoteNotice? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -204,6 +231,7 @@ public struct NoteSummary: Sendable, Identifiable, Equatable {
         self.taskCount = taskCount
         self.wordCount = wordCount
         self.liveSince = liveSince
+        self.notice = notice
     }
 }
 
@@ -254,16 +282,21 @@ public struct NoteSpeaker: Sendable, Equatable {
     public var nameStatus: NoteSpeakerNameStatus
     /// The name waiting for the user's confirmation ("Marek?"); set only with `nameStatus == .suggested`.
     public var suggestion: String?
+    /// The owner would take "This is me" (`NoteSourceEditing.markSelf`) for this speaker now. It is the owner's rule
+    /// (not the user already, speakers that are people and not audio tracks, nothing being recorded), so a reader
+    /// offers the choice only when this says so. `false` for a source that cannot say.
+    public var canMarkSelf: Bool
 
     public init(
         id: String, name: String, isSelf: Bool = false, nameStatus: NoteSpeakerNameStatus = .confirmed,
-        suggestion: String? = nil
+        suggestion: String? = nil, canMarkSelf: Bool = false
     ) {
         self.id = id
         self.name = name
         self.isSelf = isSelf
         self.nameStatus = nameStatus
         self.suggestion = suggestion
+        self.canMarkSelf = canMarkSelf
     }
 }
 
@@ -282,6 +315,10 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
     /// `.thisMac`, `"claude-code"` is `.claude`, anything else or no notes is `nil`; see `NoteWriter`), never the
     /// UI. Added with the notes explorer.
     public var writer: NoteWriter?
+    /// `false` for a text nobody may change (the exact words of a voice note). Notes then offers no editor,
+    /// comment, restore or agent request for the layer and never stores a version of it; reading, search, copying
+    /// and export work as for any layer. Added with voice notes (LIN-139).
+    public var isEditable: Bool
     /// Whole sentences about this layer, already localized by the source (Meetings: how many points the notes
     /// left out), shown above the layer where it is read and only while the source's own text is on screen. Never
     /// part of its text: a view keeps them out of copies, exports, the editor's buffer, history and `version`.
@@ -294,6 +331,7 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         provenance: [NoteBlockProvenance] = [],
         version: String,
         writer: NoteWriter? = nil,
+        isEditable: Bool = true,
         notices: [String] = []
     ) {
         self.id = id
@@ -302,6 +340,7 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         self.provenance = provenance
         self.version = version
         self.writer = writer
+        self.isEditable = isEditable
         self.notices = notices
     }
 }
@@ -377,6 +416,20 @@ public struct NoteSourceAction: Identifiable, Sendable {
     }
 }
 
+/// Whether the enabled plugins that have note sources are running (`PluginContext.noteSourcesState`). Disabled
+/// plugins and plugins without note sources do not count.
+///
+/// `complete` says only that those plugins run: a source's library may still be unavailable and its `list` throw. So a
+/// consumer may call the notes empty only when the state is `complete` AND every source answered without an error and
+/// had nothing.
+public enum NoteSourcesState: Sendable, Equatable {
+    case complete
+    /// One has not finished starting (or the plugins were not started yet): the set of sources may still grow.
+    case starting
+    /// One could not start, so its notes are missing. Goes before `starting`.
+    case failed
+}
+
 /// The recorded notes a plugin owns, read by the Notes section. A plugin keeps its data; Notes only reads it.
 public protocol NoteSource: Sendable {
     var pluginID: PluginID { get }
@@ -417,6 +470,22 @@ public enum NoteEditingError: Error, Sendable, Equatable {
     case unsupported
 }
 
+/// What `NoteSourceEditing.markSelfUndoably` hands back, to take that "This is me" back with `undoMarkSelf`. Only
+/// the source that made it can read it, and only while the app that made it runs.
+public struct NoteSelfMark: Sendable, Hashable {
+    public let token: UUID
+
+    public init(token: UUID = UUID()) { self.token = token }
+}
+
+/// What `NoteSourceEditing.renameSpeakerUndoably` hands back, to take that rename back with `undoRenameSpeaker`.
+/// Only the source that made it can read it, and only while the app that made it runs.
+public struct NoteRenameMark: Sendable, Hashable {
+    public let token: UUID
+
+    public init(token: UUID = UUID()) { self.token = token }
+}
+
 /// Optional capability, found with `as?`: the edits that must stay in the owner.
 public protocol NoteSourceEditing: NoteSource {
     func renameTitle(_ key: NoteKey, to: String) async throws
@@ -435,6 +504,27 @@ public protocol NoteSourceEditing: NoteSource {
     /// and the owner sets the notes `stale`. Refused while the note is being recorded or processed. Default:
     /// `NoteEditingError.unsupported`.
     func mergeSpeakers(_ key: NoteKey, speakerID: String, into targetSpeakerID: String) async throws
+    /// The id of another speaker of the note who already has `name` and could be joined with `speakerID`
+    /// (`mergeSpeakers`), by the owner's rule for "the same name"; `nil` when there is none. A reader asks it before
+    /// it gives a speaker a name, and offers to merge. Default: `nil`.
+    func speakerHolding(_ key: NoteKey, name: String, besides speakerID: String) async throws -> String?
+    /// `markSelf` that can be taken back: the owner remembers what it changes and answers with a mark for
+    /// `undoMarkSelf`; `nil` when there is nothing to take back or the source cannot. Default: `markSelf`, `nil`.
+    func markSelfUndoably(_ key: NoteKey, speakerID: String) async throws -> NoteSelfMark?
+    /// Puts back exactly what the `markSelfUndoably` behind `mark` changed: who was the user, the speakers' names
+    /// and where they came from, and the state of the notes unless something else changed them since. Throws and
+    /// changes nothing when the speakers changed since, while the note is being recorded, and for a mark it does not
+    /// know. Default: `NoteEditingError.unsupported`.
+    func undoMarkSelf(_ key: NoteKey, _ mark: NoteSelfMark) async throws
+    /// `renameSpeaker` that can be taken back: the owner remembers what it changes and answers with a mark for
+    /// `undoRenameSpeaker`; `nil` when there is nothing to take back or the source cannot. Default: `renameSpeaker`,
+    /// `nil`.
+    func renameSpeakerUndoably(_ key: NoteKey, speakerID: String, to name: String) async throws -> NoteRenameMark?
+    /// Puts back the speaker as the `renameSpeakerUndoably` behind `mark` found them: the name, where it came from
+    /// and a suggestion that waited, and the state of the notes unless something else changed them since. Throws and
+    /// changes nothing when that speaker changed since, and for a mark it does not know. Default:
+    /// `NoteEditingError.unsupported`.
+    func undoRenameSpeaker(_ key: NoteKey, _ mark: NoteRenameMark) async throws
 }
 
 extension NoteSourceEditing {
@@ -447,6 +537,30 @@ extension NoteSourceEditing {
     }
 
     public func mergeSpeakers(_ key: NoteKey, speakerID: String, into targetSpeakerID: String) async throws {
+        throw NoteEditingError.unsupported
+    }
+
+    public func speakerHolding(_ key: NoteKey, name: String, besides speakerID: String) async throws -> String? {
+        nil
+    }
+
+    public func markSelfUndoably(_ key: NoteKey, speakerID: String) async throws -> NoteSelfMark? {
+        try await markSelf(key, speakerID: speakerID)
+        return nil
+    }
+
+    public func undoMarkSelf(_ key: NoteKey, _ mark: NoteSelfMark) async throws {
+        throw NoteEditingError.unsupported
+    }
+
+    public func renameSpeakerUndoably(_ key: NoteKey, speakerID: String, to name: String) async throws
+        -> NoteRenameMark?
+    {
+        try await renameSpeaker(key, speakerID: speakerID, to: name)
+        return nil
+    }
+
+    public func undoRenameSpeaker(_ key: NoteKey, _ mark: NoteRenameMark) async throws {
         throw NoteEditingError.unsupported
     }
 }
@@ -658,11 +772,24 @@ extension NoteSourceRemovals {
     public func removedKeys(_ keys: [NoteKey]) async throws -> Set<NoteKey> { [] }
 }
 
+// MARK: - Recognising the words again (voice notes, LIN-139)
+
+/// Optional capability, found with `as?`: a source that makes the words of a note from its recording and can do it
+/// again.
+///
+/// `recognizeAgain(_:)` only asks: it returns before the words are made, and the change comes through
+/// `makeChanges()`. **Words that are there stay until new ones replace them**, also when the new attempt fails or
+/// never ends. A note with nothing to redo is left as it is.
+public protocol NoteSourceRecognizing: NoteSource {
+    func recognizeAgain(_ key: NoteKey) async throws
+}
+
 // MARK: - Live recording (notes explorer, phase 1.1)
 
 /// Why a live recording could not start or was lost. Each case has one sentence and one fix button in the UI; any
 /// other error is the plugin's own and gets the generic sentence. A closed set: adding a case is a change in tree
-/// that needs the UI's sentence (a compile error, not a runtime one).
+/// that needs the UI's sentence (a compile error, not a runtime one). A start the user ended is not a failure and
+/// is none of these: `LiveRecorder.start()` throws `CancellationError` then, and the UI says nothing.
 public enum LiveRecordingFailure: Error, Sendable, Equatable {
     /// The microphone permission is denied or was refused at the key press.
     case microphoneDenied
@@ -680,8 +807,11 @@ public enum LiveRecordingFailure: Error, Sendable, Equatable {
     case lowDisk
     /// The speech model is not usable right now: it is being removed or used by another job.
     case modelBusy
+    /// A voice note records, and it records alone.
+    case noteRecording
     /// Nothing was heard, so the recording was discarded. Reported as `LiveRecordingStatus.failed(key:reason:)`
     /// with the discarded recording's key, so Notes can keep the user's own writing (`mine`) as a manual note.
+    /// It does not say that the audio is gone: `LiveRecorder.confirmsRemoval(of:)` does.
     case discarded
     /// Any other failure; the UI shows its generic sentence.
     case other
@@ -694,7 +824,7 @@ public enum LiveRecordingFailure: Error, Sendable, Equatable {
 /// | The recording notices | Status |
 /// |---|---|
 /// | System audio unavailable at the start (`unavailable(.system)`), microphone fine | `hearing: .microphoneOnly`, no warning |
-/// | The microphone was never part of the recording: denied, system-audio-only, or not started after the start retries (`microphoneNotRecorded`) | `hearing: .callOnly`, no warning |
+/// | The microphone was never part of the recording: denied, system-audio-only, or not started after the start retries (`microphoneNotRecorded`) | `hearing: .callOnly`, no warning; `LiveRecordingDetails.microphoneLeftOut` tells the user's choice from the failure |
 /// | System audio was lost during the recording (`lost(.system)`) | `warning: .callAudioMissing` |
 /// | The system track heard nothing for about 20 s (`noSystemAudio`) | `warning: .silence` |
 /// | The microphone track is digitally silent (`noMicrophoneAudio`) | `warning: .microphoneSilent` |
@@ -714,7 +844,8 @@ public enum LiveRecordingStatus: Sendable, Equatable {
         /// Only the microphone (no system audio); the UI offers "Fix Call Audio".
         case microphoneOnly
         /// Only the call's audio: the microphone was never part of the recording (denied, system audio only, not
-        /// started); the UI offers "Fix Microphone".
+        /// started). The UI offers to try the microphone again, unless the user left it out
+        /// (`LiveRecordingDetails.microphoneLeftOut`).
         case callOnly
     }
 
@@ -731,6 +862,8 @@ public enum LiveRecordingStatus: Sendable, Equatable {
     }
 
     case idle
+    /// A recording is on its way, however it was asked for. That includes the wait for the microphone permission
+    /// prompt, which has no time limit; ending the attempt or refusing the permission goes back to `idle`.
     case starting
     case recording(key: NoteKey, since: Date, hearing: Hearing, warning: Warning?)
     /// The recording stopped; the meeting is being transcribed and its notes written. `progress` is `0…1` when
@@ -740,6 +873,60 @@ public enum LiveRecordingStatus: Sendable, Equatable {
     case failed(key: NoteKey?, reason: LiveRecordingFailure)
 }
 
+/// What a live recording says besides its status: the facts the recording panel shows. `LiveRecordingDetails()`
+/// is "nothing to say": what a recorder without details reports and what every stream goes back to once the
+/// recording is over (saved, discarded, failed, given up, or the plugin switched off).
+public struct LiveRecordingDetails: Sendable, Equatable {
+    /// The microphone recorded in place of the chosen one, which is not available. Either name can be unknown.
+    /// Device names are the user's: shown, never logged.
+    public struct MicrophoneFallback: Sendable, Equatable {
+        public var chosen: String?
+        public var used: String?
+
+        public init(chosen: String? = nil, used: String? = nil) {
+            self.chosen = chosen
+            self.used = used
+        }
+    }
+
+    /// Where the work after the end of a recording stands, while the meeting is being saved.
+    public enum Stage: Sendable, Equatable {
+        /// The audio and the meeting are being written.
+        case saving
+        /// Speech is still being turned into text; `remaining` pieces are left.
+        case transcribing(remaining: Int)
+        case recognisingSpeakers
+    }
+
+    /// The user wants to be reminded to tell the others that they are recording. For the whole recording; `false`
+    /// once it ended.
+    public var remindsToTellOthers: Bool
+    /// Notes will be written for this recording: they are switched on and it was not stopped without them.
+    public var writesNotes: Bool
+    /// Set only while the microphone is recorded.
+    public var microphoneFallback: MicrophoneFallback?
+    /// `nil` while the recording runs.
+    public var stage: Stage?
+    /// The recording ended by itself because the disk ran low; set with `stage`.
+    public var endedForLowDisk: Bool
+    /// The user chose to record the other people only: the microphone is left out on purpose, so
+    /// `hearing: .callOnly` is no failure and there is nothing to try again. Set only while the recording runs.
+    public var microphoneLeftOut: Bool
+
+    public init(
+        remindsToTellOthers: Bool = false, writesNotes: Bool = false,
+        microphoneFallback: MicrophoneFallback? = nil, stage: Stage? = nil, endedForLowDisk: Bool = false,
+        microphoneLeftOut: Bool = false
+    ) {
+        self.remindsToTellOthers = remindsToTellOthers
+        self.writesNotes = writesNotes
+        self.microphoneFallback = microphoneFallback
+        self.stage = stage
+        self.endedForLowDisk = endedForLowDisk
+        self.microphoneLeftOut = microphoneLeftOut
+    }
+}
+
 /// A plugin's live recording, shown and driven from the main window (the working ring, the "Now" row, the
 /// recording panel). A plugin contributes one through `LintelPlugin.liveRecorder`; the shell hands the first
 /// active plugin's recorder to the Notes section through `PluginContext.liveRecorder`.
@@ -747,8 +934,11 @@ public enum LiveRecordingStatus: Sendable, Equatable {
 /// The rules every implementation follows:
 ///
 /// - `start()` throws a `LiveRecordingFailure` (`microphoneDenied`, `alreadyRecording`, `libraryUnavailable`,
-///   `modelMissing`, `stillProcessing`, `noAudioInput`, `lowDisk` or `modelBusy`); any other error is the
-///   plugin's own. Nothing is left half started.
+///   `modelMissing`, `stillProcessing`, `noAudioInput`, `lowDisk`, `modelBusy` or `noteRecording`); any other
+///   error is the plugin's own. When the user ends the attempt before it records (the recorder's global
+///   shortcut, its own stop control, `stop(writeNotes:)`, a cancelled task) it throws `CancellationError`,
+///   which every caller takes without a message; a plugin switched off or an app that quits is a failure, not a
+///   cancellation. Nothing is left half started.
 /// - `stop(writeNotes: true)` is "Stop and Write Notes" and honours `plugins.meetings.notesEnabled` exactly as the
 ///   global shortcut does: with notes off, `writeNotes: true` does NOT write notes (the button is then "Stop
 ///   Recording"). `stop(writeNotes: false)` never writes notes.
@@ -757,6 +947,28 @@ public enum LiveRecordingStatus: Sendable, Equatable {
 ///   finishes on `deactivate()`, so a subscriber never holds a stream of a recorder that is gone.
 /// - `retryNotes` runs the notes pipeline again for a meeting in `failed` or `partial`, and is refused with
 ///   `NoteSourceError.busy` while another job runs.
+/// - `details()` is like `status()`: one stream per call, replaying the current value and then every change, and
+///   on `deactivate()` it emits the empty value and finishes. The two streams are not ordered with each other.
+/// - A failed start is said once. `start()` says nothing about who shows the reason, so the recorder's own notice
+///   (the pill) shows it too, as for a start from a shortcut, a menu or a suggestion. A caller that shows the reason
+///   itself calls `start(saysRefusal:)`: the recorder asks on the main actor at the moment it has a reason, and
+///   `true` leaves the saying to the caller. Answer `true` only while the place that shows it is on screen.
+/// - `setRefusalDisplay(_:)` names the one place of the window that says why any start was refused, whoever asked
+///   for it. It is asked first, on the main actor, when there is a reason, with whether a caller of `start` waits for
+///   this attempt (a start made in the window). `true` means it says it, and then neither the recorder's notice nor
+///   the caller does (`saysRefusal` is not called), and every `status()` stream is given `.idle` again, also when it
+///   already was. `alreadyRecording` and `stillProcessing` of a second start answer that caller alone and are not
+///   offered to it. `nil` for the reason means the recorder's own notice asks something this time: the place drops
+///   what it said of an earlier attempt, and its answer is not read. The last one set wins.
+/// - `setReminderDisplay(_:)` names the place of the window that reminds the user to tell the others, for a recording
+///   whose `LiveRecordingDetails.remindsToTellOthers` is set. The recorder asks once, on the main actor, when the
+///   recording runs, with whether the start was made in the window; `true` means the recorder's notice does not
+///   remind. The last one set wins.
+/// - A place may answer `true` to either only for a start made in the window, or while the user is in that window
+///   (it has the keyboard in the active app), and only while what it says is drawn there. A window that is merely
+///   visible may show a strip of itself behind a call, so every other case and every doubt is `false`.
+/// - `retryMicrophone()` and `openCallAudioSettings()` are the fixes the pill offers for a `microphoneLost` and a
+///   `noCallAudio` warning. Each does what the pill's button does, and nothing when there is nothing to fix.
 /// - It lives as long as the plugin's activation.
 @MainActor
 public protocol LiveRecorder: AnyObject, Sendable {
@@ -766,4 +978,71 @@ public protocol LiveRecorder: AnyObject, Sendable {
     func start() async throws
     func stop(writeNotes: Bool) async
     func retryNotes(_ key: NoteKey) async throws
+    func details() -> AsyncStream<LiveRecordingDetails>
+    /// Starts the microphone of the running recording again.
+    func retryMicrophone() async
+    /// Opens the place where recording the call audio is allowed or switched on.
+    func openCallAudioSettings() async
+    /// `start()` of a caller that shows the reason of a refusal itself.
+    func start(saysRefusal: @escaping @MainActor () -> Bool) async throws
+    /// The one place of the window that says why any start was refused.
+    func setRefusalDisplay(
+        _ display: @escaping @MainActor (_ reason: LiveRecordingFailure?, _ fromWindow: Bool) -> Bool)
+    /// Whether the window takes the reminder to tell the others over from the recorder's own notice.
+    func setReminderDisplay(_ shows: @escaping @MainActor (_ fromWindow: Bool) -> Bool)
+    /// Whether the removal of the discarded recording `key` (`LiveRecordingFailure.discarded`) from this Mac is
+    /// confirmed. Answered from before the status that reports it. `false` when nothing confirms it: the UI then
+    /// does not say that the recording was removed.
+    func confirmsRemoval(of key: NoteKey) -> Bool
+}
+
+extension LiveRecorder {
+    public func start(saysRefusal: @escaping @MainActor () -> Bool) async throws {
+        try await start()
+    }
+    public func setRefusalDisplay(
+        _ display: @escaping @MainActor (_ reason: LiveRecordingFailure?, _ fromWindow: Bool) -> Bool
+    ) {}
+    public func setReminderDisplay(_ shows: @escaping @MainActor (_ fromWindow: Bool) -> Bool) {}
+    public func retryMicrophone() async {}
+    public func openCallAudioSettings() async {}
+    public func confirmsRemoval(of key: NoteKey) -> Bool { false }
+
+    public func details() -> AsyncStream<LiveRecordingDetails> {
+        AsyncStream { continuation in
+            continuation.yield(LiveRecordingDetails())
+            continuation.finish()
+        }
+    }
+}
+
+// MARK: - Voice recording (LIN-139)
+
+/// What the Record button of voice notes shows.
+public enum VoiceRecordingState: Sendable, Equatable {
+    /// What holds the microphone, so that a voice note cannot start.
+    public enum Other: Sendable, Equatable {
+        case meeting, dictation
+    }
+
+    case idle
+    case busy(Other)
+    case starting
+    case recording
+    /// The microphone is closed; the rest of the recording is being written.
+    case saving
+}
+
+/// The recording of a voice note, driven from the main window. A plugin contributes one through
+/// `LintelPlugin.voiceRecorder`; the shell hands the first active plugin's to the Notes section through
+/// `PluginContext.voiceRecorder`. It says nothing about why a recording did not start: the recorder's own surface
+/// does, for the button and for the shortcut alike.
+@MainActor
+public protocol VoiceRecording: AnyObject, Sendable {
+    /// One stream per call: the state of now first, then every change. It finishes when the plugin is switched off.
+    func states() -> AsyncStream<VoiceRecordingState>
+    /// Returns when the recording runs, or did not start.
+    func start() async
+    /// Ends and saves the recording. The key of the note that was saved, `nil` when there is none.
+    func stop() async -> NoteKey?
 }

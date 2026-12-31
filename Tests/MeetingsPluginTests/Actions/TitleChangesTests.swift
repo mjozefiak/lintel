@@ -26,7 +26,7 @@ import Testing
         case cutByTheGuard
         /// `ActionGuard.check`: a title that is only a link gives way to the quote.
         case onlyALink
-        /// `ActionGuard.check`: a number nobody said drops the card.
+        /// `ActionGuard.check`: a title with a number nobody said gives way to the quote, and the card asks.
         case numberNotSaid
         /// `ActionGuard.Guarded.shownTitle`: a card without a title shows its quote.
         case noTitle
@@ -51,8 +51,8 @@ import Testing
     /// One card that is for Tomek, and one for Ola with the title that could take the withdrawal away from it.
     private struct Example {
         var title: String
-        /// On the card; `nil` when there is none.
-        var shown: String?
+        /// On the card.
+        var shown: String
         /// The same title in the words of the withdrawal, when it is not simply `title` again.
         var back: String?
         var other: String
@@ -82,7 +82,7 @@ import Testing
         case .cutByTheGuard:
             Example(title: apart + " koniec", shown: apart, other: String(repeating: "e", count: 99) + " koniec")
         case .onlyALink: Example(title: "https://Firma.example/a", shown: quote, other: "https firma example a")
-        case .numberNotSaid: Example(title: "Raport 77", shown: nil, other: "Raport")
+        case .numberNotSaid: Example(title: "Raport 77", shown: quote, other: "Raport")
         case .noTitle: Example(title: "", shown: quote, back: quote, other: quote)
         case .longQuote:
             Example(
@@ -123,7 +123,7 @@ import Testing
         let example = Self.example(of: change)
         let isForBoth = example.takesOff != nil
         var lines = [
-            "To jest pod https://firma.example/a i na firma.pl.", example.quote + ".", "Wyślę Oli coś innego.",
+            "To jest pod https://firma.example/a i na firma.pl.", example.quote + ".", "Osobno wyślę Oli coś innego.",
         ]
         var taken: [[String: Any]] = []
         if let words = example.takesOff {
@@ -133,7 +133,7 @@ import Testing
         let pipeline = PipelineFixtures.pipeline(lines.map { (PipelineFixtures.marta, $0) })
         let actions = [
             Self.mail(example.quote, example.title, isForBoth ? ["Tomek", "Ola"] : ["Tomek"]),
-            Self.mail("Wyślę Oli coś innego", example.other, ["Ola"]),
+            Self.mail("wyślę Oli coś innego", example.other, ["Ola"]),
         ]
         func card(_ back: [[String: Any]]) throws -> DetectedAction? {
             try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
@@ -141,18 +141,53 @@ import Testing
         }
         let alone = try card(taken)
         #expect(alone?.content.title == example.shown)
-        guard let shown = example.shown else {
-            // Its card is gone, so no card has the title, and every one asks.
-            let back = [Self.withdrawal("mail", example.title, Self.nobodySaid)]
-            let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
-            #expect(left.map(\.content.readiness) == [.needsYou])
-            return
-        }
-        #expect(alone?.content.readiness == (isForBoth ? .needsYou : .ready))
+        let shown = example.shown
+        // Without a title a mail has no subject, so it asks by itself.
+        let asksByItself = isForBoth || example.title.isEmpty || change == .numberNotSaid
+        // Two people under one title, as these spellings make the two, ask.
+        let isOneTitle = [.joiners, .letterInTwoSpellings, .letterInTwoSpellingsApart, .otherUnderscores, .underscores]
+            .contains(change)
+        #expect(alone?.content.readiness == (asksByItself || isOneTitle ? .needsYou : .ready))
+        #expect(alone?.content.flags.withdrawalReported == (isForBoth || isOneTitle))
         for title in [example.back ?? example.title, shown, example.title] where !title.isEmpty {
             let back = taken + [Self.withdrawal("mail", title, Self.nobodySaid)]
             #expect(try card(back)?.content.readiness == .needsYou, "\(title.prefix(60))")
+            #expect(try card(back)?.content.flags.withdrawalReported == true, "\(title.prefix(60))")
         }
+    }
+
+    /// A card that was dropped takes its title with it: no card has it, and every one asks.
+    @Test func aWithdrawalOfADroppedCardsTitleMakesEveryCardAsk() throws {
+        let pipeline = PipelineFixtures.pipeline([(PipelineFixtures.marta, "Osobno wyślę Oli coś innego.")])
+        let actions = [
+            Self.mail("Tej obietnicy nie było", "Budżet", ["Tomek"]),
+            Self.mail("wyślę Oli coś innego", "Raport", ["Ola"]),
+        ]
+        let back = [Self.withdrawal("mail", "Budżet", Self.nobodySaid)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.readiness) == [.needsYou])
+    }
+
+    /// A title that names a day the model and the words read differently is emptied after the cards are joined
+    /// (`ActionGuard.withoutDisputedDays`), so a withdrawal of it still finds its card. Not a `Change` case: a mail has
+    /// no day.
+    @Test func aTitleEmptiedForItsDayKeepsACardWithItsWithdrawal() throws {
+        let pipeline = PipelineFixtures.pipeline(
+            [Self.saidBefore + ".", "Zarezerwuję salę w piątek.", "Zarezerwuję studio w czwartek."].map {
+                (PipelineFixtures.marta, $0)
+            })
+        let actions = [
+            PipelineFixtures.action(
+                "event", "google", "Zarezerwuję salę w piątek", title: "Sala w piątek",
+                ["date": "2026-12-18", "date_phrase": "w piątek"]),
+            PipelineFixtures.action(
+                "event", "google", "Zarezerwuję studio w czwartek", title: "Studio",
+                ["date": "2026-12-10", "date_phrase": "w czwartek", "time": "10:00"]),
+        ]
+        let back = [Self.withdrawal("event", "Sala w piątek", Self.saidBefore)]
+        let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
+        #expect(left.map(\.content.title) == ["Zarezerwuję salę w piątek", "Studio"])
+        #expect(left.map(\.content.flags.withdrawalReported) == [true, false])
     }
 
     /// `ActionText.title` parts words at a symbol, so "Pomiar 20℃" and "Pomiar 20℉" fold alike. They are not one
@@ -231,12 +266,12 @@ import Testing
     /// ready. The parser keeps the title the model gave before cleaning it (`givenTitle`).
     @Test func aWithdrawalOfOneTitleLeavesTheOthersReady() throws {
         let pipeline = PipelineFixtures.pipeline(
-            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."].map { (PipelineFixtures.marta, $0) })
+            [Self.saidBefore + ".", "Wyślę raport Tomkowi.", "Wyślę ofertę Oli."].map { (PipelineFixtures.marta, $0) })
         let actions = [
             Self.mail("Wyślę raport Tomkowi", "Raport\u{2}nowy", ["Tomek"]),
             Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"]),
         ]
-        let back = [Self.withdrawal("mail", "Raport\u{2}nowy", Self.nobodySaid)]
+        let back = [Self.withdrawal("mail", "Raport\u{2}nowy", Self.saidBefore)]
         let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
         #expect(left.map(\.content.title) == ["Raportnowy", "Oferta"])
         #expect(left.map(\.content.readiness) == [.needsYou, .ready])
@@ -252,21 +287,24 @@ import Testing
     /// without the symbol, while another card has exactly that title.
     @Test func aWithdrawalWithoutTheSymbolStillAsks() throws {
         let left = try shown(
-            ["Wyślę Tomkowi to na jutro.", "Wyślę Oli coś innego."],
+            ["Wyślę Tomkowi to na jutro.", "Osobno wyślę Oli coś innego."],
             [
                 Self.mail("Wyślę Tomkowi to na jutro", "Raport™ Firma.pl", ["Tomek"]),
-                Self.mail("Wyślę Oli coś innego", "Raport", ["Ola"]),
+                Self.mail("wyślę Oli coś innego", "Raport", ["Ola"]),
             ], [Self.withdrawal("mail", "Raport", Self.nobodySaid)])
         #expect(left == ["Raport™|needsYou", "Raport|needsYou"])
     }
+
+    /// Words said before every promise of a meeting: a withdrawal that quotes them asks only by kind and title.
+    private static let saidBefore = "Tamto odpada"
 
     /// A symbol only in the withdrawal does not make it a title nobody has: the card of another title stays ready.
     @Test(arguments: ["`Raport`", "Raport+", "|Raport|", "Raport 🙂"])
     func aSymbolOnlyInTheWithdrawalAsksOnlyItsOwnCard(_ title: String) throws {
         let left = try shown(
-            ["Wyślę raport Tomkowi.", "Wyślę ofertę Oli."],
+            [Self.saidBefore + ".", "Wyślę raport Tomkowi.", "Wyślę ofertę Oli."],
             [Self.mail("Wyślę raport Tomkowi", "Raport", ["Tomek"]), Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"])],
-            [Self.withdrawal("mail", title, Self.nobodySaid)])
+            [Self.withdrawal("mail", title, Self.saidBefore)])
         #expect(left == ["Raport|needsYou", "Oferta|ready"])
     }
 
@@ -338,12 +376,13 @@ import Testing
         _ title: String
     ) throws {
         let pipeline = PipelineFixtures.pipeline(
-            ["Wyślę \(title) Tomkowi.", "Wyślę ofertę Oli.", "Wyślę plan Oli."].map { (PipelineFixtures.marta, $0) })
+            [Self.saidBefore + ".", "Wyślę \(title) Tomkowi.", "Wyślę ofertę Oli.", "Wyślę plan Oli."]
+                .map { (PipelineFixtures.marta, $0) })
         let actions = [
             Self.mail("Wyślę \(title) Tomkowi", title, ["Tomek"]), Self.mail("Wyślę ofertę Oli", "Oferta", ["Ola"]),
             Self.mail("Wyślę plan Oli", "Plan", ["Ola"]),
         ]
-        let back = [Self.withdrawal("mail", title, Self.nobodySaid)]
+        let back = [Self.withdrawal("mail", title, Self.saidBefore)]
         let left = try pipeline.detect([PipelineFixtures.answer(actions, withdrawals: back)]).actions
         #expect(left.map(\.content.title) == [title, "Oferta", "Plan"])
         #expect(left.map(\.content.readiness) == [.needsYou, .ready, .ready], "\(left.map(\.content.readiness))")
@@ -455,7 +494,8 @@ import Testing
                     .first { $0.evidence.quote.hasPrefix(others[0].prefix(6) + "Tomkowi") }
             }
             let alone = try #require(try card([], []))
-            if alone.content.readiness == .ready { ready += 1 }
+            // A mail without a title has no subject, so it asks by itself.
+            if alone.content.readiness == .ready || alone.value("subject") == .empty { ready += 1 }
             let shown = alone.content.title
             if title.isPlain { #expect(shown == title.given) }
 
@@ -463,7 +503,7 @@ import Testing
             let back = title.written(isShown ? shown : title.given, &random)
             let given = (0..<2).map { _ in title.other(shown: shown, back: back, &random) }
             let words = Self.withdrawal(kind, back, Self.nobodySaid)
-            guard let left = try card(given, [words]), left.content.readiness == .ready else { continue }
+            guard let left = try card(given, [words]), !left.content.flags.withdrawalReported else { continue }
             parted += 1
             first = first ?? "\(index), \(kind): \([title.given, shown, back] + given)"
         }
@@ -574,7 +614,8 @@ import Testing
         _ kind: String, _ quote: String, _ title: String, _ people: [String]
     ) -> [String: Any] {
         let target = ["task": "jira", "message": "slack"][kind] ?? "google"
-        let more: [String: Any] = kind == "task" ? ["assignee": people[0]] : ["to": people, "text": "Cześć"]
+        // Nobody but the speaker is named for a ticket: the words give it to no one else.
+        let more: [String: Any] = kind == "task" ? ["assignee": "Marta"] : ["to": people, "text": "Cześć"]
         return PipelineFixtures.action(kind, target, quote, title: title, more)
     }
 

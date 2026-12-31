@@ -2,11 +2,12 @@ import AppKit
 import Foundation
 import LintelSpeech
 import LintelTestSupport
-import LintelUI
+import SwiftUI
 import Synchronization
 import Testing
 
 @testable import DictationPlugin
+@testable import LintelUI
 
 /// The line in the pill for a dictation whose text went to a model outside this Mac: once per launch, only when the
 /// text was sent and the server's list says so, never ahead of the paste and never over a more important pill.
@@ -248,12 +249,16 @@ import Testing
     @Test func theLineFitsThePillInBothLanguagesAtTheLargestText() throws {
         let line = "Text went to a model outside this Mac"
         let size = TextSize.extraLarge
-        let font = NSFont.systemFont(ofSize: PillMetrics.fontSize(size), weight: .medium)
-        let around =
-            PillMetrics.leadingPadding + PillMetrics.glyph(size) + PillMetrics.spacing + PillMetrics.trailingPadding
+        var content = try #require(HUDState.sentOutside.pill())
         for text in [line, try polish(line)] {
-            let width = (text as NSString).size(withAttributes: [.font: font]).width
-            #expect(around + width <= PillMetrics.maxWidth(size, expanded: false), "\(text): \(around + width)")
+            content.text = text
+            // The real pill at its ideal width: without the limit, which would cut the line to make it fit.
+            var pill = LintelPill(content)
+            pill.limitsWidth = false
+            let width = NSHostingView(
+                rootView: pill.lintelTextSize(size).environment(\.lintelRingMotion, .frozen)
+            ).fittingSize.width
+            #expect(width <= PillMetrics.maxWidth(size, expanded: false), "\(text): \(width)")
         }
     }
 }

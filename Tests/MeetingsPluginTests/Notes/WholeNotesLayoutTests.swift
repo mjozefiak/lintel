@@ -3,7 +3,7 @@ import Testing
 
 @testable import MeetingsPlugin
 
-/// The whole-transcript track in the topic layout (prompt `whole2`, spec `2026-11-25-meeting-notes-structure`, F1).
+/// The whole-transcript track in the topic layout (prompt `whole4`, spec `2026-11-25-meeting-notes-structure`, F1).
 @Suite struct WholeNotesLayoutTests {
     private static let utterances: [NotesUtterance] = (0..<30).map {
         NotesUtterance(
@@ -38,8 +38,8 @@ import Testing
         let points = (1...9).map { "POINT | Punkt numer \($0) o harmonogramie." }
         let answer = (decisions + tasks + ["TOPIC: Harmonogram"] + points).joined(separator: "\n")
         let checked = check(answer)
-        #expect(checked.draft.decisions.count == NotesFactGuard.maxDecisions && NotesFactGuard.maxDecisions == 10)
-        #expect(checked.draft.tasks.count == NotesFactGuard.maxTasks && NotesFactGuard.maxTasks == 15)
+        #expect(checked.draft.decisions.count == 10 && NotesListLimits.short.decisions == 10)
+        #expect(checked.draft.tasks.count == 15 && NotesListLimits.short.tasks == 15)
         #expect(checked.draft.topics.first?.points.count == NotesFactGuard.maxPointsPerTopic)
         #expect(NotesFactGuard.maxPointsPerTopic == 6 && NotesFactGuard.maxSummarySentences == 3)
         #expect(checked.report.cutToLimit == 2 + 3 + 3)
@@ -117,7 +117,7 @@ import Testing
         #expect(text.contains("INTRO:") && !text.contains("SUMMARY:"))
         let merge = WholeNotesPrompt.mergeMessages(drafts: ["INTRO: A."], maxTopics: 4).first?.content ?? ""
         #expect(merge.contains("at most 4 TOPIC lines"))
-        #expect(WholeNotesPrompt.version == "whole2")
+        #expect(WholeNotesPrompt.version == "whole4")
     }
 
     @Test func theExampleAnswerIsInTheNewFormatAndPassesTheParser() {
@@ -172,7 +172,7 @@ import Testing
         let result = try await WholeNotesPipeline(generator: generator).run(
             utterances: Self.utterances, durationMs: 38 * 60_000)
         #expect(generator.calls.first?.first?.content.contains("at most 6 TOPIC lines") == true)
-        #expect(result.promptVersion == "whole2")
+        #expect(result.promptVersion == "whole4")
         let markdown = try #require(result.markdown)
         let headings = markdown.split(separator: "\n").filter { $0.hasPrefix("#") }.map {
             $0.drop { $0 == "#" || $0 == " " }

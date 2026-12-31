@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SpeechModelCard: View {
     @Bindable var model: DictationSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
 
     private var size: String {
         ByteCountFormatter.string(fromByteCount: Int64(model.package.totalBytes), countStyle: .file)
@@ -14,9 +15,9 @@ struct SpeechModelCard: View {
             LabeledContent {
                 Text(model.package.license)
             } label: {
-                Text(model.package.title).font(.headline)
+                Text(model.package.title).font(textSize.font(.headline))
             }
-            Text(model.package.attribution).font(.caption).foregroundStyle(LintelBrand.secondaryText)
+            Text(model.package.attribution).font(textSize.font(.caption1)).foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             statusRow
             if let progress = model.progress {
@@ -79,7 +80,7 @@ struct SpeechModelCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        HStack {
+        LintelButtonLine {
             if !model.isInstalled || model.location == .missing {
                 Button {
                     model.download()

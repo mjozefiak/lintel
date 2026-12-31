@@ -27,7 +27,7 @@ Main window additions (ADR 0008, `Sources/LintelKit/MainWindow.swift`): `Workspa
 
 ## Notes workspace additions
 
-Notes workspace additions (spec `2026-11-04-notes-workspace`, `Sources/LintelKit/NoteContract.swift`): `NoteKey`, the open sets `NoteKind` and `NoteAuthor`, the closed `NoteState`, `NoteSummary`, `NoteLayer` and the other note value types, `NoteSource` / `NoteSourceEditing` (a plugin lets Notes read the recordings it owns; Notes never imports the plugin), the `noteSources` contribution (default `[]`), `PluginContext.noteSources` / `noteSourcesChanged` / `openNote`, `PasteboardClient.write(_:options:)` with `PasteboardWriteOptions`, and (step 4.6) `LintelPlugin.keptNoteCopyCount(ofOwner:)` / `deleteKeptNoteCopies(ofOwner:ownerErased:)` with `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies`, plus `keptNoteCopiesAreUnreadable` on both (all with defaults). `LintelPlugin.noteHistoryIsOff` (default `false`) with `PluginContext.noteHistoryOffOwners` (default empty) says that a plugin is on with its history off, so it has no note source; its change comes with a change of `noteSources`, which `noteSourcesChanged` tells.
+Notes workspace additions (spec `2026-11-04-notes-workspace`, `Sources/LintelKit/NoteContract.swift`): `NoteKey`, the open sets `NoteKind` and `NoteAuthor`, the closed `NoteState`, `NoteSummary`, `NoteLayer` and the other note value types, `NoteSource` / `NoteSourceEditing` (a plugin lets Notes read the recordings it owns; Notes never imports the plugin), the `noteSources` contribution (default `[]`), `PluginContext.noteSources` / `noteSourcesChanged` / `openNote`, `PasteboardClient.write(_:options:)` with `PasteboardWriteOptions`, and (step 4.6) `LintelPlugin.keptNoteCopyCount(ofOwner:)` / `deleteKeptNoteCopies(ofOwner:ownerErased:)` with `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies`, plus `keptNoteCopiesAreUnreadable` on both (all with defaults). With the Start screen (spec `2026-12-23-start-screen`): `PluginContext.noteSourcesState` with the closed `NoteSourcesState` (default `complete`; the shell answers over the enabled plugins with note sources, so it reads `noteSources` of plugins that are not active: build sources in `init` and open nothing there). A source is a class built once: the Notes library tells a changed set by identity, so a new object at every read starts every listing over. `LintelPlugin.noteHistoryIsOff` (default `false`) with `PluginContext.noteHistoryOffOwners` (default empty) says that a plugin is on with its history off, so it has no note source; its change comes with a change of `noteSources`, which `noteSourcesChanged` tells.
 
 ## Notes explorer contracts (spec `2026-11-24-notes-explorer-main-window`, Phase 1, additive, nothing calls them yet)
 
@@ -36,3 +36,20 @@ Notes workspace additions (spec `2026-11-04-notes-workspace`, `Sources/LintelKit
 ## Post-meeting action contracts (spec `2026-12-09-post-meeting-actions`, step 1.1, additive, nothing uses them yet)
 
 `Sources/LintelKit/ActionContract.swift` (`ActionSource`, the card's values `ActionItem` / `ActionField` / `ActionValue`, `ActionDraft`, the port `ActionConnectors` with its default `NoConnectors`), `LintelPlugin.actionSources`, `PluginContext.actionSources` / `connectors` / `setMenuBarAttention`, `WorkspaceRoute.showActions(_:)` and `KeychainClient.updateGenericPassword`; which sets are open and which closed is in `BACKWARD_COMPATIBILITY.md` section 1.
+
+## Menu-only commands (additive)
+
+`LintelPlugin.menuOnlyCommands` (default `[]`) are commands of the menu bar menu alone, read each time it opens (`PluginHost.menuBarCommands`), for something that makes sense only now: Dictation's "Cancel Dictation" while a recording runs. Never read them for shortcuts, Settings or the palette.
+
+## Dictation numbers contract (spec `2026-12-23-start-screen`, additive)
+
+`Sources/LintelKit/ActivityContract.swift` (`ActivitySource`, `ActivityDay`, `CalendarDay`), `LintelPlugin.activitySource` (default `nil`) and `PluginContext.activitySources` (active plugins only, filled by `AppCoordinator.activeActivitySources`).
+
+## Settings sections and pages (spec `2026-12-23-settings-welcome`, step 2A, additive, no page is drawn from them yet)
+
+`Sources/LintelKit/SettingsSections.swift`: `SettingsSection` (a part of a page: `page`, `group`, `order`, `isMore`, `rows` as `SettingsRowInfo`, `onShow`, `makeView`), `LintelPlugin.settingsSections()` / `settingsHomePage` (defaults), `SettingsPageID` / `SettingsPageGroupID` (open sets), `SettingsPlace`, `WorkspaceRoute.showSettings(_:)` and `PluginCommand.shortcutPlace`. Rules for a plugin:
+
+- **A section is rows only:** `makeView` draws no `Section`, heading or card (the page does; one card can hold rows of two plugins). A part with cards of its own (the vocabulary, "Notes are written by") stays whole. A piece has its own `@State`; a confirmation and a VoiceOver announcement hang on a single row view that is always there, never on a group of rows (each row would get one).
+- **Building and drawing a section is free of effects**, like `settingsPane()`: the plugin may be off (`InactiveSettingsPaneTests` goes through every section). Work belongs in `onShow`, the same from every section of the plugin; the shell runs it once per page opening for an active plugin (`SettingsPageWork`).
+- **`settingsPane()` is put together from the same row views** (Dictation, Meetings, Notes), in the pane's own file, which several source scans read. A new row goes into a row view and into its section's `rows` (`SettingsSectionsTests`: the pane and the sections hold the same rows, each listed once) and into `SettingsRowList` (`SettingsRowListTests`, the list the pages are checked against).
+- `LintelApp/Settings/SettingsPages.swift` is the pure model of the pages (order, groups, add-ons, where a stored id leads); it names no plugin.

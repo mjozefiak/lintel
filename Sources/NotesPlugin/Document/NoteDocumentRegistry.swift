@@ -22,6 +22,10 @@ final class NoteDocumentRegistry {
         var stamp: Int
         /// The tab closed but the last flush failed: the entry (and its buffered text) stays until a flush works.
         var lingering = false
+        /// `writer(for:)` handed it out: an editor or a pad may hold it, so only a leave forgets it.
+        var held: Bool
+        /// Writes from outside an editor that run now (`lend`): the entry stays while there is one.
+        var loans = 0
     }
 
     private var entries: [NoteDocumentID: Entry] = [:]
@@ -57,12 +61,46 @@ final class NoteDocumentRegistry {
         if var existing = entries[id] {
             existing.stamp = nextStamp()
             existing.lingering = false
+            existing.held = true
             entries[id] = existing
             return existing.writer
         }
         let writer = make()
-        entries[id] = Entry(writer: writer, item: item, stamp: nextStamp())
+        entries[id] = Entry(writer: writer, item: item, stamp: nextStamp(), held: true)
         return writer
+    }
+
+    /// The writer of an existing row for a write from outside an editor (reconciliation, Restore, Apply, Discard,
+    /// Revise): the document's one writer, so an editor opened meanwhile gets the same one. Give it back with
+    /// `giveBack` when the write ended; a writer only this borrowed is forgotten then.
+    func lend(
+        docID: Int64, store: NotesStore, for id: NoteDocumentID, item: NoteItemID,
+        clock: any Clock<Duration> = ContinuousClock(), now: @escaping @Sendable () -> Date = { Date() },
+        log: any NotesLogging = OSNotesLog()
+    ) -> RevisionWriter {
+        if let existing = entries[id] {
+            entries[id]?.loans += 1
+            return existing.writer
+        }
+        let writer = RevisionWriter(store: store, target: .existing(docID: docID), clock: clock, now: now, log: log)
+        entries[id] = Entry(writer: writer, item: item, stamp: nextStamp(), held: false, loans: 1)
+        return writer
+    }
+
+    func giveBack(_ writer: RevisionWriter) {
+        // By identity: a detach may have moved the entry to the detached document meanwhile.
+        guard let (id, entry) = entries.first(where: { $0.value.writer === writer }), entry.loans > 0 else { return }
+        entries[id]?.loans -= 1
+        if entry.loans == 1, !entry.held, !writer.hasPendingText { entries[id] = nil }
+    }
+
+    /// Forgets an entry whose text is written; while a write borrowed it, the give-back does.
+    private func forget(_ id: NoteDocumentID) {
+        if let entry = entries[id], entry.loans > 0 {
+            entries[id]?.held = false
+        } else {
+            entries[id] = nil
+        }
     }
 
     private func nextStamp() -> Int {
@@ -128,7 +166,7 @@ final class NoteDocumentRegistry {
 
     private func dropIfLingering(_ id: NoteDocumentID, _ flushed: Entry) {
         guard let current = entries[id], current.lingering, current.stamp == flushed.stamp else { return }
-        entries[id] = nil
+        forget(id)
     }
 
     /// A note left the screen (`NotesWorkspaceModel.dropPreview`, also when the full window gave it up or an agent
@@ -149,7 +187,7 @@ final class NoteDocumentRegistry {
             guard let entry = entries[id], entry.stamp == mark else { continue }
             do {
                 try await entry.writer.flush(closingSession: true)
-                if let now = entries[id], now.stamp == mark { entries[id] = nil }
+                if let now = entries[id], now.stamp == mark { forget(id) }
             } catch {
                 log.error(NotesLogEvent("flush", code: (error as? NotesError)?.code ?? "flushFailed"))
                 if var now = entries[id], now.stamp == mark {
@@ -225,8 +263,10 @@ final class NoteDocumentRegistry {
         for row in moved {
             guard let entry = entries.removeValue(forKey: .live(key, layer: row.layer)) else { continue }
             let id = NoteDocumentID.detached(docID: row.docID)
-            entries[id] = Entry(
-                writer: entry.writer, item: .detached(key, startedAtMs: started), stamp: entry.stamp)
+            var detached = entry
+            detached.item = .detached(key, startedAtMs: started)
+            detached.lingering = false
+            entries[id] = detached
             movedIDs.append(id)
         }
         for id in entries.keys {
@@ -240,6 +280,11 @@ final class NoteDocumentRegistry {
                 marks: Dictionary(
                     uniqueKeysWithValues: movedIDs.compactMap { id in entries[id].map { (id, $0.stamp) } }))
         }
+    }
+
+    /// Every writer of this note that is open now, live or detached.
+    func openWriters(of key: NoteKey) -> [RevisionWriter] {
+        entries.values.filter { $0.item.key == key }.map(\.writer)
     }
 }
 

@@ -1,6 +1,7 @@
 import Foundation
 import LintelKit
 import LintelPersistence
+import LintelUI
 import Testing
 
 @testable import LintelApp
@@ -212,7 +213,9 @@ private final class LegacyDefaultsDouble: DefaultsAccess {
         let enabled = host.entries.filter { host.isEnabled($0.manifest.id) }.map { $0.plugin }
         let steps = enabled.flatMap { $0.onboardingSteps }
         let hotkeys = HotkeyService(registrar: InMemoryHotkeyRegistrar(), settings: env.settings, readOccupied: { [] })
-        let controller = OnboardingController(hotkeys: hotkeys, settings: AppSettings(store: env.settings)) { steps }
+        let controller = OnboardingController(
+            hotkeys: hotkeys, settings: AppSettings(store: env.settings), humStage: HumStage()
+        ) { steps }
         controller.activatesApp = false
         let searches = enabled.contains { !$0.searchSources.isEmpty }
         controller.launcherIsActive = { searches }

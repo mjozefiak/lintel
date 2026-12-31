@@ -86,18 +86,20 @@ struct SpeakerNameResolution: Equatable, Sendable {
 ///   priority: `platform` > `transcript` > `calendar` (orchestrator decision 2026-11-26).
 /// - A name the user rejected for a cluster never comes back for that cluster, from any source, neither as a name
 ///   nor as a suggestion.
-/// - Transcript: a self-introduction the model is sure of (`introduction`, `high`) is `applied`, unless the same
-///   cluster introduces itself with another name too (then each is only `suggested`); an announcement
-///   (`announced`, `high`) is `applied` only when the name stands on the known name list, else `suggested`;
-///   everything else (`addressed`, `low`, a name outside a non-empty list) is `suggested`. A name outside a
-///   non-empty list carries a smaller strength.
+/// - Transcript: a self-introduction the model is sure of (`introduction`, `high`) whose words say so
+///   (`introducesItself`) is `applied`, unless the same cluster introduces itself with another name too (then each
+///   is only `suggested`); everything else
+///   (`addressed`, `low`, a name outside a non-empty list) is `suggested`. A name outside a non-empty list carries
+///   a smaller strength.
+/// - An announcement (`announced`) alone gives nothing, also for a name on the known list: the announced person's
+///   first words often stand in the announcer's segment, so the next voice is somebody else's. It only adds to a
+///   name the cluster has from something else (an introduction, a vocative, the platform, the calendar).
 /// - Platform: only the system channel. The best name's share of the cluster's speaking time decides — `applied`
 ///   at `platformAppliedCoverage` with `platformAppliedLead` over the second name, `suggested` at
 ///   `platformSuggestedCoverage`, nothing below.
 /// - Calendar: never assigns a name, with one exception: a meeting with the owner and exactly one other attendee,
-///   in which the owner has exactly one cluster besides their own. The name is `suggested`: the spec lists
-///   `applied` only for `self`, a clear platform share, a self-introduction and an announcement confirmed by the
-///   list.
+///   in which the owner has exactly one cluster besides their own. The name is `suggested`: `applied` is only for
+///   `self`, a clear platform share and a self-introduction.
 /// - One to one, greedily by strength over the chosen candidates: two clusters claiming one name give it to the
 ///   stronger one; on a tie neither gets the name and both show it as a suggestion (the conflict state of the
 ///   UI/UX spec).
@@ -177,6 +179,7 @@ enum SpeakerNameResolver {
         }
 
         // Transcript: names said in the conversation.
+        var announcements: [Candidate] = []
         for evidence in request.evidence where evidence.source == .transcript {
             guard let cluster = cluster(for: evidence, in: request, indexes: indexes),
                 !decided.contains(cluster.id),
@@ -190,16 +193,20 @@ enum SpeakerNameResolver {
             switch (kind, evidence.confidence) {
             // Outside a list it is only a suggestion (step 1.5: an introduction with a misheard surname, the
             // right person under a name the list does not hold, was the one applied false name of the test set).
-            case (.introduction, .high): applied = (introduced[cluster.id]?.count ?? 0) <= 1 && !offList
-            case (.announced, .high): applied = onList
+            // Without words that say "this is me" it is a question, whatever the model called the line.
+            case (.introduction, .high):
+                applied = evidence.introducesItself && (introduced[cluster.id]?.count ?? 0) <= 1 && !offList
             default: applied = false
             }
-            add(
-                Candidate(
-                    cluster: cluster.id, name: name, source: .transcript,
-                    status: applied ? .applied : .suggested,
-                    strength: evidence.strength * (offList ? offListStrengthFactor : 1), evidence: [evidence]),
-                to: &candidates)
+            let candidate = Candidate(
+                cluster: cluster.id, name: name, source: .transcript,
+                status: applied ? .applied : .suggested,
+                strength: evidence.strength * (offList ? offListStrengthFactor : 1), evidence: [evidence])
+            if kind == .announced {
+                announcements.append(candidate)
+            } else {
+                add(candidate, to: &candidates)
+            }
         }
 
         // Platform: a share of the cluster's speaking time, the system channel only (phase F2).
@@ -260,6 +267,12 @@ enum SpeakerNameResolver {
                         ]),
                     to: &candidates)
             }
+        }
+
+        // An announcement never brings a name of its own, it only adds to one the speaker already has a claim to.
+        for announced in announcements
+        where candidates[announced.cluster]?.contains(where: { sameName($0.name, announced.name) }) == true {
+            add(announced, to: &candidates)
         }
 
         // One candidate per cluster: the highest-priority source, the strongest evidence within it.

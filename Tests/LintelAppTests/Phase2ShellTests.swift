@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LintelKit
+import LintelUI
 import SwiftUI
 import Testing
 
@@ -98,6 +99,7 @@ final class RecorderRequests {
         let hotkeys = HotkeyService(registrar: InMemoryHotkeyRegistrar(), settings: store, readOccupied: { [] })
         let steps = [step("clipboard.intro"), step("files.intro")]
         let onboarding = OnboardingController(hotkeys: hotkeys, settings: settings) { steps }
+        onboarding.makeWindow = OffScreenShellWindow.holding
         #expect(onboarding.hasPendingSteps)
         #expect(onboarding.pendingPluginSteps.map(\.id) == ["clipboard.intro", "files.intro"])
 
@@ -115,13 +117,19 @@ final class RecorderRequests {
         let settings = AppSettings(store: store)
         settings.shortcutOnboardingCompleted = true
         let hotkeys = HotkeyService(registrar: InMemoryHotkeyRegistrar(), settings: store, readOccupied: { [] })
-        let onboarding = OnboardingController(hotkeys: hotkeys, settings: settings) { [self] in
+        let stage = HumStage()
+        let onboarding = OnboardingController(hotkeys: hotkeys, settings: settings, humStage: stage) { [self] in
             [step("clipboard.intro")]
         }
+        onboarding.makeWindow = OffScreenShellWindow.holding
         onboarding.activatesApp = false
+        #expect(stage.windowsMayDrawHum)
         onboarding.showPendingSteps()
         #expect(onboarding.currentPluginStep == "clipboard.intro")
+        // While the welcome window is open the other windows have no Hum.
+        #expect(!stage.windowsMayDrawHum)
         onboarding.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        #expect(stage.windowsMayDrawHum)
         #expect(settings.completedOnboardingSteps == ["clipboard.intro"])
         #expect(!onboarding.hasPendingSteps)
     }

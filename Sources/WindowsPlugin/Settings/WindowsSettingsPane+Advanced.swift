@@ -14,11 +14,9 @@ extension WindowsSettingsPane {
                     "Switch when a window in another workspace gets focus.",
                     comment: "Window Management setting help: follow focus"))
         }
-        .toggleStyle(.switch)
         Toggle(isOn: Binding(get: { model.showHUD }, set: { model.setShowHUD($0) })) {
             label(Text("Show a number after switching", comment: "Window Management setting: the workspace HUD"))
         }
-        .toggleStyle(.switch)
         MenuPicker(selection: Binding(get: { model.stripMode }, set: { model.setStripMode($0) })) {
             Text("All workspaces", comment: "Window Management strip mode").font(textSize.font(.body)).tag(
                 WindowsSettings.StripMode.all)
@@ -38,11 +36,12 @@ extension WindowsSettingsPane {
                     comment: "Window Management shortcut rows: the other family already uses this choice"))
         }
         if model.needsShortcutWarning {
-            HStack {
+            SettingsRowLayout(textSize: textSize) {
                 label(
                     Text(ShortcutWarning.title(count: model.flagged.count)),
-                    help: Text(ShortcutWarning.detail(model.unsafeShortcuts)))
-                Spacer()
+                    help: Text(ShortcutWarning.detail(model.unsafeShortcuts))
+                )
+                .settingsRowLabel()
                 Button {
                     model.useControlOption()
                 } label: {
@@ -100,7 +99,7 @@ extension WindowsSettingsPane {
                 Text(verbatim: model.appName(bundleID)).font(textSize.font(.callout))
             }
         }
-        HStack {
+        SettingsRowLayout(textSize: textSize) {
             Button {
                 model.addFloatingApp()
             } label: {
@@ -123,25 +122,35 @@ extension WindowsSettingsPane {
                 "Each slot has its own shortcut and applies the layout you bind to it to the current workspace.",
                 comment: "Window Management setting help: layout slots"))
         ForEach(1...LayoutRules.slotCount, id: \.self) { number in
-            HStack {
-                MenuPicker(
-                    selection: Binding(
-                        get: { model.slotChoice(number) },
-                        set: { value in model.actions.enqueue { await model.setSlotChoice(number, to: value) } })
-                ) {
-                    Text("None", comment: "Window Management: a layout slot that is not bound")
-                        .font(textSize.font(.body)).tag(Self.useDefault)
-                    ForEach(model.allLayouts, id: \.id) { layout in
-                        Text(verbatim: StockLayouts.displayName(of: layout)).font(textSize.font(.body)).tag(layout.id)
+            LabeledContent {
+                // The list and the recorder are one control of the row, so they stay together.
+                HStack(spacing: 8) {
+                    MenuPicker(
+                        selection: Binding(
+                            get: { model.slotChoice(number) },
+                            set: { value in model.actions.enqueue { await model.setSlotChoice(number, to: value) } })
+                    ) {
+                        Text("None", comment: "Window Management: a layout slot that is not bound")
+                            .font(textSize.font(.body)).tag(Self.useDefault)
+                        ForEach(model.allLayouts, id: \.id) { layout in
+                            Text(verbatim: StockLayouts.displayName(of: layout)).font(textSize.font(.body))
+                                .tag(layout.id)
+                        }
+                    } label: {
+                        layoutSlotTitle(number)
                     }
-                } label: {
-                    Text("Layout slot \(number)", comment: "Layouts window: a numbered shortcut slot")
-                        .font(textSize.font(.body))
+                    .labelsHidden()
+                    .disabled(model.libraryLocked)
+                    model.context.makeShortcutRecorder(WindowsCommandID.layoutSlot(number))
                 }
-                .disabled(model.libraryLocked)
-                model.context.makeShortcutRecorder(WindowsCommandID.layoutSlot(number))
+            } label: {
+                layoutSlotTitle(number).font(textSize.font(.body))
             }
         }
+    }
+
+    private func layoutSlotTitle(_ number: Int) -> Text {
+        Text("Layout slot \(number)", comment: "Layouts window: a numbered shortcut slot")
     }
 
     var kindOptions: [LayoutKind] {

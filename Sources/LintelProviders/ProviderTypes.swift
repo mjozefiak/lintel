@@ -45,7 +45,10 @@ public typealias ProviderAuthorization = @Sendable () async -> ProviderDecision
 /// dropped: they are never logged, stored or put in an error.
 public enum ProviderFailure: String, Sendable, Equatable {
     case incompatibleVersion
+    /// A limit of the user's plan or account that renews by itself.
     case rateLimited
+    /// A spend limit or a shared budget: it stays until somebody raises it, so no screen may say "try again later".
+    case spendLimited
     /// The account's plan does not include the model ("Claude Opus is not available with the Claude Pro plan").
     case modelNotAvailable
     case notSignedIn
@@ -103,6 +106,10 @@ public struct ProviderRequest: Sendable {
     public let timeout: Duration
     /// The queue the request waits in; `background` unless the consumer is something the user waits for.
     public let lane: ProviderLane
+    /// For a consumer that takes an answer of `model` only, a full model id (the actions of a meeting). When the CLI
+    /// names the models that worked (`modelUsage`) and `model` is not one of them, the run fails as
+    /// `modelNotAvailable`; an answer that names none is taken and noted in the log.
+    public let requiresModelInAnswer: Bool
 
     public init(
         provider: ProviderID = .claudeCode,
@@ -110,7 +117,8 @@ public struct ProviderRequest: Sendable {
         model: String,
         messages: [ChatMessage],
         timeout: Duration = .seconds(600),
-        lane: ProviderLane = .background
+        lane: ProviderLane = .background,
+        requiresModelInAnswer: Bool = false
     ) {
         self.provider = provider
         self.feature = feature
@@ -118,6 +126,7 @@ public struct ProviderRequest: Sendable {
         self.messages = messages
         self.timeout = timeout
         self.lane = lane
+        self.requiresModelInAnswer = requiresModelInAnswer
     }
 }
 

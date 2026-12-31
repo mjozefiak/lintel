@@ -62,6 +62,9 @@ public enum ConnectorTokenStoreError: Error, Sendable, Equatable {
     /// The item is no longer the one a refresh started from (the user connected again or another account). Nothing
     /// was written.
     case changed
+    /// `ConnectorTokenSession.connect` only: the tokens were not stored, and the account written down before them
+    /// could not be taken back either. No target of another account is left with it (`TrialSettingsStore.adopt`).
+    case accountLeft
 
     /// What a connector reports. Whatever the reason, a call that needs the Keychain ends `notConnected` (spec, "Tokens":
     /// the table of Keychain cases) and nothing is deleted; connecting again replaces the item. What the session does
@@ -200,7 +203,7 @@ public struct ConnectorTokenStore: Sendable {
             account: value.account)
     }
 
-    private static func map(_ error: KeychainError) -> ConnectorTokenStoreError {
+    static func map(_ error: KeychainError) -> ConnectorTokenStoreError {
         switch error {
         case .itemNotFound: .notFound
         case .interactionNotAllowed: .unavailable

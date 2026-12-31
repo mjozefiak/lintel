@@ -5,7 +5,7 @@ import PackageDescription
 //   LintelApp -> plugins (AppsPlugin, FilesPlugin, ClipboardPlugin, DictationPlugin, MeetingsPlugin, WindowsPlugin, NotesPlugin) -> LintelUI / LintelPersistence / LintelCore -> LintelKit
 //   LintelUI holds the shared views and brand tokens (SwiftUI and AppKit, no I/O) and imports only LintelKit and
 //   LintelCore (docs/decisions/0008-main-window-and-notes-library.md, decision 8)
-//   VoiceNotesPlugin -> LintelAudio (the encrypted audio file) and LintelNotes (pure text rules)
+//   VoiceNotesPlugin -> LintelAudio (the encrypted audio file), LintelNotes (pure text rules) and LintelSpeech
 //   plugins that use speech (DictationPlugin, MeetingsPlugin) -> LintelSpeech, which depends on no repository target
 //   (docs/decisions/0006-shared-speech-layer.md)
 //   LintelApp -> LintelConnectors (the apps post-meeting actions go to) -> LintelKit; no plugin depends on it
@@ -160,9 +160,12 @@ let package = Package(
             name: "VoiceNotesPlugin",
             dependencies: [
                 "LintelKit",
+                "LintelCore",
                 "LintelPersistence",
                 "LintelAudio",
                 "LintelNotes",
+                "LintelSpeech",
+                "LintelUI",
                 // The plugin owns voicenotes.sqlite and its migrator, like MeetingsPlugin owns meetings.sqlite.
                 .product(name: "GRDB", package: "GRDBCipher"),
             ]
@@ -222,13 +225,20 @@ let package = Package(
             name: "LintelTestSupportTests",
             dependencies: ["LintelTestSupport"]
         ),
+        // Windows for tests: never on a screen, never taking the keyboard from another app. It imports AppKit, which
+        // is why it stands apart from `LintelTestSupport`. Only test targets may depend on it
+        // (`LintelTestSupportTests/PackageGraphTests`).
+        .target(
+            name: "LintelTestWindows",
+            path: "Tests/LintelTestWindows"
+        ),
         .testTarget(
             name: "LintelKitTests",
             dependencies: ["LintelKit"]
         ),
         .testTarget(
             name: "LintelUITests",
-            dependencies: ["LintelUI", "LintelTestSupport"]
+            dependencies: ["LintelUI", "LintelTestSupport", "LintelTestWindows"]
         ),
         .testTarget(
             name: "LintelCoreTests",
@@ -264,6 +274,7 @@ let package = Package(
                 "LintelProviders",
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestWindows",
             ],
             resources: [.copy("Fixtures")]
         ),
@@ -276,6 +287,7 @@ let package = Package(
                 // comparison draw the plugin's scenes. DEBUG only; the tests do not run without it.
                 "LintelUI",
                 .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestWindows",
             ],
             // `Gallery/Goldens` holds the golden PNGs of the gallery pilot (about 15 MB): excluded, so SwiftPM neither
             // reports them as unhandled files nor copies them into the test bundle. The tests read the source tree.
@@ -284,14 +296,16 @@ let package = Package(
         ),
         .testTarget(
             name: "WindowsPluginTests",
-            dependencies: ["WindowsPlugin", "LintelKit", "LintelPersistence"]
+            dependencies: ["WindowsPlugin", "LintelKit", "LintelPersistence", "LintelTestWindows"]
         ),
         .testTarget(
             name: "NotesPluginTests",
-            // VoiceNotesPlugin only for `VoiceNotesKeptCopiesTests`: the real source under the real Notes library.
+            // VoiceNotesPlugin (and LintelNotes, its words) only for the tests that put the real source under the real
+            // Notes code.
             dependencies: [
                 "NotesPlugin", "LintelKit", "LintelCore", "LintelPersistence", "LintelSpeech", "LintelUI",
-                "LintelTestSupport", "VoiceNotesPlugin", .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestSupport", "VoiceNotesPlugin", "LintelNotes", .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestWindows",
             ],
             resources: [.copy("Fixtures")]
         ),
@@ -339,6 +353,7 @@ let package = Package(
             name: "VoiceNotesPluginTests",
             dependencies: [
                 "VoiceNotesPlugin", "LintelNotes", "LintelAudio", "LintelKit", "LintelPersistence", "LintelTestSupport",
+                "LintelSpeech",
                 .product(name: "GRDB", package: "GRDBCipher"),
             ]
         ),
@@ -346,7 +361,7 @@ let package = Package(
             name: "LintelAppTests",
             dependencies: [
                 "LintelApp", "LintelKit", "LintelUI", "LintelSpeech", "LintelProviders", "LintelConnectors",
-                "LintelTestSupport",
+                "LintelTestSupport", "LintelTestWindows",
             ],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),

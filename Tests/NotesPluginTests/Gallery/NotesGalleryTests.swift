@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import LintelKit
 import LintelUI
 import SwiftUI
 import Testing
@@ -14,7 +15,44 @@ import Testing
 @Suite(.serialized)
 struct NotesGalleryTests {
     private static let lightM = GalleryVariant(appearance: .light, textSize: .medium, language: "en")
-    private static let prefix = "notes."
+    /// The folders of this plugin's scenes: the Notes screens and Start.
+    private static let prefixes = ["notes.", "start."]
+
+    /// The recording panel loads them twice. Ending the wish's reads there leaves the list to the wish's budget, which a
+    /// gallery never reaches: the state says it is loading for good.
+    @Test("a second load of a gallery's sources ends no read of the wish")
+    func aSecondLoadEndsNoRead() async throws {
+        let overlays = NoOverlays()
+        let library = NoteLibrary.gallery(
+            sources: { [NotesQAFixtureSource(pluginID: "meetings")] }, overlays: overlays, detacher: overlays)
+        await library.begin(wish: 1, matching: nil, limit: 10, collection: .all, numbers: ChangeNumbers())
+        await library.refreshSources()
+        try #require(await !library.readings.isEmpty, "the second load ended the reads")
+        #expect(await library.ready(wish: 1, collection: .all))
+    }
+
+    /// The voice notes screens have no goldens yet: they are recorded on the CI runner when the branch is pushed.
+    /// The screens of the post-meeting actions, of naming a speaker (LIN-144) and of the recording panel (LIN-145) wait
+    /// for approval; their goldens are recorded after it (`gallery-goldens.yml`), and until then this is the list of
+    /// states without one.
+    private static func awaitsApproval(_ file: String) -> Bool {
+        file.hasPrefix("actions.") || file.hasPrefix("notes.sidebar/selected-actions")
+            || file.hasPrefix("notes.speaker-names/") || file.hasPrefix("notes.speaker-merge/")
+            || file.hasPrefix("notes.still-reading/") || file.hasPrefix("notes.not-read/")
+            || file.hasPrefix("notes.recording/") || file.hasPrefix("notes.voice/")
+            // The long lists of a long meeting (LIN-124).
+            || file.hasPrefix("notes.long-lists/")
+            // The transcript after "Show in Transcript" (LIN-124).
+            || file.hasPrefix("notes.preview/meeting-shown-words")
+            // "Show all" and the voice note row of Start (LIN-146).
+            || file.hasPrefix("start.paths/")
+            // "Open as Draft" on Start (LIN-146).
+            || file.hasPrefix("start.draft/")
+            // The Actions tab of a meeting's full window.
+            || file.hasPrefix("notes.full-window-actions/")
+            // The empty places drawn anew (LIN-147).
+            || file.hasPrefix("notes.empty/")
+    }
 
     private static let goldens: URL = {
         var url = URL(filePath: #filePath).deletingLastPathComponent()
@@ -28,7 +66,31 @@ struct NotesGalleryTests {
     func scenesAreValid() throws {
         let scenes = NotesPlugin.galleryScenes
         #expect(GalleryScene.validationProblems(scenes).isEmpty, "\(GalleryScene.validationProblems(scenes))")
-        #expect(scenes.map(\.id) == ["notes.explorer", "notes.preview", "notes.sidebar"])
+        #expect(
+            scenes.map(\.id) == [
+                "notes.explorer", "notes.preview", "notes.sidebar", "notes.layout", "notes.voice", "notes.document",
+                "notes.long-lists", "notes.speaker-names", "notes.speaker-merge", "start.day",
+                "start.first-day", "start.states", "start.narrow", "start.numbers", "start.actions", "start.paths",
+                "start.draft", "notes.recording", "notes.still-reading", "notes.not-read", "notes.full-window-actions",
+                "notes.empty", "actions.card.mail",
+                "actions.tab.ready",
+                "actions.tab.finding", "actions.tab.none", "actions.tab.done", "actions.tab.detection",
+                "actions.tab.assistant",
+                "actions.card.event-mine", "actions.card.event-guests", "actions.card.jira", "actions.card.linear",
+                "actions.card.other-speaker", "actions.card.unsure", "actions.card.not-connected",
+                "actions.card.expired", "actions.card.error", "actions.card.no-answer", "actions.card.schema-native",
+                "actions.card.dynamic",
+                "actions.card.zapier-suggestion", "actions.card.webhook", "actions.card.reminders",
+                "actions.card.needs-you", "actions.card.asks", "actions.card.unpicked",
+                "actions.card.one-click", "actions.card.tinted", "actions.toast",
+                "actions.inbox", "actions.hover", "actions.notes-tab", "actions.card.narrow", "actions.card.names",
+                "actions.card.guests-whom", "actions.dismiss", "actions.card.address",
+            ])
+        let names = try #require(scenes.first { $0.id == "actions.card.names" }).states.map(\.id)
+        #expect(
+            names == ["old-name-mail", "old-name-speaker", "person-gone-mail", "person-gone-task", "both", "narrow"])
+        let layout = Set(try #require(scenes.first { $0.id == "notes.layout" }).states.map(\.id))
+        #expect(layout == ["list-180", "list-215-xl", "interrupted-selected", "section-564"])
         let explorer = Set(try #require(scenes.first { $0.id == "notes.explorer" }).states.map(\.id))
         #expect(
             explorer == [
@@ -40,16 +102,87 @@ struct NotesGalleryTests {
         let preview = Set(try #require(scenes.first { $0.id == "notes.preview" }).states.map(\.id))
         #expect(
             preview == [
-                "meeting-notes", "meeting-left-out", "meeting-transcript", "my-notes", "my-notes-saving",
-                "my-notes-failed", "dictation", "own-note", "writing", "needs-model",
-                "failed-with-retry", "narrow-failed", "notes-off", "loading", "unreadable",
+                "meeting-notes", "meeting-left-out", "meeting-transcript", "meeting-shown-words", "my-notes",
+                "my-notes-saving", "my-notes-failed", "dictation",
+                "own-note", "writing", "needs-model",
+                "failed-with-retry", "narrow-failed", "notes-off", "loading", "unreadable", "smallest-window",
+                "tiled-window",
             ])
     }
 
-    @Test("every state says when it is ready, so no picture is taken of a view still empty")
+    @Test("every state of the names scene shows its question at a field of the card")
+    func namesStatesShowTheirQuestions() {
+        let expected: [String: [(ActionQuestion.Kind, String)]] = [
+            "old-name-mail": [(.outdatedName, "body")],
+            "old-name-speaker": [(.outdatedName, "description")],
+            "person-gone-mail": [(.unconfirmedPerson, "to"), (.missingAddress, "to")],
+            "person-gone-task": [(.unconfirmedPerson, "assignee")],
+            "both": [(.unconfirmedPerson, "to"), (.missingAddress, "to"), (.outdatedName, "body")],
+        ]
+        #expect(Set(ActionsGallery.nameQuestionCards.map(\.id)) == Set(expected.keys))
+        for state in ActionsGallery.nameQuestionCards {
+            let (item, context) = state.make()
+            #expect(item.state == .needsYou, "\(state.id)")
+            #expect(
+                item.questions.map { "\($0.kind.rawValue) \($0.field?.rawValue ?? "")" }
+                    == expected[state.id]?.map { "\($0.0.rawValue) \($0.1)" }, "\(state.id)")
+            for question in item.questions {
+                let names = question.names.joined(separator: ", ")
+                let sentence =
+                    switch question.kind {
+                    case .outdatedName: ActionStrings.oldName(names)
+                    case .unconfirmedPerson: ActionStrings.personGone(names)
+                    default: ActionStrings.addressNeeded(names)
+                    }
+                guard let field = item.fields.first(where: { $0.id == question.field }) else {
+                    Issue.record("\(state.id): the card has no field for the question")
+                    continue
+                }
+                #expect(context.fieldQuestions[field.id]?.contains(sentence) == true, "\(state.id)")
+                if question.kind != .missingAddress {
+                    #expect(context.confirmableFields.contains(field.id), "\(state.id)")
+                }
+                // What the sentence says is so: the text has the old name, the field has the person.
+                switch field.value {
+                case .longText(let text): #expect(text.contains(names), "\(state.id)")
+                case .people(let people): #expect(people.contains { $0.name == names }, "\(state.id)")
+                default: Issue.record("\(state.id): a question at a field of another type")
+                }
+            }
+        }
+    }
+
+    @Test("an event with nobody on it asks at the guests and offers No Guests there, and none once answered")
+    func guestStatesAskAtTheGuests() {
+        let guests = ActionFieldID(rawValue: "guests")
+        #expect(ActionsGallery.guestQuestionCards.map(\.id) == ["asks", "asks-and-day", "asks-left-out", "answered"])
+        for state in ActionsGallery.guestQuestionCards {
+            let (item, context) = state.make()
+            let asks = state.id != "answered"
+            #expect(item.state == (asks ? .needsYou : .ready), "\(state.id)")
+            #expect(context.noGuestsFields == (asks ? [guests] : []), "\(state.id)")
+            #expect((context.fieldQuestions[guests]?.hasSuffix(ActionStrings.guestsWhom) == true) == asks)
+            #expect(item.hasNoGuestsAnswer == !asks, "\(state.id)")
+        }
+    }
+
+    /// What CI records and compares are a state's variants, so this is the whole of the exception.
+    @Test("only the recording panel goes without the light-xl-pl golden, by a closed list of one")
+    func onlyTheRecordingPanelLeavesTheLargeGoldenOut() throws {
+        #expect(RecordingPanelGallery.scenesWithoutLargeGolden == ["notes.recording"])
+        let states = try #require(NotesPlugin.galleryScenes.first { $0.id == "notes.recording" }).states
+        #expect(states.allSatisfy { $0.variants.map(\.name) == ["light-m-en", "dark-m-en"] })
+    }
+
+    /// The other scenes wait by `galleryPending`; these are the ones of the explorer's two hosts.
+    @Test("every state of the explorer says when it is ready, so no picture is taken of a view still empty")
     func everyStateSaysWhenItIsReady() {
-        let states = NotesPlugin.galleryScenes.flatMap(\.states)
-        #expect(states.filter { !$0.awaitsReady }.map(\.id) == [])
+        let explorer: Set = [
+            "notes.explorer", "notes.still-reading", "notes.not-read", "notes.preview", "notes.sidebar", "notes.voice",
+        ]
+        let scenes = NotesPlugin.galleryScenes.filter { explorer.contains($0.id) }
+        #expect(scenes.count == explorer.count)
+        #expect(scenes.flatMap(\.states).filter { !$0.awaitsReady }.map(\.id) == [])
     }
 
     @Test("every state draws real content in the CI appearances")
@@ -167,13 +300,13 @@ struct NotesGalleryTests {
 
     @Test("no golden image of this plugin belongs to a state that no longer exists, and every state has its goldens")
     func goldensMatchTheStates() throws {
-        let expected = GalleryGoldens.expectedFiles(NotesPlugin.galleryScenes)
+        let expected = GalleryGoldens.expectedFiles(NotesPlugin.galleryScenes).filter { !Self.awaitsApproval($0) }
         let root = Self.goldens.standardizedFileURL.path + "/"
         let walker = FileManager.default.enumerator(at: Self.goldens, includingPropertiesForKeys: nil)
         let present = Set(
             (walker?.compactMap { $0 as? URL } ?? []).filter { $0.pathExtension == "png" }
                 .map { String($0.standardizedFileURL.path.dropFirst(root.count)) }
-                .filter { $0.hasPrefix(Self.prefix) })
+                .filter { path in Self.prefixes.contains { path.hasPrefix($0) } })
         #expect(
             present.subtracting(expected).isEmpty, "delete these goldens: \(present.subtracting(expected).sorted())")
         #expect(expected.subtracting(present).isEmpty, "missing goldens: \(expected.subtracting(present).sorted())")

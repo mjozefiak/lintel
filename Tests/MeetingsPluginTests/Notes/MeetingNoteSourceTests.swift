@@ -116,7 +116,7 @@ struct MeetingNoteSourceReadingTests {
         #expect(content.summary.durationMs == 3_900_000)
         #expect(content.summary.state == .ready)
         let speaker = try speakerID(rig, "notes")
-        #expect(content.speakers == [NoteSpeaker(id: String(speaker), name: "Anna")])
+        #expect(content.speakers == [NoteSpeaker(id: String(speaker), name: "Anna", canMarkSelf: true)])
         #expect(!content.details.isEmpty)
         let plain = try #require(try await rig.source.content(for: rig.key("incomplete")))
         #expect(plain.layers.isEmpty)
@@ -438,6 +438,31 @@ struct MeetingNoteEditingTests {
         await #expect(throws: MeetingEdits.Failure.refused) {
             try await rig.source.markSelf(NoteKey(pluginID: "meetings", id: "live-1"), speakerID: String(liveSpeaker))
         }
+    }
+
+    @Test("This is me is offered for another speaker of a finished, diarized meeting only")
+    func canMarkSelf() async throws {
+        let rig = try await NoteSourceRig()
+        let key = try rig.key("notes")
+        let id = try #require(rig.rig.ids["notes"])
+        func offered() async throws -> [Bool] {
+            try #require(try await rig.source.content(for: key)).speakers.map(\.canMarkSelf)
+        }
+        #expect(try await offered() == [true])
+        let speaker = try #require(try await rig.source.content(for: key)?.speakers.first)
+        try await rig.source.markSelf(key, speakerID: speaker.id)
+        #expect(try await offered() == [false], "already the user")
+        try rig.store.write { db in
+            try db.execute(sql: "UPDATE meeting_speaker SET is_self = 0 WHERE meeting_id = ?", arguments: [id])
+            try db.execute(sql: "UPDATE meeting SET speaker_mode = 'channels' WHERE id = ?", arguments: [id])
+        }
+        #expect(try await offered() == [false], "tracks, not people")
+        try rig.store.write { db in
+            try db.execute(
+                sql: "UPDATE meeting SET speaker_mode = 'diarized', status = 'recording' WHERE id = ?",
+                arguments: [id])
+        }
+        #expect(try await offered() == [false], "being recorded")
     }
 
     @Test("actions follow the meeting: finish, regenerate and the notes model")

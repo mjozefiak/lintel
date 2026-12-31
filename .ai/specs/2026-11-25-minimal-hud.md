@@ -1,6 +1,6 @@
 # Minimal HUD pills: dictation, meeting recording, meeting suggestions
 
-> Status: **design. OD-1 to OD-13 and Q1 to Q5 decided by the owner (2026-11-26).** Phase 1 (`LintelPill`, the gallery scene `ui.pill`, the R2/R3 spike) is implemented; Phases 2 to 4 are not. OD-6 and OD-7 took the alternative (consent reminder only in the meeting's window; nothing about the speech model in the pill, the app says it after the recording); the other eleven took the recommendation. Q1 (a), Q2 (b), Q3 (a), Q4 (b), Q5 (a). Phase 4 is gated only on the recording panel (#255 step 4.3) being on `main`, and its OD-7 step on #346. **Changed by the owner on 2026-12-23, until that panel exists:** Phase 4 no longer waits for it, and the meeting pill shows a short consent reminder for the first 8 s. This changes Q1, Q4 and OD-6 for that time wherever this spec relies on them; see P1 in `2026-12-23-hum-pills.md`.
+> Status: **design. OD-1 to OD-13 and Q1 to Q5 decided by the owner (2026-11-26).** Phase 1 (`LintelPill`, the gallery scene `ui.pill`, the R2/R3 spike) and Phase 2 (the dictation pill) are implemented; Phases 3 and 4 are not. OD-6 and OD-7 took the alternative (consent reminder only in the meeting's window; nothing about the speech model in the pill, the app says it after the recording); the other eleven took the recommendation. Q1 (a), Q2 (b), Q3 (a), Q4 (b), Q5 (a). Phase 4 is gated only on the recording panel (#255 step 4.3) being on `main`, and its OD-7 step on #346. **Changed by the owner on 2026-12-23, until that panel exists:** Phase 4 no longer waits for it, and the meeting pill shows a short consent reminder for the first 8 s. This changes Q1, Q4 and OD-6 for that time wherever this spec relies on them; see P1 in `2026-12-23-hum-pills.md`. **The look of the pill changed the same day:** Hum leads it, the sizes grew; every row of this spec marked *Superseded 2026-12-23* is replaced by the table "What changes against earlier decisions" there. **Since 2026-12-23 the pill looks as `2026-12-23-hum-pills.md` says** (Hum leads it, not the ring or a glyph; other sizes): where the two specs differ, anywhere in this document, marked or not, that one wins.
 > Owner direction (2026-11-25): "te pastylki u konkurencji zawsze są mega minimalistyczne i też chcę, aby tak było w Lintel; obecnie jest tam za dużo zbędnych informacji, ograniczamy się do totalnego minimum."
 > Sketch (before and after for every state, light and dark, en and pl, S/M/XL, Reduce Motion, Increase Contrast, hover): `.ai/specs/assets/minimal-hud/index.html`. It is a sketch for the decision only: after acceptance the SwiftUI gallery (#248) is the source of truth.
 > Related: #233 (the meeting clock wraps when a notice adds a second button; this design removes that layout), #236 (its fix), #258 (new microphone states, merged 2026-11-25, mapped below), #266 (a dictation state for a lost microphone, not designed here), #333 (`LintelRing`, merged 2026-11-26, reused by the pill), #346 (OD-7: the app's text after a meeting the speech model could not transcribe).
@@ -16,19 +16,19 @@
 
 | # | Question | Decision | Why it matters |
 |---|---|---|---|
-| OD-1 | Colour of "live" | **Verdigris ring** for both pills (#247: the ring is the brand signature, Verdigris marks live state) | The meeting pill is visible in screen sharing on purpose; a red dot would be understood by everyone on the call (risk R4). |
+| OD-1 | Colour of "live" | *(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: Hum, in the same Verdigris, takes the ring's place; still no red dot. Hum's body is Verdigris in every face.)* **Verdigris ring** for both pills (#247: the ring is the brand signature, Verdigris marks live state) | The meeting pill is visible in screen sharing on purpose; a red dot would be understood by everyone on the call (risk R4). |
 | OD-2 | Dictation: timer and ✕ | **Hover only**; Esc still cancels; the ✕ is always visible only when Esc could not be claimed | Wispr's bar shows only the wave. The timer tells an office user nothing while dictating. |
 | OD-3 | After pasting | **✓ for 0.6 s**, then gone | Today "Pasted" stays 0.8 s. |
 | OD-4 | "Pasted – partly cleaned up" | **Show nothing**; "Pasted without cleanup" (all raw) stays, without the "Raw version: …" hint | A partial fallback is invisible to most users; the hint names a menu path nobody reads in 3 s. |
-| OD-5 | Meeting level meters | **Hover only**; problems come as notices (20 s system silence, 10 s microphone silence, lost device) | The notices already detect the failures the meters were for. |
+| OD-5 | Meeting level meters | *(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: the meeting pill shows the time and one short wave; the two named meters stay on hover.)* **Hover only**; problems come as notices (20 s system silence, 10 s microphone silence, lost device) | The notices already detect the failures the meters were for. |
 | OD-6 | Consent reminder | *(Changed until the recording panel exists: P1, 2026-12-23, see the Status.)* **Only in the meeting's window**; the pill has no reminder line and no "Copy message" button. This spec reads "the meeting's window" as the recording panel of the main window (spec `2026-11-24-notes-explorer-main-window`), because the per-meeting `MeetingWindowController` is not open while a meeting records. When the main window is closed at the start, it opens on the recording panel (Q4 (b)) | It protects the user legally; the owner wants the pill to carry problems only. See "Consent reminder (OD-6)" below. |
 | OD-7 | Model loading / model unavailable during recording | **Silent pill**, also on hover (no "Text after the meeting"). The audio is recorded anyway and the transcript and notes can be made later; the app says so **after the recording**, not in the pill | Recording already runs; the user can do nothing about it then. See "After the recording: what the app says (OD-7)" below. |
 | OD-8 | A problem that lasts | **Line stays 10 s**, then the pill shrinks back and keeps an amber dot on the ring; hover and VoiceOver give the line again; a new problem expands it again | Long lines over a call window are the clutter the owner named. |
-| OD-9 | After "End" (meeting) | **Closing ring only**; "Transcribing, 3 left" on hover; then "Saved · Open" 3 s | Processing can take minutes; the ring says "working" without words. |
+| OD-9 | After "End" (meeting) | *(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: Hum at work and one short text; hover keeps the detail.)* **Closing ring only**; "Transcribing, 3 left" on hover; then "Saved · Open" 3 s | Processing can take minutes; the ring says "working" without words. |
 | OD-10 | Suggestion pill | **One line + "Record" + ✕ (= Not now)**; "Don't ask again" on hover; end question: "End the recording?" + "End" + ✕ (= keep recording) | The mute choice is rare and stays one hover away. |
 | OD-11 | Chosen microphone missing (#258) | **Name of the microphone used, 3 s (dictation) / 4 s (meeting)**, then an amber dot; hover shows it | Quality changes when the built-in mic replaces a headset. |
 | OD-12 | Meter names | **"You" / "Others"** ("Ty" / "Rozmówcy") instead of "Me" / "System" | "System" is jargon for office users. |
-| OD-13 | Size | **32 pt at M**, follows the app's text size (28 / 32 / 38 at S / M / XL; L is not named in the decision, this spec uses 35 pt, see "The pill family") | XL users get readable pills; today HUDs ignore text size. |
+| OD-13 | Size | *(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: 34 / 38 / 42 / 46 pt, buttons 26 pt at M, spacing 8 pt.)* **32 pt at M**, follows the app's text size (28 / 32 / 38 at S / M / XL; L is not named in the decision, this spec uses 35 pt, see "The pill family") | XL users get readable pills; today HUDs ignore text size. |
 
 ## ✅ Follow-up questions decided (2026-11-26)
 
@@ -59,6 +59,8 @@
 
 ### The pill family
 
+*(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: the glyph (Hum, then the sign where there is one), the sizes, the paddings and the width limits; "Hum in the pills", chapter "The pill". The rows below are the look of 2026-11-26.)*
+
 | Variant | Content | Width | Used by |
 |---|---|---|---|
 | `live` | glyph + live content (wave, or time) + hover content + optional trailing control | hugs the content (dictation 88 pt, meeting ≈ 120 pt) | dictation recording, meeting recording |
@@ -80,6 +82,8 @@
 - The panels stay non-activating and never take focus.
 
 ### Dictation states (bottom centre)
+
+*(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: where a row below says "ring", the pill has Hum, with the sign beside it for a warning or an error. The texts, buttons and timers stand.)*
 
 | Today (`HUDState`) | After | Stays | Goes |
 |---|---|---|---|
@@ -121,6 +125,8 @@ Both pills show the same text, built from `InputFallback` (`Sources/LintelSpeech
 - The new strings live where today's does: a new `InputFallback.pillLine` in `LintelSpeech`, next to `message`, so both HUDs keep one key per text (comment prefix `HUD pill:`). `message` is removed with its last use (the meeting HUD, Phase 4).
 
 ### Meeting recording (top centre)
+
+*(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: Hum takes the ring's place and has no centre dot, the recording pill shows the time and one wave, and "After End" there replaces the closing ring. Built with Phase 4.)*
 
 While a problem line is shown, the clock steps aside (ring · line · action · stop) and comes back when the line goes; the time stays in the VoiceOver label. This keeps every line within the width budget and puts the one thing that matters first. The pill shows no line that is not a problem: the consent reminder is in the recording panel of the main window, which opens at the start when it was closed (OD-6, Q4 (b)), and the speech model is not mentioned while recording (OD-7; until #346 lands, the interim line of Q5 (a)).
 
@@ -197,7 +203,7 @@ Filed as issue #346 (related: #338, a meeting whose stored model was removed). I
 
 | Today | After |
 |---|---|
-| `problem(.microphoneDenied(offersSystemOnly: true))` | `prompt`: mic "No microphone access" · **Record others only** · hover: "Allow" · ✕ (20 s, as today) |
+| `problem(.microphoneDenied(offersSystemOnly: true))` | *(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: the button says "Only the others", ✕ shows on hover, a command does the same (P2 = A).)* `prompt`: mic "No microphone access" · **Record others only** · hover: "Allow" · ✕ (20 s, as today) |
 | `problem(.microphoneDenied(false))` | mic "No microphone access" · **Allow** |
 | `problem(.modelMissing / .modelUnavailable)` | red "No speech model" / "Speech model isn't working" · **Download** / **Fix** |
 | `problem(.libraryUnavailable)` | red "Meetings can't be saved now" · **Fix** |
@@ -270,9 +276,9 @@ The suggestion's "Record" button gets a new key with „Nagraj” (OD-10); today
 
 ### Accessibility
 
-- **VoiceOver:** each pill is one element whose label carries everything, including hover-only content: "Dictation, recording, 0:12. Esc cancels." / "Recording a meeting, 12:34. Can't hear the others." / "Meeting in Google Chrome". Its buttons (also the hover-only ones) are exposed as named accessibility actions, so nothing depends on the pointer. Announcements stay as today (start, stop, done, each new problem once; no ticks), with the new texts.
+- **VoiceOver:** each pill is one element whose label carries everything, including hover-only content: "Dictation, recording, 0:12. Esc cancels." / "Recording a meeting, 12:34. Can't hear the others." / "Meeting in Google Chrome". Its buttons (also the hover-only ones) are exposed as named accessibility actions, so nothing depends on the pointer. Announcements stay as today (start, stop, done, each new problem once; no ticks), with the new texts. *(Changed for dictation by LIN-145: the start of the countdown is said once, the button's name follows the line, a result shown again is said again, and with VoiceOver or Switch Control a pill with a button stays 20 s instead of 3 s.)*
 - **Contrast:** text is primary label colour on glass (no coloured text except the amber countdown, which uses the text-grade `statusAttention` and is checked at 4.5:1 on the light and dark glass in the gallery). Increase Contrast adds the 1 pt border used today.
-- **Reduce Motion:** the ring does not turn, the dot does not breathe, the wave bars stay flat at the current level (as today), expand and collapse are instant, the working ring is the static part ring with its track that `LintelRingAppearance` draws for `.processing` under `LintelRingMotion.reduced` (no spinner, nothing moves).
+- **Reduce Motion:** *(Superseded 2026-12-23, see `2026-12-23-hum-pills.md`: Hum stands still in the ring's place; its working arc is a still half ring.)* the ring does not turn, the dot does not breathe, the wave bars stay flat at the current level (as today), expand and collapse are instant, the working ring is the static part ring with its track that `LintelRingAppearance` draws for `.processing` under `LintelRingMotion.reduced` (no spinner, nothing moves).
 - **Large text:** height and font follow the app text size (OD-13, all four sizes); at XL every Polish string fits in 450 pt (checked in the sketch; L, between M and XL, is checked by the gallery snapshots).
 - **Pointer-free use:** Esc cancels dictation, the menu bar and the meeting shortcut end a meeting, as today.
 

@@ -15,6 +15,8 @@ final class LayoutsWindowController: NSObject, NSWindowDelegate {
     var textSize: () -> TextSize = { AppTextSize.current() }
     /// False in QA mode: the window is ordered front without activating Lintel.
     var activatesApp = true
+    /// The window over the view; a test gives one that stays off every screen.
+    var makeWindow: @MainActor (NSViewController) -> NSWindow = { NSWindow(contentViewController: $0) }
 
     /// Where the window's frame is remembered: the plugin's settings (`WindowsSettings.layoutsWindowFrame`), never
     /// the window system's own autosave, which writes to the real defaults domain even in a QA run.
@@ -51,7 +53,7 @@ final class LayoutsWindowController: NSObject, NSWindowDelegate {
         let controller = NSHostingController(rootView: view)
         // The window has its own size: the view's ideal size must not stretch it (it opened 1265 by 1362).
         controller.sizingOptions = []
-        let window = NSWindow(contentViewController: controller)
+        let window = makeWindow(controller)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.title = String(localized: "Layouts", comment: "Layouts window title")
         window.minSize = Self.minimumSize

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The onboarding window's left rail (prototype `.oside`): the mark and name, the tagline, the steps with the
-/// current one marked, and while a speech download runs one line with its progress at the bottom.
+/// The onboarding window's left rail (prototype `.oside`): the name, the tagline, the steps with the current one
+/// marked, at the bottom Hum, and under it while a speech download runs one line with its progress.
 ///
 /// Pure view over `OnboardingStepRailState`: no I/O. Colours only from `LintelBrand`, sizes from `lintelTextSize`.
 /// The list is one accessibility container; each step says "Access, Step 3 of 5, current".
@@ -15,14 +15,10 @@ public struct OnboardingStepRail: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                LintelRing(.idle, mark: .meeting, baseSize: 26)
-                    .accessibilityHidden(true)
-                Text("Lintel")
-                    .font(textSize.font(.title3, weight: .bold))
-                    .foregroundStyle(LintelBrand.ink)
-            }
-            .padding(.horizontal, 4)
+            Text("Lintel")
+                .font(textSize.font(.title3, weight: .bold))
+                .foregroundStyle(LintelBrand.ink)
+                .padding(.horizontal, 4)
             Text(Self.tagline)
                 .foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -36,6 +32,9 @@ public struct OnboardingStepRail: View {
             }
             .accessibilityElement(children: .contain)
             Spacer(minLength: 12)
+            HumView(.idle, size: OnboardingLayout.railHumSize)
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, LintelSpacing.m)
             if let download = state.download {
                 downloadLine(download)
             }

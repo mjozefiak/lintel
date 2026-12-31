@@ -545,7 +545,8 @@ struct SessionRig {
         language: MeetingLanguage? = nil,
         spoolAppend: @escaping @Sendable (SpoolWriter, [Int16]) throws -> Void = { try $0.append($1) },
         stopClock: any Clock<Duration> = NeverClock(), micVAD: (any VoiceActivityDetector)? = nil,
-        systemVAD: (any VoiceActivityDetector)? = nil
+        systemVAD: (any VoiceActivityDetector)? = nil, store: MeetingsStore? = nil,
+        now: (@Sendable () -> Date)? = nil
     ) -> MeetingSession {
         // Every session runs on a clock of its own that only the test moves, so a loaded machine cannot make the
         // heartbeat see a stalled stream; `realTime: true` is for a test that needs the wall clock.
@@ -562,13 +563,13 @@ struct SessionRig {
             [micVAD ?? micScript.vad] + (systemScript.map { [systemVAD ?? $0.vad] } ?? [])
         let vads = Mutex<[any VoiceActivityDetector]>(micStartsLate ? scripted.reversed() : scripted)
         return MeetingSession(
-            store: store, keys: keys, spool: spool, mic: micAudio ?? micInput ?? mic,
+            store: store ?? self.store, keys: keys, spool: spool, mic: micAudio ?? micInput ?? mic,
             system: withSystem ? (systemAudio ?? systemInput ?? system) : nil,
             makeVAD: { vads.withLock { $0.isEmpty ? ScriptedVAD([]) : $0.removeFirst() } },
             engine: engine ?? self.engine, modelID: modelID, modelFolder: directory.url.appending(path: "model"),
             lease: lease ?? self.lease, keepWarm: { .seconds(321) }, sleepAssertion: sleepAssertion,
             gate: gate ?? self.gate, limits: limits ?? shortLimits, freeSpace: freeSpace, uuid: uuid,
-            now: nowFn, sleep: sleepFn,
+            now: now ?? nowFn, sleep: sleepFn,
             beforeReady: beforeReady, sourceBundleID: sourceBundleID,
             keepAudio: { keepAudio }, recordCounters: recordCounters, retriesMicrophone: retriesMicrophone,
             inputDiagnostics: { "name=#test-name, uid=#test-uid, sampleRate=48000, channels=1" },

@@ -50,6 +50,8 @@ protocol OverlayIndex: Sendable {
     func keptOverlays(excludingPlugins excluding: Set<PluginID>) async throws -> [OverlayRecord]
     /// Every key that has a live overlay of a recorded note, for the detach sweep.
     func liveOverlayKeys() async throws -> [NoteKey]
+    /// Every document whose title or current text holds every word of the query (`NotesStore.search`).
+    func search(_ query: String) async throws -> [NoteSearchHit]
 }
 
 enum OverlayDetachReason: Sendable, Equatable {

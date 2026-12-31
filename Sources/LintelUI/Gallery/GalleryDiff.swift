@@ -41,7 +41,11 @@ public enum GalleryDiff {
             return (Result(differingShare: 1, sizeMatches: false), nil)
         }
         let count = a.width * a.height
-        guard count > 0 else { return (Result(differingShare: 0, sizeMatches: true), nil) }
+        // Equal pictures, the usual case, end here: the loop below would count no pixel and draw no picture, and in
+        // the debug build the gallery runs in, it takes about half a second a picture to find that out.
+        guard count > 0, !sameBytes(a.bytes, b.bytes) else {
+            return (Result(differingShare: 0, sizeMatches: true), nil)
+        }
         var differing = 0
         var out = [UInt8](repeating: 0, count: count * 4)
         a.bytes.withUnsafeBufferPointer { left in
@@ -72,6 +76,17 @@ public enum GalleryDiff {
         let share = Double(differing) / Double(count)
         let image = differing == 0 ? nil : GalleryPixels(width: a.width, height: a.height, bytes: out).bitmap()
         return (Result(differingShare: share, sizeMatches: true), image)
+    }
+
+    /// `memcmp`, not `==`: the same answer at full speed also in a build without optimization.
+    private static func sameBytes(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count else { return false }
+        return a.withUnsafeBytes { left in
+            b.withUnsafeBytes { right in
+                guard let first = left.baseAddress, let second = right.baseAddress else { return true }
+                return memcmp(first, second, left.count) == 0
+            }
+        }
     }
 }
 

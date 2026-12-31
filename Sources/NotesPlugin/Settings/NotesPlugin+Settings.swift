@@ -13,6 +13,48 @@ extension NotesPlugin {
         AnyView(NotesSettingsPane(model: paneModel))
     }
 
+    /// The rows of the pane, for the pages of Settings. Like `settingsPane()` it opens nothing: the model is made
+    /// only when a section is drawn or its page is shown.
+    public func settingsSections() -> [SettingsSection] {
+        func section(
+            _ id: String, _ page: SettingsPageID, _ group: SettingsPageGroupID, order: Int, isMore: Bool = false,
+            title: LocalizedStringResource, view: @escaping @MainActor @Sendable (NotesPaneModel) -> some View
+        ) -> SettingsSection {
+            SettingsSection(
+                id: id, page: page, group: group, order: order, isMore: isMore,
+                rows: [SettingsRowInfo(id: id, title: title)],
+                onShow: { [self] in await paneModel.refresh() },
+                makeView: { [self] in AnyView(view(paneModel)) })
+        }
+        return [
+            section(
+                "notes.model", .models, .textModel, order: 30,
+                title: LocalizedStringResource(
+                    "Notes model", comment: "Settings → Meetings label of the model that writes the notes")
+            ) { NotesModelRow(model: $0) },
+            section(
+                "notes.wrapLines", .meetings, .keeping, order: 70, isMore: true,
+                title: LocalizedStringResource(
+                    "Wrap lines", comment: "Inspector, Details: toggle for wrapping long lines in the editor")
+            ) { NotesWrapLinesRow(preferences: $0.preferences) },
+            section(
+                "notes.export", .general, .yourData, order: 10,
+                title: LocalizedStringResource("Export", comment: "Notes settings row of the export")
+            ) { NotesExportRow(model: $0) },
+            section(
+                "notes.erase", .general, .eraseData, order: 10,
+                title: LocalizedStringResource(
+                    "Erase Data", comment: "Meetings settings row that erases the data, and its confirmation button")
+            ) { NotesEraseRows(model: $0) },
+        ]
+    }
+
+    /// Where a link to Notes leads: its settings belong to meetings and their notes, although the first of them is
+    /// a model.
+    public var settingsHomePage: SettingsPlace? {
+        SettingsPlace(page: .meetings, group: .afterMeeting)
+    }
+
     var paneModel: NotesPaneModel {
         if let cached = cachedPaneModel { return cached }
         let manager = ModelManagers.shared.manager(
@@ -49,12 +91,12 @@ extension NotesPlugin {
         let clock = context.clock
         var exporter = NotesExporter(store: store)
         exporter.reconcile = { key in await environment.reconcile(key) }
-        exporter.title = { key in
+        exporter.source = { key in
             guard let source = await environment.library.source(for: key) else { return nil }
             let outcome = await SourceFanOut.call(budget: SourceFanOut.defaultBudget, clock: clock) {
-                try await source.content(for: key)?.summary.title
+                try await source.content(for: key)
             }
-            if case .value(let title) = outcome { return title }
+            if case .value(let content) = outcome { return content }
             return nil
         }
         return try await exporter.export(to: destination)

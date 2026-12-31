@@ -96,17 +96,16 @@ import Testing
     // #289
 
     /// A switch whose label is hidden is exposed as an `AXToggle` with no press action; the feature rows therefore
-    /// make the text the switch's own label, like Settings → General (see `FeatureSwitchRow`).
-    @Test func theFeatureSwitchesAreLabelledSwitchesNotHiddenLabelToggles() throws {
-        var url = URL(filePath: #filePath)
-        while url.path != "/", !FileManager.default.fileExists(atPath: url.appending(path: "Package.swift").path) {
-            url = url.deletingLastPathComponent()
+    /// make the text the switch's own label (see `FeatureSwitchRow`), and the switch keeps its press.
+    @Test func theFeatureSwitchesKeepTheirPressUnderTheirNames() async throws {
+        defer { env.tearDown() }
+        let host = env.makeHost([PlainFeaturePlugin.self, OtherFeaturePlugin.self])
+        await host.start()
+        let read = await PaneAccessibility.read(FeaturesPane(host: host) {}) { read in
+            read.elements.filter { $0.role == "AXCheckBox" }.count == 2
         }
-        let source = try String(
-            contentsOf: url.appending(path: "Sources/LintelApp/Settings/FeaturesPane.swift"), encoding: .utf8)
-        #expect(!source.contains(".labelsHidden()"))
-        let row = try #require(source.components(separatedBy: "struct FeatureSwitchRow").last)
-        #expect(row.contains("Toggle(isOn:"))
-        #expect(row.contains(".toggleStyle(.switch)"))
+        let switches = read.elements.filter { $0.role == "AXCheckBox" }
+        #expect(switches.compactMap(\.name) == ["Plain", "Other"])
+        #expect(switches.map(\.offersPress) == [true, true])
     }
 }

@@ -66,7 +66,7 @@ extension MeetingWindowModel {
         -> (timeMs: Int, segmentID: Int64?, kind: NameEvidenceKind?)?
     {
         let candidates = nameEvidence.compactMap { item -> (Double, Int, Int64?, NameEvidenceKind?)? in
-            guard item.speakerID == speakerID, Self.sameName(item.name, name) else { return nil }
+            guard item.speakerID == speakerID, MeetingEdits.sameName(item.name, name) else { return nil }
             let segmentStart = item.segmentID.flatMap { id in document?.segments.first { $0.id == id }?.startMs }
             guard let time = item.startMs ?? segmentStart else { return nil }
             return (item.strength, time, item.segmentID, item.kind)
@@ -113,20 +113,9 @@ extension MeetingWindowModel {
         return initials.isEmpty ? "?" : String(initials).uppercased()
     }
 
-    /// Two names are the same person's when they read the same, whatever the case or invisible characters.
-    static func sameName(_ lhs: String, _ rhs: String) -> Bool {
-        let left = visible(lhs)
-        let right = visible(rhs)
-        return !left.isEmpty && left.compare(right, options: [.caseInsensitive], locale: nil) == .orderedSame
-    }
-
-    /// The other speaker that already has `name`, when merging is possible: never for a generic label, a meeting
-    /// with tracks instead of speakers or one that is recorded or processed.
+    /// The other speaker that already has `name`, when merging is possible (`MeetingEdits.speakerHolding`).
     func speakerHolding(_ name: String, besides speakerID: Int64) -> MeetingDocument.Speaker? {
-        guard let document, document.speakerMode != .channels, !document.status.isActive,
-            !NotesGuard.isGenericLabel(Self.visible(name))
-        else { return nil }
-        return document.speakers.first { $0.id != speakerID && Self.sameName($0.label, name) }
+        document.flatMap { MeetingEdits.speakerHolding(name, besides: speakerID, in: $0) }
     }
 
     // MARK: Editing in place

@@ -14,11 +14,15 @@ import os
     private(set) var hidden = 0
     /// Told about every state as it is shown.
     var onShow: ((HUDState) -> Void)?
+    var onHide: (() -> Void)?
     func show(_ state: HUDState) {
         states.append(state)
         onShow?(state)
     }
-    func hide() { hidden += 1 }
+    func hide() {
+        hidden += 1
+        onHide?()
+    }
 
     var last: HUDState? { states.last }
     /// The states without the level updates of a recording.
@@ -32,6 +36,7 @@ import os
             case .pastedAsSpoken(let notice): "pastedAsSpoken:\(notice.kind)"
             case .copied: "copied"
             case .sentOutside: "sentOutside"
+            case .interrupted(let text): "interrupted:\(text)"
             case .problem(let problem): "problem:\(problem)"
             case .allowMicrophone: "allow"
             }
@@ -56,6 +61,8 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
 @Suite struct DictationControllerTests {
     @MainActor final class Rig {
         let hud = FakeHUD()
+        /// The next controller's HUD instead of the fake: a real panel.
+        var presenter: (any HUDPresenter)?
         let authorizer = FakeAuthorizer()
         let engine = FakeEngine()
         var lease: SpeechEngineLease
@@ -92,6 +99,14 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         var takeOutsideNotice: () -> Bool = { false }
         var replaceTerms: @Sendable (String) -> String = { $0 }
         var recorded: [DictationEntry] = []
+        /// Whether the history takes what it is handed (off, or a failed write, when `false`).
+        var historySaves = true
+        /// Holds back the history's answer about an entry until opened.
+        var historyGate: Gate?
+        /// Whether the history is on, as a quit asks.
+        var historyOn = true
+        /// Rung when the history is handed an entry.
+        let historyBell = ChangeBell()
         var mode = FormatMode.raw
         var now = ContinuousClock.now
         var installed = true
@@ -147,7 +162,7 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                             modelFolder: folder, lease: lease,
                             keepWarm: { keepWarm }, onEvent: onEvent)
                     },
-                    lease: lease, paster: paster ?? paste.paster(), hud: hud,
+                    lease: lease, paster: paster ?? paste.paster(), hud: presenter ?? hud,
                     claimEscape: { handler in
                         rig.escapeHandler = handler
                         guard rig.escapeAvailable else { return .inactive }
@@ -155,7 +170,19 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
                     },
                     openSettings: { rig.settingsOpened += 1 },
                     clock: paste.clock, now: { rig.now },
-                    recordHistory: { rig.recorded.append($0) },
+                    recordHistory: {
+                        rig.recorded.append($0)
+                        rig.historyBell.ring()
+                        let saves = rig.historySaves
+                        let gate = rig.historyGate
+                        return Task {
+                            await gate?.wait()
+                            return saves
+                        }
+                    },
+                    keepsHistory: { rig.historyOn },
+                    isUserAway: { rig.paste.workspace.isUserAway },
+                    observeUserAway: { rig.paste.workspace.observeUserAway($0) },
                     frontmostBundleID: { "com.example.target" },
                     formatMode: { rig.mode }, speechModelID: { "fixture" }, formatterModel: { rig.formatterModelName },
                     takeOutsideNotice: { rig.takeOutsideNotice() }, claim: claim, closeClock: rig.closeClock))
@@ -180,6 +207,29 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
     /// Waits until recording has started (the controller starts it asynchronously).
     private func recording(_ rig: Rig) async {
         await waitUntil { rig.hud.milestones.contains("recording") }
+    }
+
+    @Test func theCountdownOnThePillIsTheCurrentOneAndIsSaidOnceARecording() async throws {
+        let rig = try Rig()
+        defer { rig.tearDown() }
+        let controller = rig.controller()
+        func secondsLeft() -> Int? {
+            if case .recording(let state) = rig.hud.last { state.secondsLeft } else { nil }
+        }
+        for round in 0..<2 {
+            controller.menu()
+            await waitUntil { rig.sessionEvents.count == round + 1 }
+            // A new recording starts without a number.
+            #expect(secondsLeft() == nil)
+            rig.sessionEvents[round](.limitApproaching(secondsLeft: 120))
+            rig.sessionEvents[round](.limitApproaching(secondsLeft: 119))
+            await waitUntil { secondsLeft() == 119 }
+            #expect(rig.hud.last?.accessibilityLabel().contains("Stops in 119 s") == true)
+            controller.cancel()
+        }
+        var gate = AnnouncementGate()
+        let said = rig.hud.states.compactMap { gate.announce($0) }.filter { $0.contains("Stops in") }
+        #expect(said == ["Stops in 120 s", "Stops in 120 s"])
     }
 
     @Test func tapToStartTapToStopPastesTheText() async throws {
@@ -504,17 +554,23 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         let rig = try Rig()
         defer { rig.tearDown() }
         rig.formatter = StubFormatter { _, _ in FormatResult(text: "Formatted", outcome: .formatted) }
+        // What each Command-V pastes. Read as it goes out: the paste gives the clipboard back right after it, here
+        // with no delay, so a later look finds the text that was there before.
+        var pasted: [String?] = []
+        let posts = CountLatch()
+        rig.paste.events.onPost = {
+            pasted.append(rig.paste.pasteboard.string())
+            posts.increment()
+        }
         let controller = rig.controller()
         controller.menu()
         await recording(rig)
         controller.menu()
         await settle(rig)
-        #expect(rig.paste.pasteboard.string() == "Formatted")
 
         controller.pasteLastRaw()
-        await waitUntil { rig.paste.events.posts >= 2 }
-        #expect(rig.paste.pasteboard.string() == "segment 1")
-        #expect(rig.paste.events.posts == 2)
+        await posts.wait(atLeast: 2, "the second paste")
+        #expect(pasted == ["Formatted", "segment 1"])
     }
 
     @Test func pasteLastRawWithNothingDictatedSaysSo() throws {
@@ -720,11 +776,14 @@ final class FakeAuthorizer: MicrophoneAuthorizer, @unchecked Sendable {
         #expect(HUDState.recording(.init()).hidesAfter == nil)
     }
 
-    @Test func announcementsAreForStartStopAndResultsNotForLevelsOrTheCountdown() {
+    @Test func announcementsAreForStartStopResultsAndTheStartOfTheCountdownNotForLevels() {
         #expect(HUDState.recording(.init()).announcement != nil)
         #expect(HUDState.recording(.init(level: 0.9)).announcement == HUDState.recording(.init()).announcement)
         #expect(HUDState.recording(.init(loadingModel: true)).announcement == nil)
+        // Not "Recording started" again: the countdown has its own words, said once (`AnnouncementGate`).
         #expect(HUDState.recording(.init(secondsLeft: 30)).announcement == nil)
+        #expect(HUDState.recording(.init(secondsLeft: 30)).countdownAnnouncement == "Stops in 30 s")
+        #expect(HUDState.recording(.init()).countdownAnnouncement == nil)
         #expect(HUDState.finishing.announcement != nil)
         #expect(HUDState.pasted.announcement == HUDState.pasted.accessibilityLabel())
     }

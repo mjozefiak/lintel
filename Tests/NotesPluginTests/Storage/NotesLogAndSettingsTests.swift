@@ -49,6 +49,22 @@ import Testing
         #expect(hash != NotesLog.hashedKey("meetings:other"))
     }
 
+    /// The Start screen draws titles and meeting times, so none of its files writes to a log at all.
+    @Test func theStartScreenHasNoLogger() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/NotesPlugin/UI/Start", directoryHint: .isDirectory)
+        let files = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        #expect(files.count >= 7)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for word in ["Logger", "logger", "NotesLog", "os_log", "NSLog", "print("] {
+                #expect(!text.contains(word), "\(file.lastPathComponent) has \(word)")
+            }
+        }
+    }
+
     @Test func theLoggerUsesTheDocumentedSubsystemAndCategory() {
         #expect(OSNotesLog.subsystem == "com.lintelapp")
         #expect(OSNotesLog.category == "notes")

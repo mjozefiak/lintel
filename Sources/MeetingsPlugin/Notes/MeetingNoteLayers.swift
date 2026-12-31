@@ -70,7 +70,8 @@ enum MeetingNoteLayers {
         document.speakers.map { speaker in
             NoteSpeaker(
                 id: String(speaker.id), name: MeetingEdits.visible(speaker.label), isSelf: speaker.isSelf,
-                nameStatus: nameStatus(speaker), suggestion: speaker.pendingSuggestion)
+                nameStatus: nameStatus(speaker), suggestion: speaker.pendingSuggestion,
+                canMarkSelf: document.speakerMode != .channels && !speaker.isSelf && document.status != .recording)
         }
     }
 

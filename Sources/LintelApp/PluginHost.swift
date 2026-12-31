@@ -167,6 +167,10 @@ final class PluginHost {
     /// Commands of active plugins only; disabled or failed plugins register nothing.
     var activeCommands: [PluginCommand] { activeEntries.flatMap { $0.plugin.commands } }
 
+    /// What the menu bar menu lists as it opens: the commands, then those that are there only for now
+    /// (`LintelPlugin.menuOnlyCommands`), which get no shortcut and no place in the palette.
+    var menuBarCommands: [PluginCommand] { activeCommands + activeEntries.flatMap { $0.plugin.menuOnlyCommands } }
+
     var activePanelModes: [PanelMode] { activeEntries.flatMap { $0.plugin.panelModes } }
 
     /// Status lines of active plugins, in plugin order.
@@ -259,6 +263,11 @@ final class PluginHost {
             _ = await work.value
             self?.recoveryWork[id] = nil
         }
+    }
+
+    /// Tells every plugin the app is quitting, before anything is stopped.
+    func prepareForQuit() {
+        for entry in entries { entry.plugin.prepareForQuit() }
     }
 
     /// The first step of quitting: every plugin stops taking sound in, all at once, so none waits for another's

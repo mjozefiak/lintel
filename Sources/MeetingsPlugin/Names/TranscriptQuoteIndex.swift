@@ -40,6 +40,8 @@ struct TranscriptQuoteIndex: Sendable {
     let words: [String]
     let capitalised: [Bool]
     let startsSentence: [Bool]
+    /// Each segment's text as characters, made once: `isParted` reads it for every word of a sentence.
+    private let characters: [[Character]]
     private let charStart: [Int]
     private let charEnd: [Int]
     /// The segment each word belongs to.
@@ -55,6 +57,7 @@ struct TranscriptQuoteIndex: Sendable {
     /// `segmentRanges` entry stays empty.
     init(_ segments: [QuoteSegment]) {
         self.segments = segments
+        characters = segments.map { Array($0.text) }
         var words: [String] = []
         var capitalised: [Bool] = []
         var starts: [Bool] = []
@@ -241,6 +244,36 @@ struct TranscriptQuoteIndex: Sendable {
         }
         return .absent
     }
+
+    /// Whether punctuation stands between the word and the one before it, also over the end of a segment. An
+    /// apostrophe or a hyphen with nothing around it ("I'm", "Nowak-Lis") is none.
+    func isParted(_ word: Int) -> Bool {
+        guard word > 0 else { return false }
+        let previous = wordSegment[word - 1]
+        let segment = wordSegment[word]
+        let gap: [Character]
+        if previous == segment {
+            // Two words of one written unit hold the same place in the text.
+            guard charEnd[word - 1] <= charStart[word] else { return false }
+            gap = Array(characters[segment][charEnd[word - 1]..<charStart[word]])
+        } else {
+            gap = Array(characters[previous][charEnd[word - 1]...] + characters[segment][..<charStart[word]])
+        }
+        if gap.count == 1, "'\u{2019}\u{02BC}-\u{2010}".contains(gap[0]) { return false }
+        return gap.contains { !$0.isWhitespace }
+    }
+
+    /// Whether an apostrophe right after the word makes it somebody's: "Leo's", "James'", "Mike'a".
+    func isOwning(_ word: Int) -> Bool {
+        let text = characters[wordSegment[word]]
+        var place = charEnd[word]
+        guard place < text.count, "'\u{2019}\u{02BC}".contains(text[place]) else { return false }
+        let ending = String(text[(place + 1)...].prefix { $0.isLetter }).lowercased()
+        return Self.owningEndings.contains(ending)
+    }
+
+    /// What follows the apostrophe of a possessive or of a Polish case of a foreign name; "I'm" is none.
+    private static let owningEndings: Set<String> = ["", "s", "a", "owi", "em", "ego", "emu"]
 
     /// The speaker's label (consecutive segments of one speaker are one speaker).
     func speaker(of word: Int) -> String { segments[wordSegment[word]].speaker }

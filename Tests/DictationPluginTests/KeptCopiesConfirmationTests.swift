@@ -70,6 +70,19 @@ import Testing
         #expect(pane.contains("copiesUnreadable: history.keptCopiesUnreadable"))
     }
 
+    @Test func clearHistoryAndTheTurnOffQuestionBothHearThatNotesIsLocked() throws {
+        // Each call by itself, whatever the line breaks.
+        func words(_ name: String) throws -> String {
+            try Self.source(name).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let pane = try words("DictationSettingsPane.swift")
+        let both = "keptCopies: history.keptCopyCount, copiesUnreadable: history.keptCopiesUnreadable"
+        #expect(pane.contains("confirmationInMainWindow( \(both))"))
+        #expect(pane.contains("\(both), keep:"))
+        let sheet = try words("TurnOffHistorySheet.swift")
+        #expect(sheet.contains("Self.notesLine(keptCopies: keptCopies, copiesUnreadable: copiesUnreadable)"))
+    }
+
     @Test func theCopiesAreDeletedOnlyWhenTheBoxIsTickedAndAfterTheHistoryWasCleared() async throws {
         let harness = try DictationHarness(keychain: MemoryKeychain())
         defer { harness.tearDown() }

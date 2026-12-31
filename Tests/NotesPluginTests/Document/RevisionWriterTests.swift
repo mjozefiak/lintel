@@ -134,6 +134,8 @@ import Testing
         try await writer.closeSession()
         let restored = try await writer.restore(revisionID: seed.headRevisionID)
         #expect(restored > first)
+        // The editor shows the restored text; without this the typing would be from the older one.
+        writer.rebase(on: "seed text")
         writer.submit("two")
         guard case .appended = try await writer.flush() else {
             Issue.record("the revision after a Restore is a new one")

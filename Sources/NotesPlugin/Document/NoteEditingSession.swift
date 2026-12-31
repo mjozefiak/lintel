@@ -31,12 +31,21 @@ final class NoteEditingSession {
     /// The text an editor made now starts from. The view is made again while the edit goes on (Settings and back,
     /// the window closed and opened), so what was typed since, or a head moved without typing, comes before the text
     /// the edit started from: the next keystroke would otherwise replace it.
-    var startText: String? { writer.newestText(since: changesAtStart) ?? firstText }
+    var startText: String? { incoming ?? writer.newestText(since: changesAtStart) ?? firstText }
     private let changesAtStart: Int
     /// The text the first editor started from, read by `make` / `makeMine` in the same main-actor turn as the registry
     /// handed out the writer: the writer's unsaved text, else the stored head. `nil` when there is none to read (a
     /// layer that was never written) or it could not be read: the editor then takes the text the note was read with.
-    private let firstText: String?
+    private var firstText: String?
+    /// The head moved, or the source's text changed, while nothing typed waited: the text the editor has to show
+    /// now. `nil` once the editor shows it (`shows`) or the user typed into the older one.
+    private(set) var incoming: String?
+    /// Counts the texts that arrived, so the view notices each one.
+    private(set) var arrivals = 0
+    private var incomingSeed: SeedPlan?
+    private var typed = false
+    /// The editor of this session was left: its view takes no new text any more.
+    private var ended = false
 
     /// Asked at every edit and save point, so `plugins.notes.readOnly` flipping while the editor is open is seen.
     private let readOnlyNow: (@MainActor () -> Bool)?
@@ -61,7 +70,35 @@ final class NoteEditingSession {
         writer.setSaveFailureHandler { [weak self] failed in
             Task { @MainActor in self?.saveFailed = failed }
         }
+        writer.setHeadMovedHandler { [weak self] text, changes in
+            Task { @MainActor in
+                // Something typed or moved since: that is what the next text on screen follows from.
+                guard let self, !self.ended, self.writer.changes == changes else { return }
+                self.arrive(text, seed: nil)
+            }
+        }
     }
+
+    private func arrive(_ text: String, seed: SeedPlan?) {
+        incoming = text
+        incomingSeed = seed
+        arrivals += 1
+    }
+
+    /// The source's text of a layer that has no row yet changed: an editor nothing was typed in shows it.
+    func sourceChanged(to text: String, seed: SeedPlan?) {
+        guard !typed, !ended, writer.unsettledText == nil, text != startText else { return }
+        arrive(text, seed: seed)
+    }
+
+    /// The editor's view shows `text`. When that is the text that arrived, what is typed next follows from it.
+    func shows(_ text: String) {
+        guard !ended, text == incoming, writer.rebase(on: text, seed: incomingSeed) else { return }
+        firstText = text
+        incoming = nil
+    }
+
+    func end() { ended = true }
 
     /// Builds the session for the layer the editor shows, or `nil` when the layer cannot be edited at all.
     /// An existing overlay stays editable in every state; without one the layer is seeded only when the source's
@@ -75,6 +112,8 @@ final class NoteEditingSession {
         now: @escaping @Sendable () -> Date = { Date() }, timing: RevisionWriter.Timing = .init(),
         log: any NotesLogging = OSNotesLog()
     ) -> NoteEditingSession? {
+        // Before the store is asked: a layer nobody may change has no writer, also when a version of it exists.
+        if content.layers.contains(where: { $0.id == layerID && !$0.isEditable }) { return nil }
         let key = content.summary.id
         let id = NoteDocumentID.live(key, layer: layerID)
         var existing: DocumentRecord?
@@ -106,6 +145,15 @@ final class NoteEditingSession {
         // A writer that outlived its editor (a failed write that lingers, a write still running) holds text the head
         // does not have yet; otherwise the head read above, in this turn, is the newest text. Restore, Apply and a
         // reconciliation move the head without typing, so the writer's last typed text is not used once written.
+        // The editor made now shows that head (with no row yet, the layer's text), so its typing follows from it and
+        // not from a buffer an earlier editor lost. Refused while typed text waits: that is what is shown then.
+        if existing != nil {
+            writer.rebase(on: storedText)
+        } else {
+            writer.rebase(
+                on: content.layers.first { $0.id == layerID }?.markdown,
+                seed: OverlaySeeder.plan(content: content, layerID: layerID))
+        }
         return NoteEditingSession(
             documentID: id, writer: writer, model: model, block: block, readOnlyNow: readOnlyNow,
             comments: CommentService(store: store, now: now), startText: writer.unsettledText ?? storedText)
@@ -169,6 +217,7 @@ final class NoteEditingSession {
         // it forgot was let go only after its write was in the store (`flush` waits for a running write), so with
         // no text typed into this writer the head read above, in this same turn, is the newest text.
         let startText = writer.latestText ?? storedText
+        if writer.latestText == nil || writer.latestText == storedText { writer.rebase(on: storedText) }
         return NoteEditingSession(
             documentID: id, writer: writer, model: nil, block: blocked, readOnlyNow: readOnlyNow, comments: nil,
             startText: startText)
@@ -191,6 +240,8 @@ final class NoteEditingSession {
             controller?.isReadOnly = true
             return
         }
+        typed = true
+        incoming = nil
         if case .live(_, let layer) = documentID { model?.freezeLayer(layer) }
         writer.submit(edit.text)
     }

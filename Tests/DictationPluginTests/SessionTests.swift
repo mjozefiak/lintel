@@ -351,6 +351,36 @@ private func session(
         #expect(seen.contains(.limitReached))
     }
 
+    /// The seconds the session told, in order, for a recording of `seconds` of audio delivered in chunks of `chunk`.
+    private func countdown(
+        seconds: Double, chunk: Int = 3_000, maximum: Duration = .seconds(10), warning: Duration = .seconds(4)
+    ) async throws -> [Int] {
+        let events = EventLog()
+        let session = session(
+            ScriptedAudioInput(seconds: seconds, chunk: chunk), vad: RangeVAD([second..<(2 * second)]),
+            engine: FakeEngine(), maximum: maximum, warning: warning, events: events)
+        try await session.start()
+        _ = try await session.finish()
+        return events.all.compactMap { if case .limitApproaching(let left) = $0 { left } else { nil } }
+    }
+
+    @Test func theCountdownGoesDownBySecondsToTheEnd() async throws {
+        // Many chunks fall into one second, and audio goes on past the limit: no number comes twice.
+        #expect(try await countdown(seconds: 12) == [4, 3, 2, 1, 0])
+    }
+
+    @Test func aLargeChunkSkipsSecondsWithoutRepeatingOne() async throws {
+        let chunk = 5 * second / 2
+        #expect(try await countdown(seconds: 12.5, chunk: chunk, warning: .seconds(6)) == [5, 2, 0])
+    }
+
+    @Test func theNextRecordingCountsDownFromTheStartAgain() async throws {
+        let first = try await countdown(seconds: 12)
+        let next = try await countdown(seconds: 8)
+        #expect(first == [4, 3, 2, 1, 0])
+        #expect(next == [4, 3, 2])
+    }
+
     /// `MicrophoneCapture` ends its stream only when no input can be started again (a change of the audio
     /// configuration restarts the engine and the stream goes on: `MicrophoneCaptureReconfigurationTests`). Then the
     /// session reports it and what was said so far can still be finished.

@@ -1,5 +1,6 @@
 import AppKit
 import LintelTestSupport
+import LintelTestWindows
 import LintelUI
 import SwiftUI
 import Testing
@@ -56,13 +57,13 @@ import Testing
     ]
 
     private func window(_ box: Box) -> (NSWindow, NSHostingView<Host>) {
-        let window = NSWindow(
+        let window = OffScreenWindow(
             contentRect: NSRect(x: -10_000, y: -10_000, width: 460, height: 400), styleMask: [.titled],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let host = NSHostingView(rootView: Host(box: box))
         window.contentView = host
-        window.orderFrontRegardless()
+        window.show()
         return (window, host)
     }
 
@@ -198,9 +199,8 @@ import Testing
         #expect(parts.count >= 5)
         for part in parts {
             // The modifiers right after the switch's label, up to the next view.
-            let chain = try #require(part.range(of: ".toggleStyle(.switch)")).upperBound
-            let after = part[chain...].prefix(160)
-            #expect(after.contains(".accessibilityLabel("), "a switch without its row's label: \(part.prefix(80))")
+            let own = part[..<(part.range(of: "LabeledContent")?.lowerBound ?? part.endIndex)]
+            #expect(own.contains(".accessibilityLabel("), "a switch without its row's label: \(part.prefix(80))")
         }
     }
 }

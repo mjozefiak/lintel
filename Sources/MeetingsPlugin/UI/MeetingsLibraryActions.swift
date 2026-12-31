@@ -104,7 +104,8 @@ final class MeetingsLibraryActions {
             let openNotesModel = openNotesModel
             let controller = makeWindows { meetingID in
                 MeetingWindowModel(
-                    meetingID: meetingID, store: store, spool: library.spoolStorage, pasteboard: pasteboard,
+                    meetingID: meetingID, store: store, spool: library.spoolStorage, actionGate: library.actionGate,
+                    pasteboard: pasteboard,
                     finish: { id, acceptGap in library.finish(meetingID: id, acceptGap: acceptGap) },
                     regenerate: regenerate,
                     onDeleted: {
@@ -165,9 +166,10 @@ final class MeetingsLibraryActions {
     /// The deletion itself. A meeting that is being recorded or finished is not
     /// deleted (`MeetingActionError.active`); the shell says the action failed.
     func delete(_ id: Int64) async throws {
+        let press = library.actionGate.press(.meeting(id: id))
         guard let store = library.store else { throw MeetingLibraryActionError.unavailable }
         let spool = library.spoolStorage
-        let existed = try await Task.detached { try store.deleteMeeting(id, spool: spool) }.value
+        let existed = try await Task.detached { try store.deleteMeeting(id, spool: spool, press: press) }.value
         windows?.controller.close(meetingID: id)
         library.refreshCount()
         changed()

@@ -246,8 +246,6 @@ struct PermissionsPane: View {
         _model = State(initialValue: model)
     }
 
-    @Environment(\.lintelTextSize) private var textSize
-
     var body: some View {
         mainForm
             .task {
@@ -268,28 +266,46 @@ struct PermissionsPane: View {
                 model.refresh()
             }
     }
-
-    /// No section header (the host's title names the pane), problems first, one footer.
     private var mainForm: some View {
+        PermissionsForm(
+            rows: PermissionRowState.problemsFirst(model.rows),
+            accessories: { model.accessories(for: $0) },
+            allow: { permission in Task { await model.allow(permission) } },
+            open: { model.openSettings(for: $0) },
+            checkAgain: { model.refresh() })
+    }
+}
+
+/// What the Permissions pane draws, over values: the pane reads them from its model, the design gallery makes them up.
+/// No section header (the host's title names the pane), the rows as given, one footer.
+struct PermissionsForm: View {
+    let rows: [PermissionRowState]
+    var accessories: (Permission) -> [AnyView] = { _ in [] }
+    var allow: (Permission) -> Void = { _ in }
+    var open: (Permission) -> Void = { _ in }
+    var checkAgain: () -> Void = {}
+
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
         SettingsPane {
             Section {
-                let rows = PermissionRowState.problemsFirst(model.rows)
                 if rows.isEmpty {
                     emptyText
                 }
                 ForEach(rows) { row in
                     PermissionRow(
                         state: row,
-                        accessories: model.accessories(for: row.permission),
-                        allow: { Task { await model.allow(row.permission) } },
-                        open: { model.openSettings(for: row.permission) }
+                        accessories: accessories(row.permission),
+                        allow: { allow(row.permission) },
+                        open: { open(row.permission) }
                     )
                 }
             } footer: {
-                HStack(alignment: .firstTextBaseline) {
+                SettingsRowLayout(textSize: textSize) {
                     SettingsFooter("Only permissions of features that are on are required.")
-                    Spacer()
-                    checkAgain
+                        .settingsRowLabel()
+                    checkAgainButton
                 }
             }
         }
@@ -304,9 +320,9 @@ struct PermissionsPane: View {
         .foregroundStyle(LintelBrand.secondaryText)
     }
 
-    private var checkAgain: some View {
+    private var checkAgainButton: some View {
         Button {
-            model.refresh()
+            checkAgain()
         } label: {
             Text("Check Again", comment: "Button that re-reads the permission states")
         }

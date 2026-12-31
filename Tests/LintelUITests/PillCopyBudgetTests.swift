@@ -1,15 +1,21 @@
 import Foundation
+import LintelUI
 import Testing
 
 /// The pill copy budget (spec `2026-11-25-minimal-hud`, "The pill family" and "Copy"): every visible pill string is at
 /// most 40 characters in English and in Polish. A key belongs to the budget when its comment starts with `HUD pill:`;
 /// a text only VoiceOver hears (comment `HUD pill, VoiceOver:`, e.g. "Don't ask again for %@") is outside it. A `%@`
-/// counts as 20 characters (a device or app name, shortened by the pill beyond that), a number as 3 characters.
+/// counts as 20 characters (a device or app name, shortened by the pill beyond that), a number as 3 characters. The
+/// provider's one-line messages are over the budget and are listed by name (`overByName`): their width is measured
+/// instead (spec `2026-12-23-hum-pills`, `PillLineWidthTests`).
 enum PillCopyBudget {
     static let limit = 40
     static let commentPrefix = "HUD pill:"
     static let objectWidth = 20
     static let numberWidth = 3
+    /// Keys allowed over the budget. A new one needs its measured width in `theProviderLinesAreOverTheBudgetByName`.
+    /// The dictation interrupted by sleep or a lock: the approved Polish words are 43 characters.
+    static let overByName: Set<String> = Set(PillLines.providerKeys + ["Dictation stopped, text is in history"])
 
     struct Violation: Equatable, CustomStringConvertible {
         var key: String
@@ -65,7 +71,7 @@ enum PillCopyBudget {
             if localizations["en"] == nil { texts.append(("en", key)) }
             for (language, text) in texts {
                 let length = length(of: text)
-                if length > limit {
+                if length > limit, !overByName.contains(key) {
                     result.violations.append(Violation(key: key, language: language, text: text, length: length))
                 }
             }
@@ -166,6 +172,29 @@ enum PillCopyBudget {
         ]
         let result = PillCopyBudget.check(catalog: catalog)
         #expect(result.budgetKeys.isEmpty && result.violations.isEmpty && result.keys == 3)
+    }
+
+    /// The messages over 40 characters, each with the widest it is drawn (Polish, "Claude", S / M / L / XL, in
+    /// points; the limits are 400 / 400 / 430 / 450).
+    @MainActor @Test func theProviderLinesAreOverTheBudgetByName() throws {
+        let measured: [String: [CGFloat]] = [
+            "No network for %@, pasted as spoken": [372, 395, 422, 446],
+            "%@ is signed out, pasted as spoken": [366, 388, 415, 439],
+            "%@ unavailable, pasted as spoken": [366, 388, 415, 439],
+            "%@ too slow, pasted as spoken": [345, 366, 391, 413],
+            "%@ limit reached, pasted as spoken": [324, 343, 367, 388],
+            "Dictation stopped, text is in history": [326, 346, 369, 390],
+        ]
+        #expect(Set(measured.keys) == PillCopyBudget.overByName)
+        let lines = try PillLines()
+        for (key, widths) in measured {
+            // Over the budget in Polish, or it would not need to be on the list.
+            #expect(PillCopyBudget.length(of: try lines.string(.key(key), "pl")) > PillCopyBudget.limit, "\(key)")
+            for (size, width) in zip(TextSize.allCases, widths) {
+                let drawn = try lines.width(PillLines.providerRow(key), "pl", size)
+                #expect(abs(drawn - width) <= 3, "\(key) \(size): \(drawn) pt")
+            }
+        }
     }
 
     /// The real catalog: every pill key of both languages is within 40 characters.

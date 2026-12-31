@@ -3,7 +3,8 @@ import Foundation
 /// The lengths of time said in a line, in minutes: "30 minut", "trzydzieści minut", "na godzinę", "półtorej godziny",
 /// "an hour and a half". They confirm the length a model gave an event and never choose one, so a form that is missing
 /// here only leaves the end of the event to the user. A point in time or a rhythm is no length: "za godzinę", "godzinę
-/// temu", "co godzinę", "in an hour", "an hour ago", "every hour". Pure.
+/// temu", "co godzinę", "in an hour", "an hour ago", "every hour". When a model gave an event no length, the same
+/// reading keeps Lintel's half hour off a card whose meeting said one (`ActionGuard`). Pure.
 enum ActionDuration {
     private static let minutes: Set<String> = ["minut", "minuty", "minute", "minutes", "min"]
     /// After a number; one hour is also said without one.
@@ -22,6 +23,27 @@ enum ActionDuration {
     private static let notAfter: Set<String> = ["temu", "ago", "earlier", "later", "wczesniej", "pozniej"]
     /// "Godzinę przed spotkaniem" is a point in time, "na godzinę po obiedzie" a length.
     private static let notAfterAlone: Set<String> = ["przed", "po", "before", "after"]
+
+    /// Lengths no number is read from: a card with one asks rather than take a length of Lintel's.
+    private static let vague: Set<String> = ["godzinke", "godzinka", "godzinki", "kwadrans", "kwadranse", "kwadransik"]
+    private static let vaguePairs: Set<[String]> = [
+        ["caly", "dzien"], ["pol", "dnia"], ["all", "day"], ["half", "day"],
+    ]
+
+    static func isVague(_ words: [String]) -> Bool {
+        words.contains(where: vague.contains)
+            || zip(words, words.dropFirst()).contains { vaguePairs.contains([$0, $1]) }
+    }
+
+    /// A word about how long, whether or not a length is read from it. "Za godzinę" says when, "o godzinie 14" names
+    /// the hour and "dzień dobry" greets.
+    static func speaksOfLength(_ word: String, after previous: String, before next: String) -> Bool {
+        if ["za", "co"].contains(previous) { return false }
+        if word.hasPrefix("godzin"), next.first?.isNumber == true { return false }
+        if word == "dzien", next.hasPrefix("dobr") { return false }
+        return ["godzin", "dniow", "calodzien", "kwadrans", "hour", "quarter", "minut"].contains(where: word.contains)
+            || word.hasPrefix("dzien") || word.hasPrefix("day") || word.hasSuffix("-day") || word == "allday"
+    }
 
     /// `words`: the folded words of one line (`ActionText.folded`).
     static func said(in words: [String]) -> Set<Int> {

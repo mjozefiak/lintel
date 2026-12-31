@@ -193,11 +193,15 @@ final class OnboardingController: NSObject, NSWindowDelegate {
     private let hotkeys: HotkeyService
     private let settings: AppSettings
     private let pluginSteps: () -> [OnboardingStep]
+    /// Says that the welcome window is open: the other windows then draw no Hum.
+    private let humStage: HumStage
     private var window: NSWindow?
     private(set) var flow: WelcomeFlow?
 
     /// False in QA mode: the window is ordered front without activating Lintel.
     var activatesApp = true
+    /// The window over a page; a test gives one that stays off every screen.
+    var makeWindow: @MainActor (NSViewController) -> ShellWindow = { ShellWindow(contentViewController: $0) }
 
     /// Opens the main window from the final page (a property, so the trailing `pluginSteps` closure of the
     /// initializer stays unambiguous).
@@ -211,12 +215,14 @@ final class OnboardingController: NSObject, NSWindowDelegate {
     /// neither asks for the shortcut nor names it on the final page; the shortcut stays in Settings → General.
     var launcherIsActive: () -> Bool = { true }
 
+    /// - Parameter humStage: the app's `HumStage`; a test passes its own.
     init(
-        hotkeys: HotkeyService, settings: AppSettings,
+        hotkeys: HotkeyService, settings: AppSettings, humStage: HumStage = .shared,
         pluginSteps: @escaping () -> [OnboardingStep] = { [] }
     ) {
         self.hotkeys = hotkeys
         self.settings = settings
+        self.humStage = humStage
         self.pluginSteps = pluginSteps
     }
 
@@ -293,7 +299,29 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         }
         flow = nil
         window = nil
+        humStage.welcomeLeft(self)
         onClosed?()
+    }
+
+    /// The window is as high as its page: one that grew past the screen's edge is moved back onto the screen.
+    func windowDidResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow, let visible = window.screen?.visibleFrame else { return }
+        let origin = Self.origin(of: window.frame, keptIn: visible)
+        if origin != window.frame.origin {
+            window.setFrameOrigin(origin)
+        }
+    }
+
+    /// Where a window of `frame` stands so that it is inside `visible`; one higher than `visible` shows its top.
+    static func origin(of frame: NSRect, keptIn visible: NSRect) -> NSPoint {
+        NSPoint(x: frame.minX, y: min(max(frame.minY, visible.minY), visible.maxY - frame.height))
+    }
+
+    /// The most a welcome page may take on a screen whose visible height is `visibleHeight`: that height less the
+    /// title bar, which stands above the page.
+    static func maxPageHeight(visibleHeight: CGFloat) -> CGFloat {
+        let titleBar = NSWindow.frameRect(forContentRect: .zero, styleMask: [.titled, .closable]).height
+        return visibleHeight - titleBar
     }
 
     private func show(_ pages: [WelcomePage], startingAt id: String? = nil) {
@@ -303,10 +331,12 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         flow.onComplete = { [weak self] in self?.complete() }
         self.flow = flow
         let openMainWindow = { [weak self] in self?.openMainWindow() ?? () }
+        let screen = window?.screen ?? NSScreen.main
         present(
             AnyView(
                 WelcomeColumnView(
-                    flow: flow, hotkeys: hotkeys, namesShortcut: launcherIsActive(), openMainWindow: openMainWindow)))
+                    flow: flow, hotkeys: hotkeys, namesShortcut: launcherIsActive(), openMainWindow: openMainWindow,
+                    maxHeight: screen.map { Self.maxPageHeight(visibleHeight: $0.visibleFrame.height) } ?? .infinity)))
     }
 
     private func finish(_ page: WelcomePage, skipped: Bool) {
@@ -340,14 +370,21 @@ final class OnboardingController: NSObject, NSWindowDelegate {
         // Every host applies the text size (Settings → General → Text size), read while it renders so a change
         // follows at once (prototype `shell-welcome-*` at S and XL).
         let settings = settings
+        // The welcome window has the windows' Hum while it is open; a pill still takes it.
+        humStage.welcomeAppeared(self)
+        let stage = humStage
         let controller = NSHostingController(
-            rootView: AnyView(LintelTextSizeScope(size: { settings.textSize }) { view }.lintelBrand()))
+            rootView: AnyView(
+                HumStageScope(stage, isWelcome: true) {
+                    LintelTextSizeScope(size: { settings.textSize }) { view }
+                }
+                .lintelBrand()))
         controller.sizingOptions = [.preferredContentSize]
         if let window {
             window.contentViewController = controller
             return
         }
-        let window = ShellWindow(contentViewController: controller)
+        let window = makeWindow(controller)
         // The prototype draws only the traffic lights: the title stays for VoiceOver and the Window menu.
         window.styleMask = [.titled, .closable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
@@ -373,8 +410,6 @@ final class OnboardingController: NSObject, NSWindowDelegate {
 /// the recorder shows; "Skip" keeps the automatic default (Q10).
 struct ShortcutStepContent: View {
     let hotkeys: HotkeyService
-    /// The welcome window shows the explanation under its heading instead.
-    var showsExplanation = true
 
     static var explanation: String {
         String(
@@ -383,33 +418,23 @@ struct ShortcutStepContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if showsExplanation {
-                Text(Self.explanation)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            LabeledContent {
+        WelcomeStepColumn {
+            WelcomeStepItem(Text("Open Lintel", comment: "Settings label of the main shortcut")) {
                 MainShortcutRecorder(hotkeys: hotkeys)
-            } label: {
-                Text("Open Lintel", comment: "Settings label of the main shortcut")
             }
             if hotkeys.spotlightHoldsCommandSpace {
-                GroupBox {
-                    SpotlightShortcutBanner()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                SpotlightShortcutBanner()
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("You can change it later in Settings → General.", comment: "Onboarding hint")
-                .font(.callout)
-                .foregroundStyle(LintelBrand.secondaryText)
+            WelcomeStepNote(Text("You can change it later in Settings → General.", comment: "Onboarding hint"))
         }
     }
 }
 
-/// The single-column welcome window of the prototype `shell-welcome-*` (spec step 6.5g, the shared
-/// `WelcomeStepLayout` since step 6.6f): the Lintel mark, the heading, one line of text and the page's own
-/// controls, centred in a 600 pt window; below a hairline, Skip (Escape) on the left and the one primary button
-/// (Return) on the right. A plugin page shows its `OnboardingStep.text` under the heading and its view's controls.
+/// The single-column welcome window (spec `2026-12-23-settings-welcome`, "Welcome"; `WelcomeStepLayout`): the
+/// heading, one line of text and the page's own controls in a 600 pt window; below a hairline, Skip (Escape) and Back
+/// on the left and the one primary button (Return) on the right. The first page and the last have Hum. A plugin page
+/// shows its `OnboardingStep.text` under the heading and its view's controls.
 struct WelcomeColumnView: View {
     static let width = WelcomeLayout.width
     static let minHeight = WelcomeLayout.minHeight
@@ -419,20 +444,31 @@ struct WelcomeColumnView: View {
     /// False while no plugin searches: the final page then leaves the shortcut out.
     var namesShortcut = true
     var openMainWindow: () -> Void = {}
+    /// The most the page may take, the visible height of the screen; above it the content scrolls.
+    var maxHeight: CGFloat = .infinity
 
     var body: some View {
         if let page = flow.current {
             WelcomeStepLayout(
                 heading: page.heading,
                 text: Self.text(for: page, shortcut: namesShortcut ? hotkeys.mainShortcut?.displayString : nil),
-                accessibilityLabel: flow.positionDescription
+                accessibilityLabel: flow.positionDescription,
+                hum: Self.hum(for: page),
+                maxHeight: maxHeight
             ) {
-                LintelMark(ring: LintelBrand.ink)
-            } content: {
                 pageContent(page)
             } footer: {
                 WelcomeColumnFooter(flow: flow, openMainWindow: openMainWindow)
             }
+        }
+    }
+
+    /// Hum greets on the first page and is done on the last; the steps between have none.
+    static func hum(for page: WelcomePage) -> HumPose? {
+        switch page.kind {
+        case .intro: .idle
+        case .done: .done(showsCheck: true)
+        case .shortcut, .plugin: nil
         }
     }
 
@@ -467,8 +503,7 @@ struct WelcomeColumnView: View {
         case .intro, .done:
             EmptyView()
         case .shortcut:
-            ShortcutStepContent(hotkeys: hotkeys, showsExplanation: false)
-                .padding(.top, 16)
+            ShortcutStepContent(hotkeys: hotkeys)
         case .plugin(let step):
             // The plugin's controls, which lay themselves out with `WelcomeStepColumn` (it adds the top gap).
             step.makeView()
@@ -478,60 +513,21 @@ struct WelcomeColumnView: View {
     }
 }
 
-/// The single column's footer: Skip (and Back after the first page) as plain secondary text on the left, the
-/// prototype's primary button on the right.
+/// The footer of the flow's current page (`WelcomeFooterBar`).
 struct WelcomeColumnFooter: View {
     let flow: WelcomeFlow
     var openMainWindow: () -> Void = {}
 
     var body: some View {
         if let footer = WelcomeFooter(flow: flow) {
-            HStack(spacing: 4) {
-                if footer.showsSkip {
-                    Button {
-                        footer.performSkip(flow)
-                    } label: {
-                        secondaryLabel(Text("Skip", comment: "Welcome screen button that skips a step"))
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                    .help(
-                        Text(
-                            "Skip this step. You can change it later in Settings.",
-                            comment: "Welcome screen: help of the Skip button"))
-                }
-                if footer.showsBack {
-                    Button {
-                        flow.back()
-                    } label: {
-                        secondaryLabel(Text("Back", comment: "Welcome screen button that shows the previous step"))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!footer.isBackEnabled)
-                }
-                Spacer()
-                Button {
-                    footer.performPrimary(flow, openMainWindow: openMainWindow)
-                } label: {
-                    // The prototype's `.btn` is 12 x 5 pt around a 19 pt line; the style adds 10 x 3.
-                    Text(footer.primaryTitle)
-                        .padding(.horizontal, 2)
-                        .padding(.vertical, 4)
-                }
-                .buttonStyle(LintelPrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
+            WelcomeFooterBar(
+                skip: footer.showsSkip ? { footer.performSkip(flow) } : nil,
+                back: footer.showsBack ? { flow.back() } : nil,
+                isBackEnabled: footer.isBackEnabled,
+                primaryTitle: footer.primaryTitle
+            ) {
+                footer.performPrimary(flow, openMainWindow: openMainWindow)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 12)
         }
-    }
-
-    private func secondaryLabel(_ text: Text) -> some View {
-        text
-            .fontWeight(.semibold)
-            .foregroundStyle(LintelBrand.secondaryText)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
     }
 }

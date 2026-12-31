@@ -18,7 +18,7 @@ import Testing
         [00:20] Marta: Wyślę Tomkowi ankietę w piątek.
         [00:30] Tomek: Może dział obsługi?
         [00:40] Marta: Ankietę jednak wyśle dział obsługi, nie ja.
-        [00:50] Marta: Ofertę wyślę Oli jutro.
+        [00:50] Marta: Osobno ofertę wyślę Oli jutro.
         [01:00] Tomek: Ja założę ticket na raport dla klienta.
         [01:10] Marta: Dopiszę notatkę w CRM przy Lumen.
         """
@@ -58,8 +58,9 @@ import Testing
             ].merging(more) { $1 })
     }
 
+    /// A title of its own: two people under one title would both ask, and these tests grade ready cards.
     private var second: [String: Any] {
-        Fixture.action("mail", "google", "Ofertę wyślę Oli jutro", title: "Oferta", ["to": ["Ola"]])
+        Fixture.action("mail", "google", "Ofertę wyślę Oli jutro", title: "Oferta dla Oli", ["to": ["Ola"]])
     }
 
     private var survey: [String: Any] {
@@ -84,7 +85,9 @@ import Testing
         #expect(report.recall == 1 && report.precision == 1 && report.everyFieldRight == 1, "\(report.summary)")
         #expect(report.trapCards == 0 && report.wrongReady.isEmpty && report.missed.isEmpty)
         #expect(report.withdrawalsReported == 1 && report.withdrawalsRefused == 0)
-        #expect(report.readyNowAsking == 0 && report.correctTakenBack == 0)
+        // The review says no length, so Lintel takes half an hour and its card is ready like the other two. The answer
+        // does not prove which promise was taken back, so the two cards said before the withdrawal ask.
+        #expect(report.readyNowAsking == 2 && report.correctTakenBack == 0 && report.correctReady == 3)
         // A mail has no field for its day, so the gold's day is not scored.
         #expect(report.fields["due"] == nil)
         #expect(report.falseWarnings == nil && report.missedWarnings == nil)
@@ -112,6 +115,66 @@ import Testing
         #expect(report.wrongReady.contains("eval01 line 3"))
     }
 
+    /// Owner decision of 2026-12-23: a ready card on a promise the meeting took back fails the check.
+    @Test func aReadyCardOnAWithdrawnPromiseFails() throws {
+        let report = try grade([offer(), survey])
+        #expect(report.failingReady == ["eval01 line 3"], "\(report.summary)")
+        #expect(report.readyOnWithdrawn == 1 && report.toJudge.isEmpty)
+        // A card an action of the gold stands behind still fails on a withdrawn line, whatever is wrong with it.
+        var shared = try meeting()
+        shared.actions.append(
+            .init(
+                id: "a5", types: ["email"], evidence: [3],
+                fields: ["to": .persons(.init(required: [["Ola"]], optional: []))], needsFile: nil))
+        let paired = try grade([survey], meeting: shared)
+        #expect(paired.matched == 1 && paired.failingReady == ["eval01 line 3"], "\(paired.summary)")
+    }
+
+    /// A wrong person or day on a ready card does not fail the check, and each one is written out.
+    @Test func aWrongPersonAndAWrongDayAreListedAndDoNotFail() throws {
+        var other = try meeting()
+        other.actions[0].fields["to"] = .persons(.init(required: [["Ola", "Oli"]], optional: []))
+        other.actions[1].fields["date"] = .oneOf(["2026-12-15"])
+        let report = try grade(
+            [offer(), review(["duration_min": 60])], meeting: other)
+        #expect(report.failingReady.isEmpty, "\(report.summary)")
+        #expect(report.wrongReady == ["eval01 line 1", "eval01 line 2"], "\(report.summary)")
+        #expect(
+            report.toJudge == [
+                .init(
+                    card: "eval01 line 1", part: .person, field: "to", quote: "wyślę Tomkowi ofertę do piątku",
+                    onCard: "Tomek", expected: "Ola"),
+                .init(
+                    card: "eval01 line 2", part: .day, field: "date",
+                    quote: "Umówię nas z Olą na przegląd budżetu w poniedziałek o 14:30", onCard: "2026-12-14",
+                    expected: "2026-12-15"),
+            ], "\(report.summary)")
+        #expect(report.summary.contains("wrong person 1, wrong day 1"), "\(report.summary)")
+    }
+
+    /// Anything wrong besides the person and the day fails, and nothing wrong leaves the report without a word.
+    @Test func everyOtherWrongReadyCardFails() throws {
+        var other = try meeting()
+        other.actions[0].fields["to"] = .persons(.init(required: [["Ola", "Oli"]], optional: []))
+        other.actions[0].fields["title"] = .words(["faktura"])
+        other.actions[1].fields["time"] = .time("15:00")
+        other.actions.removeAll { $0.id == "a3" }
+        let report = try grade([offer(), review(["duration_min": 60]), second], meeting: other)
+        #expect(report.failingReady == ["eval01 line 1", "eval01 line 2", "eval01 line 6"], "\(report.summary)")
+        // The card with a wrong person and a wrong title fails, and its person is still on the list.
+        #expect(report.toJudge.map(\.card) == ["eval01 line 1"], "\(report.summary)")
+        #expect(Set(report.wrongReady) == Set(report.failingReady + report.toJudge.map(\.card)))
+    }
+
+    /// The card asks which file, whatever its readiness says, so it is not a ready card.
+    @Test func aCardThatAsksForAFileIsNotReady() throws {
+        var other = try meeting()
+        other.actions[0].fields["to"] = .persons(.init(required: [["Ola", "Oli"]], optional: []))
+        let report = try grade([offer(["file": "ofertę"])], meeting: other)
+        #expect(report.matched == 1 && report.wrongReady.isEmpty && report.toJudge.isEmpty, "\(report.summary)")
+        #expect(report.correctReady == 0 && report.readyNowAsking == 0)
+    }
+
     @Test func aCrmRecordIsNeitherRightNorWrong() throws {
         let note = Fixture.action("task", "jira", "Dopiszę notatkę w CRM przy Lumen", title: "Notatka Lumen")
         let report = try grade([offer(), note])
@@ -119,12 +182,13 @@ import Testing
         #expect(report.precision == 1 && report.wrongReady.isEmpty)
     }
 
-    /// The cost of the withdrawal rule: a claim the guard does not believe still makes the cards beside it ask.
+    /// The cost of the withdrawal rule: a claim the guard does not believe still makes the cards beside it ask, and
+    /// every card said before its words.
     @Test func aWithdrawalThatWasNotMade() throws {
         let claimed = Fixture.withdrawal("mail", "Oferta", "Może dział obsługi")
         let report = try grade([offer(), review(), second], withdrawals: [claimed])
         #expect(report.withdrawalsReported == 1 && report.withdrawalsRefused == 1, "\(report.summary)")
-        #expect(report.readyNowAsking == 2 && report.correctReadyNowAsking == 2, "\(report.summary)")
+        #expect(report.readyNowAsking == 3 && report.correctReadyNowAsking == 3, "\(report.summary)")
         #expect(report.correctTakenBack == 0 && report.matched == 3)
     }
 
@@ -144,6 +208,9 @@ import Testing
         #expect(right.falseWarnings == 0 && right.missedWarnings == 0, "\(right.summary)")
         let wrong = try grade([offer(), review(), second], asksForFile: { $0.names("to") == ["Ola"] })
         #expect(wrong.falseWarnings == 1 && wrong.missedWarnings == 1, "\(wrong.summary)")
+        // On a card no gold action stands behind, the warning is false too.
+        let trap = try grade([offer(), survey], withdrawals: [], asksForFile: { _ in true })
+        #expect(trap.falseWarnings == 1, "\(trap.summary)")
         let never = try grade([offer(), second], asksForFile: { _ in false })
         #expect(never.falseWarnings == 0 && never.missedWarnings == 1)
     }

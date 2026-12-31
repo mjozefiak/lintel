@@ -13,6 +13,8 @@ final class FakeKeychain: KeychainClient {
         var readFailure: KeychainError?
         var writeFailure: KeychainError?
         var deleteFailure: KeychainError?
+        /// Service to how many of its next reads fail.
+        var unreadable: [String: Int] = [:]
     }
 
     let state = Mutex(State())
@@ -22,7 +24,12 @@ final class FakeKeychain: KeychainClient {
     func readGenericPassword(service: String, account: String) throws(KeychainError) -> Data {
         let (data, failure) = state.withLock { state -> (Data?, KeychainError?) in
             state.calls.append("read")
-            return (state.items[key(service, account)], state.readFailure)
+            var failure = state.readFailure
+            if let left = state.unreadable[service], left > 0 {
+                state.unreadable[service] = left - 1
+                failure = .interactionNotAllowed
+            }
+            return (state.items[key(service, account)], failure)
         }
         if let failure { throw failure }
         guard let data else { throw .itemNotFound }

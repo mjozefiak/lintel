@@ -241,9 +241,12 @@ enum SpeakerNamesSeed {
         #expect(
             speakers == [
                 NoteSpeaker(id: String(rig.ids.anna), name: "Anna Kowalska", isSelf: true),
-                NoteSpeaker(id: String(rig.ids.bartek), name: "Bartek Nowak", nameStatus: .applied),
-                NoteSpeaker(id: String(rig.ids.second), name: "Mówca 2", nameStatus: .suggested, suggestion: "Marek"),
-                NoteSpeaker(id: String(rig.ids.third), name: "Mówca 3"),
+                NoteSpeaker(
+                    id: String(rig.ids.bartek), name: "Bartek Nowak", nameStatus: .applied, canMarkSelf: true),
+                NoteSpeaker(
+                    id: String(rig.ids.second), name: "Mówca 2", nameStatus: .suggested, suggestion: "Marek",
+                    canMarkSelf: true),
+                NoteSpeaker(id: String(rig.ids.third), name: "Mówca 3", canMarkSelf: true),
             ])
     }
 
@@ -270,7 +273,7 @@ enum SpeakerNamesSeed {
         let rig = try await SpeakerNamesSourceRig()
         try await rig.source.confirmSpeakerName(rig.key, speakerID: String(rig.ids.second), name: "Marek")
         let speaker = try #require(try await rig.speakers().first { $0.id == String(rig.ids.second) })
-        #expect(speaker == NoteSpeaker(id: String(rig.ids.second), name: "Marek"))
+        #expect(speaker == NoteSpeaker(id: String(rig.ids.second), name: "Marek", canMarkSelf: true))
         #expect(try await rig.source.content(for: rig.key)?.summary.state == .stale)
         #expect(try rig.store.speakerNameStates(meetingID: rig.meetingID)[2].source == .user)
         #expect(rig.changes.get() == 1)
@@ -296,7 +299,7 @@ enum SpeakerNamesSeed {
         let rig = try await SpeakerNamesSourceRig()
         try await rig.source.rejectSpeakerName(rig.key, speakerID: String(rig.ids.second), name: "Marek")
         let speaker = try #require(try await rig.speakers().first { $0.id == String(rig.ids.second) })
-        #expect(speaker == NoteSpeaker(id: String(rig.ids.second), name: "Mówca 2"))
+        #expect(speaker == NoteSpeaker(id: String(rig.ids.second), name: "Mówca 2", canMarkSelf: true))
         #expect(try rig.store.speakerNameStates(meetingID: rig.meetingID)[2].rejectedNames == ["Marek"])
         #expect(try await rig.source.content(for: rig.key)?.summary.state == .ready)
     }

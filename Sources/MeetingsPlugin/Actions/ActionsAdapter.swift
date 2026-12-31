@@ -57,6 +57,11 @@ struct ActionsAdapter: Sendable {
         // "Ja" in a quote is the person who says it, and that is the guard's answer when no name is given. The user's
         // real name stays: Tomek's line may give the task to them.
         proposal.assignee = parsed.assignee.flatMap { isFirstPerson($0) ? nil : ActionPerson(name: $0) }
+        // "The user" on another's line is not the one who says it.
+        proposal.namesSpeaker =
+            parsed.assignee.map {
+                isFirstPerson($0) && !["user", "the user", "uzytkownik"].contains(ActionText.fold($0))
+            } ?? false
         proposal.unreadable = unreadable
         return proposal
     }

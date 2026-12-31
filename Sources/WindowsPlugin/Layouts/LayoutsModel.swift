@@ -114,7 +114,30 @@ final class LayoutsModel {
     var workspaces: [WorkspaceID] { WorkspaceID.all(count: pane.settings.workspaceCount) }
 
     func refresh() async {
-        let infos = await loadDisplays()
+        show(await loadDisplays())
+        if let runtime = pane.runtime() {
+            table = await runtime.assignments.table
+            isLocked = await runtime.assignments.isReadOnly
+        } else {
+            table = AssignmentTable()
+            isLocked = false
+        }
+        await refreshLibrary()
+        if focused == nil, !displays.isEmpty { focused = MatrixPosition(row: 0, column: 0) }
+    }
+
+    #if DEBUG
+    /// The design gallery fills the window before it appears, because a picture cannot wait for `refresh()`, which
+    /// then reads the same values.
+    func preload(displays infos: [DisplayInfo], userLayouts own: [GridLayout]) {
+        show(infos)
+        userLayouts = own
+        if !displays.isEmpty { focused = MatrixPosition(row: 0, column: 0) }
+    }
+    #endif
+
+    /// The matrix's columns: the main display first.
+    private func show(_ infos: [DisplayInfo]) {
         let keyed = DisplayKeys.keys(for: infos)
         hasDuplicateDisplays = keyed.hasDuplicates
         let ordered = infos.sorted {
@@ -129,15 +152,6 @@ final class LayoutsModel {
                     : String(localized: "Display \(index + 1)", comment: "Layouts window: a display, by number"),
                 detail: Self.size(info), orientation: info.orientation, area: info.visibleFrame)
         }
-        if let runtime = pane.runtime() {
-            table = await runtime.assignments.table
-            isLocked = await runtime.assignments.isReadOnly
-        } else {
-            table = AssignmentTable()
-            isLocked = false
-        }
-        await refreshLibrary()
-        if focused == nil, !displays.isEmpty { focused = MatrixPosition(row: 0, column: 0) }
     }
 
     private static func size(_ info: DisplayInfo) -> String {

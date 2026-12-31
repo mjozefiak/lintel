@@ -204,9 +204,17 @@ enum NotesQAFixtures {
 struct NotesQAFixtureSource: NoteSource {
     let pluginID: PluginID
     var now: Date = Date()
+    /// Other titles for some notes (the gallery: how a long one shares the preview's header).
+    var titles: [NoteKey: String] = [:]
 
     private var items: [NoteSummary] {
-        isEmpty ? [] : NotesQAFixtures.summaries(now: now).filter { $0.id.pluginID == pluginID }
+        isEmpty
+            ? []
+            : NotesQAFixtures.summaries(now: now).filter { $0.id.pluginID == pluginID }.map { summary in
+                var summary = summary
+                summary.title = titles[summary.id] ?? summary.title
+                return summary
+            }
     }
 
     /// A query keeps the notes whose title or text holds it (case and accents ignored) and names the line of
@@ -227,11 +235,14 @@ struct NotesQAFixtureSource: NoteSource {
                 }
             }
             let titled = summary.title?.range(of: query.raw, options: options) != nil
+            // Said by the row, as a real source says it: a title hit stays on Notes.
+            found.titleMatched = titled
             return titled || !found.matches.isEmpty ? found : nil
         }
     }
 
     func list(matching query: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage {
+        if case .answersLate(let delay) = contentStyle { try await Task.sleep(for: delay) }
         let all = matching(query)
         let start = after.flatMap { Int($0.token) } ?? 0
         let end = min(all.count, start + limit)
@@ -243,9 +254,12 @@ struct NotesQAFixtureSource: NoteSource {
     func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> { Set(keys).intersection(items.map(\.id)) }
     func content(for key: NoteKey) async throws -> NoteContent? {
         guard key.pluginID == pluginID else { return nil }
+        if case .answersLate(let delay) = contentStyle { try await Task.sleep(for: delay) }
         switch contentStyle {
-        case .normal:
-            return NotesQAFixtures.content(for: key, now: now)
+        case .normal, .answersLate:
+            var content = NotesQAFixtures.content(for: key, now: now)
+            if let title = titles[key] { content?.summary.title = title }
+            return content
         case .notesOff:
             guard var content = NotesQAFixtures.content(for: key, now: now) else { return nil }
             content.layers.removeAll { $0.id == "notes" }
@@ -297,6 +311,8 @@ struct NotesQAFixtureSource: NoteSource {
         case notesOff
         /// The text never arrives: the preview's loading skeleton.
         case neverAnswers
+        /// The list and a note's text arrive this long after they were asked for.
+        case answersLate(Duration)
         /// Every notes layer says that points were left out of it.
         case leftOut
     }
@@ -320,5 +336,6 @@ struct NotesQALockedOverlays: OverlayIndex, OverlayDetacher {
     func detachedOverlays() async throws -> [OverlayRecord] { throw Locked() }
     func keptOverlays(excludingPlugins excluding: Set<PluginID>) async throws -> [OverlayRecord] { throw Locked() }
     func liveOverlayKeys() async throws -> [NoteKey] { throw Locked() }
+    func search(_ query: String) async throws -> [NoteSearchHit] { throw Locked() }
     func detach(_ key: NoteKey, reason: OverlayDetachReason) async throws {}
 }

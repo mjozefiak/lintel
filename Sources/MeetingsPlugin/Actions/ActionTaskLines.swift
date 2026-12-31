@@ -15,6 +15,14 @@ enum ActionTaskLines {
         }
     }
 
+    /// The lines the actions are given. Notes a provider wrote may hold up to `NotesListLimits.ceiling.tasks`; the
+    /// actions get the first `NotesListLimits.short.tasks`, the most such notes held before. The model on this Mac
+    /// had no limit, so its notes are read as they are.
+    static func offered(in notes: String?, writtenByProvider: Bool) -> [String] {
+        let all = lines(in: notes)
+        return writtenByProvider ? Array(all.prefix(NotesListLimits.short.tasks)) : all
+    }
+
     /// The link to the task with this 1-based number, when there is one.
     static func reference(to number: Int, in lines: [String]) -> ActionTaskRef? {
         guard lines.indices.contains(number - 1) else { return nil }

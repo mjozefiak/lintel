@@ -127,7 +127,8 @@ import Testing
         #expect(ActionMerger.merge(promise, withdrawing: [withdrawal]).isEmpty)
     }
 
-    /// §4.5: a detail changed later leaves one action with the later detail.
+    /// §4.5: a detail changed later. No word of these two says it corrects ("aha", "no to w takim razie"), so each
+    /// leaves two cards that ask (decision of 2026-12-28); before it was one card with the later detail.
     @Test func aDetailChangedLater() {
         let kept = ActionGuard(meeting: roadmap).check([
             ActionGuard.Proposal(
@@ -145,8 +146,9 @@ import Testing
         ]).kept
         #expect(kept.count == 4)
         let merged = ActionMerger.merge(kept)
-        #expect(merged.map(\.proposal.date) == [day(2026, 11, 24), nil])
-        #expect(merged.map(\.proposal.assignee?.name) == [nil, "Ula"])
+        #expect(merged.map(\.proposal.date) == [day(2026, 11, 23), nil, day(2026, 11, 24), nil])
+        #expect(merged.map(\.proposal.assignee?.name) == [nil, "Kuba", nil, "Ula"])
+        #expect(merged.allSatisfy { $0.proposal.question == .withdrawalReported })
     }
 
     /// §4.6: another speaker's own promise is their task, assigned to them.
@@ -163,7 +165,8 @@ import Testing
                 speaker: "Marta", title: "Uzupełnienie dokumentacji", assignee: ActionPerson(name: "Marta"))
         ])
         #expect(result.kept.first?.speaker.role == .other)
-        #expect(result.kept.first?.proposal.assignee?.name == "Natalia")
+        // The writer says Marta does what Natalia promised: the card asks.
+        #expect(result.kept.first?.proposal.assignee == nil && result.kept.first?.asksWhoDoesIt == true)
     }
 
     /// §4.7: the model invited only the colleague and left the candidate out. Code cannot know who is missing: it keeps

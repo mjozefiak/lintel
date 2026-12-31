@@ -1,5 +1,7 @@
 import Foundation
 import LintelSpeech
+import LintelTestSupport
+import Synchronization
 import Testing
 
 @testable import MeetingsPlugin
@@ -231,6 +233,81 @@ import Testing
         _ = await session.finish()
     }
 
+    /// The controller gives the recording claim back through `whenNoInputOpens`: not while a late start of the
+    /// microphone can still open it. The meeting itself does not wait.
+    @Test func theCaptureIsNotOverWhileAMicrophoneRetryIsStillOpeningIt() async throws {
+        let rig = try SessionRig(texts: [:])
+        let device = OpeningOnRetryInput()
+        let clock = TestClock()
+        let session = rig.session(
+            mic: TrackScript(), system: systemScript(), limits: limits(rig), clock: clock, micAudio: device)
+        let log = SessionEventLog(session)
+        _ = try await session.start()
+        #expect(await drive(clock) { device.isOpening })
+        _ = await session.finish()
+        await expectOver(session, device)
+    }
+
+    /// The same for the restart of a stalled track, which the heartbeat runs and finishing does not wait for.
+    @Test func theCaptureIsNotOverWhileARestartOfAStalledMicrophoneIsStillOpeningIt() async throws {
+        let rig = try SessionRig(texts: [:])
+        let device = OpeningOnRetryInput(failsFirst: false)
+        var restarting = limits(rig)
+        restarting.stallTimeout = .seconds(5)
+        restarting.resumeAttempts = 1
+        restarting.resumeDelay = .zero
+        let clock = TestClock()
+        let session = rig.session(
+            mic: TrackScript(), system: systemScript(), limits: restarting, clock: clock, micAudio: device)
+        let log = SessionEventLog(session)
+        _ = try await session.start()
+        clock.tick(advancing: 10)
+        #expect(await drive(clock) { device.isOpening })
+        _ = await session.finish()
+        await expectOver(session, device)
+    }
+
+    /// A microphone that never answers does not keep the recording claim for ever; one that answers after the
+    /// limit is closed at once.
+    @Test func aMicrophoneThatNeverAnswersGivesTheClaimBackAfterTheLimit() async throws {
+        let rig = try SessionRig(texts: [:])
+        let device = OpeningOnRetryInput()
+        let clock = TestClock()
+        let stopClock = LintelTestSupport.TestClock()
+        let session = rig.session(
+            mic: TrackScript(), system: systemScript(), limits: limits(rig), clock: clock, micAudio: device,
+            stopClock: stopClock)
+        let log = SessionEventLog(session)
+        _ = try await session.start()
+        #expect(await drive(clock) { device.isOpening })
+        _ = await session.finish()
+
+        let given = LintelTestSupport.Latch()
+        session.whenNoInputOpens { given.open() }
+        #expect(!given.isOpen)
+        #expect(await stopClock.waitForSleepers(1, dueWithin: MeetingSession.openingLimit))
+        stopClock.advance(by: MeetingSession.openingLimit)
+        #expect(await given.wait())
+
+        // Now it answers.
+        let closed = LintelTestSupport.Latch()
+        session.whenNoInputOpens { closed.open() }
+        device.gate.open()
+        #expect(await closed.wait())
+        #expect(!device.isOpen)
+    }
+
+    /// Finished while the input is still opening: the place is not free until it answered and was closed again.
+    private func expectOver(_ session: MeetingSession, _ device: OpeningOnRetryInput) async {
+        // The shared latch, which this target's own `Latch` hides.
+        let over = LintelTestSupport.Latch()
+        session.whenNoInputOpens { over.open() }
+        #expect(!over.isOpen)
+        device.gate.open()
+        #expect(await over.wait())
+        #expect(!device.isOpen)
+    }
+
     @Test func finishingWhileTheMicrophoneIsStillMissingLeavesNoMicrophoneSpool() async throws {
         let rig = try SessionRig(texts: [:])
         let broken = ControlledInput(failStart: true)
@@ -246,5 +323,49 @@ import Testing
         #expect(outcome.result == .ready)
         #expect(FileManager.default.fileExists(atPath: rig.spool.file(for: uuid, track: .system).path))
         #expect(!FileManager.default.fileExists(atPath: rig.spool.file(for: uuid, track: .mic).path))
+    }
+}
+
+/// The first start fails, or gives a stream that stays silent; the second one waits at a gate, and opens even
+/// when `stop` came meanwhile.
+private final class OpeningOnRetryInput: AudioInput {
+    private struct State {
+        var starts = 0
+        var open = false
+        var continuation: AsyncStream<[Float]>.Continuation?
+    }
+
+    let gate = Gate()
+    private let state = Mutex(State())
+    private let failsFirst: Bool
+
+    init(failsFirst: Bool = true) {
+        self.failsFirst = failsFirst
+        gate.close()
+    }
+
+    var isOpening: Bool { state.withLock { $0.starts > 1 } }
+    var isOpen: Bool { state.withLock { $0.open } }
+
+    func start(onLevel: @escaping @Sendable (Float) -> Void) async throws -> AsyncStream<[Float]> {
+        let first = state.withLock { state in
+            state.starts += 1
+            return state.starts == 1
+        }
+        if first, failsFirst { throw ControlledInput.StartFailure() }
+        if !first { await gate.pass() }
+        let (stream, continuation) = AsyncStream<[Float]>.makeStream()
+        state.withLock {
+            $0.open = true
+            $0.continuation = continuation
+        }
+        return stream
+    }
+
+    func stop() async {
+        state.withLock {
+            $0.open = false
+            $0.continuation?.finish()
+        }
     }
 }

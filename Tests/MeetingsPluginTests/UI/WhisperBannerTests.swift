@@ -103,11 +103,13 @@ private final class StreamingSpeechLanguages: SpeechLanguageSettings {
         return condition()
     }
 
-    @Test func theBannerAppearsWithTheListAndGoesWithWhisperInstalled() async throws {
+    @Test(arguments: [UInt64(16), 64])
+    func theBannerAppearsWithTheListAndGoesWithWhisperInstalled(gibibytes: UInt64) async throws {
         let languages = StreamingSpeechLanguages(["pl", "en"])
         let harness = try MeetingsHarness(speechLanguages: languages)
         try installSparseSpeechModel(ModelCatalog.parakeetUltra, in: harness.context.modelsDirectory)
-        let plugin = MeetingsPlugin(context: harness.context, authorizer: FakeAuthorizer(.granted))
+        let plugin = MeetingsPlugin.onAMac(
+            gibibytes: gibibytes, harness.context, authorizer: FakeAuthorizer(.granted))
         let center = NotificationCenter()
         plugin.appActivationCenter = center
         try await plugin.activate()
@@ -120,18 +122,18 @@ private final class StreamingSpeechLanguages: SpeechLanguageSettings {
         let banner = try #require(plugin.settingsStatus)
         #expect(banner.title.key == "1 thing to do")
         #expect(banner.detail?.key == "Get Whisper to transcribe %@")
-        #expect(plugin.modelUsage[0].packageID == ModelCatalog.parakeetUltra.id)
+        #expect(try plugin.usage(.speech).packageID == ModelCatalog.parakeetUltra.id)
 
         // Whisper arrives in Models: the banner is Ready and Whisper is the model the next recording uses.
         try installSparseSpeechModel(ModelCatalog.whisperLargeV3Turbo, in: harness.context.modelsDirectory)
         center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
         #expect(await eventually { plugin.settingsStatus?.title.key == "Ready" })
         #expect(plugin.settingsStatus?.detail?.key != "Get Whisper to transcribe %@")
-        #expect(plugin.modelUsage[0].packageID == ModelCatalog.whisperLargeV3Turbo.id)
+        #expect(try plugin.usage(.speech).packageID == ModelCatalog.whisperLargeV3Turbo.id)
 
         // Always one language that the standard model knows: no Whisper item, the standard model again.
         languages.update(SpeechLanguageSelection(mode: .single("pl"), languages: ["pl", "ja"], isDerived: false))
-        #expect(plugin.modelUsage[0].packageID == ModelCatalog.parakeetUltra.id)
+        #expect(try plugin.usage(.speech).packageID == ModelCatalog.parakeetUltra.id)
         await plugin.deactivate()
     }
 

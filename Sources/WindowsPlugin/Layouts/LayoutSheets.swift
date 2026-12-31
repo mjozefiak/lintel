@@ -8,15 +8,20 @@ struct RenameLayoutSheet: View {
     var onRename: (String) -> Void
     var onCancel: () -> Void
     @Environment(\.lintelTextSize) private var textSize
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Rename layout", comment: "Layouts window: the title of the rename sheet")
                 .font(textSize.font(.headline))
-            TextField(text: $name) {
-                Text("Name", comment: "Layout editor: the field that names the layout")
-            }
-            .textFieldStyle(.roundedBorder)
+            LintelLineField(
+                String(localized: "Name", comment: "Layout editor: the field that names the layout"), text: $name,
+                prompt: Text("Name", comment: "Layout editor: the field that names the layout")
+            )
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .focused($nameFocused)
+            .lintelFieldFrame(focused: nameFocused, failed: !LayoutRules.isValidName(name))
             .onSubmit { if LayoutRules.isValidName(name) { onRename(name) } }
             if !LayoutRules.isValidName(name) {
                 Text(

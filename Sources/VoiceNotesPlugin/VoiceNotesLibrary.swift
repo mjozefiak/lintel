@@ -1,6 +1,7 @@
 import Foundation
 import LintelAudio
 import LintelKit
+import LintelNotes
 import LintelPersistence
 import Synchronization
 import os
@@ -11,8 +12,11 @@ import os
 /// definitely missing key (`errSecItemNotFound`) archive the old database with its audio. Reading and maintenance
 /// open an existing database with its existing key, or do nothing.
 ///
-/// **Who deletes audio:** `remove`, `discard`, `removeAudio` (after their transaction) and `sweepFiles()`. Nothing
-/// deletes files when the database cannot be read or was written by a newer Lintel.
+/// **Who deletes audio:** `remove` and `discard` (after their transaction), `removeAudio` (before its row is
+/// changed: a row never calls audio deleted that is still on the disk), `removeUnusedAudio` (a file that never got a
+/// sample) and `sweepFiles()`: at once for a removed
+/// note and for deleted audio, and for a folder with neither row nor tombstone only after it was set aside for at
+/// least thirty days. Nothing deletes files when the database cannot be read or was written by a newer Lintel.
 actor VoiceNotesLibrary {
     static let keychainService = "com.lintelapp.voicenotes"
     /// The audio folder's name inside the plugin's folder (`SpoolStorage(pluginDirectory:)`).
@@ -20,7 +24,8 @@ actor VoiceNotesLibrary {
     /// The prefix of an audio folder set aside because there was no database to go with it. It is never deleted
     /// automatically.
     static let orphanedAudioPrefix = "Spool.orphaned-"
-    /// A folder with no row and no tombstone is deleted only when nothing wrote to it for this long.
+    /// A folder with no row and no tombstone is set aside only when nothing wrote to it for this long. It is deleted
+    /// at least thirty days after that (`SetAsideAudio`).
     static let orphanGrace: TimeInterval = 60 * 60
 
     struct Opened: Sendable {
@@ -38,6 +43,9 @@ actor VoiceNotesLibrary {
     private var isClosed = false
     /// Recordings running in this process: recovery and the sweeps never touch them.
     private var live: Set<UUID> = []
+    /// Why a note still waits, as the transcriber of this process last found. Not stored: the pass after a start
+    /// finds it again.
+    private(set) var waits: [UUID: VoiceTranscriber.Wait] = [:]
 
     init(
         directory: URL, keychain: any KeychainClient, logger: Logger,
@@ -151,23 +159,104 @@ actor VoiceNotesLibrary {
 
     /// Makes the database if needed and writes the row of a new recording. The recorder then creates the audio
     /// file for this uuid (`SpoolWriter.create(in: spool, meeting: uuid, track: .mic, keys:)`).
+    ///
+    /// The recorder cancels its task when it stops waiting (a Keychain or a disk that does not answer): then no row
+    /// is left, so the answer that comes later makes no note.
     func beginRecording(autoArrange: Bool) throws -> (uuid: UUID, keys: MasterKeys) {
         let opened = try storeForRecording()
+        try Task.checkCancellation()
         let uuid = UUID()
         try opened.store.beginRecording(uuid, createdAt: now(), autoArrange: autoArrange)
+        if Task.isCancelled {
+            _ = try opened.store.remove([uuid], at: now())
+            throw CancellationError()
+        }
         live.insert(uuid)
         changes.signal()
         return (uuid, opened.keys)
     }
 
-    func endRecording(_ uuid: UUID, durationMs: Int, reason: VoiceEndReason) throws {
+    /// The recorder's end of its own recording (`VoiceNotesStore.finishRecording`). `false` when there is no row
+    /// left to finish.
+    @discardableResult
+    func endRecording(_ uuid: UUID, durationMs: Int, reason: VoiceEndReason) throws -> Bool {
         defer { live.remove(uuid) }
-        guard let opened = try existing() else { return }
-        try opened.store.endRecording(uuid, durationMs: durationMs, reason: reason)
+        guard let opened = try existing(),
+            try opened.store.finishRecording(uuid, durationMs: durationMs, reason: reason)
+        else { return false }
+        changes.signal()
+        return true
+    }
+
+    /// How much audio of a recording can be read back, for one whose file could not be closed.
+    nonisolated func readableDurationMs(of uuid: UUID, keys: MasterKeys) async -> Int {
+        await Self.recordedDurationMs(spool: spool, uuid: uuid, keys: keys)
+    }
+
+    func saveWaveform(_ waveform: VoiceWaveform, of uuid: UUID) throws {
+        guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
+        try opened.store.saveWaveform(waveform, of: uuid)
+    }
+
+    /// Ignored for a note that was removed meanwhile, and for one whose length is no longer `readDurationMs`.
+    @discardableResult
+    func saveTranscript(
+        _ sentences: [NoteSentence], of uuid: UUID, language: String?, speechModel: String?, readDurationMs: Int? = nil,
+        incomplete: Bool = false
+    ) throws -> Bool {
+        guard let opened = try existing(), !opened.store.hasNewerSchema,
+            try opened.store.saveTranscript(
+                sentences, of: uuid, language: language, speechModel: speechModel, readDurationMs: readDurationMs,
+                incomplete: incomplete)
+        else { return false }
+        changes.signal()
+        return true
+    }
+
+    // MARK: Waiting for words
+
+    /// What the transcriber found about a note: why it still waits, or `nil`.
+    func setWait(_ wait: VoiceTranscriber.Wait?, of uuid: UUID) {
+        guard waits[uuid] != wait else { return }
+        waits[uuid] = wait
+        changes.signal()
+    }
+
+    /// "Try Again": the note waits for its words, and whoever asks then makes them. Words that are there stay.
+    func waitForWordsAgain(_ uuid: UUID) throws {
+        guard let opened = try existing(), try opened.store.waitForWordsAgain(uuid) else {
+            throw NoteSourceError.notFound
+        }
+        waits[uuid] = nil
+        changes.signal()
+    }
+
+    /// The transcriber found no recording to read.
+    func markUnreadable(_ uuid: UUID) throws {
+        guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
+        try opened.store.markUnreadable(uuid)
+        waits[uuid] = nil
+        changes.signal()
+    }
+
+    // MARK: Title
+
+    /// The user's title; an empty one brings the automatic one back. Throws `NoteSourceError.notFound` when there
+    /// is no such note.
+    func rename(_ uuid: UUID, to title: String) throws {
+        guard let opened = try existing(), try opened.store.renameTitle(uuid, to: title) else {
+            throw NoteSourceError.notFound
+        }
         changes.signal()
     }
 
     // MARK: Removing
+
+    /// The audio file of a start that was given up on and appeared only after its note was removed. Nothing was
+    /// ever captured into it.
+    nonisolated func removeUnusedAudio(of uuid: UUID) {
+        spool.removeSpools(forMeetings: [VoiceNotesStore.name(uuid)])
+    }
 
     /// "Delete" by hand (and by retention): the note, then its audio. A recording in progress is refused.
     func remove(_ uuid: UUID) throws {
@@ -198,8 +287,16 @@ actor VoiceNotesLibrary {
     }
 
     /// Removes what was discarded and could not be removed at once. One that still fails waits for the next pass.
-    private func finishDiscards(_ store: VoiceNotesStore) throws {
-        for uuid in try store.discarded() where !live.contains(uuid) {
+    private func finishDiscards(_ store: VoiceNotesStore) {
+        let discarded: [UUID]
+        do {
+            discarded = try store.discarded()
+        } catch {
+            let kind = String(describing: type(of: error))
+            logger.error("Discarded voice notes were not read: \(kind, privacy: .public)")
+            return
+        }
+        for uuid in discarded where !live.contains(uuid) {
             do {
                 try removeNote(uuid)
             } catch {
@@ -218,13 +315,19 @@ actor VoiceNotesLibrary {
         changes.signal()
     }
 
-    /// Deletes the audio and keeps the note and its words.
+    /// Deletes the audio and keeps the note and its words. The files go first: when they cannot, it throws and the
+    /// row still says the audio is kept.
     func removeAudio(_ uuid: UUID) throws {
         guard !live.contains(uuid) else { throw NoteSourceError.busy }
         guard let opened = try existing() else { return }
-        let changed = try opened.store.removeAudio([uuid], at: now())
-        guard !changed.isEmpty else { return }
-        spool.removeSpools(forMeetings: changed.map(VoiceNotesStore.name))
+        guard !opened.store.hasNewerSchema else { throw VoiceNotesError.newerSchema }
+        guard try opened.store.note(uuid)?.audioState == .kept else { return }
+        spool.removeSpools(forMeetings: [VoiceNotesStore.name(uuid)])
+        // Not `fileExists`, which follows a link: whatever is in the folder's place means it was not deleted.
+        guard (try? FileManager.default.attributesOfItem(atPath: spool.directory(for: uuid).path)) == nil else {
+            throw VoiceNotesError.audioNotDeleted
+        }
+        guard try !opened.store.removeAudio([uuid], at: now()).isEmpty else { return }
         changes.signal()
     }
 
@@ -236,15 +339,21 @@ actor VoiceNotesLibrary {
     @discardableResult
     func recover() async throws -> [UUID] {
         guard let opened = try existing(), !opened.store.hasNewerSchema else { return [] }
-        try finishDiscards(opened.store)
+        finishDiscards(opened.store)
         var recovered: [UUID] = []
         for uuid in try opened.store.interrupted() where !live.contains(uuid) {
+            try Task.checkCancellation()
             // Off the actor: a long recording takes a while to read, and the list must not wait for it.
             let durationMs = await Self.recordedDurationMs(spool: spool, uuid: uuid, keys: opened.keys)
             guard !isClosed else { throw VoiceNotesError.closed }
             guard !live.contains(uuid) else { continue }
-            if try opened.store.endRecording(uuid, durationMs: durationMs, reason: .recovered) {
-                recovered.append(uuid)
+            // Each on its own: one that cannot be closed does not hold up the others.
+            do {
+                if try opened.store.endRecording(uuid, durationMs: durationMs, reason: .recovered) {
+                    recovered.append(uuid)
+                }
+            } catch {
+                logger.error("A voice note was not recovered: \(String(describing: type(of: error)), privacy: .public)")
             }
         }
         if !recovered.isEmpty {
@@ -269,7 +378,7 @@ actor VoiceNotesLibrary {
     /// moved or deleted unless the database can be read and is of this build.
     func sweepFiles() throws {
         guard let opened = try existing(), !opened.store.hasNewerSchema else { return }
-        try finishDiscards(opened.store)
+        finishDiscards(opened.store)
         // The folders first, then the database: a folder listed here already has its row.
         let folders = try opened.store.folders(spool.spoolFolderNames())
         let running = Set(live.map(VoiceNotesStore.name))
@@ -307,8 +416,8 @@ actor VoiceNotesLibrary {
             } else if known.unknown.contains(entry.uuid) {
                 let entry = aside.looked(at: entry, now: now())
                 if entry.isExpired(at: now()), aside.remove(entry) { deleted += 1 }
-            } else {
-                _ = aside.putBack(entry, now: now())
+            } else if aside.putBack(entry, now: now()), let uuid = UUID(uuidString: entry.uuid) {
+                try store.markReadableAgain(uuid)
             }
         }
         return deleted

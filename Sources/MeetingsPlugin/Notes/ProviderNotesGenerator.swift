@@ -100,7 +100,7 @@ struct ProviderNotesGenerator: NotesGenerating {
             case .notSignedIn: return .notSignedIn
             case .incompatibleVersion: return .incompatibleVersion
             case .modelNotAvailable: return .modelNotAvailable
-            case .rateLimited: return .rateLimited
+            case .rateLimited, .spendLimited: return .rateLimited
             case .network: return .network
             case .other: return .other
             }

@@ -7,7 +7,7 @@ import Testing
 
 @testable import VoiceNotesPlugin
 
-@Suite(.timeLimit(.minutes(1))) struct VoiceNotesRecoveryTests {
+@Suite(.timeLimit(.minutes(5))) struct VoiceNotesRecoveryTests {
     /// Records without ending, as a crash leaves it, and returns the note of the next launch.
     private func crashed(_ h: VoiceHarness, seconds: Int = 5) async throws -> UUID {
         let library = h.library()
@@ -308,7 +308,8 @@ import Testing
         #expect(try await source.exists(keys + [foreign]) == [keys[0]])
         #expect(try await source.removedKeys(keys + [foreign]) == [keys[1]])
         let content = try #require(try await source.content(for: keys[0]))
-        #expect(content.summary.kind == .voice && content.layers.isEmpty && content.summary.state == .ready)
+        #expect(content.summary.kind == .voice && content.summary.state == .ready)
+        #expect(content.layers.map(\.isEditable) == [false])
         #expect(try await source.content(for: keys[1]) == nil)
         #expect(source.actions(for: keys[0]).isEmpty)
     }

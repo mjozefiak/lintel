@@ -19,6 +19,8 @@ struct WholeNotesPipeline: Sendable {
         var answerMaxTokens = 4000
         var timeout: Duration = .seconds(600)
         var fallbackLanguage: NotesLanguage = .english
+        /// Longer lists for a long conversation (`NotesListLimits`).
+        var listsGrow = NotesListLimits.growsWithTheConversation
         init() {}
     }
 
@@ -39,9 +41,10 @@ struct WholeNotesPipeline: Sendable {
 
     /// Writes the notes. Throws `CancellationError` when cancelled, `NotesFailure.transcriptTooLong` for a too long
     /// transcript, and whatever the generator throws that is not a plain failed attempt (for example a refused
-    /// authorisation); a failed attempt is `status: .failed`.
+    /// authorisation); a failed attempt is `status: .failed`. `owner` are the names of the Mac's owner, whose tasks
+    /// stay when a list is cut.
     func run(
-        utterances: [NotesUtterance], durationMs: Int? = nil,
+        utterances: [NotesUtterance], durationMs: Int? = nil, owner: [String] = [],
         onEvent: @escaping @Sendable (NotesEvent) -> Void = { _ in }
     ) async throws -> NotesResult {
         let language = NotesLanguage.dominant(in: utterances.map(\.text).joined(separator: " "))
@@ -60,6 +63,8 @@ struct WholeNotesPipeline: Sendable {
         // plus one minute, as the fact guard does.
         let lengthMs = durationMs ?? ((utterances.map(\.startMs).max() ?? 0) + 60_000)
         let maxTopics = NotesLayout.maxTopics(durationMs: lengthMs)
+        // Of the whole meeting, also for each of its parts and for the merge.
+        let limits = NotesListLimits.forConversation(utterances, grows: configuration.listsGrow)
         let budget = generator.profile.inputBudgetTokens
         let parts = Self.parts(
             of: utterances, budget: budget,
@@ -74,7 +79,7 @@ struct WholeNotesPipeline: Sendable {
                 let transcript = WholeNotesPrompt.transcriptLines(utterances)
                 final = try await write {
                     WholeNotesPrompt.messages(
-                        transcript: transcript, language: language, maxTopics: maxTopics, reminder: $0)
+                        transcript: transcript, language: language, maxTopics: maxTopics, limits: limits, reminder: $0)
                 }
             } else {
                 var drafts: [String] = []
@@ -83,7 +88,7 @@ struct WholeNotesPipeline: Sendable {
                     let messages = { (reminder: Bool) in
                         WholeNotesPrompt.messages(
                             transcript: WholeNotesPrompt.transcriptLines(part), language: language,
-                            part: (index + 1, parts.count), maxTopics: maxTopics, reminder: reminder)
+                            part: (index + 1, parts.count), maxTopics: maxTopics, limits: limits, reminder: reminder)
                     }
                     guard let draft = try await write(messages) else {
                         await generator.release()
@@ -93,13 +98,14 @@ struct WholeNotesPipeline: Sendable {
                 }
                 onEvent(.map(done: parts.count, total: parts.count + 1))
                 final = try await write({
-                    WholeNotesPrompt.mergeMessages(drafts: drafts, maxTopics: maxTopics, reminder: $0)
+                    WholeNotesPrompt.mergeMessages(drafts: drafts, maxTopics: maxTopics, limits: limits, reminder: $0)
                 })
             }
             await generator.release()
             onEvent(.finishing)
             guard let final else { return result(.failed, parts: parts.count) }
-            let checked = NotesFactGuard(utterances: utterances, durationMs: durationMs).check(final)
+            let checked = NotesFactGuard(utterances: utterances, durationMs: durationMs, limits: limits, owner: owner)
+                .check(final)
             guard !checked.draft.isEmpty else {
                 return result(.failed, dropped: checked.report.dropped, parts: parts.count)
             }

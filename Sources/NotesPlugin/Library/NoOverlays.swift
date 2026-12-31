@@ -9,5 +9,6 @@ struct NoOverlays: OverlayIndex, OverlayDetacher {
     func detachedOverlays() async throws -> [OverlayRecord] { [] }
     func keptOverlays(excludingPlugins excluding: Set<PluginID>) async throws -> [OverlayRecord] { [] }
     func liveOverlayKeys() async throws -> [NoteKey] { [] }
+    func search(_ query: String) async throws -> [NoteSearchHit] { [] }
     func detach(_ key: NoteKey, reason: OverlayDetachReason) async throws {}
 }

@@ -81,12 +81,24 @@ public protocol LintelPlugin: AnyObject {
     var searchSources: [any SearchSource] { get }
     /// Global shortcuts and menu bar items.
     var commands: [PluginCommand] { get }
+    /// Commands that are only in the menu bar menu, and only while they make sense ("Cancel Dictation"): read on the
+    /// main actor each time the menu opens. They get no shortcut, no row in Settings and no place in the command
+    /// palette. A requirement with a default, so a plugin written before it compiles unchanged; the default has none.
+    var menuOnlyCommands: [PluginCommand] { get }
     var panelModes: [PanelMode] { get }
     var onboardingSteps: [OnboardingStep] { get }
     var requiredPermissions: Set<Permission> { get }
     /// The plugin's Settings pane. It may be called while the plugin is inactive or `failed`, so it must not
     /// open stores, start work or download: it reads only settings and the read-only model install state.
     func settingsPane() -> AnyView?
+    /// The parts of the plugin's settings that the pages of Settings are made of (spec `2026-12-23-settings-welcome`);
+    /// the default gives none, and the plugin's `settingsPane()` is then the page of an add-on. The rule of
+    /// `settingsPane()` holds: it may be called while the plugin is inactive or `failed`, so it opens no store and no
+    /// Keychain item, starts nothing and downloads nothing.
+    func settingsSections() -> [SettingsSection]
+    /// Where a link to the plugin leads, and where its switch stands. The default is the page of the first section,
+    /// `nil` without sections. The same rule as `settingsSections()`.
+    var settingsHomePage: SettingsPlace? { get }
     /// Lines shown above the search results (progress, a missing permission). Added in Phase 3; the
     /// default shows nothing.
     var searchStatus: [SearchStatus] { get }
@@ -128,9 +140,15 @@ public protocol LintelPlugin: AnyObject {
     /// active plugin's recorder to the Notes section, which logs a second one once. Added with the notes
     /// explorer; the default has none.
     var liveRecorder: (any LiveRecorder)? { get }
+    /// The recording of voice notes, for the Record button of the Notes section. Added with voice notes; the default
+    /// has none.
+    var voiceRecorder: (any VoiceRecording)? { get }
     /// The actions this plugin found in its recordings, read by the Notes section (`ActionSource`). Added with
     /// post-meeting actions; the default has none.
     var actionSources: [any ActionSource] { get }
+    /// The plugin's numbers per day, read by the Start screen (`ActivitySource`); `nil` while the plugin counts
+    /// nothing. Added with the dictation numbers; the default has none.
+    var activitySource: (any ActivitySource)? { get }
     /// Notes only (step 4.6): how many copies of `owner`'s recordings the plugin keeps because the user edited or
     /// commented on them, so that Clear Library, Clear History, Erase Data and Delete in the owner can say so.
     /// Added with the Notes workspace; the default is 0.
@@ -161,6 +179,11 @@ public protocol LintelPlugin: AnyObject {
     /// the layout library (`.lintellayouts`); the default takes nothing.
     func handleOpenedFile(_ url: URL) async -> Bool
 
+    /// The app is quitting. Called first, before any step of the shutdown and before `deactivate()`, which may come
+    /// much later: from now on the plugin starts nothing that leaves the Mac. It must return at once. Added with
+    /// post-meeting actions (a countdown must not end while the app stops); the default does nothing.
+    func prepareForQuit()
+
     /// Removes data the plugin keeps outside its storage directory (for example a Keychain item).
     /// "Erase Data" calls `deactivate()`, then this method, and then the host deletes the whole
     /// `Plugins/<id>/` directory, so the default only needs to do nothing.
@@ -172,13 +195,19 @@ extension LintelPlugin {
     public func handleOpenedFile(_ url: URL) async -> Bool { false }
     public func activate() async throws {}
     public func deactivate() async {}
+    public func prepareForQuit() {}
     public func stopCapture() async {}
     public var searchSources: [any SearchSource] { [] }
     public var commands: [PluginCommand] { [] }
+    public var menuOnlyCommands: [PluginCommand] { [] }
     public var panelModes: [PanelMode] { [] }
     public var onboardingSteps: [OnboardingStep] { [] }
     public var requiredPermissions: Set<Permission> { [] }
     public func settingsPane() -> AnyView? { nil }
+    public func settingsSections() -> [SettingsSection] { [] }
+    public var settingsHomePage: SettingsPlace? {
+        settingsSections().first.map { SettingsPlace(page: $0.page) }
+    }
     public var searchStatus: [SearchStatus] { [] }
     public var suggestionSources: [any SuggestionSource] { [] }
     public func permissionAccessory(for permission: Permission) -> AnyView? { nil }
@@ -191,7 +220,9 @@ extension LintelPlugin {
     public var noteHistoryIsOff: Bool { false }
     public var trashSources: [any TrashSource] { [] }
     public var liveRecorder: (any LiveRecorder)? { nil }
+    public var voiceRecorder: (any VoiceRecording)? { nil }
     public var actionSources: [any ActionSource] { [] }
+    public var activitySource: (any ActivitySource)? { nil }
     public func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int { 0 }
     public func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool { true }
     public func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool { false }

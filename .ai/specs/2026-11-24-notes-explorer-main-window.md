@@ -310,7 +310,7 @@ Every phase that ships UI attaches the C1–C19 table for its screens (PASS / FA
 |---|---|---|
 | C1 explorer first | window open | no Home, no welcome card; opens on the last collection (default All notes) |
 | C2 add-ons off | fresh `--qa` profile | sidebar shows no add-on; checked with #251 defaults |
-| C3 one filled button | every screen | Record Meeting (toolbar) is the only filled button; panels use bordered buttons; confirmations use the system default button rule |
+| C3 one filled button | every screen | **At most one filled button per card or group** (owner decision 2026-12-23); confirmations use the system default button rule. *Superseded:* ~~Record Meeting (toolbar) is the only filled button; panels use bordered buttons~~ |
 | C4 core first | sidebar | collections, folders, Dictionary; nothing else |
 | C5 no jargon | all new strings | the jargon `grep` of the direction's audit (model, LLM, server, index, plugin, Parakeet, Whisper, GGUF, token, diarization…) over new en + pl strings, as a unit test |
 | C6 help ≤ 15 words | toast, empty states, warnings | word-count test over the new strings |
@@ -327,6 +327,8 @@ Every phase that ships UI attaches the C1–C19 table for its screens (PASS / FA
 | C17 keyboard, VoiceOver, Reduce Motion | explorer, recording, Recently Deleted, Dictionary | manual VoiceOver walk recorded in the PR |
 | C18 settings search | the Dictionary pointer row ("słownik", "spell", "literuj") | only once settings search exists (settings-ia-v2); n/a until then with that reason |
 | C19 Verdigris only primary / selection / live; ring visible | every screen | `NotesUIScanTests` extended: no `LintelBrand.verdigris` outside the allowed roles |
+
+**C3, changed on 2026-12-23 (owner decision, LIN-144):** the rule is "at most one filled button per card or group". The sentences above that call Record Meeting the window's only filled button (the toolbar in "Layout", the lead of "Empty states") are superseded with it.
 
 ## 📝 Edge Cases & Failure Scenarios
 

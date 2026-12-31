@@ -386,8 +386,8 @@ private let kept: Set<String> = ["today", "last week"]
         #expect(history.showExpiryNotice() == nil, "the history is on")
         rig.run(history, for: 3 * day)
         #expect(history.entryCount == all.count)
-        // Off again before the date: the line is back, with the date it gave.
-        model.isEnabled = false
+        // Off again before the date, through the question: the line is back, with the date it gave.
+        model.keepOldEntries()
         #expect(history.showExpiryNotice() == notice)
         model.isEnabled = true
         rig.run(history, for: 4 * day - 1)
@@ -428,8 +428,15 @@ private let kept: Set<String> = ["today", "last week"]
 
     // MARK: Switched off again, the line never shown
 
+    /// On through the pane's switch. Off without the question, as a history comes from a version that did not ask it:
+    /// with entries the switch asks first.
     private func toggle(_ history: DictationHistory, _ rig: Rig, to isEnabled: Bool) {
-        HistorySettingsModel(settings: rig.settings, history: history).isEnabled = isEnabled
+        if isEnabled {
+            HistorySettingsModel(settings: rig.settings, history: history).isEnabled = true
+        } else {
+            rig.settings.setHistoryEnabled(false)
+            history.historyEnabledChanged()
+        }
     }
 
     /// 29 days old: something goes within seven days at the switch. 10 days old: nothing does.

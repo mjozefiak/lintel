@@ -109,6 +109,7 @@ final class MeetingWindowModel {
 
     @ObservationIgnored private let store: MeetingsStore
     @ObservationIgnored private let spool: any SpoolMaintenance
+    @ObservationIgnored private let actionGate: ActionGate
     @ObservationIgnored private let pasteboard: any PasteboardClient
     @ObservationIgnored private let saver: any FileSaver
     @ObservationIgnored private let finishMeeting: @MainActor (Int64, Bool) -> MeetingFinishHandle?
@@ -134,7 +135,8 @@ final class MeetingWindowModel {
     ///   - notes: what the notes service does and whether its model is missing; the window follows a running
     ///     job by reloading while it lasts.
     init(
-        meetingID: Int64, store: MeetingsStore, spool: any SpoolMaintenance, pasteboard: any PasteboardClient,
+        meetingID: Int64, store: MeetingsStore, spool: any SpoolMaintenance, actionGate: ActionGate,
+        pasteboard: any PasteboardClient,
         saver: any FileSaver = SavePanelFileSaver(),
         finish: @escaping @MainActor (Int64, Bool) -> MeetingFinishHandle? = { _, _ in nil },
         regenerate: (@MainActor (Int64) -> Void)? = nil, onDeleted: @escaping @MainActor () -> Void = {},
@@ -150,6 +152,7 @@ final class MeetingWindowModel {
         self.meetingID = meetingID
         self.store = store
         self.spool = spool
+        self.actionGate = actionGate
         self.pasteboard = pasteboard
         self.saver = saver
         finishMeeting = finish
@@ -452,13 +455,15 @@ final class MeetingWindowModel {
     /// audio cannot be removed, or the meeting became active meanwhile, nothing is deleted and `deleteFailed`
     /// says so.
     func confirmDelete() async {
+        // A decision about the meeting's actions, whether or not the delete succeeds: pressed before the first wait.
+        let press = actionGate.press(.meeting(id: meetingID))
         isConfirmingDelete = false
         guard canDelete else { return }
         isDeleting = true
         let store = store
         let spool = spool
         let id = meetingID
-        let succeeded = await Task.detached { (try? store.deleteMeeting(id, spool: spool)) != nil }.value
+        let succeeded = await Task.detached { (try? store.deleteMeeting(id, spool: spool, press: press)) != nil }.value
         isDeleting = false
         guard succeeded else {
             feedback = .deleteFailed

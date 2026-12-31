@@ -151,6 +151,10 @@ jobs:
         run: swift build --build-tests
 
       - name: Test
+        # swift-testing starts every test at once unless told otherwise, and a test's time limit runs while its body
+        # waits for the main thread. A few at a time keeps each one inside its limit on a runner with few cores.
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8
         if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
         timeout-minutes: 21
         run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build

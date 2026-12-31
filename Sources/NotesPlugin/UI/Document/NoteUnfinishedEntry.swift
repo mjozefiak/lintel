@@ -15,6 +15,11 @@ private struct NoteUnfinishedEntry: ViewModifier {
     }
 }
 
+extension EnvironmentValues {
+    /// The note whose Actions tab a card is drawn in; `nil` for a card outside a note (the inbox).
+    @Entry var noteHolder: NoteDocumentModel?
+}
+
 extension View {
     func holdsNote(_ document: NoteDocumentModel?, while unfinished: Bool) -> some View {
         modifier(NoteUnfinishedEntry(document: document, unfinished: unfinished))

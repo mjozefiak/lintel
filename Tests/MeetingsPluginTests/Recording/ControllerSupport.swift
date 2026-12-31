@@ -2,6 +2,7 @@ import Foundation
 import LintelKit
 import LintelSpeech
 import LintelTestSupport
+import LintelUI
 import Synchronization
 import Testing
 
@@ -144,11 +145,27 @@ final class Latch: Sendable {
     }
 }
 
+extension MeetingHUDState {
+    /// What the pill says in words besides its time: the reminder, the countdown or a problem's line.
+    var line: String? {
+        let pill = pill()
+        switch pill.live.first {
+        case .words(let words): return words
+        case .clock(let text, amber: true): return text
+        default: return pill.text
+        }
+    }
+}
+
 /// Records what the HUD was asked to show.
 @MainActor
 final class RecordingHUD: HUDPresenter {
     private(set) var states: [MeetingHUDState] = []
     private(set) var hides = 0
+    /// Whether a state is on the screen: shown and not hidden since.
+    private(set) var isShowing = false
+    /// How often "Hide Recording Message" reached the pill.
+    private(set) var dismissedMessages = 0
 
     var last: MeetingHUDState? { states.last }
 
@@ -161,11 +178,18 @@ final class RecordingHUD: HUDPresenter {
 
     func show(_ state: MeetingHUDState) {
         states.append(state)
+        isShowing = true
         ChangeSignal.shared.fire()
     }
 
     func hide() {
         hides += 1
+        isShowing = false
+        ChangeSignal.shared.fire()
+    }
+
+    func dismissMessage() {
+        dismissedMessages += 1
         ChangeSignal.shared.fire()
     }
 }
@@ -205,6 +229,10 @@ final class ScriptedSession: RecordingSession {
 
     var startCount: Int { counts.withLock { $0.starts } }
     var finishCount: Int { counts.withLock { $0.finishes } }
+
+    /// What the session still opens; the test begins and ends it.
+    let openings = InputOpenings()
+    func whenNoInputOpens(_ action: @escaping @Sendable () -> Void) { openings.whenNone(action) }
 
     func send(_ event: MeetingSessionEvent) { continuation.yield(event) }
 
@@ -303,14 +331,55 @@ func eventuallyPolling(
     poller.cancel()
 }
 
+/// The rigs one test built, for the `.endsControllerRigs` trait. It holds them until then, so no library of a rig
+/// is let go while its test still runs.
+final class ControllerRigs: Sendable {
+    @TaskLocal static var current: ControllerRigs?
+    private let rigs = Mutex<[ControllerRig]>([])
+
+    func add(_ rig: ControllerRig) { rigs.withLock { $0.append(rig) } }
+    func take() -> [ControllerRig] {
+        rigs.withLock {
+            defer { $0 = [] }
+            return $0
+        }
+    }
+}
+
+/// Ends the rigs a test built once its body returns or throws. A controller can outlive its test: the task that ends
+/// a recording holds it until the event stream is read out. Its release then closed the library's database on that
+/// task's thread, which crashes (signal 11) when the process is already exiting. Put it on every suite that builds a
+/// `ControllerRig`.
+struct EndsControllerRigs: TestTrait, SuiteTrait, TestScoping {
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
+    ) async throws {
+        guard testCase != nil else { return try await function() }
+        let rigs = ControllerRigs()
+        let failure: (any Error)?
+        do {
+            try await ControllerRigs.$current.withValue(rigs) { try await function() }
+            failure = nil
+        } catch {
+            failure = error
+        }
+        await MainActor.run { for rig in rigs.take() { rig.end() } }
+        if let failure { throw failure }
+    }
+}
+
+extension Trait where Self == EndsControllerRigs {
+    static var endsControllerRigs: Self { EndsControllerRigs() }
+}
+
 /// The controller with fakes for everything it touches. Nothing real is captured, shown or stored.
 @MainActor
 final class ControllerRig {
     let harness: MeetingsHarness
     let library: MeetingsLibrary
     let hud = RecordingHUD()
-    let pasteboard = RecordingPasteboard()
-    var consentClock = Date(timeIntervalSince1970: 1_800_000_000)
     let authorizer: FakeAuthorizer
     let clock = ManualClock()
     let activity = MeetingActivity()
@@ -335,7 +404,10 @@ final class ControllerRig {
         shutdownTimeout: Duration = .seconds(5), observer: (any MeetingRecordingObserver)? = nil,
         hudObserver: @escaping @MainActor (MeetingHUDState?) -> Void = { _ in },
         meetingRegistered: @escaping @MainActor (Int64) -> Void = { _ in },
-        claim: RecordingClaim = RecordingClaim()
+        userEnded: @escaping @MainActor () -> Void = {},
+        recordingDiscarded: @escaping @MainActor (Bool) -> Void = { _ in },
+        takesRefusal: @escaping @MainActor (MeetingHUDState.Problem) -> Bool = { _ in false },
+        claim: RecordingClaim = RecordingClaim(), sourceLocation: SourceLocation = #_sourceLocation
     ) throws {
         self.claim = claim
         harness = try MeetingsHarness(settings: settings)
@@ -353,16 +425,36 @@ final class ControllerRig {
                     self.sessions.append(session)
                     self.requests.append(request)
                     return session
-                }, hud: hud, clock: clock, openSettings: { [unowned self] in self.settingsOpened += 1 },
+                }, hud: hud, clock: clock, usesAssistiveTechnology: { [unowned self] in self.assisted },
+                openSettings: { [unowned self] in self.settingsOpened += 1 },
                 openURL: { [unowned self] url in self.openedURLs.append(url) },
                 openModels: { [unowned self] id in self.modelsOpened.append(id) },
-                changed: { changes.update { $0 += 1 } }, pasteboard: pasteboard,
-                now: { [unowned self] in self.consentClock }, shutdownTimeout: shutdownTimeout,
+                changed: { changes.update { $0 += 1 } }, shutdownTimeout: shutdownTimeout,
                 stateChanged: { ChangeSignal.shared.fire() }, hudObserver: hudObserver,
-                meetingRegistered: meetingRegistered, recordingObserver: observer, claim: claim))
+                openMeeting: { [unowned self] id in self.opened.append(id) },
+                userEnded: userEnded, recordingDiscarded: recordingDiscarded,
+                meetingRegistered: meetingRegistered, takesRefusal: takesRefusal,
+                recordingObserver: observer,
+                claim: claim))
+        if let rigs = ControllerRigs.current {
+            rigs.add(self)
+        } else {
+            Issue.record(
+                "A ControllerRig needs the .endsControllerRigs trait on its suite, which closes its library.",
+                sourceLocation: sourceLocation)
+        }
     }
 
+    /// The end of the test. The database is closed here, on the test's own time: a task that still holds the
+    /// controller releases a closed one, whenever it gets to it.
+    func end() { library.close() }
+
     /// Starts and waits until the recording runs.
+    /// The meetings a button of the pill asked to open.
+    var opened: [Int64] = []
+    /// VoiceOver or Switch Control "runs"; never asked of the test machine.
+    var assisted = false
+
     func startRecording() async {
         controller.start()
         await eventually("recording") { controller.phase == .recording }

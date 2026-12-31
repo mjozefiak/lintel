@@ -54,6 +54,14 @@ struct NotesUtterance: Equatable, Sendable {
         }
     }
 
+    /// The names a task of the Mac's owner may carry: "Your name" of the settings and the label of the speaker marked
+    /// as the user. A generic label ("Ja") names nobody and is left out.
+    static func ownerNames(in document: MeetingDocument, selfName: String?) -> [String] {
+        let names = [selfName ?? ""] + document.speakers.filter(\.isSelf).map(\.label)
+        var seen = Set<String>()
+        return names.map(sanitized).filter { !NotesGuard.isGenericLabel($0) && seen.insert($0).inserted }
+    }
+
     /// The name each speaker has on the lines of `make`, by the stored id.
     static func speakerNames(in document: MeetingDocument, selfName: String?) -> [Int64: String] {
         let ownerName = selfName.map(sanitized) ?? ""

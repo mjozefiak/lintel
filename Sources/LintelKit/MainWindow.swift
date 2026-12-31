@@ -30,12 +30,31 @@ public struct WorkspaceRoute: Hashable, Sendable {
         public static let showRecentlyDeleted = "showRecentlyDeleted"
         /// Shows the Actions inbox; the id is an action key's raw value, or empty for the inbox alone.
         public static let showActions = "showActions"
+        /// Shows a plugin's Settings pane at its Actions card; the id is the plugin id. The card marks itself with
+        /// this kind (`lintelSettingsAnchor` in `LintelUI`).
+        public static let showActionsSettings = "showActionsSettings"
+        /// Shows the running recording where a section draws it; the id is empty. The shell hands it to the
+        /// sections before it puts a closed window on screen (`PluginContext.showLiveRecording`).
+        public static let showLiveRecording = "showLiveRecording"
+        /// Shows where a connected app's account is set up; the id is the connector's id. "Connect" and "Sign In
+        /// Again" of an action card send it; while nothing takes it, the caller opens Settings.
+        public static let showConnectedApp = "showConnectedApp"
     }
 
     /// The route that opens the Dictionary page; the id is empty.
     public static let showDictionary = WorkspaceRoute(kind: Kind.showDictionary, id: "")
+    /// The route that shows the running recording; the id is empty.
+    public static let showLiveRecording = WorkspaceRoute(kind: Kind.showLiveRecording, id: "")
     /// The route that opens the Recently deleted view; the id is empty.
     public static let showRecentlyDeleted = WorkspaceRoute(kind: Kind.showRecentlyDeleted, id: "")
+    /// The route that opens a plugin's Settings pane at its Actions card.
+    public static func showActionsSettings(_ plugin: PluginID) -> WorkspaceRoute {
+        WorkspaceRoute(kind: Kind.showActionsSettings, id: plugin.rawValue)
+    }
+    /// The route that shows where a connected app's account is set up.
+    public static func showConnectedApp(_ connector: ConnectorID) -> WorkspaceRoute {
+        WorkspaceRoute(kind: Kind.showConnectedApp, id: connector.rawValue)
+    }
     /// The route that opens the Actions inbox, with that action's card open when a key is given.
     public static func showActions(_ key: ActionKey?) -> WorkspaceRoute {
         WorkspaceRoute(kind: Kind.showActions, id: key?.rawValue ?? "")

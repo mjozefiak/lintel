@@ -23,38 +23,34 @@ enum NotesConfirmations {
             "Erase Data", comment: "Confirmation button that deletes a feature's data"))
 }
 
+/// Today's page of Notes: its cards, put together from the rows its settings sections draw
+/// (`NotesPlugin.settingsSections()`).
 struct NotesPaneContent: View {
     let model: NotesPaneModel
-    @Environment(\.lintelTextSize) private var textSize
-    @State private var confirmErase = false
 
     var body: some View {
-        @Bindable var preferences = model.preferences
         SettingsPane {
             Section {
-                modelRow
-                toggle(
-                    Text("Wrap lines", comment: "Inspector, Details: toggle for wrapping long lines in the editor"),
-                    help: nil, isOn: $preferences.wrapLines)
+                NotesModelRow(model: model)
+                NotesWrapLinesRow(preferences: model.preferences)
             } header: {
                 Text("Basics", comment: "Settings pane section title: the main settings of a pane")
                     .settingsSectionHeader()
             }
         } data: {
-            dataRows
+            NotesExportRow(model: model)
+            NotesEraseRows(model: model)
         }
         .task { await model.refresh() }
-        .onChange(of: model.message) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
-        }
-        .destructiveConfirmation(isPresented: $confirmErase, NotesConfirmations.erase) {
-            Task { await model.erase() }
-        }
     }
+}
 
-    // MARK: Basics
+/// The notes model, with the way to Models.
+struct NotesModelRow: View {
+    let model: NotesPaneModel
+    @Environment(\.lintelTextSize) private var textSize
 
-    private var modelRow: some View {
+    var body: some View {
         MenuPicker(
             selection: Binding(get: { model.selectedID }, set: { id in Task { await model.choose(id) } }),
             title: Text("Notes model", comment: "Settings → Meetings label of the model that writes the notes")
@@ -75,21 +71,28 @@ struct NotesPaneContent: View {
     private func openModels() {
         model.openModels(model.selectedID)
     }
+}
 
-    @ViewBuilder
-    private func toggle(_ title: Text, help: Text?, isOn: Binding<Bool>) -> some View {
-        Toggle(isOn: isOn) {
+struct NotesWrapLinesRow: View {
+    @Bindable var preferences: NoteViewPreferences
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        Toggle(isOn: $preferences.wrapLines) {
             VStack(alignment: .leading, spacing: 2) {
-                title.font(textSize.font(.body))
-                if let help { help.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText) }
+                Text("Wrap lines", comment: "Inspector, Details: toggle for wrapping long lines in the editor")
+                    .font(textSize.font(.body))
             }
         }
-        .toggleStyle(.switch)
     }
+}
 
-    // MARK: Data
+/// "Export All Notes…".
+struct NotesExportRow: View {
+    let model: NotesPaneModel
+    @Environment(\.lintelTextSize) private var textSize
 
-    @ViewBuilder private var dataRows: some View {
+    var body: some View {
         LabeledContent {
             Button {
                 Task { await model.exportAll() }
@@ -106,9 +109,21 @@ struct NotesPaneContent: View {
                     "One Markdown file per note, and a manifest.",
                     comment: "Notes settings: help under Export All Notes"
                 )
-                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
             }
         }
+    }
+}
+
+/// "Erase Notes Data…" with its confirmation, and the result of the last Export or Erase under it.
+struct NotesEraseRows: View {
+    let model: NotesPaneModel
+    @Environment(\.lintelTextSize) private var textSize
+    @State private var confirmErase = false
+
+    var body: some View {
+        // The announcement and the confirmation hang on the row that is always there: on the group of the two rows
+        // each of them would be attached twice.
         LabeledContent {
             Button(role: .destructive) {
                 confirmErase = true
@@ -126,14 +141,21 @@ struct NotesPaneContent: View {
                     "Notes you wrote and your edits. Recordings stay.",
                     comment: "Notes settings: help under Erase Notes Data"
                 )
-                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
             }
+        }
+        .onChange(of: model.message) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+        .destructiveConfirmation(isPresented: $confirmErase, NotesConfirmations.erase) {
+            Task { await model.erase() }
         }
         if let message = model.message {
             Text(message)
                 .font(textSize.font(.callout))
                 .foregroundStyle(model.isFailure ? LintelBrand.statusError : LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+                .settingsNote()
         }
     }
 }

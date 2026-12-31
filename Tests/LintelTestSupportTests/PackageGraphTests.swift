@@ -69,8 +69,35 @@ import Testing
         #expect(!text.contains(".product("))
     }
 
+    @Test func theWindowsTargetIsATestOnlyLibraryWithoutDependencies() throws {
+        let all = try declarations()
+        let windows = all.filter { $0.text.contains("name: \"LintelTestWindows\"") }
+        #expect(windows.count == 1)
+        #expect(windows.first?.kind == "target")
+        #expect(windows.first?.text.contains("path: \"Tests/LintelTestWindows\"") == true)
+        #expect(windows.first?.text.contains("dependencies:") == false, "LintelTestWindows takes no dependency")
+        for declaration in all where declaration.kind != "testTarget" {
+            if declaration.text.contains("name: \"LintelTestWindows\"") { continue }
+            #expect(
+                !declaration.text.contains("\"LintelTestWindows\""), "a non-test target depends on LintelTestWindows")
+        }
+        let manifest = try String(contentsOf: root.appending(path: "Package.swift"), encoding: .utf8)
+        let start = try #require(manifest.range(of: "products:"), "Package.swift declares products")
+        let end = try #require(manifest.range(of: "dependencies:", range: start.upperBound..<manifest.endIndex))
+        #expect(!manifest[start.upperBound..<end.lowerBound].contains("LintelTestWindows"))
+    }
+
+    /// AppKit and Foundation only: no app, plugin or other module of the repository.
+    @Test func theWindowsTargetImportsOnlyTheSystem() throws {
+        try expectImports(under: "Tests/LintelTestWindows", within: ["AppKit", "Foundation"])
+    }
+
     @Test func everySourceFileImportsOnlyTheAllowedModules() throws {
-        let folder = root.appending(path: "Tests/LintelTestSupport", directoryHint: .isDirectory)
+        try expectImports(under: "Tests/LintelTestSupport", within: Self.allowedImports)
+    }
+
+    private func expectImports(under path: String, within allowed: Set<String>) throws {
+        let folder = root.appending(path: path, directoryHint: .isDirectory)
         let enumerator = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil))
         let files = enumerator.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         #expect(!files.isEmpty)
@@ -81,7 +108,7 @@ import Testing
                 guard let index = words.firstIndex(of: "import"), index + 1 < words.count else { continue }
                 guard words[..<index].allSatisfy({ $0.hasPrefix("@") || $0 == "public" }) else { continue }
                 let module = String(words[index + 1].split(separator: ".").first ?? "")
-                #expect(Self.allowedImports.contains(module), "\(file.lastPathComponent) imports \(module)")
+                #expect(allowed.contains(module), "\(file.lastPathComponent) imports \(module)")
             }
         }
     }

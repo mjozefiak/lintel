@@ -44,11 +44,11 @@ public struct ModelChoiceRow: View {
     private var helpBody: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(Self.summary(title: title, state: state))
-                .font(textSize.font(.callout))
+                .font(textSize.lintelFont(.explanation))
                 .foregroundStyle(LintelBrand.secondaryText)
             Button(action: open) {
                 Text(Self.actionTitle(for: state))
-                    .font(textSize.font(.callout))
+                    .font(textSize.lintelFont(.explanation))
             }
             .buttonStyle(.plain)
             .foregroundStyle(LintelBrand.accentText)

@@ -1,5 +1,6 @@
 import Foundation
 import LintelSpeech
+import LintelTestSupport
 import Synchronization
 
 @testable import MeetingsPlugin
@@ -49,6 +50,8 @@ final class ScriptedLLM: LLMRuntime, @unchecked Sendable {
     struct LoadFailure: Error {}
 
     let contextLength: Int
+    /// One per request the model got.
+    let made = CountLatch()
     private let state = Mutex(State())
     private let handler: Handler
 
@@ -78,6 +81,7 @@ final class ScriptedLLM: LLMRuntime, @unchecked Sendable {
             state.calls.append(Call(messages: messages, maxTokens: maxTokens))
             return state.calls.count
         }
+        made.increment()
         return try await handler(call, messages, maxTokens)
     }
 }

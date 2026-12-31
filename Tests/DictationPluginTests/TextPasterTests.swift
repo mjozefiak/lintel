@@ -322,6 +322,23 @@ final class GateClock: Clock, @unchecked Sendable {
         #expect(paster.pendingRestore == nil)
     }
 
+    @Test func whenItMayNotPasteNothingIsPostedAndThePasteboardIsUntouched() async {
+        let rig = Rig()
+        defer { rig.pasteboard.release() }
+        rig.pasteboard.setString("before")
+        rig.modifiersHeldFor = 2
+        var allowed = true
+        rig.clock.onSleep { _ in allowed = false }
+        let paster = rig.paster()
+        let change = rig.pasteboard.changeCount
+
+        #expect(await paster.paste("dictated", into: rig.workspace.frontmost, mayPaste: { allowed }) == .withheld)
+        #expect(rig.events.posts == 0)
+        #expect(rig.pasteboard.changeCount == change)
+        #expect(paster.pendingRestore == nil)
+        #expect(rig.pasteboard.requestedTypes.isEmpty)
+    }
+
     @Test func restoringCanBeTurnedOff() async {
         let rig = Rig()
         defer { rig.pasteboard.release() }

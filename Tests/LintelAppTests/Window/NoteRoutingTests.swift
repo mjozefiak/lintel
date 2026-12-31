@@ -28,8 +28,26 @@ private final class NotedPlugin: LintelPlugin {
     }
 }
 
+/// Has one section that writes down the routes it is offered and handles none, so no window is opened.
+final class RoutedPlugin: LintelPlugin {
+    static let manifest = PluginManifest(id: "routed", displayName: "Routed", symbolName: "note", order: 1)
+    let context: PluginContext
+    private(set) var offered: [WorkspaceRoute] = []
+    init(context: PluginContext) { self.context = context }
+    var workspaceSections: [WorkspaceSection] {
+        [
+            WorkspaceSection(
+                id: "routed", title: "Routed", symbolName: "note", order: 1, makeView: { AnyView(EmptyView()) },
+                handleRoute: { [self] route in
+                    offered.append(route)
+                    return false
+                })
+        ]
+    }
+}
+
 /// Spec `2026-11-04-notes-workspace`, step 3.2: what the shell hands the Notes section through the plugin
-/// context (`noteSources`, `noteSourcesChanged`, `openNote`).
+/// context (`noteSources`, `noteSourcesChanged`, `openNote`, `openRoute`).
 @MainActor @Suite struct NoteRoutingTests {
     @Test func theSourcesOfActivePluginsAreHandedOverAndMismatchedOnesDropped() async throws {
         let rig = try TestEnvironment()
@@ -75,5 +93,21 @@ private final class NotedPlugin: LintelPlugin {
         #expect(!relay.openNote(WorkspaceRoute(kind: "openNote", id: "meetings:a")))
         relay.openNote = { $0.kind == "openNote" }
         #expect(relay.openNote(WorkspaceRoute(kind: "openNote", id: "meetings:a")))
+    }
+
+    /// The context of a plugin hands a route to the sections of the active plugins, like `openNote`; a route none
+    /// handles answers `false`, so the plugin keeps its own way.
+    @Test func aPluginsRouteIsOfferedToTheSections() async throws {
+        let test = try TestEnvironment()
+        defer { test.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: test.environment, pluginTypes: [RoutedPlugin.self], registrar: InMemoryHotkeyRegistrar(),
+            occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+        let plugin = try #require(coordinator.host.entries.first?.plugin as? RoutedPlugin)
+        let route = WorkspaceRoute.showActions(ActionKey(pluginID: "routed", id: "a"))
+        #expect(!plugin.context.openRoute(route))
+        #expect(plugin.offered == [route])
+        await coordinator.host.stop()
     }
 }

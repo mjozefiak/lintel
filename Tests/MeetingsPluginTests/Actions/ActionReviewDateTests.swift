@@ -14,11 +14,18 @@ enum ActionReviewLine {
             date: ActionTestFixtures.day(2026, 12, 9),
             speakers: [ActionTestFixtures.speaker("natalia", "Natalia", isSelf: true, channel: .mic)],
             utterances: [ActionTestFixtures.utterance(1, "Natalia", line)])
-        return ActionGuard(meeting: meeting).check([
-            ActionGuard.Proposal(
-                kind: .event, quote: line, speaker: "Natalia", title: title, description: description,
-                datePhrase: datePhrase, time: time, timePhrase: timePhrase)
-        ]).kept.first?.proposal
+        return taken(
+            ActionGuard(meeting: meeting).check([
+                ActionGuard.Proposal(
+                    kind: .event, quote: line, speaker: "Natalia", title: title, description: description,
+                    datePhrase: datePhrase, time: time, timePhrase: timePhrase)
+            ]).kept.first?.proposal)
+    }
+
+    /// `nil` also for a title that was not taken: a number nobody said leaves the card with the quote as its title,
+    /// and these tests are about which titles are taken (LIN-54).
+    static func taken(_ proposal: ActionGuard.Proposal?) -> ActionGuard.Proposal? {
+        proposal?.isTitleFromQuote == true ? nil : proposal
     }
 
     struct Said: Sendable, CustomTestStringConvertible {

@@ -1,7 +1,8 @@
 import Foundation
+import LintelUI
 
-/// What the list says when it has nothing to list (spec "Layout", empty states, C13): one sentence, at most one line
-/// of help and one action. Pure: the model gives the facts (which collection, which recording plugins are on, the
+/// What the list says when it has nothing to list (spec "Layout", empty states, C13): a figure, one sentence, at most
+/// one line of help, one action and one quiet action under it. Pure: the model gives the facts (which collection, which recording plugins are on, the
 /// dictation shortcut as it is right now), the words are made here. The shortcut is read at render time; a shortcut
 /// the user has not set reads as "your dictation shortcut".
 struct ExplorerEmptyContent: Equatable {
@@ -9,11 +10,16 @@ struct ExplorerEmptyContent: Equatable {
         case openSettings
         case searchAllNotes
         case tryAgain
+        case clearSearch
+        case recordMeeting
     }
 
     var message: String
     var hint: String?
     var action: Action?
+    var secondaryAction: Action?
+    /// Hum asleep where there is simply nothing yet; no figure for a feature that is off, a symbol for a problem.
+    var figure: EmptyStateView.Figure = .hum
 
     /// What a button of the action says.
     static func title(of action: Action) -> String {
@@ -22,25 +28,33 @@ struct ExplorerEmptyContent: Equatable {
         case .searchAllNotes:
             String(localized: "Search All Notes", comment: "Explorer: a search in one collection found nothing")
         case .tryAgain: String(localized: "Try Again", comment: "Notes: tries the failed step again")
+        case .clearSearch:
+            String(localized: "Clear", comment: "Explorer: clears the search field after a search that found nothing")
+        case .recordMeeting:
+            String(localized: "Record Meeting", comment: "Explorer empty state of Meetings: starts a recording")
         }
     }
 
-    /// The empty list without a search. `dictationHistoryOff`: dictation is on and keeps no history, so nothing
-    /// says it is off, and nothing promises that dictations appear here.
+    /// The empty list without a search.
+    /// - Parameters:
+    ///   - dictationHistoryOff: dictation is on and keeps no history, so nothing says it is off, and nothing
+    ///     promises that dictations appear here.
+    ///   - canRecord: whether a meeting can be started from here now.
+    ///   - actionsOn: whether actions are looked for after a meeting, so the help line may promise them.
     static func library(
         collection: NoteCollection, meetingsOn: Bool, dictationOn: Bool, dictationHistoryOff: Bool = false,
-        shortcut: String?
+        shortcut: String?, canRecord: Bool = false, actionsOn: Bool = false
     ) -> ExplorerEmptyContent {
         let meetingsOnly = String(
             localized: "Your notes will appear here. Record a meeting and Lintel writes the notes.",
             comment: "Explorer empty state of All notes while dictation is off")
-        if dictationHistoryOff, collection != .meetings {
+        if dictationHistoryOff, collection == .all || collection == .dictations {
             if collection == .all, meetingsOn { return ExplorerEmptyContent(message: meetingsOnly) }
             return ExplorerEmptyContent(
                 message: String(
                     localized: "The dictation history is off. Turn it on in Settings → Dictation.",
                     comment: "Dictation history empty state when the history is off"),
-                action: .openSettings)
+                action: .openSettings, figure: .none)
         }
         let turnOnDictation = String(
             localized: "Turn on dictation in Settings.", comment: "Explorer empty state: dictation is switched off")
@@ -87,16 +101,29 @@ struct ExplorerEmptyContent: Equatable {
                     message: String(localized: "Meetings are off.", comment: "Explorer empty state of Meetings, off"),
                     hint: String(
                         localized: "Turn on meetings in Settings.", comment: "Explorer empty state: meetings are off"),
-                    action: .openSettings)
+                    action: .openSettings, figure: .none)
             }
             return ExplorerEmptyContent(
                 message: String(
-                    localized: "Meetings you record appear here.", comment: "Explorer empty state of Meetings"))
+                    localized: "Your meetings will show up here",
+                    comment: "Explorer empty state of Meetings: the sentence"),
+                hint: actionsOn
+                    ? String(
+                        localized: "Record a conversation. Notes and actions follow a moment later.",
+                        comment: "Explorer empty state of Meetings: the help line while actions are on")
+                    : String(
+                        localized: "Record a conversation. Notes follow a moment later.",
+                        comment: "Explorer empty state of Meetings: the help line while actions are off"),
+                action: canRecord ? .recordMeeting : nil)
+        case .voice:
+            return ExplorerEmptyContent(
+                message: String(
+                    localized: "Voice notes you record appear here.", comment: "Explorer empty state of Voice Notes"))
         case .dictations:
             guard dictationOn else {
                 return ExplorerEmptyContent(
                     message: String(localized: "Dictation is off.", comment: "Explorer empty state of Dictations, off"),
-                    hint: turnOnDictation, action: .openSettings)
+                    hint: turnOnDictation, action: .openSettings, figure: .none)
             }
             return ExplorerEmptyContent(
                 message: shortcut.map {
@@ -111,25 +138,13 @@ struct ExplorerEmptyContent: Equatable {
     }
 
     /// A search that found nothing in the shown collection; the other collections may still have a match.
-    static func noResults(query: String, collection: NoteCollection) -> ExplorerEmptyContent {
-        switch collection {
-        case .all:
-            ExplorerEmptyContent(
-                message: String(
-                    localized: "No notes match “\(query)”.", comment: "Explorer: a search found nothing; the query"))
-        case .meetings:
-            ExplorerEmptyContent(
-                message: String(
-                    localized: "No notes match “\(query)” in Meetings.",
-                    comment: "Explorer: a search in the Meetings list found nothing; the query"),
-                action: .searchAllNotes)
-        case .dictations:
-            ExplorerEmptyContent(
-                message: String(
-                    localized: "No notes match “\(query)” in Dictations.",
-                    comment: "Explorer: a search in the Dictations list found nothing; the query"),
-                action: .searchAllNotes)
-        }
+    static func noResults(collection: NoteCollection) -> ExplorerEmptyContent {
+        ExplorerEmptyContent(
+            message: String(localized: "Nothing matches this word", comment: "Explorer: a search found nothing"),
+            hint: String(
+                localized: "Try a shorter word or clear the field.",
+                comment: "Explorer: help line of a search that found nothing"),
+            action: .clearSearch, secondaryAction: collection == .all ? nil : .searchAllNotes)
     }
 
     /// `notes.sqlite` cannot be read and nothing else is listed.
@@ -138,6 +153,6 @@ struct ExplorerEmptyContent: Equatable {
             message: String(
                 localized: "Lintel can’t open your notes right now. Nothing was deleted.",
                 comment: "Explorer: the notes cannot be opened"),
-            action: .tryAgain)
+            action: .tryAgain, figure: .symbol("exclamationmark.triangle"))
     }
 }

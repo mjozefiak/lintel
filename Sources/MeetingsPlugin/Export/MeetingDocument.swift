@@ -57,8 +57,6 @@ struct MeetingDocument: Sendable, Equatable {
     var segments: [Segment]
     /// The speech model the recording was made with (Details in the Notes workspace).
     var speechModelID: String? = nil
-    /// When the recorder copied the consent sentence from the HUD; `nil` if never (MEET-1.6).
-    var consentTextCopiedAt: Date? = nil
     /// The provider that wrote the notes and the exact model it reported (`notes_provider*`); `nil` for the
     /// built-in model and for notes never written by a provider.
     var notesProvider: String? = nil
@@ -141,9 +139,6 @@ extension MeetingsStore {
             notesStatus: NotesStatus(rawValue: row["notes_status"]) ?? .none,
             notesDroppedCount: row["notes_dropped_count"], speakers: speakers, segments: segments,
             speechModelID: row["speech_model_id"],
-            consentTextCopiedAt: (row["consent_text_copied_at"] as Int64?).map {
-                Date(timeIntervalSince1970: TimeInterval($0))
-            },
             notesProvider: row["notes_provider"], notesProviderModel: row["notes_provider_model"],
             deletedAt: (row["deleted_at"] as Double?).map(TrashStamp.date(column:)))
     }
@@ -165,7 +160,7 @@ extension MeetingsStore {
     /// try again. A spool folder without a row (a crash in between) is set aside by `OrphanSpoolSweep`.
     /// Returns false when the meeting does not exist.
     @discardableResult
-    func deleteMeeting(_ id: Int64, spool: any SpoolMaintenance) throws -> Bool {
+    func deleteMeeting(_ id: Int64, spool: any SpoolMaintenance, press: ActionPress) throws -> Bool {
         defer { pruneCaptureCounters() }
         return try write { db in
             guard

@@ -18,6 +18,11 @@ extension NotesWorkspaceModel.Environment {
             guard let opened = await store() else { return nil }
             return await Task.detached { try? opened.createManualNote(now: now()) }.value
         }
+        keepTyped = { key, title in
+            guard exists() else { return nil }
+            guard let opened = store() else { throw NotesError.guardRejected(rule: "noStore") }
+            return try opened.makeNoteOfTyped(in: key, title: title, now: now())
+        }
         createNote = { text in
             guard let opened = await store() else { return nil }
             return await Task.detached { try? opened.createManualNote(body: text, now: now()) }.value
@@ -31,9 +36,9 @@ extension NotesWorkspaceModel.Environment {
             guard let opened = store(), case .live(let key) = item,
                 let document = try? opened.liveDocument(key: key, layer: layer)
             else { return .other }
-            let writer = registry.writer(for: .live(key, layer: layer), item: item) {
-                RevisionWriter(store: opened, target: .existing(docID: document.id), clock: clock, now: now)
-            }
+            let writer = registry.lend(
+                docID: document.id, store: opened, for: .live(key, layer: layer), item: item, clock: clock, now: now)
+            defer { registry.giveBack(writer) }
             do {
                 try await writer.restore(revisionID: revisionID)
                 return nil
@@ -51,9 +56,9 @@ extension NotesWorkspaceModel.Environment {
             guard let opened = store(), case .live(let key) = item,
                 let document = try? opened.liveDocument(key: key, layer: layer)
             else { return .other }
-            let writer = registry.writer(for: .live(key, layer: layer), item: item) {
-                RevisionWriter(store: opened, target: .existing(docID: document.id), clock: clock, now: now)
-            }
+            let writer = registry.lend(
+                docID: document.id, store: opened, for: .live(key, layer: layer), item: item, clock: clock, now: now)
+            defer { registry.giveBack(writer) }
             do {
                 try await writer.applyProposal(id: proposalID, expectingHead: head)
                 return nil
@@ -71,9 +76,9 @@ extension NotesWorkspaceModel.Environment {
             guard let opened = store(), case .live(let key) = item,
                 let document = try? opened.liveDocument(key: key, layer: layer)
             else { return .other }
-            let writer = registry.writer(for: .live(key, layer: layer), item: item) {
-                RevisionWriter(store: opened, target: .existing(docID: document.id), clock: clock, now: now)
-            }
+            let writer = registry.lend(
+                docID: document.id, store: opened, for: .live(key, layer: layer), item: item, clock: clock, now: now)
+            defer { registry.giveBack(writer) }
             do {
                 try await writer.discardProposal(id: proposalID, confirmedRemoval: confirmedRemoval)
                 return nil

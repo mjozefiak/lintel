@@ -1,5 +1,6 @@
 import Foundation
 import LintelProviders
+import LintelUI
 import Observation
 
 /// What the "Notes are written by" section of Settings → Meetings shows and does (mockup v2 of the notes-model
@@ -98,6 +99,43 @@ final class ProviderChoiceModel {
         self.changed = changed
         selection = settings.notesProviderSelection
     }
+
+    // MARK: What the actions take from the Mac
+
+    /// Where the post-meeting actions would take a meeting with notes written here (`ActionsService.reach`), asked
+    /// again at every read; `off` while there are none.
+    @ObservationIgnored var readActionsReach: @MainActor () -> ActionsReach = { .off }
+    /// The settings store tells nobody, so the views follow this count.
+    private(set) var actionsChanges = 0
+    var actionsReach: ActionsReach {
+        _ = actionsChanges
+        return readActionsReach()
+    }
+
+    /// What the notice and its list say about the actions (`ActionsService.notesChoiceActions`).
+    @ObservationIgnored var readNotesChoiceActions: @MainActor () -> NotesChoiceActions = { NotesChoiceActions() }
+    var notesChoiceActions: NotesChoiceActions {
+        _ = actionsChanges
+        return readNotesChoiceActions()
+    }
+    /// `ActionsService.newChoiceNamesActions`: what the notice will say of the actions once a provider is chosen.
+    @ObservationIgnored var readNewChoiceNamesActions: @MainActor () -> Bool = { false }
+    /// Whether choosing `id` sends the transcript there once more for the actions: what the notice says of the chosen
+    /// provider, else what it would say once this one were.
+    func choiceNamesActions(_ id: ProviderID) -> Bool {
+        _ = actionsChanges
+        return selection?.provider == id ? notesChoiceActions.noticeNamesActions : readNewChoiceNamesActions()
+    }
+    /// `ActionsService.recordNotesProviderChoice`: what a choice made now covers for the actions.
+    @ObservationIgnored var recordChoice: @MainActor () -> Void = {}
+
+    /// The choice for the actions changed.
+    func actionsChanged() { actionsChanges += 1 }
+
+    /// "From the conversation": whether excerpts go to the provider to name the speakers. The settings model gives its
+    /// own switch here, so an open list follows it.
+    @ObservationIgnored var readNamesFromConversation: @MainActor () -> Bool = { true }
+    var sendsNameExcerpts: Bool { readNamesFromConversation() }
 
     // MARK: What is chosen
 
@@ -201,6 +239,8 @@ final class ProviderChoiceModel {
         guard let descriptor = descriptors.first(where: { $0.id == id }) else { return }
         if selection?.provider == id { return }
         // A model remembered for this provider is not kept across a switch: the default one starts.
+        // Before the choice: the job it may start asks what the choice covers.
+        recordChoice()
         settings.setNotesProvider(NotesProviderSelection(provider: id, model: descriptor.defaultModelID))
         service.board.update { $0.providerFailure = nil }
         check = .unknown
@@ -313,7 +353,7 @@ final class ProviderChoiceModel {
     static func reason(of failure: ProviderFailure) -> ProviderJobFailure.Reason {
         switch failure {
         case .incompatibleVersion: .incompatibleVersion
-        case .rateLimited: .rateLimited
+        case .rateLimited, .spendLimited: .rateLimited
         case .modelNotAvailable: .modelNotAvailable
         case .notSignedIn: .notSignedIn
         case .network: .network
@@ -340,14 +380,14 @@ final class ProviderChoiceModel {
             retry: { [weak self] in self?.retry() })
     }
 
-    static let releasesURL = URL(string: "https://github.com/mjozefiak/lintel/releases")
+    static let releasesURL = ClaudeCodeHelp.releasesURL
 
     func openReleasesPage() {
         if let url = Self.releasesURL { openURL(url) }
     }
 
-    static let installURL = URL(string: "https://code.claude.com/docs/en/setup")
-    static let loginCommand = "claude auth login"
+    static let installURL = ClaudeCodeHelp.installURL
+    static let loginCommand = ClaudeCodeHelp.loginCommand
 
     func openInstallPage() {
         if let url = Self.installURL { openURL(url) }

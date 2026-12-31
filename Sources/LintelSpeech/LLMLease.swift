@@ -11,7 +11,10 @@ import Synchronization
 /// generation is cancelled between two tokens and the lease is given back), the model is reloaded under the
 /// interactive key (one copy in memory at any time) and the background handle reports `ModelLeaseError.yielded`,
 /// so its owner takes a new lease after the interactive one is released and repeats the interrupted request.
-/// A different model file is never taken away: that is still `busy`.
+/// A different model file is not taken away (`busy`), except from a `background` lease that asked to give way
+/// (`givesWay`, the search for post-meeting actions, whose model no one else uses): its model is unloaded for the
+/// interactive one once it is loaded. While it is still loading the request gets `busy` and does not wait for it.
+/// The grace period below holds for such a lease after any `interactive` lease, whatever the file.
 ///
 /// The other way round, `background` does not take the model back at once: for `backgroundGrace` (15 s) after
 /// the last `interactive` lease on a model file was released, a `background` request for the same file under
@@ -70,16 +73,20 @@ public final class LLMLease: Sendable {
 
     /// Takes a lease on the model. When `key` is resident its runtime is shared and `runtime` is ignored;
     /// otherwise `runtime` loads `modelURL` (after an idle resident model is unloaded). An `interactive` request
-    /// takes the model over from `background` leases of the same file (see the type's comment).
+    /// takes the model over from `background` leases of the same file, and from those that give way (see the type's
+    /// comment). `givesWay` says so for a `background` lease.
     public func acquire(
-        key: Key, runtime: any LLMRuntime, modelURL: URL, priority: LeasePriority,
+        key: Key, runtime: any LLMRuntime, modelURL: URL, priority: LeasePriority, givesWay: Bool = false,
         keepWarm: @escaping @Sendable () -> Duration
     ) async throws -> LLMHandle {
-        let ticket = LeaseTicket(key: key, priority: priority, keepWarm: keepWarm)
+        let givesWay = givesWay && priority == .background
+        let ticket = LeaseTicket(key: key, priority: priority, givesWay: givesWay, keepWarm: keepWarm)
         if priority == .background {
-            if await withinGrace(of: key) { throw ModelLeaseError.busy }
+            if await withinGrace(of: key, givesWay: givesWay) { throw ModelLeaseError.busy }
             let refused = registry.withLock { registry -> Bool in
                 if registry.takingOver[key.modelID, default: 0] > 0 { return true }
+                // Its model was just taken for another file: it does not take it back under that takeover.
+                if givesWay, !registry.takingOver.isEmpty { return true }
                 registry.background[ObjectIdentifier(ticket)] = ticket
                 return false
             }
@@ -101,10 +108,14 @@ public final class LLMLease: Sendable {
     }
 
     /// Whether a `background` request for `key` falls into the grace period of an idle `interactive` resident.
-    private func withinGrace(of key: Key) async -> Bool {
-        let idle = registry.withLock { $0.interactiveIdle[key.modelID] }
-        guard let idle, idle.key != key, now() - idle.since < backgroundGrace else { return false }
-        return await residency.residentKey == idle.key
+    private func withinGrace(of key: Key, givesWay: Bool) async -> Bool {
+        let idles = registry.withLock { registry in
+            givesWay
+                ? Array(registry.interactiveIdle.values)
+                : registry.interactiveIdle[key.modelID].map { [$0] } ?? []
+        }
+        let resident = await residency.residentKey
+        return idles.contains { $0.key != key && $0.key == resident && now() - $0.since < backgroundGrace }
     }
 
     private func take(
@@ -142,10 +153,12 @@ public final class LLMLease: Sendable {
         }
     }
 
-    /// Background leases of the same model file under another key.
+    /// Background leases of the same model file under another key, and the loaded ones that give way.
     private func yieldingVictims(of key: Key) -> [LeaseTicket] {
         registry.withLock { registry in
-            registry.background.values.filter { $0.key.modelID == key.modelID && $0.key != key }
+            registry.background.values.filter {
+                $0.key != key && ($0.key.modelID == key.modelID || ($0.givesWay && $0.isLoaded))
+            }
         }
     }
 
@@ -362,6 +375,8 @@ public final class LLMHandle: Sendable {
 final class LeaseTicket: Sendable {
     let key: LLMLease.Key
     let priority: LeasePriority
+    /// A `background` lease an `interactive` request of another model file takes away too.
+    let givesWay: Bool
     let keepWarm: @Sendable () -> Duration
 
     private enum Lease { case pending, held, gone }
@@ -377,13 +392,15 @@ final class LeaseTicket: Sendable {
 
     private let state = Mutex(State())
 
-    init(key: LLMLease.Key, priority: LeasePriority, keepWarm: @escaping @Sendable () -> Duration) {
+    init(key: LLMLease.Key, priority: LeasePriority, givesWay: Bool, keepWarm: @escaping @Sendable () -> Duration) {
         self.key = key
         self.priority = priority
+        self.givesWay = givesWay
         self.keepWarm = keepWarm
     }
 
     var yieldRequested: Bool { state.withLock { $0.yieldRequested } }
+    var isLoaded: Bool { state.withLock { $0.lease == .held } }
 
     /// Registers a request's preemption (a handle may have several requests, one running, the others queued);
     /// fires it at once when the holder was asked to yield already.

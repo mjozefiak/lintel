@@ -98,7 +98,8 @@ struct NoteInspector: View {
             if model.inspectorTab == .history { await model.loadHistory(for: document.id) }
         }
         .frame(width: width)
-        .background(LintelBrand.sidebarBackground)
+        // No hits for the fill: it reaches under the title bar, where the space above the panel drags the window.
+        .background { LintelBrand.sidebarBackground.lintelUnderTitleStrip().allowsHitTesting(false) }
         .transaction(value: width) { $0.animation = nil }
         .overlay(alignment: .leading) { NotesPaneDivider(model: model, pane: .inspector) }
         .accessibilityElement(children: .contain)

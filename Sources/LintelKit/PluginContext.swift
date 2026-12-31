@@ -144,12 +144,21 @@ public struct PluginContext: Sendable {
     /// whose `pluginID` differs from its plugin's `manifest.id`, and any later source of the same `PluginID`.
     /// Added with the Notes workspace; the default has none.
     public let noteSources: @MainActor @Sendable () -> [any NoteSource]
-    /// One stream per call that yields when the set of note sources changes (a plugin switched on or off).
+    /// One stream per call that yields when the set of note sources changes (a plugin switched on or off) or when
+    /// `noteSourcesState` may have changed (a plugin started or failed).
     /// Added with the Notes workspace; the default finishes at once.
     public let noteSourcesChanged: @Sendable () -> AsyncStream<Void>
+    /// Whether the plugins behind `noteSources` are all running; see `NoteSourcesState` for what `complete` does not
+    /// promise. `noteSourcesChanged` yields when the answer changes. Added with the Start screen; the default is
+    /// `complete`.
+    public let noteSourcesState: @MainActor @Sendable () -> NoteSourcesState
     /// Asks the shell to show a note in the Notes section. Returns `true` only when a section handled it.
     /// Added with the Notes workspace; the default returns `false`.
     public let openNote: @MainActor @Sendable (NoteKey) -> Bool
+    /// Asks the shell to show one thing inside a workspace section (`WorkspaceRoute`). Returns `true` only when a
+    /// section handled it; nothing changes on screen otherwise. Added with the Start screen; the default returns
+    /// `false`.
+    public let openRoute: @MainActor @Sendable (WorkspaceRoute) -> Bool
     /// How many copies of the plugin's own recordings Notes keeps because the user edited or commented on them
     /// (the "N copies in Notes are kept" of Clear and Erase). Added with the Notes workspace; the default is 0.
     public let keptNoteCopies: @MainActor @Sendable (_ owner: PluginID) async -> Int
@@ -171,8 +180,8 @@ public struct PluginContext: Sendable {
     /// `FixedSpeechLanguageSettings(.automatic, ["en"])`.
     public let speechLanguages: any SpeechLanguageSettings
     /// The action sources of the ACTIVE plugins, for the Notes section. The shell drops a source whose `pluginID`
-    /// differs from its plugin's `manifest.id`, like `noteSources`. Added with post-meeting actions; the default has
-    /// none.
+    /// differs from its plugin's `manifest.id`, like `noteSources`. `noteSourcesChanged`
+    /// yields when this set changed too. Added with post-meeting actions; the default has none.
     public let actionSources: @MainActor @Sendable () -> [any ActionSource]
     /// The connected apps that carry out an approved action. Added with post-meeting actions; the default has none
     /// connected (`NoConnectors`).
@@ -183,6 +192,20 @@ public struct PluginContext: Sendable {
     /// The features behind a release flag that are on in this build, by name (`voicenotes`). A plugin shows nothing
     /// of a feature that is not here. Added with voice notes; the default has none.
     public let releasedFeatures: Set<String>
+    /// The first active plugin's voice recording, for the Record button of the Notes section. Added with voice notes;
+    /// the default has none.
+    public let voiceRecorder: @MainActor @Sendable () -> (any VoiceRecording)?
+    /// The numbers per day of the ACTIVE plugins, for the Start screen. Added with the dictation numbers; the default
+    /// has none.
+    public let activitySources: @MainActor @Sendable () -> [any ActivitySource]
+    /// Asks the shell to put a closed main window on screen at the running recording, without activating Lintel or
+    /// taking the keyboard. For a recording started from outside the window. A window that is open, minimised or
+    /// hidden stays as it is. `true` when it put the window up; the default does nothing and answers `false`.
+    public let showLiveRecording: @MainActor @Sendable () -> Bool
+    /// Builds the shell's "Connected apps" card (the apps an approved action goes to): a whole section of a Settings
+    /// pane, for the pane that holds the actions settings. `isActive` is `false` while the plugin is off: the card then
+    /// reads nothing. Added with the Linear account screen; the default answers `nil`, and the pane draws nothing.
+    public let makeConnectedApps: @MainActor @Sendable (_ isActive: Bool) -> AnyView?
     /// The ACTIVE plugins whose history is off (`LintelPlugin.noteHistoryIsOff`), for the Notes section's empty
     /// states. A change is told by `noteSourcesChanged`. The default has none.
     public let noteHistoryOffOwners: @MainActor @Sendable () -> Set<PluginID>
@@ -219,6 +242,7 @@ public struct PluginContext: Sendable {
         pluginID: PluginID? = nil,
         noteSources: @escaping @MainActor @Sendable () -> [any NoteSource] = { [] },
         noteSourcesChanged: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        noteSourcesState: @escaping @MainActor @Sendable () -> NoteSourcesState = { .complete },
         openNote: @escaping @MainActor @Sendable (NoteKey) -> Bool = { _ in false },
         keptNoteCopies: @escaping @MainActor @Sendable (_ owner: PluginID) async -> Int = { _ in 0 },
         deleteKeptNoteCopies: @escaping @MainActor @Sendable (_ owner: PluginID, _ ownerErased: Bool) async -> Bool = {
@@ -231,6 +255,11 @@ public struct PluginContext: Sendable {
         connectors: any ActionConnectors = NoConnectors(),
         setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
         releasedFeatures: Set<String> = [],
+        activitySources: @escaping @MainActor @Sendable () -> [any ActivitySource] = { [] },
+        openRoute: @escaping @MainActor @Sendable (WorkspaceRoute) -> Bool = { _ in false },
+        voiceRecorder: @escaping @MainActor @Sendable () -> (any VoiceRecording)? = { nil },
+        showLiveRecording: @escaping @MainActor @Sendable () -> Bool = { false },
+        makeConnectedApps: @escaping @MainActor @Sendable (_ isActive: Bool) -> AnyView? = { _ in nil },
         keptNoteCopiesAreUnreadable: @escaping @MainActor @Sendable (_ owner: PluginID) async -> Bool = { _ in false },
         noteHistoryOffOwners: @escaping @MainActor @Sendable () -> Set<PluginID> = { [] }
     ) {
@@ -261,6 +290,7 @@ public struct PluginContext: Sendable {
         self.pluginID = pluginID ?? settings.pluginID
         self.noteSources = noteSources
         self.noteSourcesChanged = noteSourcesChanged
+        self.noteSourcesState = noteSourcesState
         self.openNote = openNote
         self.keptNoteCopies = keptNoteCopies
         self.deleteKeptNoteCopies = deleteKeptNoteCopies
@@ -273,5 +303,10 @@ public struct PluginContext: Sendable {
         self.connectors = connectors
         self.setMenuBarAttention = setMenuBarAttention
         self.releasedFeatures = releasedFeatures
+        self.activitySources = activitySources
+        self.openRoute = openRoute
+        self.voiceRecorder = voiceRecorder
+        self.showLiveRecording = showLiveRecording
+        self.makeConnectedApps = makeConnectedApps
     }
 }

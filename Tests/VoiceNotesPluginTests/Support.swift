@@ -13,6 +13,7 @@ final class MemoryKeychain: KeychainClient {
     private struct State {
         var items: [String: Data] = [:]
         var readError: KeychainError?
+        var deletesFail = false
         var reads = 0
         var writes = 0
     }
@@ -25,6 +26,10 @@ final class MemoryKeychain: KeychainClient {
 
     func failReads(with error: KeychainError?) {
         state.withLock { $0.readError = error }
+    }
+
+    func failDeletes() {
+        state.withLock { $0.deletesFail = true }
     }
 
     /// The key is gone, as after a restore without the Keychain.
@@ -50,10 +55,13 @@ final class MemoryKeychain: KeychainClient {
     }
 
     func deleteGenericPassword(service: String, account: String) throws(KeychainError) {
-        state.withLock {
-            $0.writes += 1
-            $0.items["\(service)/\(account)"] = nil
+        let refused = state.withLock { state in
+            guard !state.deletesFail else { return true }
+            state.writes += 1
+            state.items["\(service)/\(account)"] = nil
+            return false
         }
+        if refused { throw .interactionNotAllowed }
     }
 }
 
@@ -99,10 +107,10 @@ final class VoiceHarness: Sendable {
     }
 
     /// The audio file of a recording: `seconds` of samples, closed with its end frame or left as a crash leaves it.
-    func writeAudio(_ uuid: UUID, keys: MasterKeys, seconds: Int, closed: Bool) throws {
+    func writeAudio(_ uuid: UUID, keys: MasterKeys, seconds: Int, closed: Bool, sample: Int16 = 100) throws {
         let writer = try SpoolWriter.create(
             in: spool, meeting: uuid, track: .mic, keys: keys, minimumFreeBytes: 0)
-        try writer.append([Int16](repeating: 100, count: seconds * 16_000))
+        try writer.append([Int16](repeating: sample, count: seconds * 16_000))
         if closed { try writer.close() }
     }
 

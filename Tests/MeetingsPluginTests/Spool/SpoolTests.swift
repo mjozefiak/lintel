@@ -668,6 +668,19 @@ import Testing
         #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil)
     }
 
+    /// A folder that cannot be entered may still hold the audio: its removal is not confirmed.
+    @Test func aRemovalThatCannotBeToldIsNotConfirmed() throws {
+        try write(samples(100))
+        let folder = storage.directory(for: meeting)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+
+        #expect(!storage.removeConfirmed(meeting: meeting, keys: keys))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        #expect(FileManager.default.fileExists(atPath: storage.file(for: meeting, track: .mic).path))
+    }
+
     @Test func maintenanceOnMissingRootDoesNothing() {
         #expect(storage.removeSpools(olderThan: .now, among: [UUID().uuidString]).isEmpty)
         #expect(storage.removeSpools(forMeetings: [UUID().uuidString]).isEmpty)

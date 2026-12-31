@@ -14,6 +14,7 @@ struct DictationSettings: Sendable {
         static let inputDeviceName = "inputDeviceName"
         static let keepWarmMinutes = "keepWarmMinutes"
         static let restoreClipboard = "restoreClipboard"
+        static let countsWords = "countsWords"
         static let mode = "mode"
         static let cleanupLevel = "cleanupLevel"
         static let llmEndpoint = "llmEndpoint"
@@ -23,12 +24,17 @@ struct DictationSettings: Sendable {
         static let provider = "provider"
         static let providerModel = "providerModel"
         static let historyEnabled = "historyEnabled"
+        static let historyOffExplained = "historyOffExplained"
         static let retentionDays = "retentionDays"
         static let maximumEntries = "maximumEntries"
         static let expiryHold = "expiryHold"
         static let vocabularyEnabled = "vocabularyEnabled"
     }
 
+    /// Whether a new `activity.sqlite` is filled from the live history entries. Off until the owner confirms it: the
+    /// numbers start at zero and no entry is read for them. Before turning it on: with counting off no file is made, so
+    /// a later start would still fill, against "never tried again".
+    static let fillsNumbersFromHistory = false
     static let defaultRetentionDays = 30
     static let defaultMaximumEntries = 500
     static let retentionDayChoices = [1, 7, 30, 90]
@@ -133,6 +139,12 @@ struct DictationSettings: Sendable {
     }
 
     var restoresClipboard: Bool { settings.bool(Key.restoreClipboard, default: true) }
+
+    /// Whether a finished dictation is counted now (the dictation numbers of Start). One choice, on by default, with the
+    /// history on and off (owner decision 130 A, 2026-12-28).
+    var countsNow: Bool { settings.bool(Key.countsWords, default: true) }
+
+    func setCountsNow(_ value: Bool) { settings.set(value, for: Key.countsWords) }
 
     /// Whether the user's vocabulary is applied after formatting (DICT-1.1); the pane for it is DICT-1.2.
     var vocabularyEnabled: Bool { settings.bool(Key.vocabularyEnabled, default: true) }
@@ -271,6 +283,9 @@ struct DictationSettings: Sendable {
     #endif
 
     func setHistoryEnabled(_ value: Bool) { settings.set(value, for: Key.historyEnabled) }
+    /// Whether the history was switched off through the question that says what happens to the entries.
+    var historyOffExplained: Bool { settings.bool(Key.historyOffExplained, default: false) }
+    func setHistoryOffExplained(_ value: Bool) { settings.set(value, for: Key.historyOffExplained) }
     func setRetentionDays(_ days: Int) { settings.set(days, for: Key.retentionDays) }
     func setMaximumEntries(_ count: Int) { settings.set(count, for: Key.maximumEntries) }
 

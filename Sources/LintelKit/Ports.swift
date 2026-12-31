@@ -294,9 +294,39 @@ public protocol WorkspaceClient: Sendable {
     /// Seconds since the last keyboard, mouse or trackpad input in this login session; `nil` when
     /// unknown. Added with app suggestions; the default is `nil`.
     @MainActor var secondsSinceLastUserInput: TimeInterval? { get }
+    /// Whether the user cannot see this session: the Mac is going to sleep or asleep, the screen is locked, or
+    /// another user is on screen. Added with dictation's interruption; the default is `false`.
+    @MainActor var isUserAway: Bool { get }
+    /// Calls `handler` on the main actor each time `isUserAway` changes (`true` away, `false` back), while the system's
+    /// own notification is being delivered, so a recording can close its microphone before the Mac sleeps. The
+    /// observation lasts until it is cancelled. Added with dictation's interruption; the default never calls.
+    @MainActor func observeUserAway(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> UserAwayObservation
+}
+
+/// What stops an observation of `WorkspaceClient.observeUserAway`. Added with dictation's interruption.
+public struct UserAwayObservation: Sendable {
+    private let onCancel: @MainActor @Sendable () -> Void
+
+    public init(cancel: @escaping @MainActor @Sendable () -> Void = {}) {
+        onCancel = cancel
+    }
+
+    /// An observation of nothing.
+    public static let none = UserAwayObservation()
+
+    /// Safe to call more than once.
+    @MainActor public func cancel() {
+        onCancel()
+    }
 }
 
 extension WorkspaceClient {
+    @MainActor public var isUserAway: Bool { false }
+
+    @MainActor public func observeUserAway(
+        _ handler: @escaping @MainActor @Sendable (Bool) -> Void
+    ) -> UserAwayObservation { .none }
+
     @MainActor public func openApplication(at url: URL, options: ApplicationOpenOptions) async throws {
         try await open(url)
     }

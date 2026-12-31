@@ -266,6 +266,31 @@ enum ActionText {
         return NotesText.namesMatch(name, heard)
     }
 
+    /// `heard` passes `isForm` and is no case of `name` at all: "Daniel" and "Danielowi" for "Daniela", "Danieli" and
+    /// "Danielę" for "Daniel". A name that ends in another vowel than "a" does not change.
+    static func isNeverForm(_ heard: String, of name: String) -> Bool {
+        guard heard != name, isForm(heard, of: name), let last = name.last, let end = heard.last else { return false }
+        if isAdjectival(name) || isVocative(heard, of: name) { return false }
+        if "eiouy".contains(last) { return true }
+        if last == "a" {
+            // "Kasi" is Kasia's own.
+            return heard.hasSuffix("owi") || heard.hasSuffix("em") || end != "i" && heard == name.dropLast()
+        }
+        return end == "y" || end == "i" && !heard.hasSuffix("owi") || end == "e" && !heard.hasSuffix("ie")
+    }
+
+    /// "Michale", "Pawle", "Piotrze": how a name in "-ł" or "-r" is called, which is no other name. Folded words, so
+    /// the "ł" is told by the letters before it ("Michał", "Rafał", "Paweł"; not "Daniel", whose "Danielę" is a
+    /// woman's).
+    private static func isVocative(_ heard: String, of name: String) -> Bool {
+        name.hasSuffix("al") && heard == name + "e" || name.hasSuffix("wel") && heard == name.dropLast(2) + "le"
+            || name.hasSuffix("r") && heard == name + "ze"
+    }
+
+    private static func isAdjectival(_ name: String) -> Bool {
+        ["sk", "ck", "dzk"].contains { name.hasSuffix($0 + "a") || name.hasSuffix($0 + "i") }
+    }
+
     /// The words that were heard can be said for this person: each one is a form of a different word of the name.
     static func couldName(_ heard: [String], _ name: [String]) -> Bool {
         guard let first = heard.first else { return true }
@@ -379,7 +404,7 @@ enum ActionText {
     static func englishOrdinal(_ word: String) -> Int? { enOrdinals[word] }
 
     /// `ordinalValue` of the forms a day of a month is said in. The feminine Polish ones are hours: in "dziesiąty
-    /// grudnia, osiemnasta" the second word is six o'clock and no other day.
+    /// grudnia, osiemnasta" the second word is the hour 18:00 and no other day.
     static func dayValue(_ words: [String]) -> Int? {
         guard words.allSatisfy({ plOrdinals[$0] != nil || enOrdinals[$0] != nil || $0 == "twenty" || $0 == "thirty" })
         else { return nil }
@@ -728,6 +753,63 @@ enum ActionText {
         writtenMagnitudes.contains(word) ? nil : magnitudes[word]
     }
 
+    /// Polish ways of saying a number that the readers above do not know: an ordinal in any case ("na czwartym"), a
+    /// numeral for people ("troje", "trzej") and the noun of a number ("dziesiątkę"). Only for what a transcript says,
+    /// so that a text with the digit is not emptied; a model's own words claim no more for them, and they confirm only
+    /// `countedNumbers`.
+    private static let otherSaidForms: [String: Int] = {
+        var result: [String: Int] = [:]
+        func add(_ value: Int, _ stem: String, _ endings: String) {
+            for ending in endings.split(separator: " ") { result[stem + ending] = value }
+        }
+        let hard = "y ego emu ym a e ej ych ymi"
+        for (stem, value) in plHours where !["drug", "trzeci"].contains(stem) { add(value, stem, hard) }
+        add(30, "trzydziest", hard)
+        let soft = "i iego iemu im a ie iej ich imi"
+        add(2, "drug", soft)
+        add(3, "trzec", "i ia ie iego iemu im iej ich imi")
+        add(2, "dw", "aj oje ojga ojgu ojgiem")
+        add(3, "tr", "zej oje ojga ojgu ojgiem")
+        add(4, "cz", "terej woro worga worgu worgiem")
+        let collective = ["piec", "szesc", "siedm", "osm", "dziewiec", "dziesiec"]
+        for (offset, stem) in collective.enumerated() { add(offset + 5, stem, "ioro iorga iorgu") }
+        let nouns = [
+            "jedyn": 1, "dwoj": 2, "troj": 3, "czwor": 4, "piat": 5, "szost": 6, "siodem": 7, "osem": 8,
+            "dziewiat": 9, "dziesiat": 10, "jedenast": 11, "dwunast": 12, "trzynast": 13, "czternast": 14,
+            "pietnast": 15, "szesnast": 16, "siedemnast": 17, "osiemnast": 18, "dziewietnast": 19, "dwudziest": 20,
+            "trzydziest": 30,
+        ]
+        for (stem, value) in nouns { add(value, stem, "ka ke ce") }
+        // Without "piątki", which are also Fridays, and "dziesiątki", which are also dozens.
+        for (stem, value) in nouns where !["piat", "dziesiat"].contains(stem) { add(value, stem, "ki") }
+        return result
+    }()
+
+    /// The numbers one utterance says in `otherSaidForms`; "dwudziestym pierwszym" is 21 and no 20 and 1. A masculine
+    /// ordinal `spokenNumbers` reads is left to it.
+    static func otherSaidNumbers(_ text: String) -> Set<Double> {
+        let words = tokens(numberText(text))
+        var result: Set<Double> = []
+        var tens = 0
+        for word in words {
+            guard plOrdinals[word] == nil, let value = otherSaidForms[word] else {
+                if tens > 0 { result.insert(Double(tens)) }
+                tens = 0
+                continue
+            }
+            if tens > 0, value < 10 {
+                result.insert(Double(tens + value))
+                tens = 0
+            } else {
+                if tens > 0 { result.insert(Double(tens)) }
+                tens = [20, 30].contains(value) ? value : 0
+                if tens == 0 { result.insert(Double(value)) }
+            }
+        }
+        if tens > 0 { result.insert(Double(tens)) }
+        return result
+    }
+
     /// The numbers one utterance says, in every reading a field may use them in.
     static func saidNumbers(_ text: String, isEnglish: Bool) -> Set<Double> {
         var result = spokenNumbers(text, ignoring: isEnglish ? [] : pronouns)
@@ -748,6 +830,61 @@ enum ActionText {
             if let index = digits.firstIndex(of: number.digits) { digits.remove(at: index) }
         }
         return digits + words.values(skipOne: true).wholes + magnified.map(\.product)
+    }
+
+    /// The numbers of a text that stand only before a thing counted ("3 osoby", "na 4. piętrze"): all that
+    /// `otherSaidNumbers` may confirm. A number after a word of time, at the end of a sentence, alone, or written as a
+    /// time or a date is none, and one that stands so anywhere in the text, or is written in words, is none. In doubt
+    /// it is none: the card asks.
+    static func countedNumbers(_ text: String, isEnglish: Bool) -> Set<Double> {
+        let parts = numberText(text).split(whereSeparator: \.isWhitespace).map(String.init)
+        var counted: Set<Double> = []
+        var other: Set<Double> = []
+        for (index, part) in parts.enumerated() {
+            let numbers = digitNumbers(part)
+            if numbers.isEmpty { continue }
+            let previous = index > 0 ? parts[index - 1] : nil
+            if index + 1 < parts.count, isCount(part, after: previous, before: parts[index + 1]) {
+                counted.formUnion(numbers)
+            } else {
+                other.formUnion(numbers)
+            }
+        }
+        var worded = claimedNumbers(text, isEnglish: isEnglish)
+        for number in digitNumbers(text) {
+            if let index = worded.firstIndex(of: number) { worded.remove(at: index) }
+        }
+        return counted.subtracting(other).subtracting(worded)
+    }
+
+    /// Folded words before a number that make it an hour or a day: "do 4", "by 4", "termin: 4".
+    private static let wordsBeforeTime: Set<String> = [
+        "a", "o", "do", "od", "po", "za", "przed", "miedzy", "okolo", "ok", "kolo", "godz", "g", "godzina", "godzine",
+        "godziny", "godzinie", "termin", "terminie", "data", "dnia", "dzien", "at", "by", "before", "after", "from",
+        "until", "till", "around", "between", "in", "on",
+    ]
+
+    /// Folded words after a number that name no thing counted.
+    private static let noThingCounted: Set<String> = [
+        "lub", "albo", "oraz", "czy", "czyli", "najpozniej", "bedzie", "beda", "bede", "jest", "sie", "punkt", "rano",
+        "wieczorem", "wieczor", "poludniu", "popoludniu", "godzina", "godzine", "godzin", "godziny", "godzinie",
+        "przed", "okolo", "miedzy", "kolo", "and", "sharp", "this", "next", "tonight", "morning", "afternoon",
+        "evening",
+    ]
+
+    /// Whether the number `part` counts the thing named right after it. After "na" only "4." does, as in "na
+    /// 4. piętrze": "na 4 będzie gotowe" is an hour.
+    private static func isCount(_ part: String, after previous: String?, before next: String) -> Bool {
+        let isOrdinal = part.hasSuffix(".")
+        let digits = isOrdinal ? part.dropLast() : part[...]
+        guard !digits.isEmpty, digits.allSatisfy(\.isNumber), let first = next.first, first.isLetter,
+            !isOrdinal || first.isLowercase, let thing = tokens(next).first, thing.count > 2,
+            !noThingCounted.contains(thing), !ActionDateResolver.isDay(thing), !ActionDateResolver.isMonthName(thing)
+        else { return false }
+        guard let before = tokens(previous).last else { return true }
+        if before == "na" { return isOrdinal }
+        return !wordsBeforeTime.contains(before) && !ActionDateResolver.isDay(before)
+            && !ActionDateResolver.isMonthName(before)
     }
 
     /// A number in digits with its magnitude word ("28 tysięcy").

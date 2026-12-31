@@ -103,6 +103,7 @@ nonisolated struct Case: Sendable, CustomTestStringConvertible {
 /// palette) and the editor's machinery, which holds what the user typed.
 private let notHeldText: Set<String> = [
     "environment", "presentation", "_preferences", "preferences", "explorer", "_searchText", "_searchQuery", "query",
+    "listedQuery",
     "_session", "session", "onEditingEnded", "_onEditingEnded", "answerSpeakerSuggestion", "resolveAnchor",
     "_$observationRegistrar",
 ]
@@ -159,9 +160,13 @@ private final class Rig {
     }
 
     func end() async {
+        let notes = try? notes
         await coordinator.host.stop()
+        // Closes the library this test opened, so that no work of its index runs while the process ends.
+        notes?.library.close()
         NSPasteboard(name: pasteboardName).releaseGlobally()
         try? FileManager.default.removeItem(at: environment.dataRoot)
+        FileManager.default.createFile(atPath: environment.dataRoot.path(percentEncoded: false), contents: nil)
     }
 
     private func plugin<Plugin: LintelPlugin>(_ type: Plugin.Type) throws -> Plugin {
@@ -410,7 +415,7 @@ private final class Rig {
                 .erase(owner, alsoDeleteKeptCopies: way == .eraseWithCopies)
             #expect(message == nil)
         case .eraseNotes: try await notes.eraseNotesData()
-        case .historyOff: try dictation.historyModel.isEnabled = false
+        case .historyOff: try await dictation.historyModel.switchOff()
         case .pluginOff: await coordinator.host.setEnabled(false, for: owner)
         }
     }
@@ -568,7 +573,7 @@ nonisolated private struct UnusedPasteboard: PasteboardClient {
 
 private enum KnownProperties {
     static let explorer: Set<String> = [
-        "_collection", "_counts", "_selection", "settings", "lastOrder", "_$observationRegistrar",
+        "_collection", "_counts", "_selection", "_showsInbox", "settings", "lastOrder", "_$observationRegistrar",
     ]
     static let workspace: Set<String> = [
         "environment", "presentation", "preferences", "_inspectorVisible", "_inspectorTab", "_hidesContent", "_palette",
@@ -585,6 +590,12 @@ private enum KnownProperties {
         // Flags, tasks, and which notes are being read (the document held weakly): no text.
         "isStopped", "counting", "readingContent", "lateContent", "backgroundCounting", "countsAgain", "composing",
         "wish", "shownWish", "rowBudgets", "contentTokens", "paneRereads", "countsAsked", "countsShown",
+        // The section's parts beside the list. `actions` and `recording` hold words of a note and are walked like the
+        // rest; no place here fills them (actions are off in this rig).
+        "actions", "recording", "_voiceState",
+        // What the user typed to search, and where a result leads: keys, numbers, tasks. No text of a note.
+        "listedQuery", "searchLanding", "listTook", "moves", "routed", "routeTask", "discarding", "onPaletteNote",
+        "paletteRequest", "isReadingPalette",
     ]
     static let document: Set<String> = [
         "id", "_phase", "readNumber", "_sourceIsLate", "_content", "_layerID", "_preferredLayerID", "_blocks",
@@ -596,5 +607,7 @@ private enum KnownProperties {
         "resolutionTask", "resolveDelay", "commentEpoch", "_session", "_wantsEditing", "_showsMine", "_mineMarkdown",
         "_myNotes", "_onEditingEnded", "_blockInfos", "_qaCommentQuote", "lock", "_reviseReport",
         "_$observationRegistrar", "_gaveUp", "gaveUpNumber", "_entries", "_onEntriesEnded",
+        // Scroll numbers; the speaker to name; `awaitedQuote` and `speakerNaming` hold words asked for or typed.
+        "openedRequest", "servedScroll", "awaitedName", "awaitedQuote", "speakerNaming",
     ]
 }

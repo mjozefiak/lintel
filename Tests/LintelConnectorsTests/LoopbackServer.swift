@@ -99,16 +99,22 @@ final class LoopbackServer: Sendable {
 final class LoopbackClient: Sendable {
     private let connection: NWConnection
 
-    /// `nil` when nobody listens there. Any other reason to wait is the system's (`NWConnection` goes on by itself), and
-    /// the limit only turns a hang into a failure. The reason is printed: a refusal nobody expected must say why.
+    /// `nil` when nobody listens there. The limit only turns a hang into a failure. The reason is printed: a refusal
+    /// nobody expected must say why.
+    ///
+    /// The local end is bound before it connects, so the system gives it a port that no other socket on this address
+    /// has. Without that it can pick a pair that is in use, and `NWConnection` then waits with "Address already in use"
+    /// for good, also after the pair is free again.
     init?(port: UInt16, at host: NWEndpoint.Host = .ipv4(.loopback)) async {
         guard let port = NWEndpoint.Port(rawValue: port) else { return nil }
-        connection = NWConnection(host: host, port: port, using: .tcp)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: host, port: .any)
+        connection = NWConnection(host: host, port: port, using: parameters)
         let (states, continuation) = AsyncStream<NWConnection.State>.makeStream()
         connection.stateUpdateHandler = { continuation.yield($0) }
         connection.start(queue: DispatchQueue(label: "lintel.tests.client"))
         let limit = Task { [connection] in
-            try await Task.sleep(for: .seconds(20))
+            try await HangGuard.expire(after: .seconds(20))
             connection.cancel()
         }
         defer { limit.cancel() }
@@ -139,7 +145,7 @@ final class LoopbackClient: Sendable {
     /// Everything the other side sends until it closes. The limit only turns a hang into a failure.
     func answer() async -> String {
         let limit = Task {
-            try await Task.sleep(for: .seconds(20))
+            try await HangGuard.expire(after: .seconds(20))
             connection.cancel()
         }
         defer { limit.cancel() }

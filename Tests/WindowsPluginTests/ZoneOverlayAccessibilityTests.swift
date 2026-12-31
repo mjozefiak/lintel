@@ -68,6 +68,17 @@ import Testing
     }
 }
 
+/// Screens that no display shows, for `ZoneOverlayPanels`: the panels are placed over them.
+enum OffScreenDisplay {
+    static let frames = [CGRect(x: -20_000, y: -20_000, width: 1000, height: 600)]
+    static let pair = frames + [CGRect(x: -19_000, y: -20_000, width: 1000, height: 600)]
+    /// The screen at `index` as the drag engine gives it: from the top left of the first screen.
+    static func area(_ index: Int) -> CGRect {
+        let screen = pair[index]
+        return CGRect(x: screen.minX, y: frames[0].height - screen.maxY, width: screen.width, height: screen.height)
+    }
+}
+
 /// The real panels and the view, built without a display (step 3.7 review): they are hidden from screen sharing,
 /// never take focus, and the view lays out its zones.
 @Suite(.timeLimit(.minutes(1))) @MainActor struct ZoneOverlayPanelTests {
@@ -75,8 +86,8 @@ import Testing
         displayKey: "A", zoneID: 1, number: 1, frame: CGRect(x: 8, y: 8, width: 400, height: 300))
 
     @Test func theOverlayPanelsAreNotSharedAndNeverTakeFocus() {
-        let panels = ZoneOverlayPanels(screens: { [CGRect(x: 0, y: 0, width: 1000, height: 600)] })
-        panels.show([DragDisplay(key: "A", area: CGRect(x: 0, y: 0, width: 1000, height: 600), zones: [zone])])
+        let panels = ZoneOverlayPanels(screens: { OffScreenDisplay.frames })
+        panels.show([DragDisplay(key: "A", area: OffScreenDisplay.area(0), zones: [zone])])
         #expect(panels.panels.count == 1)
         for panel in panels.panels {
             // No fade-in: the overlay is there at once.
@@ -97,8 +108,8 @@ import Testing
         #expect(ScreenCapture.sharingType == .none)
         ScreenCapture.qaCapturable = true
         defer { ScreenCapture.qaCapturable = false }
-        let panels = ZoneOverlayPanels(screens: { [CGRect(x: 0, y: 0, width: 1000, height: 600)] })
-        panels.show([DragDisplay(key: "A", area: CGRect(x: 0, y: 0, width: 1000, height: 600), zones: [zone])])
+        let panels = ZoneOverlayPanels(screens: { OffScreenDisplay.frames })
+        panels.show([DragDisplay(key: "A", area: OffScreenDisplay.area(0), zones: [zone])])
         #expect(panels.panels.allSatisfy { $0.sharingType == .readOnly })
         panels.tearDown()
     }
@@ -106,12 +117,12 @@ import Testing
     #endif
 
     @Test func prewarmBuildsOnePanelPerScreenAndTheFirstShowTakesOneInsteadOfBuilding() {
-        let screens = [CGRect(x: 0, y: 0, width: 1000, height: 600), CGRect(x: 1000, y: 0, width: 1000, height: 600)]
+        let screens = OffScreenDisplay.pair
         let panels = ZoneOverlayPanels(screens: { screens })
         panels.prewarm()
         #expect(panels.spareCount == 2)
         #expect(panels.panels.isEmpty)
-        panels.show([DragDisplay(key: "A", area: screens[0], zones: [zone])])
+        panels.show([DragDisplay(key: "A", area: OffScreenDisplay.area(0), zones: [zone])])
         #expect(panels.spareCount == 1)
         #expect(panels.panels.count == 1)
         // Warming again builds nothing more than the screens need.

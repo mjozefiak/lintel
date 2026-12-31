@@ -17,9 +17,7 @@ import Testing
         code.range(of: pattern, options: .regularExpression) != nil
     }
 
-    /// Documented exceptions: `"<path relative to the repository>": [needles allowed on a line]`. Empty today;
-    /// the one surface that stays a system fill (the grouped form's section cards, which macOS draws itself) is
-    /// not written in source and is described on `LintelFormSurfaces`.
+    /// Documented exceptions: `"<path relative to the repository>": [needles allowed on a line]`. Empty today.
     static let exceptions: [String: [String]] = [:]
 
     static func scannedFiles() throws -> [URL] {

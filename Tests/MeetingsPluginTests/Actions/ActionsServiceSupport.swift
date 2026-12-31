@@ -73,6 +73,11 @@ enum ActionsFixtureSet {
     static let sentence = "I will send the Zielony offer"
     static let speaker = "Anna Testowa"
     static let selection = NotesProviderSelection(provider: .claudeCode, model: "sonnet")
+    /// `meeting.actions_writer` of a detection by Claude: its cards ask nothing about who wrote them.
+    static let claudeMark = "cli:claude-code/sonnet"
+    /// The model Claude looks for actions on, spelled out here so that a change of the app's one constant shows.
+    static let actionsSelection = NotesProviderSelection(provider: .claudeCode, model: "claude-sonnet-5-6")
+    static let actionsMark = "cli:claude-code/claude-sonnet-5-6"
 
     static func detection(for material: ActionsMaterial) -> ActionsDetection {
         let segment = material.document.segments.first
@@ -102,18 +107,24 @@ final class ActionsRig {
     let bell = ChangeBell()
     let changes = Shared(0)
     let service: ActionsService
+    /// When a choice made through `settings` is stored, in seconds since 1970.
+    let chosenAt = Shared<Double>(1_600_000_000)
 
     var store: MeetingsStore { library.store! }
 
     init(
         _ detector: FakeDetector = FakeDetector(), settings initial: [String: SettingValue] = ProviderFixtures.chosen,
-        released: Bool = true, detects: Bool = true, memory: UInt64 = 64 << 30,
+        released: Bool = true, detects: Bool = true, memory: UInt64 = 64 << 30, macModelReleased: Bool = true,
         adjust: (inout ActionsService.Dependencies) -> Void = { _ in }
     ) throws {
         harness = try MeetingsHarness(settings: initial)
         library = harness.library()
         // The Mac's memory is stated, so the writer the policy names is the same on every machine.
-        settings = MeetingsSettings(harness.context.settings, physicalMemory: memory)
+        // A choice made here is older than every meeting of the rig, unless a test says when it was made.
+        let chosenAt = chosenAt
+        settings = MeetingsSettings(
+            harness.context.settings, physicalMemory: memory,
+            now: { Date(timeIntervalSince1970: chosenAt.get()) })
         self.detector = detector
         library.open()
         let bell = bell
@@ -125,6 +136,11 @@ final class ActionsRig {
                 changes.update { $0 += 1 }
                 bell.ring()
             })
+        // The tests of the queue run with the choice of Claude for the notes as the consent (D11), so notes by Claude
+        // bring a job. What the build does with that choice is `ActionsNotesConsentTests`.
+        dependencies.notesConsent = .everyChoiceCoversActions
+        // The tests of the queue take the model on this Mac as released, whatever the build says of it.
+        dependencies.isMacModelReleased = macModelReleased
         adjust(&dependencies)
         let service = ActionsService(dependencies)
         self.service = service
@@ -136,12 +152,13 @@ final class ActionsRig {
         try await Self.seed(store, notes: notes, provider: provider)
     }
 
-    private nonisolated static func seed(_ store: MeetingsStore, notes: NotesStatus, provider: String?) async throws
-        -> Int64
-    {
+    /// A test that runs the whole plugin dates the meeting from now: its retention deletes an old one.
+    nonisolated static func seed(
+        _ store: MeetingsStore, notes: NotesStatus, provider: String?,
+        startedAt: Date = Date(timeIntervalSince1970: 1_700_000_000)
+    ) async throws -> Int64 {
         let id = try store.insertMeeting(
-            uuid: UUID().uuidString, startedAt: Date(timeIntervalSince1970: 1_700_000_000), speechModelID: "m",
-            status: .ready)
+            uuid: UUID().uuidString, startedAt: startedAt, speechModelID: "m", status: .ready)
         try store.setTitle(id, title: ActionsFixtureSet.title)
         let speaker = try store.insertSpeaker(
             meetingID: id, label: ActionsFixtureSet.speaker, isSelf: false, channel: .system)

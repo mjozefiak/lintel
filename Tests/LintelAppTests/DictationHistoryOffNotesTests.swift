@@ -53,11 +53,20 @@ private final class OffRig {
             occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
     }
 
-    func stop() async { await coordinator.host.stop() }
+    /// The Notes of each start, to close at the end: one test starts the app twice.
+    private var stopped: [NotesPlugin] = []
+
+    func stop() async {
+        if let notes = try? notes { stopped.append(notes) }
+        await coordinator.host.stop()
+    }
 
     func end() async {
         await stop()
+        // Closes the library this test opened, so that no work of its index runs while the process ends.
+        for notes in stopped { notes.library.close() }
         try? FileManager.default.removeItem(at: environment.dataRoot)
+        FileManager.default.createFile(atPath: environment.dataRoot.path(percentEncoded: false), contents: nil)
     }
 
     private func plugin<Plugin: LintelPlugin>(_ type: Plugin.Type) throws -> Plugin {
@@ -177,6 +186,15 @@ enum OldState: String, CaseIterable, Sendable {
 }
 
 /// What Dictation is, as the section has to tell it apart.
+extension HistorySettingsModel {
+    /// Off as the user does it: with entries the question comes first, and "Keep Old Entries" answers it.
+    func switchOff() async {
+        isEnabled = false
+        await question?.value
+        if asksAboutOldEntries { keepOldEntries() }
+    }
+}
+
 enum DictationIs: String, CaseIterable, Sendable {
     case pluginOff, historyOff, on
     /// Switched off after its history was: off, like any switched-off plugin.
@@ -190,9 +208,12 @@ private struct Said {
     var ends: String
     var hint: String?
     var offersSettings: Bool
+    /// The meetings list's own button.
+    var records = false
 
-    init(_ sentence: String, hint: String? = nil, settings: Bool = false) {
+    init(_ sentence: String, hint: String? = nil, settings: Bool = false, records: Bool = false) {
         (starts, ends, self.hint, offersSettings) = (sentence, sentence, hint, settings)
+        self.records = records
     }
 
     init(from starts: String, to ends: String) {
@@ -204,9 +225,13 @@ private struct Said {
         let turnOnDictation = "Turn on dictation in Settings."
         let history = Said("The dictation history is off. Turn it on in Settings → Dictation.", settings: true)
         switch (collection, dictation) {
+        // The voice list is offered only with the voice notes feature, off here: the section stays on All notes.
+        case (.voice, _): return expected(.all, dictation, meetings: meetings)
         case (.meetings, _):
             return meetings
-                ? Said("Meetings you record appear here.")
+                ? Said(
+                    "Your meetings will show up here",
+                    hint: "Record a conversation. Notes follow a moment later.", records: true)
                 : Said("Meetings are off.", hint: "Turn on meetings in Settings.", settings: true)
         case (.dictations, .pluginOff), (.dictations, .pluginAndHistoryOff):
             return Said("Dictation is off.", hint: turnOnDictation, settings: true)
@@ -250,7 +275,7 @@ private struct Look: Equatable {
                 #expect(!wordsOnScreen(model).isEmpty)
             }
 
-            try rig.dictation.historyModel.isEnabled = false
+            try await rig.dictation.historyModel.switchOff()
             switch erasure {
             case .clearHistory:
                 try rig.dictation.historyModel.clear()
@@ -323,10 +348,10 @@ private struct Look: Equatable {
         await rig.start()
         switch dictation {
         case .pluginOff: await rig.coordinator.host.setEnabled(false, for: "dictation")
-        case .historyOff: try rig.dictation.historyModel.isEnabled = false
+        case .historyOff: try await rig.dictation.historyModel.switchOff()
         case .on: break
         case .pluginAndHistoryOff:
-            try rig.dictation.historyModel.isEnabled = false
+            try await rig.dictation.historyModel.switchOff()
             await rig.coordinator.host.setEnabled(false, for: "dictation")
         }
         if !meetings { await rig.coordinator.host.setEnabled(false, for: "meetings") }
@@ -341,7 +366,9 @@ private struct Look: Equatable {
                     said.message.hasPrefix(expected.starts) && said.message.hasSuffix(expected.ends),
                     "\(collection): \(said.message)")
                 #expect(said.hint == expected.hint, "\(collection)")
-                #expect(said.action == (expected.offersSettings ? .openSettings : nil), "\(collection)")
+                #expect(
+                    said.action == (expected.offersSettings ? .openSettings : expected.records ? .recordMeeting : nil),
+                    "\(collection)")
                 #expect(model.screen == .empty(recordingOff: recordingOff), "\(collection)")
                 #expect(model.statusLine?.text == (recordingOff ? "Recording off" : "Ready"), "\(collection)")
             }
@@ -364,7 +391,7 @@ private struct Look: Equatable {
         #expect(!wordsOnScreen(model).isEmpty)
 
         switch what {
-        case .history: try rig.dictation.historyModel.isEnabled = false
+        case .history: try await rig.dictation.historyModel.switchOff()
         case .plugin: await rig.coordinator.host.setEnabled(false, for: "dictation")
         }
 
@@ -383,7 +410,7 @@ private struct Look: Equatable {
         }
 
         switch what {
-        case .history: try rig.dictation.historyModel.isEnabled = false
+        case .history: try await rig.dictation.historyModel.switchOff()
         case .plugin: await rig.coordinator.host.setEnabled(false, for: "dictation")
         }
 
@@ -408,7 +435,7 @@ private struct Look: Equatable {
             opened = first.id
             try await rig.look(at: first.id, fullWindow: fullWindow)
         }
-        try rig.dictation.historyModel.isEnabled = false
+        try await rig.dictation.historyModel.switchOff()
         try await rig.visit()
         try rig.dictation.historyModel.isEnabled = true
 
@@ -435,7 +462,7 @@ private struct Look: Equatable {
         try await rig.visit { model in
             docID = try await rig.editCopy(of: try #require(model.rows.last).id)
         }
-        try rig.dictation.historyModel.isEnabled = false
+        try await rig.dictation.historyModel.switchOff()
         try rig.dictation.historyModel.clear()
         await rig.stop()
         let passes = LintelTestSupport.CountLatch()
@@ -470,7 +497,7 @@ private struct Look: Equatable {
             try await rig.look(at: row.id, fullWindow: true)
         }
 
-        try rig.dictation.historyModel.isEnabled = false
+        try await rig.dictation.historyModel.switchOff()
         if cleared { try rig.dictation.historyModel.clear() }
 
         try await rig.visit { model in
@@ -495,7 +522,7 @@ private struct Look: Equatable {
             try await rig.look(at: row.id, fullWindow: true)
         }
 
-        try rig.dictation.historyModel.isEnabled = false
+        try await rig.dictation.historyModel.switchOff()
         let history = try rig.dictation.historyModel
         await history.clear(alsoDeleteKeptCopies: true)?.value
         #expect(try rig.dictation.historyModel.errorMessage == nil)
@@ -527,7 +554,7 @@ private struct Look: Equatable {
             session.handle(NoteEditorEdit(text: typed, range: 0..<typed.utf16.count, changeInLength: 1))
         }
 
-        try rig.dictation.historyModel.isEnabled = false
+        try await rig.dictation.historyModel.switchOff()
         try await rig.visit { model in
             let id = try #require(copy)
             let document = try #require(model.documents[id])

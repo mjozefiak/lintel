@@ -105,6 +105,49 @@ import Testing
         #expect(trace.events == (0..<5).flatMap { ["begin \($0)", "end \($0)"] })
     }
 
+    /// The follow-up lane runs four at once; the fifth waits for one of them, and the other lanes are not in its way.
+    @Test
+    func theFollowUpLaneRunsFourAtOnce() async throws {
+        let gate = ProviderGate()
+        let trace = Trace()
+        let started = CountLatch()
+        let release = Latch()
+        let jobs = (0..<6).map { index in
+            Job<Void> {
+                try await gate.withSlot(.claudeCode, lane: .followUp) {
+                    trace.begin("\(index)")
+                    started.increment()
+                    await release.wait()
+                    trace.end("\(index)")
+                }
+            }
+        }
+        func abort() { for job in jobs { job.cancel() } }
+        guard await started.wait(atLeast: 4, guard: .seconds(10), "four to run"),
+            await queued(gate, 2, "the other two")
+        else { return abort() }
+        let other = Job<Void> { try await gate.withSlot(.claudeCode) { trace.begin("background") } }
+        guard let result = await other.result("background beside the follow-ups") else {
+            other.cancel()
+            return abort()
+        }
+        try result.get()
+        release.open()
+        for job in jobs {
+            guard let result = await job.result("a follow-up") else { return abort() }
+            try result.get()
+        }
+        #expect(ProviderLane.followUp.width == 4)
+        #expect(ProviderLane.background.width == 1 && ProviderLane.interactive.width == 1)
+        #expect(trace.maxRunning == 5, "four follow-ups and the background one")
+        // Every slot was given back: four more start at once.
+        for _ in 0..<4 {
+            let again = Job<Void> { try await gate.withSlot(.claudeCode, lane: .followUp) {} }
+            guard let result = await again.result("after all ended") else { return again.cancel() }
+            try result.get()
+        }
+    }
+
     @Test
     func differentProvidersDoNotWaitForEachOther() async throws {
         let gate = ProviderGate()

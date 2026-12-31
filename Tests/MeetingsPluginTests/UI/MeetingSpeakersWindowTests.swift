@@ -11,7 +11,7 @@ import Testing
 @Suite struct MeetingSpeakersWindowTests {
     private func model(_ rig: SpeakerNamesRig) async -> MeetingWindowModel {
         let model = MeetingWindowModel(
-            meetingID: rig.meetingID, store: rig.store, spool: RecordingSpool(existing: []),
+            meetingID: rig.meetingID, store: rig.store, spool: RecordingSpool(existing: []), actionGate: ActionGate(),
             pasteboard: RecordingPasteboard(), saver: FakeFileSaver(), labels: .english, timeZone: ExportFixtures.utc)
         await model.load()
         return model

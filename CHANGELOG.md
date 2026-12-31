@@ -6,6 +6,47 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Added
+
+- **Actions.** After a meeting, Lintel prepares emails and calendar events from what was agreed. They are on the meeting's Actions tab. Lintel carries out none of them until you click.
+- Actions need meeting notes. Claude finds them (Claude Code 2.1.354 or newer, signed in to your paid account), and the transcript goes to Anthropic for it. On a Mac with at least 48 GB of memory, a model on this Mac can find them instead after you download it (about 22 GB) and choose it; the transcript then stays on it.
+- If you choose Claude for meeting notes, it also finds actions, unless you chose **Not now** or another model for actions. If you chose Claude before this version, it starts with meetings that end after Lintel has shown you a notice about it. If your notes are written on this Mac, choose what finds actions in Settings → Meetings.
+- Email: **Open as Draft** opens it in your mail app. You send it there.
+- Calendar: the event goes to Calendar on this Mac and invites no one. Guests' names are written in its description. If you add guests' addresses, an email draft with the invitation also opens.
+- **Undo**: during the 6 seconds before the event is added to Calendar.
+- Lintel does not always know who is meant, especially when speakers have no names or someone was not at the meeting. Before you send, compare the recipient with the quote on the card.
+- With similar names, such as Carl and Carla, Lintel can mix people up or leave one of the actions out. Compare the cards with the meeting's notes.
+- If the Actions tab of a meeting shows **Find Actions**, it searches that meeting.
+- To stop looking for actions, turn off Settings → Meetings → **Find actions after each meeting**.
+- Meetings, actions after a meeting: a card for Calendar on this Mac says that the event goes to your default calendar, and that others will see it if that calendar is shared.
+- Meetings, actions after a meeting: on a Mac with 48 GB of memory or more, a model on this Mac can find the actions; it misses some and a card may be wrong, so every card asks to be checked.
+- **Start** screen: today's meetings, actions waiting for you, last notes and words dictated this week. To stop the counting, turn off Settings → Dictation → **Count words and minutes**.
+- **Cancel Dictation** in the menu bar menu while you record a dictation.
+- In this version, Lintel doesn’t send emails or invitations itself and doesn’t create tasks in other apps.
+
+### Changed
+
+- Meetings: notes written by Claude list more of a long conversation: up to 40 next steps and 25 decisions, growing with how much was said. A short conversation keeps 15 and 10. Notes already saved stay as they are.
+- Notes: a section with more than ten items shows how many it has beside its heading.
+- Dictation with VoiceOver: the start of the countdown before the recording limit is announced, and an announcement names the pill's button. With VoiceOver or Switch Control, a pill with a button stays 20 seconds instead of 3. With or without VoiceOver, the pill now goes as soon as its button is pressed.
+- Buttons across Lintel now share one shape, a rounded capsule, and grow with the text size. Titles in Settings are larger, and the search field in Notes is rounded to match. When there is little room, the status banner in Settings and the note preview put their buttons under the text.
+- Main window: the sidebars of the window and of Settings now have the window's own colour, and the selected row is a capsule. While Meetings is on, a Record button sits at the top of the sidebar and starts a meeting; if it cannot start, it says why. The separate strip with the "Lintel" title above the workspace is gone, as it already was in Settings.
+- Notes: the list is easier to read. Titles and details are larger, and the selected note has darker text. When the list is narrow, the time moves under the title, so long words no longer break in the middle; at the Large and Extra Large text sizes the list is also a little wider at its narrowest. The status bar has the window's own colour.
+- Settings: every page has the same look, with white cards, larger rows and section titles, and a button that does not fit moves under its label instead of breaking its words.
+- Dictation: the pill has a new look, with Lintel's mascot Hum in place of the ring: it shows when Lintel listens, works, is done or needs you.
+- Meetings: the recording pill has the same new look. It shows the time, one wave of both tracks and the stop button; hovering it shows a meter per track and "End". A problem takes the place of the time as one short line. After you end a recording it says "Saving" or "Transcribing" (hover for more), and "Saved" has "Open". With the microphone denied the button reads "Only the others", and the new command "Hide Recording Message" in the menu closes that message. With VoiceOver or Switch Control, a meeting pill with a button stays at least 20 seconds.
+- Meetings: "tell the participants you are recording" and the reason why a recording did not start are said by the main window only when you started the recording there or are in that window at that moment; in every other case the pill says it, also when the window is partly visible behind your call. A start that does not work is explained in one place.
+- Meetings: while a model on this Mac writes the notes, Settings now says under the model what its notes may miss or get wrong.
+
+### Fixed
+
+- Settings → Models opened for one model, for example by a "Get It in Models" button, now scrolls to that model.
+- Dictation: the countdown before the 20-minute limit now counts down.
+
+### Removed
+
+- Meetings: the "Copy message" button that copied a sentence about the recording is gone, and so is the "Message copied at …" line in a meeting's window. The reminder to tell people you are recording stays. The times already stored in your meetings are left untouched.
+
 ## [0.1.0-beta.4] - 2026-12-30
 
 ### Changed

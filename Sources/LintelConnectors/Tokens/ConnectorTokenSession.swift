@@ -37,7 +37,8 @@ public struct OAuthTokenRefresher: TokenRefresher {
             ConnectorRequest(
                 method: "POST", url: profile.tokenEndpoint,
                 headers: ["Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"],
-                body: Data(FormEncoding.encode(fields).utf8), effect: .read))
+                body: Data(FormEncoding.encode(fields).utf8), effect: .read,
+                exemption: .tokenGrant(endpoint: profile.tokenEndpoint)))
         switch response.status {
         case 200: break
         case 400, 401:
@@ -85,6 +86,9 @@ public actor ConnectorTokenSession {
     private let refresher: any TokenRefresher
     private let transport: any ConnectorTransport
     private let now: @Sendable () -> Date
+    /// Told the account of a new connection before it is stored; a throw keeps the connection out. What it gives back
+    /// puts things as they were, and is run when the tokens are then not stored.
+    private let onConnect: (@Sendable (String?) throws(ConnectorTokenStoreError) -> TrialSettingsRestore)?
     private var cached: StoredTokens?
     /// What the Keychain held when `cached` was made, while `cached` is not written yet (the write failed).
     private var unsaved: StoredTokens?
@@ -97,18 +101,33 @@ public actor ConnectorTokenSession {
 
     public init(
         id: ConnectorID, store: ConnectorTokenStore, refresher: any TokenRefresher, transport: any ConnectorTransport,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        onConnect: (@Sendable (String?) throws(ConnectorTokenStoreError) -> TrialSettingsRestore)? = nil
     ) {
         self.id = id
         self.store = store
         self.refresher = refresher
         self.transport = transport
         self.now = now
+        self.onConnect = onConnect
     }
 
-    /// A new connection (after a sign-in): stores the tokens and uses them from the next call on.
+    /// A new connection (after a sign-in): stores the tokens and uses them from the next call on. When they cannot be
+    /// stored, what `onConnect` changed is put back, and what was connected before stays as it was.
+    ///
+    /// - Throws: why the tokens were not stored, or `accountLeft` when what was changed could not be put back either.
     public func connect(_ tokens: StoredTokens) throws(ConnectorTokenStoreError) {
-        try store.save(tokens, for: id)
+        let restore = try onConnect?(tokens.account)
+        do throws(ConnectorTokenStoreError) {
+            try store.save(tokens, for: id)
+        } catch {
+            do {
+                try restore?()
+            } catch {
+                throw .accountLeft
+            }
+            throw error
+        }
         startOver()
         cached = tokens
     }
@@ -117,6 +136,15 @@ public actor ConnectorTokenSession {
     public func disconnect() throws(ConnectorTokenStoreError) {
         try store.delete(id)
         startOver()
+    }
+
+    /// The keys Disconnect gives back to the server, with `stored` as the caller just read it from the Keychain (`nil`:
+    /// it could not be read): what is held when there is nothing else, or when it is a rotation of `stored` that the
+    /// Keychain did not take yet; else `stored`. Asks neither the Keychain nor the server.
+    func newest(of stored: StoredTokens?) -> StoredTokens? {
+        guard let stored else { return cached }
+        if let unsaved, stored.isSameConnection(as: unsaved) { return cached }
+        return stored
     }
 
     /// Whether the connection needs the user to sign in again (a spent refresh token that could not be kept, or one the
@@ -136,7 +164,38 @@ public actor ConnectorTokenSession {
     public func send(
         _ build: @Sendable (_ accessToken: String) -> ConnectorRequest
     ) async throws(ConnectorError) -> ConnectorResponse {
-        var tokens = try current()
+        try await send(startingWith: try current(), build)
+    }
+
+    /// Sends only when the connection is still `account`, the one the user saw: otherwise nothing is sent and the call
+    /// ends `notConnected`. Every write goes through here, Undo included.
+    ///
+    /// - Parameter check: for a write that rests on something read just before it. Asked right before the request
+    ///   leaves, and again before it leaves again after a 401; a throw keeps it from being sent. The request leaves only
+    ///   with the token that was held for the whole question: when another one is held after it (a refresh of this call
+    ///   or of another one), it is asked once more, and when that changed again nothing is sent (`timeout`).
+    public func send(
+        as account: String,
+        _ build: @Sendable (_ accessToken: String) -> ConnectorRequest,
+        checking check: (@Sendable () async throws(ConnectorError) -> Void)? = nil
+    ) async throws(ConnectorError) -> ConnectorResponse {
+        // No await between the check and the start of the call, so no new connection comes between them.
+        let tokens = try current()
+        guard !account.isEmpty, tokens.account == account else { throw .notConnected }
+        return try await send(startingWith: tokens, build, checking: check)
+    }
+
+    /// The account of the connection; `nil` without one, or with one that has no name.
+    public func account() throws(ConnectorError) -> String? {
+        try current().account
+    }
+
+    private func send(
+        startingWith held: StoredTokens,
+        _ build: @Sendable (_ accessToken: String) -> ConnectorRequest,
+        checking check: (@Sendable () async throws(ConnectorError) -> Void)? = nil
+    ) async throws(ConnectorError) -> ConnectorResponse {
+        var tokens = held
         // A call belongs to the account it started with (a mail goes out from the account the card shows): when the
         // user connects another one meanwhile, the call ends instead of going on with the other account's token.
         let account = tokens.account
@@ -147,15 +206,45 @@ public actor ConnectorTokenSession {
             guard isTheCallsConnection(tokens, account: account, generation: connection) else { throw .notConnected }
             refreshed = true
         }
+        let asked = try await ask(check, with: tokens, account: account, generation: connection)
+        tokens = asked.tokens
+        refreshed = refreshed || asked.refreshed
         let first = try await transport.send(build(tokens.access))
         guard first.status == 401 else { return first }
         // A token that was refreshed a moment ago is no reason to refresh again.
         guard !refreshed else { throw .signInExpired }
         tokens = try await refresh(replacing: tokens.access)
         guard isTheCallsConnection(tokens, account: account, generation: connection) else { throw .notConnected }
+        tokens = try await ask(check, with: tokens, account: account, generation: connection).tokens
         let second = try await transport.send(build(tokens.access))
         guard second.status != 401 else { throw .signInExpired }
         return second
+    }
+
+    /// The tokens to send with once `check` let the request through, and whether they were refreshed for it: `tokens`
+    /// without a check, and otherwise the ones the whole question was asked with. No suspension lies between the last
+    /// comparison and the send.
+    private func ask(
+        _ check: (@Sendable () async throws(ConnectorError) -> Void)?, with tokens: StoredTokens, account: String?,
+        generation started: Int
+    ) async throws(ConnectorError) -> (tokens: StoredTokens, refreshed: Bool) {
+        guard let check else { return (tokens, false) }
+        var asked = tokens
+        var refreshed = false
+        // Once, and once more for a token that changed under it: never a loop.
+        for _ in 0..<2 {
+            try await check()
+            var held = try current()
+            guard isTheCallsConnection(held, account: account, generation: started) else { throw .notConnected }
+            if let expiresAt = held.expiresAt, expiresAt <= now() {
+                held = try await refresh(replacing: held.access)
+                guard isTheCallsConnection(held, account: account, generation: started) else { throw .notConnected }
+                refreshed = true
+            }
+            if held.access == asked.access { return (held, refreshed) }
+            asked = held
+        }
+        throw .timeout
     }
 
     /// Whether tokens belong to the connection a call started on. When the connection was replaced meanwhile (a new

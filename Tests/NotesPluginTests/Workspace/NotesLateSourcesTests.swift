@@ -197,7 +197,7 @@ private final class LateRig {
 }
 
 @MainActor
-@Suite("Notes list: a source that does not answer in time", .timeLimit(.minutes(5)))
+@Suite("Notes list: a source that does not answer in time", .hangGuard(after: .seconds(60)), .timeLimit(.minutes(5)))
 struct NotesLateSourcesTests {
     @Test("with nothing else to show the list is still being read, and is read again with a longer limit")
     func firstReadWaits() async throws {
@@ -345,6 +345,65 @@ struct NotesLateSourcesTests {
         rig.changes.raise("meetings")
         await rig.model.refresh()
         #expect(rig.listed == ["d1"])
+        #expect(rig.model.explorer.selection == LateRig.spoken)
+    }
+
+    @Test("a note with an unfinished entry stays selected after the list gives its source up")
+    func entryHoldsSelection() async throws {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        rig.model.select(row: LateRig.first)
+        await rig.model.loadPreview(LateRig.first)
+        let document = try #require(rig.model.documents[LateRig.first])
+        let entry = UUID()
+        document.holdEntry(entry, true)
+        rig.meetings.inner.behavior = .throwsError
+        rig.changes.raise("meetings")
+        await rig.model.refresh()
+        #expect(rig.listed == ["d1"])
+        #expect(rig.model.explorer.selection == LateRig.first)
+        #expect(rig.model.documents[LateRig.first] === document)
+        // The entry ends: the selection is settled by itself.
+        document.holdEntry(entry, false)
+        #expect(rig.model.explorer.selection == LateRig.spoken)
+        #expect(rig.model.documents[LateRig.first] == nil)
+    }
+
+    @Test("an unfinished entry does not hold the selection against the user's own move", arguments: [true, false])
+    func userMovesPastAnEntry(search: Bool) async throws {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        rig.model.select(row: LateRig.first)
+        await rig.model.loadPreview(LateRig.first)
+        let document = try #require(rig.model.documents[LateRig.first])
+        document.holdEntry(UUID(), true)
+        rig.meetings.inner.behavior = .throwsError
+        rig.changes.raise("meetings")
+        await rig.model.refresh()
+        try #require(rig.model.explorer.selection == LateRig.first)
+        if search {
+            rig.model.searchText = "Ann"
+            await rig.model.runSearch()
+        } else {
+            rig.model.select(row: LateRig.spoken)
+        }
+        #expect(rig.model.explorer.selection == LateRig.spoken)
+    }
+
+    @Test("an unfinished entry does not hold a selected note its source no longer has")
+    func deletedNoteWithAnEntry() async throws {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        rig.model.select(row: LateRig.first)
+        await rig.model.loadPreview(LateRig.first)
+        let document = try #require(rig.model.documents[LateRig.first])
+        document.holdEntry(UUID(), true)
+        rig.meetings.inner.items = rig.meetings.inner.items.filter { $0.id.id != "m1" }
+        rig.changes.raise("meetings")
+        await rig.model.refresh()
         #expect(rig.model.explorer.selection == LateRig.spoken)
     }
 
@@ -552,6 +611,21 @@ struct NotesLateSourcesTests {
         await rig.model.refresh()
         #expect(rig.model.rows.map(\.id) == [LateRig.spoken])
         #expect(rig.clock.sleeperCount == 0)
+    }
+
+    @Test("a source that was turned off while Notes was away takes its rows with it, and nothing is said to be missing")
+    func turnedOffWhileAway() async {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        #expect(rig.model.rows.count == 3)
+        rig.meetings.inner.behavior = .throwsError
+        rig.box.sources = [rig.dictation]
+        let section = Task { await rig.model.run() }
+        await waitForObserved("the list read again") { rig.model.rows.map(\.id) == [LateRig.spoken] }
+        section.cancel()
+        #expect(rig.model.lateNotice == nil)
+        #expect(rig.meetings.reads.count == 1)
     }
 
     @Test("a note deleted here does not come back with the rows of a late source")
@@ -808,6 +882,33 @@ struct NotesLateSourcesTests {
         await search.value
         await rig.saidAfterAWhile()
         #expect(rig.model.statusLine?.text == "Still searching…")
+    }
+
+    @Test("the palette over the list says it is still searching before the list says anything")
+    func paletteDoesNotWaitToSayIt() async {
+        let rig = LateRig()
+        defer { rig.end() }
+        await rig.model.refresh()
+        await rig.refreshLate(holding: 2, calls: 6)
+        rig.model.showPalette()
+        #expect(rig.model.lateNotice == nil)
+        #expect(rig.model.paletteNotice == .reading(searching: false))
+    }
+
+    @Test("the palette over Start waits for a late source instead of saying nothing matches")
+    func everyNotePalette() async {
+        let rig = LateRig()
+        defer { rig.end() }
+        rig.meetings.gate.hold()
+        let opened = Task { await rig.model.toggleAllNotesPalette() }
+        await rig.meetings.gate.held.wait(atLeast: 1)
+        await rig.expire(.milliseconds(150), calls: 2)
+        await waitForObserved("the palette is up") { rig.model.palette != nil }
+        #expect(rig.model.paletteNotice == .reading(searching: true))
+        rig.meetings.gate.release()
+        await opened.value
+        #expect(rig.model.paletteNotice == nil)
+        #expect(rig.model.palette?.everyNote?.map(\.id) == [LateRig.first, LateRig.spoken, LateRig.second])
     }
 
     @Test("a new search ends the reading of the old one")

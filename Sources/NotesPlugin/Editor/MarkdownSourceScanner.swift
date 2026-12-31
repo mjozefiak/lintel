@@ -77,7 +77,9 @@ enum MarkdownSourceScanner {
         static let link = Style(rawValue: 1 << 10)
         /// A line inside a fenced code block, or a table row: the monospaced face.
         static let monospaced = Style(rawValue: 1 << 11)
-        static let headings: Style = [.heading1, .heading2, .heading3]
+        /// A heading of level 4 or deeper.
+        static let heading4 = Style(rawValue: 1 << 12)
+        static let headings: Style = [.heading1, .heading2, .heading3, .heading4]
     }
 
     /// The styled runs of one block, in order and without overlaps; text between spans has the empty style.
@@ -119,7 +121,9 @@ enum MarkdownSourceScanner {
         var textStart = line.lowerBound
         switch prefix.kind {
         case .heading(let level):
-            let style: Style = level == 1 ? .heading1 : level == 2 ? .heading2 : .heading3
+            // The prefix says 3 for every deeper heading; the styles tell those apart, as the reading view does.
+            let deep = units[line.lowerBound..<(line.lowerBound + prefix.length)].count { $0 == 0x23 } > 3
+            let style: Style = level == 1 ? .heading1 : level == 2 ? .heading2 : deep ? .heading4 : .heading3
             spans.append(Span(range: line, style: style))
             spans.append(Span(range: line.lowerBound..<(line.lowerBound + prefix.length), style: .marker))
             textStart = line.lowerBound + prefix.length

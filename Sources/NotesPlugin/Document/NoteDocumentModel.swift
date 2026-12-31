@@ -25,6 +25,8 @@ final class NoteDocumentModel {
     }
 
     nonisolated static let transcriptLayerID = "transcript"
+    /// The exact words of a voice note.
+    nonisolated static let wordsLayerID = "words"
 
     let id: NoteItemID
     private(set) var phase: Phase = .loading
@@ -46,9 +48,18 @@ final class NoteDocumentModel {
     }
     /// The index of each speaker's first block in `blocks`: a name suggestion is shown there, once per speaker.
     private(set) var firstBlockOfSpeaker: [String: Int] = [:]
-    /// The transcript block a quote chip jumped to; cleared by `clearHighlight()` or by switching layers.
+    /// The transcript block "Show in Transcript" jumped to; cleared by `clearHighlight()` or by switching layers.
     private(set) var highlightedBlock: Int?
     private(set) var scrollRequest: ScrollRequest?
+    /// The newest request a view has scrolled to (`takeScroll`).
+    @ObservationIgnored private var servedScroll = 0
+    /// The newest request a window that opened on it has ended with (`openedOnHighlight`); nothing moves the list for
+    /// it any more. Tests wait for it.
+    @ObservationIgnored private(set) var openedRequest: ScrollRequest?
+    /// Words asked for before the note was read: shown when it is.
+    @ObservationIgnored private var awaitedQuote: ActionQuote?
+    /// A speaker asked to be named before the note was read and its names could be changed.
+    @ObservationIgnored private var awaitedName: String?
     /// What the source offers for this note (finish an interrupted meeting, ...), read with the content.
     private(set) var actions: [NoteSourceAction] = []
     /// The source can rename the note's title (`NoteSourceEditing`): the header's title is a field (step 4.6).
@@ -61,6 +72,8 @@ final class NoteDocumentModel {
         (@MainActor (_ speakerID: String, _ name: String, _ confirm: Bool) -> Void)?
     /// The speaker whose suggestion is being answered: its Yes and No wait, so a double click sends one answer.
     var answeringSpeaker: String?
+    /// Renaming speakers and "This is me" in the transcript, with their undo.
+    let speakerNaming = SpeakerNaming()
     @ObservationIgnored var speakerColumnCache: SpeakerColumnCache?
     /// An action of the source threw: the strip says so until it is dismissed or tried again.
     var actionFailed = false
@@ -171,10 +184,20 @@ final class NoteDocumentModel {
     /// `notifying: false` is for a caller that reads the note again itself (a revise run that applied).
     func leaveEditing(notifying: Bool = true) {
         guard let ended = session else { return }
+        ended.end()
         session = nil
         editorText = nil
         refreshResolutions()
         if notifying { onEditingEnded?(ended) }
+    }
+
+    /// An editor nothing was typed in shows what the source says now, also while the layer has no row (with a row,
+    /// a reconciliation moves the head and the writer tells the editor).
+    func offerSourceText() {
+        guard let session, case .live = id, let content, let layer = selectedLayer, attributions[layer.id] == nil,
+            OverlaySeeder.canSeed(state: content.summary.state, layer: layer)
+        else { return }
+        session.sourceChanged(to: layer.markdown, seed: OverlaySeeder.plan(content: content, layerID: layer.id))
     }
 
     /// After the last write: the layers show the head again instead of the text the editor froze.
@@ -188,6 +211,17 @@ final class NoteDocumentModel {
     var state: NoteState? { content?.summary.state }
     var speakers: [NoteSpeaker] { content?.speakers ?? [] }
     var transcriptLayer: NoteLayer? { layers.first { $0.id == Self.transcriptLayerID } }
+
+    /// The notes as they are now, whatever layer is on screen, have at least one task, done or not.
+    var hasNoteTasks: Bool {
+        guard var notes = layers.first(where: { $0.id == "notes" }) else { return false }
+        // While they are being edited, the editor's text is what the notes are.
+        if layerID == notes.id, let editorText { notes.markdown = editorText }
+        return NoteBlocks.parse(notes).contains { block in
+            guard case .list(let lines) = block.kind else { return false }
+            return lines.contains { if case .task = $0.marker { true } else { false } }
+        }
+    }
 
     /// Takes what the source returned: `nil` means the note is gone. The shown layer stays when it still exists.
     func apply(
@@ -219,7 +253,8 @@ final class NoteDocumentModel {
         self.content = content
         phase = .loaded
         parsed = [:]
-        if let preferred = preferredLayerID, preferred != layerID,
+        // Never under an open editor: its text belongs to the layer it was opened on, and would be written there.
+        if !isEditing, let preferred = preferredLayerID, preferred != layerID,
             content.layers.contains(where: { $0.id == preferred })
         {
             layerID = preferred
@@ -228,8 +263,18 @@ final class NoteDocumentModel {
             layerID = content.layers.first?.id
             highlightedBlock = nil
         }
+        let tinted = highlightedBlock.flatMap { blocks.indices.contains($0) ? blocks[$0] : nil }
         blocks = blocks(of: layerID)
+        // A reload may have moved the fragments: the tint follows its own or goes.
+        highlightedBlock = tinted.flatMap { old in
+            blocks.first { $0.segmentRef == old.segmentRef && $0.startMs == old.startMs && $0.source == old.source }?
+                .index
+        }
         refreshInfos()
+        if let quote = awaitedQuote {
+            awaitedQuote = nil
+            jump(to: quote)
+        }
     }
 
     #if DEBUG
@@ -335,6 +380,14 @@ final class NoteDocumentModel {
                 index: index, author: selectedLayer?.author ?? .stt, mark: nil, showsQuotes: true)
     }
 
+    /// What a block is drawn as. In a block the user wrote, a single line break is a new line (LIN-144); a block of
+    /// a model or of speech to text, or one with no known author, is drawn with its lines joined. Drawing only:
+    /// `blocks` and the text stay as they are.
+    func drawnKind(of block: NoteBlock) -> NoteBlock.Kind {
+        guard block.index < blockInfos.count, blockInfos[block.index].author == .human else { return block.kind }
+        return NoteBlocks.kind(of: block.source, keepsLineBreaks: true)
+    }
+
     // MARK: Layers
 
     func setHistory(_ state: HistoryState) { history = state }
@@ -369,6 +422,9 @@ final class NoteDocumentModel {
     }
 
     func selectLayer(_ id: String) {
+        // Going to another layer while the note is read ends the wait for some words of the transcript.
+        awaitedQuote = nil
+        awaitedName = nil
         guard layers.contains(where: { $0.id == id }), id != layerID else { return }
         compare = nil
         if history != .idle { history = .loading }
@@ -397,29 +453,120 @@ final class NoteDocumentModel {
         case "transcript": String(localized: "Transcript", comment: "Document: switch to the transcript of a meeting")
         case "cleaned": String(localized: "Cleaned", comment: "Document: switch to the cleaned text of a dictation")
         case "original": String(localized: "Original", comment: "Document: switch to the speech-to-text of a dictation")
+        case wordsLayerID: String(localized: "Words", comment: "Document: the exact words of a voice note")
         default: id
         }
     }
 
-    // MARK: Quote chips
+    // MARK: Show in Transcript
 
-    /// A quote chip jumped here: shows the transcript at the segment that was talking at `timeMs` (the last one
-    /// that started at or before it, else the first after it). Returns `false` when the note has no transcript.
-    @discardableResult
-    func jumpToTranscript(atMs timeMs: Int) -> Bool {
-        guard transcriptLayer != nil else { return false }
+    /// Shows the transcript at the fragment the words came from, tinted, and asks the view to scroll there. Before the
+    /// note is read this waits for it. A fragment that is gone shows the transcript with nothing tinted: never another
+    /// place.
+    func showQuote(_ quote: ActionQuote) {
+        guard content != nil else {
+            awaitedQuote = quote
+            return
+        }
+        jump(to: quote)
+    }
+
+    /// Shows the transcript at the speaker's first line with their name as a field: what is typed there goes the way of
+    /// every rename and names them in the whole meeting. Before the note is read this waits (`askAwaitedName`). A
+    /// speaker who is gone, or a note that takes no rename, shows the transcript and nothing more.
+    func askName(of speakerID: String) {
+        guard content != nil else {
+            awaitedName = speakerID
+            return
+        }
+        guard transcriptLayer != nil else { return }
         selectLayer(Self.transcriptLayerID)
-        let timed = blocks.compactMap { block in block.startMs.map { (block.index, $0) } }
-        guard
-            let target = timed.last(where: { $0.1 <= timeMs })?.0 ?? timed.first(where: { $0.1 >= timeMs })?.0
-        else { return true }
+        guard let target = firstBlockOfSpeaker[speakerID], blocks.indices.contains(target),
+            nameableSpeaker(of: blocks[target]) != nil
+        else { return }
         serial += 1
         highlightedBlock = target
         scrollRequest = ScrollRequest(blockIndex: target, serial: serial)
+        beginRenaming(SpeakerPlace(speakerID: speakerID, block: target))
+    }
+
+    /// Called once the read note has its owner's ways of renaming.
+    func askAwaitedName() {
+        guard let speakerID = awaitedName, content != nil else { return }
+        awaitedName = nil
+        askName(of: speakerID)
+    }
+
+    private func jump(to quote: ActionQuote) {
+        guard transcriptLayer != nil else { return }
+        selectLayer(Self.transcriptLayerID)
+        highlightedBlock = nil
+        guard let target = block(of: quote) else { return }
+        serial += 1
+        highlightedBlock = target
+        scrollRequest = ScrollRequest(blockIndex: target, serial: serial)
+    }
+
+    /// The first fragment of the transcript that holds every one of `words`, as `showQuote` takes it: the sentence a
+    /// search found. `nil` when no one fragment does, or there are no words.
+    func quote(holding words: [String]) -> ActionQuote? {
+        guard !words.isEmpty else { return nil }
+        let block = blocks(of: Self.transcriptLayerID).first { NoteSearch.covers(words, in: [$0.source]) }
+        guard let block, let startMs = block.startMs else { return nil }
+        return ActionQuote(text: block.source, startMs: startMs, segmentRef: block.segmentRef)
+    }
+
+    private func block(of quote: ActionQuote) -> Int? {
+        guard let startMs = quote.startMs else { return nil }
+        // The name and the start: an id a new transcription gave to another fragment matches no longer.
+        if let ref = quote.segmentRef {
+            return blocks.first { $0.segmentRef == ref && $0.startMs == startMs }?.index
+        }
+        // Words without a fragment's name (the second quote of a card): the one that starts then, when the words are
+        // there or in what the same voice says right after.
+        let starts = blocks.indices.filter { blocks[$0].startMs == startMs }
+        guard starts.count == 1, let first = starts.first else { return nil }
+        let run = blocks[first...].prefix { $0.speakerID == blocks[first].speakerID }
+        let words = Self.letters(quote.text)
+        guard !words.isEmpty, Self.letters(run.map(\.source).joined(separator: " ")).contains(words) else {
+            return nil
+        }
+        return (run.first { Self.letters($0.source).contains(words) } ?? blocks[first]).index
+    }
+
+    /// Letters and digits only: a block's text is escaped Markdown.
+    private static func letters(_ text: String) -> String {
+        String(text.lowercased().filter { $0.isLetter || $0.isNumber })
+    }
+
+    /// The request a view has not scrolled to yet; a view that comes back later does not scroll there again.
+    func takeScroll() -> ScrollRequest? {
+        guard let scrollRequest, scrollRequest.serial > servedScroll else { return nil }
+        servedScroll = scrollRequest.serial
+        return scrollRequest
+    }
+
+    /// Asks for the tinted fragment once more, for a view that comes on screen after the request was served.
+    /// `false` when nothing is tinted.
+    func askForHighlightAgain() -> Bool {
+        guard let highlightedBlock else { return false }
+        serial += 1
+        scrollRequest = ScrollRequest(blockIndex: highlightedBlock, serial: serial)
         return true
     }
 
+    /// A window that opened on the tinted fragment has found its size and brought the fragment there.
+    func openedOnHighlight() { openedRequest = scrollRequest }
+
     func clearHighlight() { highlightedBlock = nil }
+
+    #if DEBUG
+    /// The design gallery: the list goes to this block and tints nothing.
+    func qaScroll(toBlock index: Int) {
+        serial += 1
+        scrollRequest = ScrollRequest(blockIndex: index, serial: serial)
+    }
+    #endif
 
     /// The name of the speaker of a transcript block.
     func speakerName(of block: NoteBlock) -> String? {

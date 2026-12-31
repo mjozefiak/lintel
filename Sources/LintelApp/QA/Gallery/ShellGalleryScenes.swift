@@ -8,7 +8,11 @@ import SwiftUI
 /// `GalleryCatalog` adds them as the group "shell". One scene per screen a PR touches (`docs/design-gallery.md`).
 enum ShellGallery: GalleryProviding {
     static var galleryScenes: [GalleryScene] {
-        OnboardingGallery.scenes + [PermissionHelperGallery.scene] + SearchNoticeGallery.scenes
+        OnboardingGallery.scenes + [PermissionHelperGallery.scene, SidebarGallery.scene] + ConnectedAppsGallery.scenes
+            + ConnectedAccountGallery.scenes
+            + [MenuBarDotGallery.scene, TrialConnectionsGallery.scene, PermissionsPaneGallery.scene]
+            + [WelcomeGallery.scene, AboutGallery.scene, ActionsModelRemovalGallery.scene]
+            + SearchNoticeGallery.scenes
     }
 }
 

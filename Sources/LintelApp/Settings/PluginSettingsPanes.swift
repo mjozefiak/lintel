@@ -18,4 +18,19 @@ extension PluginHost {
             )
         }
     }
+
+    /// What every plugin gives to the pages of Settings, a disabled or failed one included: reading it, like
+    /// `settingsPane()`, opens no store and starts nothing.
+    func settingsPagesPlugins() -> [SettingsPages.Plugin] {
+        entries.map { entry in
+            SettingsPages.Plugin(
+                id: entry.manifest.id.rawValue,
+                order: entry.manifest.order,
+                sections: entry.plugin.settingsSections(),
+                home: entry.plugin.settingsHomePage,
+                hasPane: entry.plugin.settingsPane() != nil,
+                canBeDisabled: entry.manifest.canBeDisabled
+            )
+        }
+    }
 }

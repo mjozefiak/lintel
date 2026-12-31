@@ -95,6 +95,7 @@ public final class NotesPlugin: LintelPlugin {
     /// A run is cancelled first (the document stays as it was), then typed text is written before the store closes
     /// (spec "Saving": quit loses nothing).
     public func deactivate() async {
+        builtWorkspace?.actions.stop()
         changeTask?.cancel()
         await changeTask?.value
         changeTask = nil
@@ -144,7 +145,120 @@ public final class NotesPlugin: LintelPlugin {
     private(set) lazy var workspace: NotesWorkspaceModel = makeWorkspace()
 
     public var workspaceSections: [WorkspaceSection] {
-        [notesSection]
+        // Start is behind a release flag (spec `2026-12-23-start-screen`, S6); without it nothing of it exists.
+        context.releasedFeatures.contains(Self.startFeature) ? [startSection, notesSection] : [notesSection]
+    }
+
+    /// The name of Start in `PluginContext.releasedFeatures`, and the id of its section.
+    static let startFeature = "start"
+
+    /// The state of the Start section, built when it is first shown. It reads through the Notes section's library.
+    private(set) lazy var startModel: StartModel = {
+        let environment = self.workspace.environment
+        let connectors = context.connectors
+        var start = StartModel.Environment(
+            library: environment.library, sourceSetChanges: environment.sourceSetChanges,
+            sourcesState: context.noteSourcesState, activitySources: context.activitySources,
+            actionSources: context.actionSources, appName: { await connectors.status(of: $0).appName },
+            now: environment.now, calendar: environment.calendar, locale: environment.locale)
+        start.changeNumbers = environment.changeNumbers
+        #if DEBUG
+        if self.qaStartNumbers {
+            let sample = NotesQAStartNumbers(now: environment.now(), timeZone: environment.calendar.timeZone)
+            start.activitySources = { [sample] }
+        }
+        if let mode = self.qaStartActions {
+            let sample = NotesQAStartActions(mode: mode, now: environment.now())
+            start.actionSources = { [sample] }
+            start.appName = { NotesQAStartActions.appName($0) }
+        }
+        #endif
+        return StartModel(environment: start)
+    }()
+
+    /// "Record a meeting" of Start's first day. It outlives the view, so a refusal stays on screen.
+    private(set) lazy var startRecording = StartRecording(
+        recorder: context.liveRecorder, changes: context.noteSourcesChanged,
+        openModels: { [openModels = context.openModels] in openModels(nil) },
+        openURL: { [workspace = context.workspace] url in Task { try? await workspace.open(url) } })
+
+    #if DEBUG
+    /// QA asked for invented numbers on Start (`NotesSettingsKey.qaStartNumbers`).
+    private var qaStartNumbers: Bool { context.settings.string(NotesSettingsKey.qaStartNumbers) == "week" }
+
+    /// QA asked for invented actions on Start (`NotesSettingsKey.qaStartActions`).
+    private var qaStartActions: NotesQAStartActions.Mode? {
+        context.settings.string(NotesSettingsKey.qaStartActions).flatMap(NotesQAStartActions.Mode.init)
+    }
+
+    /// Something on Start is invented, so it says so.
+    var showsStartSampleData: Bool { qaStartNumbers || qaStartActions != nil }
+    #endif
+
+    var startHost: StartHost {
+        let context = context
+        var host = StartHost(
+            openNote: context.openNote,
+            openRoute: context.openRoute,
+            meetingCommand: { StartContent.meetingCommand(in: context.availableCommands()) },
+            dictationShortcut: { context.commandShortcut("dictation.record") },
+            openSettings: context.openSettings,
+            voiceNotesReleased: context.releasedFeatures.contains("voicenotes"),
+            voiceRecorder: context.voiceRecorder,
+            voiceShortcut: { context.commandShortcut("voicenotes.record") })
+        #if DEBUG
+        host.showsSampleData = showsStartSampleData
+        #endif
+        return host
+    }
+
+    /// The first section of the main window: today and the last notes. It draws no sidebar block, so the shell draws
+    /// one row. Routes are the Notes section's. Its menu has what works from here: Hide content, and New Note and Go
+    /// to Note, which lead to Notes (an assumption of the spec, S7).
+    var startSection: WorkspaceSection {
+        WorkspaceSection(
+            id: Self.startFeature,
+            title: LocalizedStringResource("Start", comment: "Main window section title of the Start screen"),
+            symbolName: "house",
+            order: Self.manifest.order - 1,
+            makeView: { [self] in
+                AnyView(
+                    StartView(model: startModel, workspace: workspace, recording: startRecording, host: startHost))
+            },
+            menuItems: [
+                CommandInfo(
+                    title: LocalizedStringResource("New Note", comment: "Notes menu: creates a note"),
+                    shortcut: KeyShortcut(key: "n", modifiers: [.command]),
+                    isEnabled: { [self] in workspace.canCreateNote },
+                    run: { [self] in Task { await newNoteFromStart() } }),
+                CommandInfo(
+                    title: LocalizedStringResource("Go to Note…", comment: "Notes menu: opens the command palette"),
+                    shortcut: NotesWorkspaceModel.paletteShortcut,
+                    run: { [self] in Task { await togglePaletteOnStart() } }),
+                hideContentCommand,
+            ]
+        )
+    }
+
+    /// New Note on Start: the note is made as in Notes, then shown there.
+    func newNoteFromStart() async {
+        guard let id = await workspace.newNote() else { return }
+        _ = context.openNote(id.key)
+    }
+
+    /// Go to Note on Start: the palette opens over Start, over every note; choosing one leads to Notes. The Notes
+    /// section's list, collection and search stay as they were.
+    func togglePaletteOnStart() async {
+        await workspace.toggleAllNotesPalette()
+    }
+
+    /// Hide content (⌘⇧H), the same menu item in both sections: the mode is one.
+    private var hideContentCommand: CommandInfo {
+        CommandInfo(
+            title: LocalizedStringResource(
+                "Hide content", comment: "Command palette and menu: blurs the notes for screen sharing"),
+            shortcut: NotesWorkspaceModel.hideContentShortcut,
+            run: { [self] in workspace.toggleHideContent() })
     }
 
     /// The Notes section of the main window: the explorer (list and preview) or one note in the full window, and the
@@ -182,11 +296,7 @@ public final class NotesPlugin: LintelPlugin {
                     shortcut: NotesWorkspaceModel.editorModeShortcut,
                     isEnabled: { [self] in workspace.canSwitchEditorMode },
                     run: { [self] in workspace.toggleEditorMode() }),
-                CommandInfo(
-                    title: LocalizedStringResource(
-                        "Hide content", comment: "Command palette and menu: blurs the notes for screen sharing"),
-                    shortcut: NotesWorkspaceModel.hideContentShortcut,
-                    run: { [self] in workspace.toggleHideContent() }),
+                hideContentCommand,
                 // "‹ All notes" (⌘[) of the full window; Esc does the same in the window (phase 3b).
                 CommandInfo(
                     title: LocalizedStringResource(
@@ -378,6 +488,7 @@ public final class NotesPlugin: LintelPlugin {
         var environment = NotesWorkspaceModel.Environment(
             library: library, pasteboard: context.pasteboard, sourceSetChanges: context.noteSourcesChanged,
             openSettings: context.openSettings, openModels: { context.openModels(nil) })
+        environment.openRoute = context.openRoute
         environment.settings = context.settings
         environment.historyOffOwners = context.noteHistoryOffOwners
         environment.sweptChanges = { [sweptNotes] in sweptNotes.makeStream() }
@@ -385,6 +496,13 @@ public final class NotesPlugin: LintelPlugin {
         environment.availableCommands = context.availableCommands
         environment.dictationShortcut = { context.commandShortcut("dictation.record") }
         environment.liveRecorder = context.liveRecorder
+        environment.voiceRecorder = context.voiceRecorder
+        environment.voiceShortcut = { context.commandShortcut("voicenotes.record") }
+        environment.actionSources = context.actionSources
+        environment.connectors = context.connectors
+        environment.openURL = { [workspace = context.workspace] url in
+            Task { try? await workspace.open(url) }
+        }
         environment.preferences = preferences
         // A recorded note's title is renamed in its owner (`NoteSourceEditing`), never in `notes.sqlite`.
         environment.renameTitle = { key, title in
@@ -403,6 +521,7 @@ public final class NotesPlugin: LintelPlugin {
         environment.rejectSpeakerName = { key, speakerID, name in
             try await library.answerSpeakerName(key, speakerID: speakerID, name: name, confirm: false)
         }
+        environment.installSpeakerEditing()
         if usesStore && !NotesSettings(context.settings).readOnly {
             environment.installWriting(
                 store: storeProvider, registry: registry, settings: context.settings, clock: context.clock,

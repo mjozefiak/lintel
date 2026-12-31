@@ -17,6 +17,8 @@ public struct ProviderRunner: Sendable {
     private let directoryNames: @Sendable (URL) async -> [String]
     private let manualBinaryPath: @Sendable () -> String?
     private let environment: @Sendable () -> [String: String]
+    /// Where what was found about the answering model is noted: a closed code, never content.
+    private let noteModel: @Sendable (ProviderLogCode, ProviderID) -> Void
     /// Which hand-picked binaries already answered the identity probe (see `prepareBinary`).
     private let proven = ManualBinaryProof()
 
@@ -40,8 +42,10 @@ public struct ProviderRunner: Sendable {
         manualBinaryPath: @escaping @Sendable () -> String? = { nil },
         environment: @escaping @Sendable () -> [String: String] = { ProcessInfo.processInfo.environment },
         temporaryDirectory: URL = FileManager.default.temporaryDirectory,
-        directoryNames: @escaping @Sendable (URL) async -> [String] = { ProviderWorkspace.names(in: $0) }
+        directoryNames: @escaping @Sendable (URL) async -> [String] = { ProviderWorkspace.names(in: $0) },
+        noteModel: @escaping @Sendable (ProviderLogCode, ProviderID) -> Void = { ProviderLog.record($0, provider: $1) }
     ) {
+        self.noteModel = noteModel
         self.system = system
         self.descriptors = descriptors
         self.cachesDirectory = cachesDirectory
@@ -106,7 +110,17 @@ public struct ProviderRunner: Sendable {
         try Self.check(output.ending, provider: id)
         ProviderLog.record(.processFinished, provider: id, millis: Self.millis(since: started))
         if let exact = descriptor.exactModel(stdout: output.stdout) { onExactModel?(exact) }
-        return try interpret(output, descriptor: descriptor)
+        let result = try interpret(output, descriptor: descriptor)
+        if request.requiresModelInAnswer {
+            switch descriptor.answered(by: request.model, stdout: output.stdout) {
+            case true?: break
+            case false?:
+                noteModel(.answeredByAnotherModel, id)
+                throw ProviderError.failed(.modelNotAvailable)
+            case nil: noteModel(.answeredWithoutModelList, id)
+            }
+        }
+        return result
     }
 
     private static func check(_ authorization: ProviderAuthorization, provider id: ProviderID) async throws {

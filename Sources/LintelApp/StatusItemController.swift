@@ -33,6 +33,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let commands: () -> [PluginCommand]
     private let menuBuilder: StatusMenuBuilder
     private var updateBadge: UpdateBadgeView?
+    private var dot = MenuBarDot()
 
     init(
         statusBar: NSStatusBar = .system,
@@ -63,28 +64,35 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menuBuilder.populate(menu, commands: commands())
     }
 
-    /// Shows or hides the dot that says a background check found an update. Nothing else announces it: no
-    /// window, no notification (spec Step 4.4).
+    /// A background check found an update, or the found one was looked at. Nothing else announces it: no window,
+    /// no notification (spec Step 4.4).
     func setUpdateBadge(_ visible: Bool) {
+        dot.updateWaits = visible
+        showDot()
+    }
+
+    /// A plugin's actions wait and were not shown, or no longer (`PluginContext.setMenuBarAttention`).
+    func setActionsBadge(_ visible: Bool) {
+        dot.actionsWait = visible
+        showDot()
+    }
+
+    private func showDot() {
         guard let button = statusItem.button else { return }
-        let label =
-            visible
-            ? String(localized: "Lintel, update available", comment: "Menu bar item accessibility label with an update")
-            : String(localized: "Lintel", comment: "Menu bar item accessibility label")
-        button.setAccessibilityLabel(label)
-        if visible, updateBadge == nil {
+        button.setAccessibilityLabel(dot.label)
+        if dot.isShown, updateBadge == nil {
             // The status bar button is a flipped view: its top edge is minY.
             let badge = UpdateBadgeView(frame: UpdateBadgeView.frame(in: button.bounds, flipped: button.isFlipped))
             badge.autoresizingMask = UpdateBadgeView.autoresizingMask(flipped: button.isFlipped)
             button.addSubview(badge)
             updateBadge = badge
-        } else if !visible {
+        } else if !dot.isShown {
             updateBadge?.removeFromSuperview()
             updateBadge = nil
         }
     }
 
-    /// Whether the update dot is shown (tests).
+    /// Whether the dot is shown (tests).
     var showsUpdateBadge: Bool { updateBadge != nil }
 
     /// Opens the menu (QA screenshots).
@@ -274,7 +282,23 @@ final class CommandTarget: NSObject {
     }
 }
 
-/// The dot on the menu bar item while an update waits: the accent colour, in the top right corner.
+/// What the one dot of the menu bar item stands for: an update that waits, or actions of a meeting that do (spec
+/// `2026-12-09-post-meeting-actions`, D10). Either shows it; neither takes the other's away.
+struct MenuBarDot: Equatable {
+    var updateWaits = false
+    var actionsWait = false
+
+    var isShown: Bool { updateWaits || actionsWait }
+
+    /// The item's accessibility label. Actions have no words of their own yet.
+    var label: String {
+        updateWaits
+            ? String(localized: "Lintel, update available", comment: "Menu bar item accessibility label with an update")
+            : String(localized: "Lintel", comment: "Menu bar item accessibility label")
+    }
+}
+
+/// The dot on the menu bar item while an update or actions wait: the accent colour, in the top right corner.
 final class UpdateBadgeView: NSView {
     static let diameter: CGFloat = 6
 

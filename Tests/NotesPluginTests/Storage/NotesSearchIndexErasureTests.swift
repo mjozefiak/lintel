@@ -350,6 +350,26 @@ private func expectGone(
         try expectRebuilt(rig.store)
     }
 
+    /// The My notes of a thrown-away recording move into a new note: what an earlier version of them held and the last
+    /// one does not goes with the copy.
+    @Test func theCopyOfAThrownAwayRecordingMovedIntoANewNote() async throws {
+        let rig = try DocRig(holdsSearchRebuild: true)
+        try seedPlain(rig.store)
+        var copy = NewNoteDocument.overlay("m0", body: "Zdanie \(secret).", state: .detached)
+        copy.layer = NotesStore.mineLayer
+        let made = try rig.store.insertDocument(copy)
+        try rig.store.appendRevision(
+            NewNoteRevision(
+                docID: made.docID, author: "human", state: .applied, body: "Zostaje.", now: start,
+                expectedHeadID: made.revisionID))
+        // Only the history holds the word: the index already keeps the last version alone.
+        #expect(try rig.store.read { try tablesHoldingSecret($0, indexOnly: false) } == ["note_revision"])
+        #expect(try rig.store.makeNoteOfTyped(in: meeting("m0"), title: { _ in "Notatki" }, now: start) != nil)
+        try await expectRebuiltAfterACrash(rig.harness, leftInIndex: false)
+        try expectGone(rig.store)
+        try expectRebuilt(rig.store)
+    }
+
     @Test func oneDocumentDeleted() async throws {
         let rig = try DocRig(holdsSearchRebuild: true)
         try seedPlain(rig.store)

@@ -21,9 +21,10 @@ import LintelCore
 /// where Polish style does not ("Ryzyko: Opóźnienie …"). A clock time is checked by its hour against the spoken
 /// numbers and hours, and by its minutes: every field after the hour must be said too or be zero, or come from a
 /// clock phrase the meeting said ("half past ten", "wpół do jedenastej", "za kwadrans czwarta"), so an invented
-/// "22:45" goes while "22:00" and "10:30" after "half past ten" stand. A decimal is compared in tenths (Polish
-/// "półtora" is "1.5") and is never backed by its two halves said on their own, and a numeric date ("15.03")
-/// stands when its day and month were said.
+/// "22:45" goes while "22:00" and "10:30" after "half past ten" stand. A decimal must have been said as that
+/// decimal (Polish "półtora" is "1.5", never "15"), a number with a magnitude ("15 tys.", "2,5 mln") with that
+/// magnitude or on its own in a meeting that says it, and a numeric date ("15.03") stands when its day and month were said. The other ways people say a
+/// number are in `NotesSaidFigures`; a weekday or a month said in English backs the Polish one and the reverse.
 struct NotesFactGuard: Sendable {
     enum Rule: String, Sendable, CaseIterable { case numbers, dates, names, shape }
 
@@ -43,8 +44,6 @@ struct NotesFactGuard: Sendable {
         var topicNameRefused = 0
     }
 
-    static let maxDecisions = 10
-    static let maxTasks = 15
     static let maxOpen = NotesLayout.maxOpenQuestions
     static let maxPointsPerTopic = NotesLayout.maxPointsPerTopic
     static let maxLineWords = 25
@@ -53,14 +52,20 @@ struct NotesFactGuard: Sendable {
 
     private let material: Material
     private let durationMs: Int
+    private let limits: NotesListLimits
+    /// The words of the names of the Mac's owner.
+    private let ownerWords: [String]
 
     /// The most topics the notes of this meeting show (`NotesLayout.maxTopics`); the closing "Other" is extra.
     var maxTopics: Int { NotesLayout.maxTopics(durationMs: durationMs) }
 
-    /// `durationMs` is the length of the meeting; without it the last utterance plus one minute.
-    init(utterances: [NotesUtterance], durationMs: Int? = nil) {
+    /// `durationMs` is the length of the meeting; without it the last utterance plus one minute. `limits` without a
+    /// value are those of this conversation; `owner` are the names of the Mac's owner (`NotesUtterance.ownerNames`).
+    init(utterances: [NotesUtterance], durationMs: Int? = nil, limits: NotesListLimits? = nil, owner: [String] = []) {
         material = Material(utterances: utterances)
         self.durationMs = durationMs ?? ((utterances.map(\.startMs).max() ?? 0) + 60_000)
+        self.limits = limits ?? .forConversation(utterances)
+        ownerWords = owner.flatMap { NotesText.words($0) }
     }
 
     func check(_ draft: NotesDraft) -> (draft: NotesDraft, report: Report) {
@@ -76,9 +81,12 @@ struct NotesFactGuard: Sendable {
             guard let text = vet(item.text, &report) else { continue }
             result.decisions.append(.init(timeMs: time(item.timeMs, &report), text: text))
         }
+        var isOwners: [Bool] = []
         for task in draft.tasks {
             guard let text = vet(task.text, &report) else { continue }
             var person = task.person.map { clean($0).text }.flatMap { $0.isEmpty ? nil : $0 }
+            // Asked before the reset below: the default own label is no person, and still says whose task it is.
+            isOwners.append(person.map(isOwner) ?? false)
             if let name = person, !material.knowsPerson(name) {
                 person = nil
                 report.personReset += 1
@@ -120,13 +128,14 @@ struct NotesFactGuard: Sendable {
             if let kept = vet(text, &report) { result.open.append(kept) }
         }
 
-        // The limits, in the order of the answer; nothing is put back.
+        // The limits, shown in the order of the answer; nothing is put back.
         func limited<T>(_ items: [T], _ limit: Int) -> [T] {
             if items.count > limit { report.cutToLimit += items.count - limit }
             return Array(items.prefix(limit))
         }
-        result.decisions = limited(result.decisions, Self.maxDecisions)
-        result.tasks = limited(result.tasks, Self.maxTasks)
+        result.decisions = limited(result.decisions, limits.decisions)
+        report.cutToLimit += max(0, result.tasks.count - limits.tasks)
+        result.tasks = Self.chosen(result.tasks, isOwners: isOwners, limit: limits.tasks)
         result.open = limited(result.open, Self.maxOpen)
         result.topics = limited(result.topics, maxTopics).map { topic in
             var topic = topic
@@ -138,6 +147,25 @@ struct NotesFactGuard: Sendable {
                 .init(name: nil, points: limited(refusedPoints, Self.maxPointsPerTopic), isOther: true))
         }
         return (result, report)
+    }
+
+    /// The tasks that stay when there are more than `limit`: the first `NotesListLimits.short.tasks` (the actions are
+    /// given those, `ActionTaskLines.offered`), then the owner's, then those with a date, then the rest. They keep the
+    /// order of the answer.
+    private static func chosen(_ tasks: [NotesDraft.Task], isOwners: [Bool], limit: Int) -> [NotesDraft.Task] {
+        guard tasks.count > limit else { return tasks }
+        func rank(_ index: Int) -> Int {
+            if index < NotesListLimits.short.tasks { return 0 }
+            if isOwners[index] { return 1 }
+            return tasks[index].due == nil ? 3 : 2
+        }
+        return tasks.indices.sorted { (rank($0), $0) < (rank($1), $1) }.prefix(limit).sorted().map { tasks[$0] }
+    }
+
+    private func isOwner(_ person: String) -> Bool {
+        if person == SpeakerLabels.me { return true }
+        let words = NotesText.words(person).filter { $0.count >= 2 }
+        return !words.isEmpty && words.allSatisfy { word in ownerWords.contains { NotesText.namesMatch(word, $0) } }
     }
 
     // MARK: Lines
@@ -230,7 +258,7 @@ struct NotesFactGuard: Sendable {
         text = text.replacing(/<[^<>]*>/, with: "")
         text = text.replacing(/(?i)\b(?:https?|ftp|file|mailto):\S*/, with: "")
         text = text.replacing(/(?i)\bwww\.\S+/, with: "")
-        for unit in NotesText.linkUnits(text) where !material.links.contains(unit) {
+        for unit in NotesText.linkUnits(text) where !material.links.contains(unit) && !Self.isMeasure(unit) {
             text = text.replacing(unit, with: "", maxReplacements: 20)
         }
         text = text.replacing(/\ {2,}/, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -238,11 +266,17 @@ struct NotesFactGuard: Sendable {
         return (text, text != original)
     }
 
+    /// "2.6-metre" and "1.2-litre" look like addresses to `linkUnits` and are measures: digits up to the last dot
+    /// and a digit after it, where no domain ends.
+    private static func isMeasure(_ unit: String) -> Bool {
+        unit.wholeMatch(of: /(?:\d[\d\-]*\.)+\d[\p{L}\p{N}_\-]*/) != nil
+    }
+
     // MARK: Facts
 
     private func problem(in text: String, lenientNames: Bool) -> Rule? {
-        if !material.numbersAreSaid(in: text) { return .numbers }
-        if !material.datesAreSaid(in: text) { return .dates }
+        if !material.numbersAreBacked(in: text) { return .numbers }
+        if !material.datesAreBacked(in: text) { return .dates }
         if !(lenientNames && Self.looksTitleCased(text)), !material.namesAreSaid(in: text) { return .names }
         return nil
     }
@@ -261,6 +295,10 @@ extension NotesFactGuard {
         let words: Set<String>
         let byInitial: [Character: [String]]
         let values: Set<Int>
+        /// `values` without the tenths of "półtora", which are no whole number.
+        let wholeValues: Set<Int>
+        /// The numbers in the other ways people say them.
+        let said: NotesSaidFigures
         let units: Set<String>
         let hours: Set<Int>
         let temporal: Set<String>
@@ -296,6 +334,9 @@ extension NotesFactGuard {
             // the numbers 10 and 1: both are left out of the spoken numbers.
             let numbers = language == .english ? all : all.map { ["ten", "one"].contains($0) ? "_" : $0 }
             values = NotesNumberForms.spokenValues(numbers)
+            let fractions: Set = ["poltora", "poltorej"]
+            wholeValues = NotesNumberForms.spokenValues(numbers.map { fractions.contains($0) ? "_" : $0 })
+            said = NotesSaidFigures(texts: utterances.map(\.text), language: language)
             ambiguous = language == .english ? ["second", "sto", "stu"] : ["second", "sto", "stu", "ten", "one"]
             self.units = units
             hours = NotesNumberForms.spokenHours(all)
@@ -369,64 +410,97 @@ extension NotesFactGuard {
             NotesNumberForms.spokenHours([word]).first ?? NotesNumberForms.spokenValues([word]).first
         }
 
+        /// The numbers of a line of the notes. A number passes when it was said as it is written, or in one of the
+        /// ways of `NotesSaidFigures`; a magnitude behind it was said with it.
+        func numbersAreBacked(in text: String) -> Bool {
+            said.lineNumbers(in: text).allSatisfy(isBacked) && wordNumbersAreSaid(in: text)
+        }
+
+        private func isBacked(_ number: NotesSaidFigures.LineNumber) -> Bool {
+            if let joined = number.withSuffix, units.contains(joined) { return true }
+            let asWritten = isSaid(number.written, among: wholeValues, tenths: false)
+            if let magnitude = number.magnitude {
+                // "15 mln" is not said by "15 tysięcy", nor by fifteen of anything.
+                return number.written.split(separator: "-").allSatisfy { part in
+                    guard let value = NotesSaidFigures.hundredths(String(part)),
+                        let scaled = NotesSaidFigures.bounded(value, times: magnitude)
+                    else { return false }
+                    return said.said(value, with: magnitude) || said.backs(scaled, unit: number.unit)
+                }
+            }
+            if asWritten { return true }
+            if let value = NotesSaidFigures.hundredths(number.written) {
+                return said.backs(value, unit: number.unit)
+                    || (said.clockHours.contains(value) && number.closesTime
+                        && number.previousWord.map(NotesSaidFigures.timeWords.contains) == true)
+            }
+            // A range ("25-27"): each end on its own.
+            let parts = number.written.split(separator: "-").map(String.init)
+            return parts.count > 1
+                && parts.allSatisfy { part in
+                    isSaid(part, among: wholeValues, tenths: false)
+                        || NotesSaidFigures.hundredths(part).map { said.backs($0, unit: number.unit) } == true
+                }
+        }
+
+        /// The numbers of a due date, read the plain way only.
         func numbersAreSaid(in text: String) -> Bool {
-            for unit in NotesText.numberUnits(text) {
-                if units.contains(unit) { continue }
-                if unit.contains(":") {
-                    let pieces = unit.split(separator: ":")
-                    let fields = pieces.compactMap { Int($0.prefix { $0.isNumber }) }
-                    // A field that does not fit in an `Int` is refused, never skipped over.
-                    guard fields.count == pieces.count, let hour = fields.first else { return false }
-                    let minute = fields.count > 1 ? fields[1] : 0
-                    // A clock phrase the meeting said ("half past ten") backs the hour it names and the minutes
-                    // written for it, which the bare numbers of the phrase do not ("30" was never said).
-                    // Only a minute of the clock is summed: a huge one would overflow and trap (R7).
-                    let isMinute = (0...59).contains(minute)
-                    let byPhrase = fields.count <= 2 && isMinute && phraseTimes.contains((hour % 12) * 60 + minute)
-                    if !byPhrase, !(values.contains(hour) || hours.contains(hour) || hours.contains(hour % 12)) {
-                        return false
-                    }
-                    // The minutes (and seconds) too: "22:45" says nothing about 45 if only 22 was spoken.
-                    for field in fields.dropFirst()
-                    where field != 0 && !values.contains(field) && !hours.contains(field)
-                        && !(byPhrase && field == minute)
-                    {
-                        return false
-                    }
-                    continue
-                }
-                // "4,200": a thousands separator, not a decimal.
-                let pieces = unit.split(separator: ".", omittingEmptySubsequences: false)
-                if pieces.count == 2, pieces[1].count == 3, pieces[1].allSatisfy(\.isNumber),
-                    let head = Int(pieces[0]), pieces[0].count <= 3, let tail = Int(pieces[1]),
-                    values.contains(head * 1000 + tail)
-                {
-                    continue
-                }
-                if unit.contains(where: { ".,/-".contains($0) }) {
-                    let parts = unit.split { ".,/-".contains($0) }.compactMap { Int($0.prefix { $0.isNumber }) }
-                    if unit.contains("."), parts.count > 1, !unit.contains("/") {
-                        // "1.5": a decimal, compared in tenths ("półtora" is 15); "15.03": a date. The halves said
-                        // on their own ("jeden", "cztery") back no decimal: "1.4" needs fourteen or a date.
-                        // Both parts are bounded, so the sum cannot overflow: an unreadable part is missing from
-                        // `parts`, which can put a huge number in the second place.
-                        if parts.count == 2, pieces.count == 2, pieces[1].count == 1, parts[0] <= 1_000_000,
-                            parts[1] <= 9,
-                            values.contains(parts[0] * 10 + parts[1])
-                        {
-                            continue
-                        }
-                        if Self.isSaidDate(parts, values: values, temporal: temporal) { continue }
-                        return false
-                    }
-                    if !parts.isEmpty, parts.allSatisfy({ values.contains($0) }) { continue }
-                    if Self.isSaidDate(parts, values: values, temporal: temporal) { continue }
+            NotesText.numberUnits(text).allSatisfy { isSaid($0, among: values, tenths: true) }
+                && wordNumbersAreSaid(in: text)
+        }
+
+        /// One number written with digits, against the words of the meeting. `tenths` lets "1.4" stand for a
+        /// meeting that said "fourteen", which only a due date still does.
+        private func isSaid(_ unit: String, among values: Set<Int>, tenths: Bool) -> Bool {
+            if units.contains(unit) { return true }
+            if unit.contains(":") {
+                let pieces = unit.split(separator: ":")
+                let fields = pieces.compactMap { Int($0.prefix { $0.isNumber }) }
+                // A field that does not fit in an `Int` is refused, never skipped over.
+                guard fields.count == pieces.count, let hour = fields.first else { return false }
+                let minute = fields.count > 1 ? fields[1] : 0
+                // A clock phrase the meeting said ("half past ten") backs the hour it names and the minutes
+                // written for it, which the bare numbers of the phrase do not ("30" was never said).
+                // Only a minute of the clock is summed: a huge one would overflow and trap (R7).
+                let isMinute = (0...59).contains(minute)
+                let byPhrase = fields.count <= 2 && isMinute && phraseTimes.contains((hour % 12) * 60 + minute)
+                if !byPhrase, !(values.contains(hour) || hours.contains(hour) || hours.contains(hour % 12)) {
                     return false
                 }
-                if let value = Int(unit.prefix { $0.isNumber }), values.contains(value) { continue }
-                return false
+                // The minutes (and seconds) too: "22:45" says nothing about 45 if only 22 was spoken.
+                return fields.dropFirst().allSatisfy { field in
+                    field == 0 || values.contains(field) || hours.contains(field) || (byPhrase && field == minute)
+                }
             }
-            // Digits were checked above; a magnitude word right after one ("28 tysięcy") belongs to it.
+            // "4,200": a thousands separator, not a decimal.
+            let pieces = unit.split(separator: ".", omittingEmptySubsequences: false)
+            if pieces.count == 2, pieces[1].count == 3, pieces[1].allSatisfy(\.isNumber),
+                let head = Int(pieces[0]), pieces[0].count <= 3, let tail = Int(pieces[1]),
+                values.contains(head * 1000 + tail)
+            {
+                return true
+            }
+            if unit.contains(where: { ".,/-".contains($0) }) {
+                let parts = unit.split { ".,/-".contains($0) }.compactMap { Int($0.prefix { $0.isNumber }) }
+                if unit.contains("."), parts.count > 1, !unit.contains("/") {
+                    // "1.5": a decimal; "15.03": a date. The halves said on their own ("jeden", "cztery") back no
+                    // decimal. Both parts are bounded, so the sum cannot overflow: an unreadable part is missing
+                    // from `parts`, which can put a huge number in the second place.
+                    if tenths, parts.count == 2, pieces.count == 2, pieces[1].count == 1, parts[0] <= 1_000_000,
+                        parts[1] <= 9, values.contains(parts[0] * 10 + parts[1])
+                    {
+                        return true
+                    }
+                    return Self.isSaidDate(parts, values: values, temporal: temporal)
+                }
+                if !parts.isEmpty, parts.allSatisfy({ values.contains($0) }) { return true }
+                return Self.isSaidDate(parts, values: values, temporal: temporal)
+            }
+            return Int(unit.prefix { $0.isNumber }).map(values.contains) == true
+        }
+
+        private func wordNumbersAreSaid(in text: String) -> Bool {
+            // Digits are checked on their own; a magnitude word right after one ("28 tysięcy") belongs to it.
             var masked: [String] = []
             for word in NotesText.words(text) {
                 if Int(word) != nil {
@@ -457,6 +531,27 @@ extension NotesFactGuard {
                 return temporal.contains(group)
             }
         }
+
+        /// The weekdays and months of a line: said in the line's language, or in the other one of a mixed meeting.
+        func datesAreBacked(in text: String) -> Bool {
+            NotesText.words(text).allSatisfy { word in
+                guard let group = Temporal.group(of: word) else { return true }
+                return temporal.contains(group)
+                    || Self.translations.contains { pair in
+                        (pair.0 == group && temporal.contains(pair.1))
+                            || (pair.1 == group && temporal.contains(pair.0))
+                    }
+            }
+        }
+
+        /// The same weekday or month in Polish and English. May and March are left out: "may" and "march" are verbs.
+        private static let translations: [(String, String)] = [
+            ("poniedzialek", "monday"), ("wtorek", "tuesday"), ("sroda", "wednesday"), ("czwartek", "thursday"),
+            ("piatek", "friday"), ("sobota", "saturday"), ("niedziela", "sunday"), ("styczen", "january"),
+            ("luty", "february"), ("kwiecien", "april"), ("czerwiec", "june"),
+            ("lipiec", "july"), ("sierpien", "august"), ("wrzesien", "september"), ("pazdziernik", "october"),
+            ("listopad", "november"), ("grudzien", "december"),
+        ]
 
         func namesAreSaid(in text: String) -> Bool {
             for (position, token) in NotesText.tokens(text).enumerated() where token.capitalised {
@@ -489,7 +584,7 @@ extension NotesFactGuard {
 
         static func isNear(_ first: String, _ second: String) -> Bool {
             guard min(first.count, second.count) >= 5 else { return false }
-            return editDistance(Array(first), Array(second), limit: 2) <= 2
+            return NotesText.editDistance(Array(first), Array(second), limit: 2) <= 2
         }
 
         static func isClose(_ first: String, _ second: String) -> Bool {
@@ -499,7 +594,7 @@ extension NotesFactGuard {
                 // Spec: an edit distance up to 2, so a name the recognition garbled and the model corrected
                 // ("brelzo" → "Brelsa") still stands. Two edits are allowed from five letters up.
                 let limit = max(first.count, second.count) >= 5 ? 2 : 1
-                if editDistance(Array(first), Array(second), limit: limit) <= limit { return true }
+                if NotesText.editDistance(Array(first), Array(second), limit: limit) <= limit { return true }
                 let a = Array(first)
                 let b = Array(second)
                 var shared = 0
@@ -507,23 +602,6 @@ extension NotesFactGuard {
                 if shared >= 4, Double(shared) >= 0.7 * Double(shortest) { return true }
             }
             return false
-        }
-
-        /// The edit distance, or `limit + 1` as soon as it is certain to exceed `limit`.
-        static func editDistance(_ a: [Character], _ b: [Character], limit: Int) -> Int {
-            if abs(a.count - b.count) > limit { return limit + 1 }
-            var previous = Array(0...b.count)
-            for i in 1...max(a.count, 1) where i <= a.count {
-                var row = [i] + Array(repeating: 0, count: b.count)
-                var best = row[0]
-                for j in 1...max(b.count, 1) where j <= b.count {
-                    row[j] = min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
-                    best = min(best, row[j])
-                }
-                if best > limit { return limit + 1 }
-                previous = row
-            }
-            return previous[b.count]
         }
 
         /// An owner: a real name that was said, in an utterance or as a label. A generic label names nobody.

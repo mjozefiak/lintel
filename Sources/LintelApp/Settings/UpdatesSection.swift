@@ -12,8 +12,7 @@ struct UpdatesSection: View {
         Section {
             LabeledContent {
                 Text(versionText)
-                    .font(textSize.font(.body))
-                    .foregroundStyle(LintelBrand.secondaryText)
+                    .settingsValue()
                     .textSelection(.enabled)
             } label: {
                 Text("Version", comment: "Settings → General → Updates: label of the current version")
@@ -26,7 +25,6 @@ struct UpdatesSection: View {
                         .font(textSize.font(.body))
                         .opacity(labelOpacity)
                 }
-                .toggleStyle(.switch)
                 .disabled(!model.isAvailable)
                 .accessibilityLabel(Text("Check for updates automatically", comment: "VoiceOver label of the switch"))
                 // The note is its own static text, read once right after the switch.
@@ -36,13 +34,11 @@ struct UpdatesSection: View {
                             .font(textSize.font(.body))
                             .opacity(labelOpacity)
                     }
-                    .toggleStyle(.switch)
                     .disabled(!model.isAvailable)
                     .accessibilityLabel(Text("Include beta versions", comment: "VoiceOver label of the switch"))
                     if model.runsPreRelease {
                         Self.betaNote
-                            .font(textSize.font(.callout))
-                            .foregroundStyle(LintelBrand.secondaryText)
+                            .settingsExplanation()
                     }
                 }
                 Toggle(isOn: binding(model.automaticDownloads, model.setAutomaticDownloads)) {
@@ -50,7 +46,6 @@ struct UpdatesSection: View {
                         .font(textSize.font(.body))
                         .opacity(labelOpacity)
                 }
-                .toggleStyle(.switch)
                 .disabled(!model.isAvailable || !model.automaticChecks)
                 .accessibilityLabel(
                     Text("Download and install updates automatically", comment: "VoiceOver label of the switch"))

@@ -22,7 +22,8 @@ struct LintelPillGalleryTests {
         for id in [
             "live-wave", "live-wave-hover", "live-clock", "live-clock-hover", "working", "working-hover",
             "message-done", "message-undo", "prompt", "prompt-hover", "live-wave-amber-dot", "live-clock-amber-dot",
-            "reduced-motion-live", "reduced-motion-working", "increased-contrast",
+            "reduced-motion-live", "reduced-motion-working", "increased-contrast", "done-round",
+            "message-provider-line", "prompt-others-only", "prompt-others-only-hover", "live-clock-problem-hover",
         ] {
             #expect(ids.contains(id), "the pill scene has no state \(id)")
         }
@@ -63,8 +64,8 @@ struct LintelPillGalleryTests {
 
     @Test func reduceMotionAndHoverChangeThePicture() async throws {
         let pairs = [
-            ("live-wave", "reduced-motion-live"), ("working", "reduced-motion-working"),
-            ("live-wave", "live-wave-hover"), ("live-clock", "live-clock-hover"), ("prompt", "prompt-hover"),
+            ("live-wave", "reduced-motion-live"), ("live-wave", "live-wave-hover"), ("live-clock", "live-clock-hover"),
+            ("prompt", "prompt-hover"), ("prompt-others-only", "prompt-others-only-hover"),
             ("live-clock", "increased-contrast"), ("live-wave", "live-wave-amber-dot"),
         ]
         for (first, second) in pairs {
@@ -72,14 +73,23 @@ struct LintelPillGalleryTests {
             let two = try await picture(second, Self.lightM)
             #expect(GalleryPixels(one)?.bytes != GalleryPixels(two)?.bytes, "\(first) and \(second) are the same")
         }
+        // Alike on purpose: a still Hum at work is the same picture under Reduce Motion (the half ring stands either
+        // way; only the moving app turns it).
+        let aliasGroups = [("working", "reduced-motion-working")]
+        for (first, second) in aliasGroups {
+            let one = try await picture(first, Self.lightM)
+            let two = try await picture(second, Self.lightM)
+            #expect(GalleryPixels(one)?.bytes == GalleryPixels(two)?.bytes, "\(first) and \(second) differ")
+        }
     }
 
-    /// The width limit at M: 380 pt, 500 pt while hovered (the widest hovered pill of the spec is the suggestion).
+    /// The width limit at M: 400 pt, 520 pt while hovered.
     @Test func theWidestPicturesStayWithinTheLimit() async throws {
         for (id, expanded) in [
             ("message-widest", false), ("live-clock-widest", false), ("message-undo", false),
             ("live-wave-fallback-line", false), ("prompt-long-name", false), ("prompt-hover", true),
-            ("live-clock-amber-dot-hover", true),
+            ("live-clock-amber-dot-hover", true), ("message-provider-line", false), ("prompt-others-only", false),
+            ("prompt-others-only-hover", true), ("live-clock-problem-hover", true), ("done-round", false),
         ] {
             let bitmap = try await picture(id, Self.lightM)
             #expect(bitmap.size.width <= PillMetrics.maxWidth(.medium, expanded: expanded) + 0.5, "\(id)")

@@ -22,7 +22,8 @@ extension MeetingsSystem {
                 ProviderRunner(
                     system: .quiet, descriptors: [.claudeCode], cachesDirectory: directory, manualBinaryPath: manual,
                     temporaryDirectory: TestDirectory.root)
-            })
+            },
+            makeSleepCenter: { NotificationCenter() })
     }
 
     /// Makes `quiet` what `MeetingsPlugin.init(context:)` uses, and fails the calling test when any test in

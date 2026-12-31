@@ -143,10 +143,18 @@ final class NoteEditorController: NSObject, NSTextStorageDelegate, NSTextViewDel
     func setWrapsLines(_ wraps: Bool) {
         guard let container = textView.textContainer else { return }
         textView.isHorizontallyResizable = !wraps
-        container.widthTracksTextView = wraps
-        container.size = NSSize(
-            width: wraps ? textView.bounds.width : CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        // With a column the view sets the container's width itself, as it is resized.
+        container.widthTracksTextView = wraps && textView.maximumColumnWidth == nil
+        // The final width at once, never the view's first and the column's after it: this runs on every key, and
+        // two widths lay the whole text out twice, which moves the scroll position away from the insertion point.
+        let width =
+            wraps
+            ? min(textView.bounds.width, textView.maximumColumnWidth ?? .greatestFiniteMagnitude)
+            : CGFloat.greatestFiniteMagnitude
+        container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
         textView.autoresizingMask = wraps ? [.width] : []
+        textView.wrapsInColumn = wraps
+        textView.fitColumn()
     }
 
     // MARK: Format actions

@@ -26,6 +26,8 @@ final class NotesWorkspaceModel {
         /// Yields when Notes' own sweep detached or deleted something: one stream per call.
         var sweptChanges: @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } }
         var openSettings: @MainActor () -> Void = {}
+        /// `PluginContext.openRoute`.
+        var openRoute: @MainActor (WorkspaceRoute) -> Bool = { _ in false }
         /// "Open Models" of the needs-model strip (`PluginContext.openModels`).
         var openModels: @MainActor () -> Void = {}
         /// The plugins whose recordings Notes lists; with none of them active the section says recording is off.
@@ -61,6 +63,9 @@ final class NotesWorkspaceModel {
         /// "Make note" on a dictation: creates a NEW manual note that starts with this text (a copy, no link back) and
         /// returns its key; `nil` when it could not be written. The text is never logged.
         var createNote: @Sendable (String) async -> NoteKey? = { _ in nil }
+        /// The recording was thrown away: its My notes become a new note (`NotesStore.makeNoteOfTyped`), here and at
+        /// once, so that nothing typed comes in between. `nil` when there is nothing to keep.
+        var keepTyped: @MainActor (NoteKey, _ title: (Date) -> String) throws -> NoteKey? = { _, _ in nil }
         /// Writes a manual note's `title_override` (`nil` clears it); `false` when it could not be written.
         var setTitle: @Sendable (NoteKey, String?) async -> Bool = { _, _ in false }
         /// The editor's session for a layer of a loaded note (its writer and the rules of seeding); `nil` when the
@@ -118,12 +123,40 @@ final class NotesWorkspaceModel {
         var rejectSpeakerName: @MainActor (NoteKey, String, String) async throws -> Void = { _, _, _ in
             throw NoteEditingError.unsupported
         }
+        /// Renaming a speaker and "This is me" in the transcript (LIN-144), answered by the owner like the
+        /// suggestion. `markSelf` answers with what `undoMarkSelf` takes it back with, `nil` when it cannot be.
+        var renameSpeaker: @MainActor (NoteKey, String, String) async throws -> NoteRenameMark? = { _, _, _ in
+            throw NoteEditingError.unsupported
+        }
+        var undoRenameSpeaker: @MainActor (NoteKey, NoteRenameMark) async throws -> Void = { _, _ in
+            throw NoteEditingError.unsupported
+        }
+        var markSelf: @MainActor (NoteKey, String) async throws -> NoteSelfMark? = { _, _ in
+            throw NoteEditingError.unsupported
+        }
+        /// The other speaker who has a name already, asked before the name is given, and the merge of two.
+        var speakerHolding: @MainActor (NoteKey, String, String) async throws -> String? = { _, _, _ in nil }
+        var mergeSpeakers: @MainActor (NoteKey, String, String) async throws -> Void = { _, _, _ in
+            throw NoteEditingError.unsupported
+        }
+        var undoMarkSelf: @MainActor (NoteKey, NoteSelfMark) async throws -> Void = { _, _ in
+            throw NoteEditingError.unsupported
+        }
         /// The commands of the active plugins and the shell for the command palette (`PluginContext.availableCommands`).
         var availableCommands: @MainActor () -> [CommandInfo] = { [] }
         /// The dictation shortcut as it is right now (`PluginContext.commandShortcut`), for the empty states.
         var dictationShortcut: @MainActor () -> KeyShortcut? = { nil }
         /// The recorder of the meetings plugin, when it is on: the only way "Try Again" writes the notes again.
         var liveRecorder: @MainActor () -> (any LiveRecorder)? = { nil }
+        /// The recording of voice notes; `nil` while the plugin is off.
+        var voiceRecorder: @MainActor () -> (any VoiceRecording)? = { nil }
+        var voiceShortcut: @MainActor () -> KeyShortcut? = { nil }
+        /// The active plugins' action sources (`PluginContext.actionSources`), for the preview's Actions tab.
+        var actionSources: @MainActor () -> [any ActionSource] = { [] }
+        /// The connected apps, for what an action card says of its app (`PluginContext.connectors`).
+        var connectors: any ActionConnectors = NoConnectors()
+        /// Opens the link of a finished action.
+        var openURL: @MainActor (URL) -> Void = { _ in }
     }
 
     enum LoadState: Equatable {
@@ -134,6 +167,10 @@ final class NotesWorkspaceModel {
     static let sectionID = "notes"
 
     let environment: Environment
+    /// The Actions tab of the previewed meeting.
+    let actions: ActionsModel
+    /// The recording as the section follows it, and the panel it gets beside the list (LIN-145).
+    let recording: RecordingPanelModel
     let presentation: NoteRowPresentation
     /// The Details toggles (author bars, source quotes, wrapped lines).
     let preferences: NoteViewPreferences
@@ -145,6 +182,13 @@ final class NotesWorkspaceModel {
     var hidesContent = false
     /// The command palette (⌘P), `nil` while closed.
     var palette: PaletteState?
+    /// The newest request to open or close the palette, so a read that was overtaken opens nothing.
+    @ObservationIgnored var paletteRequest = 0
+    /// `toggleAllNotesPalette` waits for its first page.
+    @ObservationIgnored var isReadingPalette = false
+    /// Set while the palette is drawn over another section of the plugin (Start): a note chosen there has to bring
+    /// the Notes section on screen.
+    @ObservationIgnored var onPaletteNote: (@MainActor (NoteItemID) -> Void)?
     /// Whether the section is wide enough for the inspector next to the document (it grows with the text size).
     var inspectorFits = true
     /// A divider drag in progress: the pane and the width shown. Never stored; `endPaneDrag` stores it.
@@ -157,8 +201,20 @@ final class NotesWorkspaceModel {
     var pendingDelete: DeleteRequest?
     /// "Try Again" in the preview did not write the notes; the preview says so until the selection changes.
     var previewRetryFailed = false
+    /// What the Record button of voice notes shows; `nil` while there is no voice recording.
+    var voiceState: VoiceRecordingState?
     /// The tab of a meeting's preview: Notes for every newly selected note (a choice never carries over to the next).
     private(set) var previewTab: PreviewTab = .notes
+    /// Grows with every note the user or a route goes to: a search for an action's note begun before ends there.
+    @ObservationIgnored private(set) var moves = 0
+    /// The note the list itself took the selection from, and the user's moves by then.
+    @ObservationIgnored private(set) var listTook: (key: NoteKey, moves: Int)?
+    /// The keeping of a thrown-away recording's text that runs or ran last (tests wait on it).
+    @ObservationIgnored var discarding: Task<Void, Never>?
+    /// The note a route selected that the list does not show yet, or at all: the selection stays on it.
+    @ObservationIgnored private var routed: NoteItemID?
+    /// The look for the note of the last action route.
+    @ObservationIgnored private(set) var routeTask: Task<Void, Never>?
 
     private(set) var loadState: LoadState = .loading
     private(set) var rows: [NoteRow] = []
@@ -241,6 +297,10 @@ final class NotesWorkspaceModel {
     var searchText = ""
     /// The query the rows on screen answer, `nil` while browsing.
     private(set) var searchQuery: NormalizedQuery?
+    /// The query of the listing that gave `rows`: behind `searchQuery` while a new search is being read.
+    @ObservationIgnored private(set) var listedQuery: NormalizedQuery?
+    /// The search result the preview was last sent to (`landOnSearchHit`).
+    @ObservationIgnored var searchLanding: SearchLanding?
     var collapsed: Set<NoteGroupKey> = []
 
     /// What the explorer has chosen: the sidebar's collection, its counts and the selected row (phase 3a). Search,
@@ -258,7 +318,8 @@ final class NotesWorkspaceModel {
     #if DEBUG
     /// QA (`plugins.notes.qaOpen`): the layer a note shows once its content has been read.
     var preferredLayers: [NoteItemID: String] = [:]
-    /// QA (`plugins.notes.qaState=loading`): `run()` never reads, so the loading screen stays.
+    /// QA (`plugins.notes.qaState=loading`): `run()` never reads, so the loading screen stays. A gallery state about
+    /// a late source sets it too: its host reads the list, not the section.
     var holdsLoading = false
     /// QA (`plugins.notes.qaSearch`): the text typed into the search field once the first list is in.
     var initialSearch: String?
@@ -288,7 +349,33 @@ final class NotesWorkspaceModel {
         self.environment = environment
         presentation = NoteRowPresentation(calendar: environment.calendar, locale: environment.locale)
         preferences = environment.preferences ?? NoteViewPreferences(settings: environment.settings)
-        explorer = ExplorerModel(settings: environment.settings)
+        let list = ExplorerModel(settings: environment.settings)
+        explorer = list
+        recording = RecordingPanelModel(
+            recorder: environment.liveRecorder, changes: environment.sourceSetChanges,
+            openModels: environment.openModels, openURL: environment.openURL, now: environment.now)
+        actions = ActionsModel(
+            ports: ActionsModel.Ports(
+                sources: environment.actionSources, connectors: environment.connectors, clock: environment.clock,
+                now: environment.now, openSettings: environment.openSettings, openRoute: environment.openRoute,
+                openURL: environment.openURL,
+                copyText: { [pasteboard = environment.pasteboard] text in pasteboard.setString(text) },
+                meetings: { [library = environment.library, presentation, now = environment.now] keys in
+                    try await ActionsInboxMeetings.sentences(
+                        of: keys, in: library, presentation: presentation, now: now())
+                },
+                sourceSetChanges: environment.sourceSetChanges, actionsGone: { list.showsInbox = false }))
+        recording.isElsewhere = { [weak self] in
+            guard let self else { return false }
+            return isFullWindow || explorer.showsInbox
+        }
+        recording.keepsRecordingPanel = { [weak self] in self?.recordingPanel != nil }
+        recording.onRecording = { [weak self] in self?.showRecording($0, isNew: $1) }
+        recording.onEnded = { [weak self] in self?.recordingEnded($0) }
+        recording.onSettled = { [weak self] in self?.recordingSettled($0) }
+        recording.onDiscarded = { [weak self] key, removed in
+            self?.discarding = Task { await self?.recordingDiscarded(key, recordingRemoved: removed) }
+        }
     }
 
     // MARK: Listing
@@ -344,9 +431,12 @@ final class NotesWorkspaceModel {
         shownWish = own
         var composed = await compose(own, without: outdated)
         // Something was deleted while the list was put together.
-        if composed.raced, own == wish, await askAgain(own) {
-            composed.changed += await compose(own).changed
+        if composed.raced, !composed.leftVoiceList, own == wish, await askAgain(own) {
+            let second = await compose(own)
+            composed.changed += second.changed
+            composed.leftVoiceList = second.leftVoiceList
         }
+        if composed.leftVoiceList { return await refresh(retrying: false) }
         await library.shown(wish: own)
         guard own == wish else { return }
         await countAfterRead()
@@ -369,7 +459,7 @@ final class NotesWorkspaceModel {
         guard !isStopped else { return }
         holdStaleRows()
         if shownWish == wish || late.shows(searchQuery, collection) {
-            _ = await compose(wish)
+            if await compose(wish).leftVoiceList { return await refresh(retrying: false) }
         } else {
             await environment.library.ensure(
                 wish: wish, matching: searchQuery, limit: environment.pageSize, collection: collection,
@@ -383,7 +473,7 @@ final class NotesWorkspaceModel {
     /// A source answered, or its budget passed.
     private func recompose() async {
         guard !isStopped, shownWish == wish || late.shows(searchQuery, collection) else { return }
-        _ = await compose(wish)
+        if await compose(wish).leftVoiceList { return await refresh(retrying: false) }
         guard !isStopped else { return }
         // A note that waits for a source the list has heard since, or whose text is old, is read again.
         readOpenNotes { document in
@@ -459,11 +549,12 @@ final class NotesWorkspaceModel {
         return await next.value
     }
 
-    /// Whether a source changed while the list was put together, and the reads of the changed notes' texts.
-    private typealias Composed = (raced: Bool, changed: [(NoteItemID, Task<Void, Never>)])
+    /// Whether a source changed while the list was put together, the reads of the changed notes' texts, and whether
+    /// the voice list was left for All notes, which is then to be asked for.
+    private typealias Composed = (raced: Bool, changed: [(NoteItemID, Task<Void, Never>)], leftVoiceList: Bool)
 
     private func composeNow(_ own: Int, without outdated: Set<PluginID>) async -> Composed {
-        guard !isStopped, own == wish else { return (false, []) }
+        guard !isStopped, own == wish else { return (false, [], false) }
         listEpoch += 1
         let epoch = listEpoch
         let began = environment.changeNumbers()
@@ -479,7 +570,13 @@ final class NotesWorkspaceModel {
             keeping: true, waits: false, wish: own)
         let plugins = Set(await environment.library.activePluginIDs)
         guard epoch == listEpoch, own == wish, query == searchQuery, shown == collection, !isStopped else {
-            return (false, changedReads)
+            return (false, changedReads, false)
+        }
+        // The voice list without its source (the feature is off) has no sidebar row: All notes, the choice kept.
+        // The caller asks for that list: lists are put together one after the other.
+        if shown == .voice, !plugins.contains(NoteCollection.voicePlugin), prepareCollection(.all) {
+            activePlugins = plugins
+            return (false, changedReads, true)
         }
         let numbers = environment.changeNumbers()
         if began != numbers { listing.drop(Set(plugins.filter { began.of($0) != numbers.of($0) })) }
@@ -496,6 +593,7 @@ final class NotesWorkspaceModel {
             rowBudgets.removeValue(forKey: source)?.timer?.cancel()
         }
         rows = listing.rows
+        listedQuery = query
         cursor = listing.next
         total = listing.total
         unavailable = listing.unavailable
@@ -525,7 +623,8 @@ final class NotesWorkspaceModel {
         pageToken += 1
         regroup()
         reconcileSelection()
-        return (began != numbers, changedReads)
+        landOnSearchHit()
+        return (began != numbers, changedReads, false)
     }
 
     /// The list is put together again when a source's state changes.
@@ -613,6 +712,26 @@ final class NotesWorkspaceModel {
         explorer.setCounts(counts)
     }
 
+    /// The sidebar's numbers and rows while another section of the plugin (Start) is on screen: the same loop as
+    /// `run()` without the list, so nothing of the Notes section is read or consumed. Returns when cancelled.
+    func runCounts() async {
+        // Subscribed before the first read, so a change made while it runs is not lost.
+        let changes = environment.library.changes(sourceSetChanges: environment.sourceSetChanges())
+        await readSidebar()
+        for await _ in changes {
+            if Task.isCancelled { return }
+            await readSidebar()
+        }
+    }
+
+    private func readSidebar() async {
+        // Not `refreshCounts()`: a search left in the Notes section must not hold the numbers still while its list is
+        // not even on screen. They are browse counts, whatever the search.
+        explorer.setCounts(await environment.library.counts())
+        // Which rows the sidebar draws (Voice Notes exists with its source).
+        activePlugins = Set(await environment.library.activePluginIDs)
+    }
+
     func loadMore() async {
         // Not while a source is awaited: the read that comes replaces the page.
         guard let cursor, loadingPage != listEpoch, !late.isAwaited else { return }
@@ -659,6 +778,7 @@ final class NotesWorkspaceModel {
     /// (`plugins.notes.explorer.collection`).
     func setCollection(_ next: NoteCollection) async {
         guard prepareCollection(next, persist: true) else { return }
+        moves += 1
         await refresh()
     }
 
@@ -712,9 +832,15 @@ final class NotesWorkspaceModel {
         // The note in the full window stays selected while it is open, even when the list no longer shows it (a
         // search, another collection): the list gets it back when the user goes back.
         guard openedID == nil else { return }
-        // A late source has not said that the selected note is gone: its preview waits with the list.
+        if let routed, explorer.selection == routed {
+            guard visibleRows.contains(where: { $0.id == routed }) else { return }
+            self.routed = nil
+        }
+        // A late source has not said that the selected note is gone: its preview waits with the list. Words typed
+        // about it and not sent yet make it wait also once the source is given up.
         if let held = heldSelection, held.id == explorer.selection, held.query == searchQuery,
-            held.collection == collection, late.isAwaited, !rows.contains(where: { $0.id == held.id }),
+            held.collection == collection, late.isAwaited || hasUnfinishedEntry(held.id),
+            !rows.contains(where: { $0.id == held.id }),
             unavailable.contains(where: { $0.pluginID == held.id.key.pluginID })
         {
             return
@@ -723,11 +849,17 @@ final class NotesWorkspaceModel {
         let previous = explorer.selection
         let next = explorer.reconcile(order: visibleRows.map(\.id))
         guard next != previous else { return }
+        // A search or another collection is the user's own move away, not the list's.
+        if let previous, !isSearching { listTook = (previous.key, moves) }
         previewTab = .notes
         previewRetryFailed = false
         // The row that was selected left the list: its preview goes. The view that shows the new selection reads it
         // (`loadPreview`).
         if let previous { dropPreview(previous) }
+    }
+
+    private func hasUnfinishedEntry(_ id: NoteItemID) -> Bool {
+        documents[id]?.entries.isEmpty == false
     }
 
     /// Grows on every click on a row; the list takes the keyboard focus when it changes, so ↑ / ↓ and Return work
@@ -741,13 +873,20 @@ final class NotesWorkspaceModel {
     }
 
     /// A click or an arrow key: the preview shows this note. It does not open the full window.
-    func select(row id: NoteItemID) {
+    func select(row id: NoteItemID, landsOnSearchHit: Bool = true) {
+        explorer.showsInbox = false
+        recording.dismissStandalone()
         let previous = explorer.selection
         guard previous != id else { return }
+        moves += 1
+        // "Nothing heard" is about the note it stands over.
+        if feedback?.isAboutDiscarded == true { show(nil) }
+        routed = nil
         previewRetryFailed = false
         previewTab = .notes
         explorer.select(id)
         if let previous { dropPreview(previous) }
+        if landsOnSearchHit { landOnSearchHit() }
     }
 
     /// A click on the preview's Notes, My notes or Transcript tab. A tab whose layer the note does not have stays
@@ -755,10 +894,15 @@ final class NotesWorkspaceModel {
     func selectPreviewTab(_ tab: PreviewTab) {
         let leavesMine = previewTab == .mine && tab != .mine
         previewTab = tab
+        // A tab chosen while the note is still being read is where the user wants to be.
+        searchLanding?.isWaiting = false
         guard let document = previewDocument else { return }
         if leavesMine { flushMyNotes(document) }
         if tab == .mine { prepareMyNotes(document) }
-        document.preferredLayerID = tab.layerID ?? document.preferredLayerID
+        // In the full window the layer of a note that is read is the user's choice from then on, as after `open`:
+        // no reload switches back to this one.
+        let isShown = openedID == document.id && document.phase == .loaded
+        document.preferredLayerID = isShown ? nil : tab.layerID ?? document.preferredLayerID
         if let layer = tab.layerID { document.selectLayer(layer) }
     }
 
@@ -766,8 +910,11 @@ final class NotesWorkspaceModel {
     /// are shown, and always `nil` for a dictation or a note you wrote.
     func previewNotice(_ document: NoteDocumentModel) -> PreviewNotice? {
         guard Self.isMeeting(document) else { return nil }
+        var state = document.state
+        // Note writing was off: a read made while the meeting was processed must not say the notes are written.
+        if state == .processing, case .live(let key) = document.id, key == recording.withoutNotes { state = nil }
         return PreviewNotice.make(
-            tab: previewTab, state: document.state, hasNotes: document.layers.contains { $0.id == "notes" },
+            tab: previewTab, state: state, hasNotes: document.layers.contains { $0.id == "notes" },
             canRetry: canRetryNotes(document.id))
     }
 
@@ -796,11 +943,7 @@ final class NotesWorkspaceModel {
     /// so whoever awaits this sees the note loaded.
     func loadPreview(_ id: NoteItemID) async {
         guard explorer.selection == id else { return }
-        if documents[id] == nil {
-            let document = makeDocument(id)
-            document.preferredLayerID = previewTab.layerID ?? "notes"
-            documents[id] = document
-        }
+        preparePreview(id)
         if let running = previewReads[id] {
             await running.value
             return
@@ -810,6 +953,16 @@ final class NotesWorkspaceModel {
         previewReads[id] = read
         await read.value
         previewReads[id] = nil
+    }
+
+    /// The preview's document of a note, made and not read yet when there is none.
+    @discardableResult
+    private func preparePreview(_ id: NoteItemID) -> NoteDocumentModel {
+        if let document = documents[id] { return document }
+        let document = makeDocument(id)
+        document.preferredLayerID = previewTab.layerID ?? "notes"
+        documents[id] = document
+        return document
     }
 
     @ObservationIgnored private var previewReads: [NoteItemID: Task<Void, Never>] = [:]
@@ -830,9 +983,9 @@ final class NotesWorkspaceModel {
 
     // MARK: Search
 
-    /// Lists with the text in the search field: every source's `list(matching:)` merged newest first, paged like
-    /// the browse list. An empty (or blank) field goes back to the browse list. Notes' own manual notes and the
-    /// full-text hits of `notes.sqlite` join a query with the store (step 4.0).
+    /// Lists with the text in the search field: every source's `list(matching:)` and the full-text hits of
+    /// `notes.sqlite` (manual notes, kept copies, corrected text) merged newest first, paged like the browse list.
+    /// An empty (or blank) field goes back to the browse list.
     func runSearch() async {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let query = trimmed.isEmpty ? nil : TextNormalizer.query(trimmed)
@@ -955,6 +1108,7 @@ final class NotesWorkspaceModel {
     /// read earlier is dropped at once and read again, so that coming back draws none of it.
     func somethingChanged() {
         forgetStaleAnswers()
+        readPaletteAgain()
         if dropStale() {
             Task { await readDropped() }
         } else if isOnScreen {
@@ -1126,6 +1280,11 @@ final class NotesWorkspaceModel {
     /// `loadContent`. A note that was open before is left the way "‹ All notes" leaves it: its typing is written
     /// and an agent run on it goes on.
     func open(_ id: NoteItemID) {
+        // The meeting being recorded has no full window: its panel stands beside the list.
+        if case .live(let key) = id, recording.panelKey == key { return showInPreview(key) }
+        moves += 1
+        routed = nil
+        explorer.showsInbox = false
         if let previous = openedID, previous != id {
             leave(previous)
             openedID = nil
@@ -1157,8 +1316,10 @@ final class NotesWorkspaceModel {
         }
         // What changed while an entry held the note is read now.
         document.onEntriesEnded = { [weak self, weak document] in
-            guard let self, let document, documents[id] === document, document.readNumber != changeNumber(of: id)
-            else { return }
+            guard let self, let document, documents[id] === document else { return }
+            // A selection the entry held is settled now.
+            if heldSelection?.id == id { reconcileSelection() }
+            guard documents[id] === document, document.readNumber != changeNumber(of: id) else { return }
             Task { await self.loadContent(id) }
         }
         return document
@@ -1219,18 +1380,187 @@ final class NotesWorkspaceModel {
     /// when it went back, and the key is then consumed. ⌘[ and ⌘W do not ask: they always go back.
     @discardableResult
     func handleEscape(textHasFocus: Bool) -> Bool {
+        // The merge question of a speaker's name is answered first: Escape is its Cancel.
+        if !textHasFocus, !hidesContent, palette == nil, let document = shownTranscript, document.mergeOffer != nil {
+            document.cancelMerge()
+            return true
+        }
         guard isFullWindow, !textHasFocus, palette == nil else { return false }
         if let document = currentDocument, document.compare != nil { return false }
         closeFullWindow()
         return true
     }
 
-    /// `WorkspaceSection.handleRoute`: an `openNote` route selects the note and opens it in the full window. Any
-    /// other route, or an id that is not a note key, is not handled.
+    /// `WorkspaceSection.handleRoute`: an `openNote` route selects the note and opens it in the full window, a
+    /// `showActions` route shows an action on its meeting's Actions tab. Any other route, or an id that is not a key,
+    /// is not handled.
     func handle(_ route: WorkspaceRoute) -> Bool {
+        if route.kind == WorkspaceRoute.Kind.showActions { return showAction(route.id) }
+        if route.kind == WorkspaceRoute.Kind.showLiveRecording {
+            // The recording panel stands beside the list: a note across the window and the inbox give it the place.
+            closeFullWindow()
+            explorer.showsInbox = false
+            return true
+        }
         guard let id = NoteRoute.itemID(for: route) else { return false }
+        // A route (Start, a meeting's ⌘O) opens the note on its Notes, also the one that was already chosen.
+        actions.selectTab(false)
+        if explorer.selection == id {
+            previewTab = .notes
+            if let document = documents[id] { flushMyNotes(document) }
+        }
         open(id)
         return true
+    }
+
+    // MARK: An action's route
+
+    /// A key opens its card on the meeting's Actions tab; no key opens the inbox, and so does a card that is not
+    /// there, without an error. The inbox is offered only while a source looks for actions. Answers at once; the
+    /// note of a key is looked for afterwards.
+    private func showAction(_ raw: String) -> Bool {
+        let sources = environment.actionSources()
+        let offersInbox = sources.contains(where: \.looksForActions)
+        guard let key = ActionKey(rawValue: raw), let source = sources.first(where: { $0.pluginID == key.pluginID })
+        else {
+            if offersInbox { showInbox() }
+            return offersInbox
+        }
+        moves += 1
+        let move = moves
+        routeTask = Task {
+            let note = await Self.note(of: key, in: source)
+            guard move == moves else { return }
+            if let note {
+                show(key, of: note)
+            } else if offersInbox {
+                showInbox()
+            }
+        }
+        return true
+    }
+
+    /// A key does not name its note: the source's list of all actions does.
+    private static func note(of key: ActionKey, in source: any ActionSource) async -> NoteKey? {
+        var after: ActionKey?
+        while let page = try? await source.inbox(after: after, limit: 100), let last = page.last?.key, last != after {
+            if let item = page.first(where: { $0.key == key }) { return item.noteKey }
+            after = last
+        }
+        return nil
+    }
+
+    /// The preview of the note, with its Actions tab and the card beside the list.
+    private func show(_ key: ActionKey, of note: NoteKey) {
+        showInPreview(note)
+        actions.open(key, of: note)
+    }
+
+    /// The list with this note selected and its preview beside it, whatever was on screen.
+    func showInPreview(_ note: NoteKey) {
+        let id = NoteItemID.live(note)
+        if isFullWindow { closeFullWindow() }
+        if !searchText.isEmpty || isSearching { Task { await clearSearch() } }
+        searchLanding = nil
+        // A card or a route is not a search result.
+        select(row: id, landsOnSearchHit: false)
+        routed = id
+        showCollection(of: id)
+    }
+
+    // MARK: The recording
+
+    /// A recording seen for the first time: its row is chosen, so its panel stands beside the list. Nothing is taken
+    /// from somebody who is typing; the row "Now" is there to click. A recording already known only brings back the
+    /// list when its meeting was opened before the recorder said it records.
+    private func showRecording(_ key: NoteKey, isNew: Bool) {
+        let id = NoteItemID.live(key)
+        let wasOpened = openedID == id
+        if wasOpened { closeFullWindow() }
+        guard openedID == nil, wasOpened || (isNew && !recording.isTyping()) else { return }
+        let previous = explorer.selection
+        if previous != id {
+            moves += 1
+            previewRetryFailed = false
+            previewTab = .notes
+            if feedback?.isAboutDiscarded == true { show(nil) }
+        }
+        routed = id
+        showCollection(of: id)
+        if let previous, previous != id { dropPreview(previous) }
+    }
+
+    /// The end of a recording is a save point of what was typed in the panel's My notes.
+    private func recordingEnded(_ key: NoteKey) {
+        if let document = documents[.live(key)] { flushMyNotes(document) }
+    }
+
+    /// The panel gives way to today's preview, on its Notes. Whoever is typing keeps the field under the cursor: the
+    /// preview then opens on My notes.
+    private func recordingSettled(_ key: NoteKey) {
+        let id = NoteItemID.live(key)
+        guard explorer.selection == id, openedID == nil, documents[id]?.myNotes != nil, recording.isTyping() else {
+            return
+        }
+        actions.selectTab(false)
+        selectPreviewTab(.mine)
+    }
+
+    // MARK: The Actions inbox
+
+    /// The sidebar's Actions row without its click; `nil` while no source looks for actions. No number while content
+    /// is hidden, as on every row.
+    var actionsSidebarRow: NotesSidebarActions? {
+        actions.sidebarWaiting.map {
+            NotesSidebarActions(waiting: hidesContent ? nil : $0, isSelected: explorer.showsInbox)
+        }
+    }
+
+    /// The sidebar's Actions row.
+    func showInbox() {
+        moves += 1
+        if isFullWindow { closeFullWindow() }
+        explorer.showsInbox = true
+    }
+
+    /// A click on the meeting over an action: the meeting opens on its notes, as every meeting does.
+    func showMeeting(_ note: NoteKey) {
+        showInPreview(note)
+        actions.selectTab(false)
+        previewTab = .notes
+    }
+
+    /// "Show in Transcript" of a card in the inbox.
+    func showTranscript(of note: NoteKey, at quote: ActionQuote? = nil) {
+        showInPreview(note)
+        actions.selectTab(false)
+        showPreviewTranscript(at: quote)
+    }
+
+    /// The Transcript tab of the previewed meeting, at the words a card quotes. The note may not be read yet: its
+    /// document keeps the place until it is. In the full window it is that window's own Transcript.
+    func showPreviewTranscript(at quote: ActionQuote?) {
+        leaveFullWindowActions()
+        if let document = currentDocument {
+            showLayer(NoteDocumentModel.transcriptLayerID, of: document)
+        }
+        selectPreviewTab(.transcript)
+        guard let quote, let id = currentID ?? explorer.selection else { return }
+        preparePreview(id).showQuote(quote)
+    }
+
+    /// "Speaker 3 · who is this?" of a card on the previewed meeting: its Transcript with that name as a field.
+    func showPreviewSpeaker(_ speakerID: String) {
+        showPreviewTranscript(at: nil)
+        guard let id = currentID ?? explorer.selection else { return }
+        preparePreview(id).askName(of: speakerID)
+    }
+
+    /// The same from a card in the inbox.
+    func showSpeaker(_ speakerID: String, of note: NoteKey) {
+        showInPreview(note)
+        actions.selectTab(false)
+        showPreviewSpeaker(speakerID)
     }
 
     // MARK: Documents
@@ -1302,6 +1632,7 @@ final class NotesWorkspaceModel {
             } else if document.wantsEditing {
                 beginEditing(id)
             }
+            finishSearchLanding()
             await refreshPanes(id)
             return changedUnderPanes(token, id, document, began)
         }
@@ -1334,7 +1665,7 @@ final class NotesWorkspaceModel {
         }
         switch outcome {
         case .value(let read):
-            let heads = await environment.overlayHeads(id)
+            let heads = await environment.overlayHeads(id).map { NoteOverlayContent.usable($0, over: read) }
             guard isCurrent(token, id, document) else { return false }
             guard began == changeNumber(of: id) else {
                 withdrawStale(document)
@@ -1343,10 +1674,13 @@ final class NotesWorkspaceModel {
             let content = NoteOverlayContent.compose(item: id, source: read, heads: heads ?? [], summary: nil)
             show(content, heads: heads, of: document, began: began)
             guard content != nil else { return false }
+            document.offerSourceText()
             document.setActions(source.actions(for: key))
             document.canRenameTitle = source is any NoteSourceEditing
             prepareMyNotesIfShown(document)
             wireSpeakerSuggestions(document, editable: source is any NoteSourceEditing)
+            document.askAwaitedName()
+            finishSearchLanding()
             if document.wantsEditing { beginEditing(id) }
             await refreshPanes(id)
             #if DEBUG
@@ -1549,20 +1883,22 @@ final class NotesWorkspaceModel {
     private var isCreatingNote = false
 
     /// Creates a manual note, lists it, and opens it in the full window with the editor ready. A search in the
-    /// explorer is cleared first, so the new row is visible.
-    func newNote() async {
-        guard canCreateNote else { return }
+    /// explorer is cleared first, so the new row is visible. Returns the note it made, `nil` when it made none.
+    @discardableResult
+    func newNote() async -> NoteItemID? {
+        guard canCreateNote else { return nil }
         isCreatingNote = true
         defer { isCreatingNote = false }
         guard let key = await environment.createManualNote() else {
             show(.createFailed)
-            return
+            return nil
         }
         if isSearching { await clearSearch() } else { await refresh() }
         let id = NoteItemID.live(key)
         open(id)
         documents[id]?.wantsEditing = true
         await loadContent(id)
+        return id
     }
 
     // MARK: Make note (owner feedback H)
@@ -1681,10 +2017,11 @@ final class NotesWorkspaceModel {
     static let editableLimit = 200_000
 
     /// Whether the pen is on for the open layer (spec: seeding only in the states it allows, an overlay or a manual
-    /// note always, never with `plugins.notes.readOnly`, never beyond the size limit or on a detached note).
+    /// note always, never with `plugins.notes.readOnly`, never beyond the size limit, on a detached note or on a
+    /// layer nobody may change).
     func canEdit(_ document: NoteDocumentModel) -> Bool {
         guard environment.canEditNotes, document.phase == .loaded, !document.showsMine, let content = document.content,
-            let layer = document.selectedLayer
+            let layer = document.selectedLayer, layer.isEditable
         else { return false }
         if case .detached = document.id { return false }
         if layer.markdown.utf16.count > Self.editableLimit { return false }
@@ -1698,12 +2035,15 @@ final class NotesWorkspaceModel {
         if document.isEditing {
             document.leaveEditing()
         } else {
+            leaveFullWindowActions()
             beginEditing(id)
         }
     }
 
     func beginEditing(_ id: NoteItemID) {
-        guard let document = documents[id], !document.isEditing, canEdit(document), let content = document.content,
+        // Never under the Actions tab, where the editor would not be seen (a revise run opens it again by itself).
+        guard !(id == openedID && showsFullWindowActions),
+            let document = documents[id], !document.isEditing, canEdit(document), let content = document.content,
             let layerID = document.layerID,
             let session = environment.makeEditingSession(content, layerID, document), session.isEditable
         else { return }
@@ -1731,6 +2071,10 @@ final class NotesWorkspaceModel {
                 String(localized: "\(total) meetings", comment: "Notes status bar: how many meetings the list holds")
             case .all:
                 String(localized: "\(total) notes", comment: "Notes status bar: how many notes the list holds")
+            case .voice:
+                String(
+                    localized: "\(total) voice notes",
+                    comment: "Notes status bar: how many voice notes the list holds")
             }
         let writing = writingCount
         guard writing > 0 else { return notes }
@@ -1758,6 +2102,12 @@ final class NotesWorkspaceModel {
         case saved
         case saveFailed
         case createFailed
+        /// The recording was thrown away (the pill's words); over the note made of what was typed.
+        case nothingHeard
+        /// The same, and the removal of the recording is confirmed.
+        case recordingRemoved
+        /// The same, over the note made of what was typed: it says that the notes stay.
+        case recordingRemovedNotesStay
         /// "Make note" made a note / could not (the dictation is unchanged either way).
         case noteMade
         case makeNoteFailed
@@ -1791,11 +2141,19 @@ final class NotesWorkspaceModel {
         /// The selection is empty, blank or no longer inside the note.
         case commentSelectionInvalid
 
+        /// Said about a recording that was thrown away.
+        var isAboutDiscarded: Bool {
+            switch self {
+            case .nothingHeard, .recordingRemoved, .recordingRemovedNotesStay: true
+            default: false
+            }
+        }
+
         /// A message that stays as a strip until dismissed, instead of fading from the bar.
         var isStrip: Bool {
             switch self {
-            case .saveFailed, .makeNoteFailed, .restoreFailed, .restoreChanged, .restoreReadOnly, .restoreTargetInvalid,
-                .proposalChanged,
+            case .saveFailed, .makeNoteFailed, .nothingHeard, .recordingRemoved, .recordingRemovedNotesStay,
+                .restoreFailed, .restoreChanged, .restoreReadOnly, .restoreTargetInvalid, .proposalChanged,
                 .proposalFailed, .deleteFailed,
                 .copyNotRemoved, .commentFailed, .commentReadOnly, .commentChanged, .commentTooLong,
                 .commentSelectionTooLong, .commentSelectionInvalid:

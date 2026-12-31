@@ -1,27 +1,46 @@
 import SwiftUI
 
-/// The one layout column of a settings pane. `SettingsPane`-style forms (grouped cards inset by `cardInset` on
-/// each side) and the host's status banner read these values, so the banner's edges line up with the cards of
-/// every pane. Below its width the column fills the width and the banner keeps the same `cardInset` margins as
-/// the cards.
+/// The one layout column of a settings page and the numbers of Lintel's own container (`LintelFormStyle`, spec
+/// `2026-12-23-settings-welcome`, "The container"). The panes, their titles and the host's status banner take the
+/// column through `settingsColumn()`, so their edges are the same.
 public nonisolated enum SettingsLayout {
-    /// The width of a pane's column in the main window (`settingsColumn()`): cards of 640 pt, the prototype's
-    /// `layout.settingsContent`.
-    public static let mainColumnWidth: CGFloat = 680
-    /// The horizontal margin between the form's edge and its grouped cards.
-    public static let cardInset: CGFloat = 20
-    /// The width of the cards and of the banner at full column width in the main window.
-    public static var mainCardWidth: CGFloat { mainColumnWidth - 2 * cardInset }
+    /// A page with its margins: the width of the gallery's windows of one pane.
+    public static var mainColumnWidth: CGFloat { formColumnWidth + 2 * formSideMargin }
+
+    /// The width of the cards and of the banner in the column.
+    public static let formColumnWidth: CGFloat = 660
+    /// The least margin on each side of the column in a narrower window.
+    public static let formSideMargin: CGFloat = 24
+    /// Inside a card: on each side of a row, and of the hairline between rows.
+    public static let rowInset: CGFloat = 16
+    /// The least height of a row at Medium; it grows with the text size.
+    public static let rowMinimumHeight: CGFloat = 52
+    /// Above and below the content of a row that is higher than the least height.
+    public static let rowVerticalPadding: CGFloat = 10
+    /// The least width of a label beside its control, at Medium; it grows with the text size.
+    public static let rowLabelMinimumWidth: CGFloat = 200
+    /// Between a label and the control beside it.
+    public static let rowLabelGap: CGFloat = 16
+    /// Between two controls of a row, and between a label and the controls under it.
+    public static let rowControlGap: CGFloat = 8
+    /// Between a section's title or footer and its card.
+    public static let sectionTitleGap: CGFloat = 8
+    /// Between two sections.
+    public static let sectionSpacing: CGFloat = 24
+    /// Between a card and the line of the collapsible section under it.
+    public static let disclosureSpacing: CGFloat = 12
+    /// The width of a text field in a row: the upper bound grows with the text size (`settingsField()`).
+    public static let fieldWidth: ClosedRange<CGFloat> = 180...320
+    /// The least width of a control that takes what it is offered, as a progress bar or a slider does.
+    public static let growingControlMinimumWidth: CGFloat = 120
 }
 
 extension View {
-    /// Confines a main-window settings pane or banner to the shared column, centred, filling the width below it.
+    /// Confines a settings pane, its title and its banner to the one column, so their edges are the same: centred,
+    /// and in a narrower window filling it with the side margin on each side.
     public func settingsColumn() -> some View {
-        frame(maxWidth: SettingsLayout.mainColumnWidth).frame(maxWidth: .infinity)
-    }
-
-    /// The banner variant of `settingsColumn()`: the same column, inset like the grouped cards.
-    public func settingsBannerColumn() -> some View {
-        padding(.horizontal, SettingsLayout.cardInset).settingsColumn()
+        frame(maxWidth: SettingsLayout.formColumnWidth)
+            .padding(.horizontal, SettingsLayout.formSideMargin)
+            .frame(maxWidth: .infinity)
     }
 }

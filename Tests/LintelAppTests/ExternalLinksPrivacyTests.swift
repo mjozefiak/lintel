@@ -70,13 +70,20 @@ import Testing
             "Sources/LintelApp/About/AboutWindowController.swift": [
                 "https://lintelapp.com", "https://github.com/mjozefiak/lintel",
             ],
-            "Sources/MeetingsPlugin/Notes/ProviderChoiceModel.swift": [
-                "https://github.com/mjozefiak/lintel/releases", "https://code.claude.com/docs/en/setup",
+            // The two next steps for a Claude Code that cannot be used (notes and actions): its setup page and the
+            // releases of Lintel.
+            "Sources/LintelUI/Components/ActionsAssistantProblemView.swift": [
+                "https://code.claude.com/docs/en/setup", "https://github.com/mjozefiak/lintel/releases",
             ],
             // Not opened as a page: the update feed that a QA run points the updater at (row "list of updates" of the
             // page), and the sample link of the QA clipboard seed.
             "Sources/LintelApp/QA/QAUpdateChecker.swift": ["https://lintelapp.com/appcast.xml"],
             "Sources/ClipboardPlugin/ClipboardQASeed.swift": ["https://example.com/lintel/release-notes"],
+            // The loopback address of the sample "my server" state in the design gallery (`#if DEBUG`); never opened.
+            "Sources/NotesPlugin/UI/Actions/NotesPlugin+ActionsGallery.swift": ["http://127.0.0.1:11434"],
+            // Gallery data in a file that is wholly `#if DEBUG`, like `ConnectedAppsGalleryScenes` below: the address
+            // behind the "Open" link of a fictional card. Nothing opens it.
+            "Sources/NotesPlugin/UI/Actions/ActionsGalleryFixtures.swift": ["https://example.com"],
             // Plain `http://` appears only for the loopback of this Mac (the local model servers of dictation: the
             // addresses the probe tries, and the example in the settings field and in the gallery). Nothing leaves
             // the Mac through them; any other `http://` address is new and fails the scan.
@@ -85,6 +92,32 @@ import Testing
             ],
             "Sources/DictationPlugin/DictationSettingsPane.swift": ["http://127.0.0.1:11434"],
             "Sources/DictationPlugin/DictationPlugin+Gallery.swift": ["http://127.0.0.1:11434"],
+            // Fictional sample data of the design gallery, in files that are wholly `#if DEBUG`: it is drawn in a field
+            // or a row and never opened. The two plain `http://` ones are the refused addresses of the "insecure"
+            // states.
+            "Sources/LintelApp/QA/Gallery/ConnectedAppsGalleryScenes.swift": [
+                "https://hooks.example/", "https://hooks.example/",
+            ],
+            "Sources/LintelApp/QA/Gallery/ConnectedAppsSheetGalleryScenes.swift": [
+                "http://jira.brightline.example", "https://hooks.example/abc", "http://hooks.example/abc",
+                "https://hooks.example/",
+            ],
+            "Sources/MeetingsPlugin/UI/MeetingActionsSettingsGallery.swift": ["http://127.0.0.1:11434"],
+            // Linear, on trial: a release does not offer it and no build may reach it yet (`TrialAdmission`). The
+            // privacy page must name these two hosts before a release offers Linear.
+            // Google, on trial in the same way; the privacy page must name these hosts before a release offers it.
+            "Sources/LintelConnectors/Google/GoogleAPI.swift": [
+                "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
+                "https://oauth2.googleapis.com/revoke", "https://openidconnect.googleapis.com/v1/userinfo",
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+                "https://www.googleapis.com/calendar/v3/calendars", "https://www.googleapis.com/auth/gmail.send",
+                "https://www.googleapis.com/auth/calendar.events.owned",
+                "https://www.googleapis.com/auth/userinfo.email",
+            ],
+            "Sources/LintelConnectors/Linear/LinearAPI.swift": [
+                "https://api.linear.app/graphql", "https://linear.app/oauth/authorize",
+                "https://api.linear.app/oauth/token", "https://api.linear.app/oauth/revoke",
+            ],
         ]
         #expect(found == expected)
     }

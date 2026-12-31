@@ -18,6 +18,9 @@ import Synchronization
 ///   `human` revision in ONE transaction.
 /// - A compare-and-set loss is a defect path: the human text is stored as a `proposed` revision (never discarded,
 ///   never applied), `casConflict` is logged and the outcome says so.
+/// - Typed text is written over the head only while it descends from it (`Origin`). A buffer that lost a
+///   compare-and-set, or whose head another write moved (Restore, Apply, the agent, the source), goes into one
+///   proposal until an editor shows the head again (`rebase`).
 /// - With `plugins.notes.readOnly` (or a newer schema) the store refuses and no revision is ever written; the
 ///   buffer is kept so a later retry can save it.
 ///
@@ -78,8 +81,20 @@ final class RevisionWriter: Sendable {
         var body: String
     }
 
+    /// Where the typed text comes from. A new lineage starts when an editor shows a text read from the head; typing
+    /// that goes on in the same buffer keeps it.
+    private struct Origin: Sendable {
+        var lineage = 0
+        /// The head's text the buffer started from; `nil` when that is not known.
+        var base: String?
+        /// For a layer with no row yet: what the editor shows now, which the first write seeds from.
+        var seed: SeedPlan?
+    }
+
     private struct Pending {
         var text: String?
+        var origin = Origin()
+        var onHeadMoved: (@Sendable (_ text: String, _ changes: Int) -> Void)?
         /// The newest text `submit` was given: buffered, being written or written. Kept after the write.
         var latest: String?
         /// The document's newest text as this writer knows it: typed, or a head moved without typing. `changes`
@@ -173,6 +188,24 @@ final class RevisionWriter: Sendable {
         pending.withLock { $0.changes == changes ? nil : $0.newest }
     }
 
+    /// The editor shows `text`, read from the head (or, with no row yet, the layer the source returned: `seed`):
+    /// what is typed from here on belongs to it, not to what was typed before. `false`, and nothing changes, while
+    /// typed text still waits: then that buffer is the one on screen.
+    @discardableResult
+    func rebase(on text: String?, seed: SeedPlan? = nil) -> Bool {
+        pending.withLock { state in
+            guard state.text == nil, state.writing == nil else { return false }
+            state.origin = Origin(lineage: state.origin.lineage + 1, base: text, seed: seed)
+            return true
+        }
+    }
+
+    /// Told when a write that is not typing moved the head and nothing typed waited: the text the head has now and
+    /// `changes` as it is with that move. Replaces an earlier one.
+    func setHeadMovedHandler(_ handler: (@Sendable (_ text: String, _ changes: Int) -> Void)?) {
+        pending.withLock { $0.onHeadMoved = handler }
+    }
+
     /// Stops a document whose recording was detached before it had a row: it can never seed (its snapshot belongs
     /// to a recording that is gone), so a later flush throws instead of writing against the wrong note.
     func retire() { pending.withLock { $0.retired = true } }
@@ -248,8 +281,8 @@ final class RevisionWriter: Sendable {
             state.writes += 1
             let id = state.writes
             let previous = state.writing?.task
-            let task = Task { [serial = state.serial] in
-                try await self.write(text, serial: serial, id: id, after: previous)
+            let task = Task { [serial = state.serial, origin = state.origin] in
+                try await self.write(text, serial: serial, origin: origin, id: id, after: previous)
             }
             state.writing = (id, task)
             return .write(task)
@@ -278,7 +311,7 @@ final class RevisionWriter: Sendable {
     /// One write of a flush, after the one before it. The result is reported here, in the order of the writes, and
     /// a failure puts the text back into the buffer before the next flush can look at it.
     private func write(
-        _ text: String, serial: Int, id: Int, after previous: Task<Outcome, any Error>?
+        _ text: String, serial: Int, origin: Origin, id: Int, after previous: Task<Outcome, any Error>?
     ) async throws -> Outcome {
         if let previous {
             observer.waitsForWrite()
@@ -290,7 +323,7 @@ final class RevisionWriter: Sendable {
             if pending.withLock({ $0.retired }), await core.docID == nil {
                 throw NotesError.guardRejected(rule: "detached")
             }
-            let outcome = try await core.writeHuman(text, serial: serial)
+            let outcome = try await core.writeHuman(text, serial: serial, origin: origin)
             pending.withLock { if $0.writing?.id == id { $0.writing = nil } }
             observer.wrote(outcome)
             reportSave(failed: false)
@@ -383,11 +416,13 @@ final class RevisionWriter: Sendable {
         let serial = pending.withLock { $0.serial }
         let result = try await move()
         if let text = await body(result) {
-            pending.withLock { state in
-                guard state.serial == serial, state.text == nil else { return }
+            let told = pending.withLock { state -> (((@Sendable (String, Int) -> Void))?, Int)? in
+                guard state.serial == serial, state.text == nil else { return nil }
                 state.newest = text
                 state.changes += 1
+                return (state.onHeadMoved, state.changes)
             }
+            if let (handler, changes) = told { handler?(text, changes) }
         }
         return result
     }
@@ -459,7 +494,9 @@ final class RevisionWriter: Sendable {
     /// anchor revision is a revision that is never amended afterwards.
     func ensureDocument() async throws -> Head {
         try await flush(closingSession: true)
-        return try await core.ensureDocument()
+        // A comment on a layer with no row seeds what the editor shows now, like a first keystroke would.
+        let origin = pending.withLock { $0.origin }
+        return try await core.ensureDocument(origin)
     }
 
     /// The source layer moved: compares `layer.version` with the document's `source_version_seen` (the SAME
@@ -527,8 +564,15 @@ final class RevisionWriter: Sendable {
         var attribution = BlockAttribution()
         var sessionRevisionID: Int64?
         var lastSerial = 0
-        /// The `proposed` human revision holding the text since a compare-and-set loss; `nil` when none.
+        /// The `proposed` human revision that holds the current lineage's text while it is `stale`.
         var conflictProposalID: Int64?
+        /// The lineage of the buffer being written (`Origin`).
+        var lineage: Int?
+        /// The buffer of this lineage does not descend from the head (it lost a compare-and-set, or another write
+        /// moved the head): it never goes over the head.
+        var stale = false
+        /// The head's text the lineage started from, until the first write has compared it with the head.
+        var uncheckedBase: String?
         let sourceStartedAtMs: (@Sendable () async -> Int64?)?
 
         init(
@@ -571,8 +615,23 @@ final class RevisionWriter: Sendable {
             return opened
         }
 
+        private func follow(_ origin: Origin) {
+            guard origin.lineage != lineage else { return }
+            lineage = origin.lineage
+            stale = false
+            conflictProposalID = nil
+            uncheckedBase = origin.base
+            if docID != nil {
+                // The head is read again: the base is compared with what the store has now.
+                needsReload = true
+            } else if let plan = origin.seed {
+                seed = plan
+            }
+        }
+
         /// Seeds the overlay when there is none (only the seed revision, no human one), then reports the head.
-        func ensureDocument() async throws -> Head {
+        func ensureDocument(_ origin: Origin) async throws -> Head {
+            follow(origin)
             let store = try await openStore()
             if let reason = store.blockedReason { throw reason }
             if docID == nil {
@@ -626,28 +685,36 @@ final class RevisionWriter: Sendable {
 
         // MARK: Typing
 
-        func writeHuman(_ text: String, serial: Int) async throws -> Outcome {
+        func writeHuman(_ text: String, serial: Int, origin: Origin) async throws -> Outcome {
             guard serial > lastSerial else { return .nothing }
             let store = try await openStore()
             if let reason = store.blockedReason { throw reason }
-            if docID == nil { return try await seedAndWrite(text, serial: serial) }
+            follow(origin)
+            if docID == nil { return try await seedAndWrite(text, serial: serial, origin: origin) }
             try reloadIfNeeded()
             guard let docID else { return .nothing }
+            if let base = uncheckedBase {
+                uncheckedBase = nil
+                stale = base != headBody
+            }
             if text == headBody {
                 lastSerial = serial
                 return .nothing
             }
             let blocks = attribution.stored(body: text, author: "human", previous: headBlocks)
-            if let proposalID = conflictProposalID {
-                // After a compare-and-set loss the editor buffer is stale against the head: never write it over
-                // the head again. It keeps going into the one proposal until Restore/Apply resolves the conflict.
-                lastSerial = serial
-                if try store.amendProposal(
-                    docID: docID, revisionID: proposalID, body: text, blocksJSON: blocks.json, now: now())
+            if stale {
+                // Never over the head. It keeps going into the lineage's one proposal until an editor shows the head.
+                // `lastSerial` only once the store has the text: a failed write is retried with the same serial.
+                if let proposalID = conflictProposalID,
+                    try store.amendProposal(
+                        docID: docID, revisionID: proposalID, body: text, blocksJSON: blocks.json, now: now())
                 {
+                    lastSerial = serial
                     return .keptAsProposal(revisionID: proposalID)
                 }
-                return try keepAsProposal(text, blocks: blocks, docID: docID)
+                let kept = try keepAsProposal(text, blocks: blocks, docID: docID)
+                lastSerial = serial
+                return kept
             }
             if let session = sessionRevisionID, session == headID,
                 try store.amendHead(docID: docID, revisionID: session, body: text, blocksJSON: blocks.json, now: now())
@@ -672,8 +739,9 @@ final class RevisionWriter: Sendable {
             } catch NotesError.casConflict {
                 // The head moved under the writer (a defect path: only this writer moves heads). Keep the text.
                 log.error(NotesLogEvent("write", code: NotesError.casConflict.code, key: keyForLog))
+                let kept = try keepAsProposal(text, blocks: blocks, docID: docID)
                 lastSerial = serial
-                return try keepAsProposal(text, blocks: blocks, docID: docID)
+                return kept
             }
         }
 
@@ -683,11 +751,12 @@ final class RevisionWriter: Sendable {
                     docID: docID, author: "human", state: .proposed, body: text, blocksJSON: blocks.json,
                     metaJSON: NoteMeta.json(["cas_conflict": true]), now: now()))
             conflictProposalID = id
+            stale = true
             needsReload = true
             return .keptAsProposal(revisionID: id)
         }
 
-        private func seedAndWrite(_ text: String, serial: Int) async throws -> Outcome {
+        private func seedAndWrite(_ text: String, serial: Int, origin: Origin) async throws -> Outcome {
             guard let plan = seed else { throw NotesError.guardRejected(rule: "seed") }
             try requireAuthor(plan.snapshot.author.rawValue)
             let current = await sourceStartedAtMs?()
@@ -700,7 +769,7 @@ final class RevisionWriter: Sendable {
                 docID = existing.id
                 seed = nil
                 needsReload = true
-                return try await writeHuman(text, serial: serial)
+                return try await writeHuman(text, serial: serial, origin: origin)
             }
             if let current, current != plan.startedAtMs {
                 return try seedDetached(text, serial: serial, plan: plan)
@@ -723,6 +792,7 @@ final class RevisionWriter: Sendable {
             seed = nil
             setHead(result.humanID, body: text, stored: blocks, author: "human")
             sessionRevisionID = result.humanID
+            uncheckedBase = nil
             lastSerial = serial
             return .seeded(docID: result.docID, revisionID: result.humanID)
         }
@@ -748,6 +818,7 @@ final class RevisionWriter: Sendable {
             seed = nil
             setHead(result.humanID, body: text, stored: blocks, author: "human")
             sessionRevisionID = result.humanID
+            uncheckedBase = nil
             lastSerial = serial
             return .seeded(docID: result.docID, revisionID: result.humanID)
         }
@@ -813,6 +884,7 @@ final class RevisionWriter: Sendable {
             setHead(id, body: proposal.body, stored: stored, author: proposal.author)
             sessionRevisionID = nil
             conflictProposalID = nil
+            stale = true
             pruneAfterWrite()
             return id
         }
@@ -845,6 +917,8 @@ final class RevisionWriter: Sendable {
             setHead(id, body: body, stored: stored, author: author)
             sessionRevisionID = nil
             conflictProposalID = nil
+            // What was typed so far was typed over the head before this one.
+            stale = true
             pruneAfterWrite()
             return id
         }

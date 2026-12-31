@@ -45,6 +45,8 @@ public final class DictationPlugin: LintelPlugin {
     static let recordCommandID = "dictation.record"
     static let pasteLastRawCommandID = "dictation.pasteLastRaw"
     static let historyCommandID = "dictation.history"
+    /// Only in the menu bar menu (`menuOnlyCommands`); never stored.
+    static let cancelCommandID = "dictation.cancel"
     static let historyModeID: PanelModeID = "dictation.history"
     static let onboardingStepID = "dictation.setup"
 
@@ -193,6 +195,14 @@ public final class DictationPlugin: LintelPlugin {
             settings: settings, transport: transport, llmModels: llmModels, runtime: builtInLLM,
             providerStatus: Self.providerStatusReporter(providerRunner))
         formattingModel.onBuiltInLocation = { installed.set($0.folder != nil) }
+        let numbers =
+            context.releasedFeatures.contains(DictationNumbers.releaseFeature)
+            ? DictationNumbers(
+                directory: context.storageDirectory, settings: settings, history: history, logger: context.logger)
+            : nil
+        self.numbers = numbers
+        let historyModel = historyModel
+        numbersModel = numbers.map { DictationNumbersModel(numbers: $0, settings: settings) }
         let openSettings = context.openSettings
         let openModels = context.openModels
         // The HUD's buttons call back into the controller, which exists once the plugin is active.
@@ -215,6 +225,11 @@ public final class DictationPlugin: LintelPlugin {
     /// Internal so tests can hand `modelUsage` a controller.
     let relay: ControllerRelay
 
+    /// The dictation numbers of Start and their rows in Settings; both `nil` while Start is not released, so nothing
+    /// is counted and no file is made.
+    let numbers: DictationNumbers?
+    let numbersModel: DictationNumbersModel?
+
     private static func chooseModelFolder() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
@@ -225,6 +240,13 @@ public final class DictationPlugin: LintelPlugin {
             localized: "Choose the folder that contains the speech model's files.",
             comment: "Message of the model folder picker")
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// A dictation whose microphone is gone waits this long for one before it ends with what was recorded.
+    nonisolated static func microphone(deviceUID: String?, deviceName: String?) -> MicrophoneCapture {
+        MicrophoneCapture(
+            deviceUID: deviceUID, deviceName: deviceName,
+            inputWait: .init(limit: .seconds(10), interval: .milliseconds(500)))
     }
 
     /// What every segment of a new dictation is sent with (spec `2026-11-23-automatic-language-detection`, step
@@ -388,6 +410,7 @@ public final class DictationPlugin: LintelPlugin {
         let builtInInstalled = builtInInstalled
         let providerRunner = providerRunner
         let outsideNotice = outsideNotice
+        let numbers = numbers
         let speechLanguages = context.speechLanguages
         #if DEBUG
         let qaPlayback = qaPlayback
@@ -409,9 +432,9 @@ public final class DictationPlugin: LintelPlugin {
                     #if DEBUG
                     let audio: any AudioInput =
                         qaPlayback.input(isQARun: isQARun)
-                        ?? MicrophoneCapture(deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
+                        ?? Self.microphone(deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
                     #else
-                    let audio: any AudioInput = MicrophoneCapture(
+                    let audio: any AudioInput = Self.microphone(
                         deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
                     #endif
                     let server = Self.serverTarget(settings, builtInInstalled.value)
@@ -442,8 +465,12 @@ public final class DictationPlugin: LintelPlugin {
                     #if DEBUG
                     qaRecorder?.record($0)
                     #endif
-                    history.record($0)
+                    numbers?.count($0)
+                    return history.record($0)
                 },
+                keepsHistory: { history.isRecording },
+                isUserAway: { context.workspace.isUserAway },
+                observeUserAway: { context.workspace.observeUserAway($0) },
                 frontmostBundleID: { context.workspace.frontmostApplication?.bundleIdentifier },
                 formatMode: { settings.effectiveLevel == nil ? .raw : .clean },
                 speechModelID: { settings.speechModelID },
@@ -458,6 +485,7 @@ public final class DictationPlugin: LintelPlugin {
         DictationHistoryQA.writeList(context: context)
         #endif
         history.open()
+        numbers?.open()
         vocabulary.load()
         vocabularyModel.reload()
         #if DEBUG
@@ -479,6 +507,11 @@ public final class DictationPlugin: LintelPlugin {
     }
 
     public func deactivate() async {
+        #if DEBUG
+        // A `--qa-hud` HUD goes with the plugin; the moving fixture's loop ends here.
+        qaHUD?.hide()
+        qaHUD = nil
+        #endif
         // The streams end when this method returns, after the history is closed: a read that started earlier may
         // still answer, a read after the history closed throws.
         defer { noteChanges.finishAll() }
@@ -488,6 +521,7 @@ public final class DictationPlugin: LintelPlugin {
         // Waits for a generation that is under way; that goes on by itself.
         let llm = builtInLLM
         _ = await withDeadline(DictationController.closeLimit, clock: ContinuousClock()) { await llm.unload() }
+        await numbers?.close()
         history.close()
         controller = nil
         relay.controller = nil
@@ -497,6 +531,8 @@ public final class DictationPlugin: LintelPlugin {
     /// Keychain item; the folder (`dictation.sqlite`) is deleted by the host. Downloaded models live in the
     /// shared `Models/` folder (ADR 0006) and stay; "Remove model" in Settings deletes them.
     public func eraseData() async throws {
+        // The numbers' file is closed before anything can fail: the host deletes the folder it stands in.
+        await numbers?.close()
         // The choices of a model first: a file that cannot be erased must not keep them.
         settings.forgetModelsOutside()
         formattingModel.modelsForgotten()
@@ -534,6 +570,21 @@ public final class DictationPlugin: LintelPlugin {
                     "Dictation History", comment: "Menu item and command that opens the dictation history"),
                 symbolName: "clock.arrow.circlepath",
                 panelMode: Self.historyModeID),
+        ]
+    }
+
+    /// "Cancel Dictation" in the menu bar menu while a recording runs: what Escape and the pill's ✕ do. Once the
+    /// text is being produced there is nothing left to cancel, and a click on an item that stayed open does nothing.
+    public var menuOnlyCommands: [PluginCommand] {
+        let relay = relay
+        guard relay.controller?.busyReason == .recording else { return [] }
+        return [
+            PluginCommand(
+                id: Self.cancelCommandID,
+                title: LocalizedStringResource(
+                    "Cancel Dictation", comment: "Menu bar menu item while a dictation records"),
+                symbolName: "xmark",
+                run: { relay.controller?.cancel() })
         ]
     }
 
@@ -670,6 +721,9 @@ public final class DictationPlugin: LintelPlugin {
     /// Recording or producing the text of a dictation (`DictationController.busyReason`); `nil` before activation.
     public var busyReason: BusyReason? { controller?.busyReason }
 
+    /// The words and recorded time per day, for Start; `nil` while Start is not released or counting is off.
+    public var activitySource: (any ActivitySource)? { numbers?.source }
+
     /// The main window's banner (prototype `set-dictation`). The shell reads it only while the plugin is active
     /// and while the view draws, so it only reads: the model's place and the microphone are re-read on
     /// activation, when the pane appears and when Lintel becomes the active app, and a change signals
@@ -803,7 +857,82 @@ public final class DictationPlugin: LintelPlugin {
                 model: settingsModel, formatting: formattingModel, history: historyModel,
                 vocabulary: vocabularyModel,
                 recorder: context.makeShortcutRecorder(Self.recordCommandID), isActive: controller != nil,
-                openModels: context.openModels))
+                openModels: context.openModels, numbers: numbersModel))
+    }
+
+    /// The rows of the pane, for the pages of Settings. Like `settingsPane()` it opens nothing and starts nothing;
+    /// a view is made when its page draws it.
+    public func settingsSections() -> [SettingsSection] {
+        func section(
+            _ id: String, _ page: SettingsPageID, _ group: SettingsPageGroupID, order: Int, isMore: Bool = false,
+            rows: [SettingsRowInfo], view: @escaping @MainActor @Sendable (DictationPlugin) -> some View
+        ) -> SettingsSection {
+            SettingsSection(
+                id: id, page: page, group: group, order: order, isMore: isMore, rows: rows,
+                onShow: { [self] in await refreshSettingsPage() },
+                makeView: { [self] in AnyView(view(self)) })
+        }
+        // The rows of the dictation numbers are there only while Start is released.
+        let numbers: [SettingsSection] =
+            numbersModel.map { model in
+                [
+                    section("dictation.numbers", .dictation, .history, order: 20, rows: DictationSettingsRows.numbers) {
+                        _ in DictationNumbersRows(model: model)
+                    }
+                ]
+            } ?? []
+        return [
+            section("dictation.shortcut", .dictation, .dictate, order: 10, rows: DictationSettingsRows.shortcut) {
+                DictationShortcutRow(recorder: $0.context.makeShortcutRecorder(Self.recordCommandID))
+            },
+            section("dictation.tidyUp", .dictation, .dictate, order: 20, rows: DictationSettingsRows.tidyUp) {
+                DictationTidyUpRow(formatting: $0.formattingModel)
+            },
+            section(
+                "dictation.vocabulary", .dictation, .vocabulary, order: 10, rows: DictationSettingsRows.vocabulary
+            ) {
+                VocabularySection(model: $0.vocabularyModel, isActive: $0.controller != nil)
+            },
+            section("dictation.history", .dictation, .history, order: 10, rows: DictationSettingsRows.history) {
+                DictationHistoryRows(history: $0.historyModel)
+            },
+            section(
+                "dictation.historyLimit", .dictation, .history, order: 30, isMore: true,
+                rows: DictationSettingsRows.historyLimit
+            ) {
+                DictationHistoryLimitRow(history: $0.historyModel)
+            },
+            section(
+                "dictation.restoreClipboard", .dictation, .history, order: 40, isMore: true,
+                rows: DictationSettingsRows.restoreClipboard
+            ) {
+                DictationRestoreClipboardRows(model: $0.settingsModel)
+            },
+            section("dictation.inputDevice", .models, .input, order: 10, rows: DictationSettingsRows.inputDevice) {
+                DictationInputDeviceRow(model: $0.settingsModel)
+            },
+            section("dictation.languages", .models, .input, order: 30, rows: DictationSettingsRows.languages) {
+                DictationLanguagesRow(model: $0.settingsModel, openModels: $0.context.openModels)
+            },
+            section("dictation.speechModel", .models, .speech, order: 10, rows: DictationSettingsRows.speechModel) {
+                DictationSpeechModelRow(model: $0.settingsModel, openModels: $0.context.openModels)
+            },
+            section("dictation.textModel", .models, .textModel, order: 10, rows: DictationSettingsRows.textModel) {
+                DictationTextModelRows(formatting: $0.formattingModel, openModels: $0.context.openModels)
+            },
+            section(
+                "dictation.clearHistory", .general, .eraseData, order: 20, rows: DictationSettingsRows.clearHistory
+            ) {
+                DictationClearHistoryRows(history: $0.historyModel)
+            },
+        ] + numbers
+    }
+
+    /// What a shown page of Settings starts, the same work as the pane's.
+    private func refreshSettingsPage() async {
+        vocabularyModel.reload()
+        await settingsModel.refresh()
+        await formattingModel.refresh()
     }
 }
 

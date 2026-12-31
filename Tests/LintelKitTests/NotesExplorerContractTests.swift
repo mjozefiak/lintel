@@ -250,6 +250,44 @@ struct ScriptedTrashSource: NoteSourceTrash {
 
     // MARK: Live recording
 
+    /// A recorder written before `details()` compiles and reports nothing.
+    @Test func aRecorderWithoutDetailsReportsTheEmptyValueAndEnds() async {
+        let recorder: any LiveRecorder = ScriptedLiveRecorder()
+        var values: [LiveRecordingDetails] = []
+        for await value in recorder.details() { values.append(value) }
+        #expect(values == [LiveRecordingDetails()])
+        let empty = LiveRecordingDetails()
+        #expect(!empty.remindsToTellOthers && !empty.writesNotes && !empty.endedForLowDisk)
+        #expect(empty.microphoneFallback == nil && empty.stage == nil && !empty.microphoneLeftOut)
+    }
+
+    /// A recorder written before `start(saysRefusal:)` starts as it did: its own notice says a refusal, so the
+    /// caller is not asked.
+    @Test func aRecorderWithoutARefusalQuestionStartsAsBefore() async throws {
+        let scripted = ScriptedLiveRecorder()
+        let recorder: any LiveRecorder = scripted
+        var asked = false
+        try await recorder.start(saysRefusal: {
+            asked = true
+            return true
+        })
+        #expect(scripted.startCount == 1 && !asked)
+        scripted.startFailure = .noAudioInput
+        await #expect(throws: LiveRecordingFailure.noAudioInput) {
+            try await recorder.start(saysRefusal: { true })
+        }
+    }
+
+    /// The pill's fixes do nothing in a recorder that does not offer them.
+    @Test func aRecorderWithoutFixesDoesNothing() async {
+        let scripted = ScriptedLiveRecorder()
+        let recorder: any LiveRecorder = scripted
+        await recorder.retryMicrophone()
+        #expect(!recorder.confirmsRemoval(of: NoteKey(pluginID: "meetings", id: "m1")))
+        await recorder.openCallAudioSettings()
+        #expect(scripted.startCount == 0 && scripted.stopRequests.isEmpty)
+    }
+
     @Test func liveRecorderReportsItsStates() async throws {
         let recorder = ScriptedLiveRecorder()
         let key = NoteKey(pluginID: "meetings", id: "m1")
@@ -294,6 +332,7 @@ struct ScriptedTrashSource: NoteSourceTrash {
         case .noAudioInput: "noAudioInput"
         case .lowDisk: "lowDisk"
         case .modelBusy: "modelBusy"
+        case .noteRecording: "noteRecording"
         case .discarded: "discarded"
         case .other: "other"
         }
@@ -302,7 +341,7 @@ struct ScriptedTrashSource: NoteSourceTrash {
     @Test func theFailureSetCoversTheHUDProblems() {
         let all: [LiveRecordingFailure] = [
             .microphoneDenied, .alreadyRecording, .libraryUnavailable, .modelMissing, .stillProcessing,
-            .noAudioInput, .lowDisk, .modelBusy, .discarded, .other,
+            .noAudioInput, .lowDisk, .modelBusy, .noteRecording, .discarded, .other,
         ]
         #expect(Set(all.map(sentenceKey)).count == all.count)
         // A discarded recording names its meeting, so Notes can keep the user's own writing as a manual note.

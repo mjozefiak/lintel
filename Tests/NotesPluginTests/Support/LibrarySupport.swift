@@ -456,6 +456,8 @@ final class FakeOverlayStore: OverlayIndex, OverlayDetacher, Sendable {
         }
     }
 
+    func search(_ query: String) async throws -> [NoteSearchHit] { try read { _ in [] } }
+
     func liveOverlayKeys() async throws -> [NoteKey] {
         try read { state in
             var seen = Set<NoteKey>()

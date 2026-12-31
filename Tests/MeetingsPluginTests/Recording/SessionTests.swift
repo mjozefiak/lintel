@@ -161,12 +161,57 @@ private let micOnly: TrackScript? = nil
         let outcome = await session.finish()
         await log.drain()
         #expect(outcome.result == .discarded)
+        #expect(outcome.recordingRemoved)
         #expect(outcome.meetingID == nil)
         #expect(try rig.store.meetingCount() == 0)
         #expect(!FileManager.default.fileExists(atPath: rig.spool.directory(for: uuid).path))
         #expect(log.contains { $0 == .nothingHeard })
         #expect(await session.state == .idle)
         #expect(!rig.gate.isTaken)
+    }
+
+    @Test func aSilentRecordingThatCannotBeRemovedIsNotReportedAsRemoved() async throws {
+        let rig = try SessionRig()
+        var mic = TrackScript()
+        mic.silence(5)
+        let uuid = UUID()
+        let folder = rig.spool.directory(for: uuid)
+        let session = rig.session(mic: mic, system: nil, uuid: uuid, withSystem: false)
+        let log = SessionEventLog(session)
+        try await session.start()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        rig.mic.push(mic.samples)
+        rig.mic.end()
+        let outcome = await session.finish()
+        await log.drain()
+        #expect(outcome.result == .discarded)
+        #expect(!outcome.recordingRemoved)
+        #expect(try rig.store.meetingCount() == 0)
+        #expect(FileManager.default.fileExists(atPath: rig.spool.file(for: uuid, track: .mic).path))
+        #expect(log.contains { $0 == .nothingHeard })
+    }
+
+    @Test func aSilentRecordingWhoseRowStaysKeepsItsSpool() async throws {
+        let rig = try SessionRig()
+        var mic = TrackScript()
+        mic.silence(5)
+        let uuid = UUID()
+        let session = rig.session(mic: mic, system: nil, uuid: uuid, withSystem: false)
+        let log = SessionEventLog(session)
+        try await session.start()
+        try rig.store.write { db in
+            try db.execute(
+                sql: "CREATE TRIGGER fail_here BEFORE DELETE ON meeting BEGIN SELECT RAISE(ABORT, 'fail'); END")
+        }
+        rig.mic.push(mic.samples)
+        rig.mic.end()
+        let outcome = await session.finish()
+        await log.drain()
+        #expect(outcome.result != .discarded)
+        #expect(!outcome.recordingRemoved)
+        #expect(try rig.store.meetingCount() == 1)
+        #expect(!log.contains { $0 == .nothingHeard })
     }
 
     @Test func aLongSilentRecordingIsKeptWithoutSegments() async throws {

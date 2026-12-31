@@ -13,6 +13,8 @@ final class NotesSettingsModel {
         didSet {
             guard enabled != oldValue else { return }
             settings.setNotesEnabled(enabled)
+            // At once: a job for the actions must not go to a provider with the notes off.
+            service.selectionChanged()
             Task { await service.refreshAvailability() }
         }
     }

@@ -79,6 +79,8 @@ import Testing
         #expect(line.text == "Using MacBook Pro Microphone")
         #expect(line.truncation == .middle)
         #expect(line.badge)
+        // Hover takes the line's place, so its text keeps the microphone's name.
+        #expect(line.hoverText == "0:12 · Using MacBook Pro Microphone")
         let collapsed = try pill(.recording(.init(fallback: usb)), lineVisible: false)
         #expect(collapsed.text == nil)
         #expect(collapsed.badge)
@@ -139,7 +141,9 @@ import Testing
     @Test func announcementsAreTheOnesOfBeforeWithTheNewTexts() {
         #expect(HUDState.recording(.init()).announcement == "Recording started")
         #expect(HUDState.recording(.init(loadingModel: true)).announcement == nil)
-        #expect(HUDState.recording(.init(secondsLeft: 9)).announcement == nil)
+        // The countdown is said when it begins, apart from the state's words (`DictationHUDAccessibilityTests`).
+        var gate = AnnouncementGate()
+        #expect(gate.announce(.recording(.init(secondsLeft: 9))) == "Stops in 9 s")
         #expect(
             HUDState.recording(.init(fallback: usb)).announcement
                 == "“USB MICROPHONE” unavailable – using “MacBook Pro Microphone”")
@@ -359,6 +363,12 @@ import Testing
         #expect(!model.hover.isExpanded)
     }
 
+    /// The widths of the provider's lines are measured with this name (`PillLineWidthTests`); a longer one would
+    /// cut the line, so another provider is measured there first.
+    @Test func theLineNamesTheProviderWithTheNameItsWidthWasMeasuredWith() {
+        #expect(DictationSettings.knownProviders.map(\.shortName) == ["Claude"])
+    }
+
     // MARK: The panel
 
     @Test func thePanelIsTheFixedTransparentFrame() {
@@ -369,7 +379,8 @@ import Testing
     /// OD-4: a partial cleanup shows no pill, so `show` must not build the empty transparent panel and leave it over
     /// the screen for 3 s.
     @Test func theOneStateWithoutAPillNeverBuildsThePanel() {
-        let panel = DictationHUDPanel(onCancel: {}, onOpenSettings: {}, reducesMotion: { false })
+        let panel = DictationHUDPanel(
+            onCancel: {}, onOpenSettings: {}, reducesMotion: { false }, usesAssistiveTechnology: { false })
         panel.show(.pastedUnformatted(all: false))
         #expect(!panel.hasPanel)
     }
@@ -386,8 +397,8 @@ import Testing
             #expect(origin.x + PillMetrics.panelSize.width / 2 == visible.midX)
         }
         #expect(
-            HUDPlacement.origin(visibleFrame: visible, panelSize: PillMetrics.panelSize, pillHeight: 32).y
-                == visible.minY + 48 - 12)
+            HUDPlacement.origin(visibleFrame: visible, panelSize: PillMetrics.panelSize, pillHeight: 38).y
+                == visible.minY + 48 - 9)
     }
 
     @Test func theViewReportsThePillsFrameForEveryFixtureThatHasAPill() {

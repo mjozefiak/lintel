@@ -48,6 +48,25 @@ import Testing
         }
     }
 
+    /// Amber on Hum's green has almost no contrast, so the dot stands on a disc of the window colour: a graphic,
+    /// 3:1 against that disc in both themes. The colours are the ones the pill draws.
+    @MainActor @Test func theAmberDotHasThreeToOneOnItsRing() throws {
+        func hex(_ color: NSColor) throws -> UInt32 {
+            let srgb = try #require(color.usingColorSpace(.sRGB))
+            func channel(_ value: CGFloat) -> UInt32 { UInt32((value * 255).rounded()) }
+            return channel(srgb.redComponent) << 16 | channel(srgb.greenComponent) << 8 | channel(srgb.blueComponent)
+        }
+        for name in [NSAppearance.Name.aqua, .darkAqua] {
+            let appearance = try #require(NSAppearance(named: name))
+            var colours: (dot: UInt32, ring: UInt32)?
+            appearance.performAsCurrentDrawingAppearance {
+                colours = try? (hex(PillDot.fill), hex(PillDot.ring))
+            }
+            let drawn = try #require(colours)
+            #expect(BrandPalette.contrast(drawn.dot, drawn.ring) >= 3, "\(name.rawValue)")
+        }
+    }
+
     @Test func theBrandSurfacesKeepTheInkReadable() {
         #expect(BrandPalette.contrast(BrandPalette.inkLight, BrandPalette.surfaceLight) >= 7)
         #expect(BrandPalette.contrast(BrandPalette.inkDark, BrandPalette.surfaceDark) >= 7)
@@ -82,34 +101,127 @@ import Testing
     }
 }
 
-/// The main window's Settings sidebar (prototype `.si.on`): the selected row is `windowSelectionTint` over the
-/// sidebar fill (`--side`), its label and icon `accentText`.
-@Suite struct SettingsSidebarContrastTests {
+/// The tinted primary button of a card that still asks: `accentText` on `windowSelectionTint`, over the card and
+/// over the window (a card without a box).
+@MainActor @Suite struct TintedButtonContrastTests {
+    @Test func theTintedButtonTakesTheseTwoColours() {
+        #expect(LintelPrimaryButtonStyle(isTinted: true).appearance.text == LintelBrand.accentText)
+        #expect(LintelPrimaryButtonStyle(isTinted: true).appearance.fill == LintelBrand.windowSelectionTint)
+        #expect(LintelPrimaryButtonStyle().appearance.fill == LintelBrand.accent)
+    }
+
+    @Test func itsWordsAreReadableInBothAppearances() {
+        let tint = BrandPalette.windowSelectionTintAlpha
+        for (name, surface, accent, text, alpha) in [
+            ("light card", BrandPalette.cardLight, BrandPalette.accentLight, BrandPalette.accentTextLight, tint.light),
+            (
+                "light window", BrandPalette.windowLight, BrandPalette.accentLight, BrandPalette.accentTextLight,
+                tint.light
+            ),
+            ("dark card", BrandPalette.cardDark, BrandPalette.accentDark, BrandPalette.accentTextDark, tint.dark),
+            ("dark window", BrandPalette.windowDark, BrandPalette.accentDark, BrandPalette.accentTextDark, tint.dark),
+        ] {
+            let button = BrandPalette.blend(accent, alpha: alpha, over: surface)
+            #expect(BrandPalette.contrast(text, button) >= 4.5, "\(name)")
+        }
+    }
+}
+
+/// The main window's sidebars: they sit on the window colour (`--win`), the selected row is `windowSelectionTint`
+/// over it, its label, icon and count `accentText`.
+@MainActor @Suite struct SidebarContrastTests {
+    private let cases: [(String, UInt32, UInt32, UInt32, Double)] = [
+        (
+            "light", BrandPalette.windowLight, BrandPalette.accentLight, BrandPalette.accentTextLight,
+            BrandPalette.windowSelectionTintAlpha.light
+        ),
+        (
+            "dark", BrandPalette.windowDark, BrandPalette.accentDark, BrandPalette.accentTextDark,
+            BrandPalette.windowSelectionTintAlpha.dark
+        ),
+    ]
+
     @Test func theSelectedRowLabelIsReadableInBothAppearances() {
-        let cases: [(String, UInt32, UInt32, UInt32, Double)] = [
-            (
-                "light", BrandPalette.sidebarLight, BrandPalette.accentLight, BrandPalette.accentTextLight,
-                BrandPalette.windowSelectionTintAlpha.light
-            ),
-            (
-                "dark", BrandPalette.sidebarDark, BrandPalette.accentDark, BrandPalette.accentTextDark,
-                BrandPalette.windowSelectionTintAlpha.dark
-            ),
-        ]
-        for (name, sidebar, accent, text, alpha) in cases {
-            let row = BrandPalette.blend(accent, alpha: alpha, over: sidebar)
+        for (name, window, accent, text, alpha) in cases {
+            let row = BrandPalette.blend(accent, alpha: alpha, over: window)
             #expect(BrandPalette.contrast(text, row) >= 4.5, "\(name) label")
             // The selected row's icon and the accent as a graphic.
             #expect(BrandPalette.contrast(accent, row) >= 3, "\(name) icon")
         }
     }
 
-    /// Unselected labels are `ink` and group labels, icons and "Off" are `secondaryText` on the sidebar fill.
-    @Test func theSidebarTextIsReadable() {
+    /// `secondaryText` is under 4.5:1 on the selected row, so the count beside the label is `accentText` there.
+    @Test func theCountOnTheSelectedRowIsReadableInBothAppearances() {
+        #expect(SidebarRow.countColor(isSelected: true) == LintelBrand.accentText)
+        #expect(SidebarRow.countColor(isSelected: false) == LintelBrand.secondaryText)
+        for (name, window, accent, text, alpha) in cases {
+            let row = BrandPalette.blend(accent, alpha: alpha, over: window)
+            #expect(BrandPalette.contrast(text, row) >= 4.5, "\(name) count")
+        }
+    }
+
+    /// The Record button while a recording runs: neutral `fill` (not the selected row's tint), `ink` word,
+    /// `accentText` wave; in the rail an `accentText` symbol on the same `fill`.
+    @Test func theRecordingButtonIsReadableInBothAppearances() {
+        let colors = SidebarRecordButton.colors(for: .recording)
+        #expect(colors.background == LintelBrand.fill)
+        #expect(colors.word == LintelBrand.ink)
+        #expect(colors.wave == LintelBrand.accentText)
+        for (name, window, accentText, ink, fill, alpha) in [
+            (
+                "light", BrandPalette.windowLight, BrandPalette.accentTextLight, BrandPalette.inkLight,
+                BrandPalette.fillLight, BrandPalette.fillAlpha.light
+            ),
+            (
+                "dark", BrandPalette.windowDark, BrandPalette.accentTextDark, BrandPalette.inkDark,
+                BrandPalette.fillDark, BrandPalette.fillAlpha.dark
+            ),
+        ] {
+            let button = BrandPalette.blend(fill, alpha: alpha, over: window)
+            #expect(BrandPalette.contrast(ink, button) >= 4.5, "\(name) word")
+            #expect(BrandPalette.contrast(accentText, button) >= 4.5, "\(name) wave")
+        }
+    }
+
+    /// The `--side` fill is still under `ink` and `secondaryText` elsewhere: the Notes status bar, the note
+    /// inspector, the window layouts' windows and the welcome screen's step rail.
+    @Test func theTextOnTheSidebarFillIsReadable() {
         #expect(BrandPalette.contrast(BrandPalette.inkLight, BrandPalette.sidebarLight) >= 7)
         #expect(BrandPalette.contrast(BrandPalette.inkDark, BrandPalette.sidebarDark) >= 7)
         #expect(BrandPalette.contrast(BrandPalette.secondaryTextLight, BrandPalette.sidebarLight) >= 4.5)
         #expect(BrandPalette.contrast(BrandPalette.secondaryTextDark, BrandPalette.sidebarDark) >= 4.5)
+    }
+
+    /// Unselected labels are `ink` and group labels, icons, counts and "Off" are `secondaryText` on the window.
+    @Test func theSidebarTextIsReadable() {
+        #expect(BrandPalette.contrast(BrandPalette.inkLight, BrandPalette.windowLight) >= 7)
+        #expect(BrandPalette.contrast(BrandPalette.inkDark, BrandPalette.windowDark) >= 7)
+        #expect(BrandPalette.contrast(BrandPalette.secondaryTextLight, BrandPalette.windowLight) >= 4.5)
+        #expect(BrandPalette.contrast(BrandPalette.secondaryTextDark, BrandPalette.windowDark) >= 4.5)
+    }
+}
+
+/// The Notes list's selected row (`windowSelectionTint` over the window): every line of it is `ink`, a found word of a
+/// search too, which carries the same tint once more. `secondaryText` is under 4.5:1 there.
+@Suite struct SelectedNoteRowContrastTests {
+    @Test func theTextOfASelectedRowAndItsFoundWordAreReadable() {
+        for (name, window, accent, ink, secondary, alpha) in [
+            (
+                "light", BrandPalette.windowLight, BrandPalette.accentLight, BrandPalette.inkLight,
+                BrandPalette.secondaryTextLight, BrandPalette.windowSelectionTintAlpha.light
+            ),
+            (
+                "dark", BrandPalette.windowDark, BrandPalette.accentDark, BrandPalette.inkDark,
+                BrandPalette.secondaryTextDark, BrandPalette.windowSelectionTintAlpha.dark
+            ),
+        ] {
+            let row = BrandPalette.blend(accent, alpha: alpha, over: window)
+            let found = BrandPalette.blend(accent, alpha: alpha, over: row)
+            #expect(BrandPalette.contrast(ink, row) >= 4.5, "\(name) row")
+            #expect(BrandPalette.contrast(ink, found) >= 4.5, "\(name) found word")
+            // Why the row does not keep the grey of the other rows.
+            #expect(BrandPalette.contrast(secondary, row) < 4.5, "\(name) grey")
+        }
     }
 }
 
@@ -185,6 +297,23 @@ import Testing
                 #expect(BrandPalette.contrast(secondary, background) >= 4.5, "\(name) \(surface) secondary")
                 #expect(BrandPalette.contrast(accent, background) >= 4.5, "\(name) \(surface) action link")
             }
+        }
+    }
+}
+
+/// A switched-off button of an action card stays readable (`lintelReadableDisabledButtons()`): `secondaryText` on the
+/// `fill` tint, over the card and over the window.
+@Suite struct DisabledButtonContrastTests {
+    @Test func theWordsOfASwitchedOffButtonAreReadable() {
+        let light = [BrandPalette.cardLight, BrandPalette.windowLight]
+        let dark = [BrandPalette.cardDark, BrandPalette.windowDark]
+        for surface in light {
+            let fill = BrandPalette.blend(BrandPalette.fillLight, alpha: BrandPalette.fillAlpha.light, over: surface)
+            #expect(BrandPalette.contrast(BrandPalette.secondaryTextLight, fill) >= 4.5)
+        }
+        for surface in dark {
+            let fill = BrandPalette.blend(BrandPalette.fillDark, alpha: BrandPalette.fillAlpha.dark, over: surface)
+            #expect(BrandPalette.contrast(BrandPalette.secondaryTextDark, fill) >= 4.5)
         }
     }
 }

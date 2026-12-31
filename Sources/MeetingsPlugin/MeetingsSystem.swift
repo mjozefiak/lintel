@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LintelProviders
 import LintelSpeech
@@ -26,6 +27,8 @@ struct MeetingsSystem: Sendable {
     /// `manualBinaryPath` is the CLI the user chose with "Choose File…" (a setting read at every use), or `nil`.
     var makeProviderRunner:
         @Sendable (_ cachesDirectory: URL, _ manualBinaryPath: @escaping @Sendable () -> String?) -> ProviderRunner
+    /// Where the Mac says it is going to sleep; asked only when post-meeting actions are released.
+    var makeSleepCenter: @MainActor @Sendable () -> NotificationCenter
 
     /// The real HUD panels, Core Audio, the tone player, the system's microphone permission and sessions.
     static let live = MeetingsSystem(
@@ -58,6 +61,10 @@ struct MeetingsSystem: Sendable {
             return ProviderRunner(
                 system: ProviderSystem.live(homeDirectory: FileManager.default.homeDirectoryForCurrentUser),
                 cachesDirectory: cachesDirectory, manualBinaryPath: manualBinaryPath)
+        },
+        makeSleepCenter: {
+            countLiveUse("NSWorkspace.notificationCenter")
+            return NSWorkspace.shared.notificationCenter
         })
 
     private static let standardValue = Mutex(MeetingsSystem.live)

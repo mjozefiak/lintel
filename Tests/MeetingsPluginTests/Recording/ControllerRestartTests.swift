@@ -7,7 +7,7 @@ import Testing
 /// However one meeting attempt ends (saved, refused, failed, cancelled, plugin off), the controller is idle
 /// and the next one records.
 @MainActor
-@Suite struct MeetingControllerRestartTests {
+@Suite(.endsControllerRigs) struct MeetingControllerRestartTests {
     enum Ending: CaseIterable, Sendable {
         case saved, discarded, notStarted, noFinishedEvent, endedByItself, endedWhileStarting, startFailed,
             stoppedWhileStarting, stoppedBeforeTheChecks, noModel, modelBeingRemoved, microphoneDenied,

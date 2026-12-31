@@ -17,7 +17,8 @@ import Testing
         let harness = try MeetingsHarness()
         let plugin = MeetingsPlugin(context: harness.context)
         #expect(plugin.requiredPermissions == [.microphone, .systemAudioRecording])
-        #expect(plugin.commands.map(\.id) == ["meetings.record", "meetings.library"])
+        #expect(
+            plugin.commands.map(\.id) == ["meetings.record", "meetings.library", "meetings.hide-recording-message"])
         #expect(plugin.panelModes.map(\.id) == ["meetings.library"])
         #expect(plugin.onboardingSteps.map(\.id) == ["meetings.setup"])
         // Step 6.6f: the welcome page's line under the heading comes from the step, the view has the controls.
@@ -225,6 +226,19 @@ import Testing
         #expect(command.symbolName != nil)
         // The settings pane has its recorder now that the command exists.
         #expect(plugin.settingsPane() != nil)
+    }
+
+    @Test func hideRecordingMessageAsksThePillAndHasNoDefaultShortcut() async throws {
+        let harness = try MeetingsHarness()
+        let hud = RecordingHUD()
+        var system = MeetingsSystem.quiet
+        system.makeHUD = { _ in hud }
+        let plugin = MeetingsPlugin(context: harness.context, authorizer: nil, system: system)
+        let command = try #require(plugin.commands.first { $0.id == "meetings.hide-recording-message" })
+        #expect(command.defaultShortcut == nil && command.fallbackShortcut == nil)
+        #expect(command.showsInMenu)
+        await command.run()
+        #expect(hud.dismissedMessages == 1)
     }
 
     @Test func theLibraryCommandOpensTheListModeWithoutAShortcut() throws {

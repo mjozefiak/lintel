@@ -8,11 +8,16 @@ public struct LLMModel: Hashable, Sendable, Identifiable {
     public let residentBytes: Int
     /// The least installed memory the model is offered on.
     public let minimumMemoryBytes: Int
+    /// Text every answer of the model begins with, put at the end of the prompt. llama.cpp's
+    /// `llama_chat_apply_template` knows only the common chat formats and none of a template's switches, so what the
+    /// model's own template writes for a switch is written here. Empty for a model that needs nothing.
+    public let replyOpening: String
 
-    public init(package: ModelPackage, residentBytes: Int, minimumMemoryBytes: Int) {
+    public init(package: ModelPackage, residentBytes: Int, minimumMemoryBytes: Int, replyOpening: String = "") {
         self.package = package
         self.residentBytes = residentBytes
         self.minimumMemoryBytes = minimumMemoryBytes
+        self.replyOpening = replyOpening
     }
 
     public var id: String { package.id }
@@ -94,7 +99,11 @@ public enum LLMModelCatalog {
                     ])
             ]),
         residentBytes: 23_400_000_000,
-        minimumMemoryBytes: 48 * gibibyte)
+        minimumMemoryBytes: 48 * gibibyte,
+        // Thinking off. The model's own chat template (`tokenizer.chat_template` of this file) writes exactly this
+        // after the assistant turn's header when `enable_thinking` is false, and `<think>\n` otherwise; a model left
+        // to think spends the whole answer limit on it and returns no actions.
+        replyOpening: "<think>\n\n</think>\n\n")
 
     /// The models for notes and dictation, in the order they are offered. The actions model is not one of them.
     public static let all: [LLMModel] = [qwen3Small, qwen3Large]
@@ -103,6 +112,12 @@ public enum LLMModelCatalog {
 
     public static func model(id: String) -> LLMModel? {
         all.first { $0.id == id }
+    }
+
+    /// `replyOpening` of the catalog model whose GGUF file this is, by the file's name; empty for any other file. It
+    /// belongs to the model, so `LlamaRuntime` reads it from the file it loads and no caller can leave it out.
+    public static func replyOpening(forModelAt url: URL) -> String {
+        (all + [actionsModel]).first { $0.package.files.first?.file.path == url.lastPathComponent }?.replyOpening ?? ""
     }
 
     /// The models offered on a Mac with this much memory, smallest first.

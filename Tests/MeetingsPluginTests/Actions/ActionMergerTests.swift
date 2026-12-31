@@ -60,6 +60,21 @@ import Testing
         #expect(merged.first?.proposal.datePhrase == nil)
     }
 
+    /// A name a mail only suggests is taken over with its recipients, whatever became of its participants (LIN-124).
+    @Test func aSuggestedRecipientIsTakenOverWithTheRecipients() throws {
+        let checker = guardOver([
+            ("marta", "Wyślę ankietę panu Bogu sławowi."), ("marta", "Tak, wyślę tę ankietę."),
+        ])
+        var later = mail("Tak, wyślę tę ankietę")
+        later.participants = [ActionPerson(name: "Zenon")]
+        let kept = checker.check([mail("Wyślę ankietę panu Bogu sławowi", to: ["Bogusław"]), later]).kept
+        #expect(kept.map { $0.proposal.suggestedPeople.map(\.name) } == [["Bogusław"], []])
+        let merged = ActionMerger.merge(kept, withdrawing: [])
+        #expect(merged.count == 1)
+        #expect(merged.first?.proposal.suggestedPeople.map(\.name) == ["Bogusław"])
+        #expect(merged.first?.proposal.to.isEmpty == true)
+    }
+
     /// A withdrawal needs words the transcript has, of a speaker who is certain, about a named promise.
     @Test func aWithdrawalNeedsItsEvidence() {
         let checker = guardOver([("marta", "Wyślę ankietę."), ("marta", "Nie wyślę jej."), ("nikt", "Skreślam to.")])
@@ -168,7 +183,7 @@ import Testing
     @Test func aLaterDayReplacesTheEarlierOne() {
         let checker = guardOver([
             ("marta", "Dobra, wyślę Tomkowi ankietę w poniedziałek."), ("tomek", "W poniedziałek mnie nie ma."),
-            ("marta", "Aha, to wyślę ją we wtorek."),
+            ("marta", "Aha, jednak to wyślę ją we wtorek."),
         ])
         // The model may list the later mention first.
         let merged = ActionMerger.merge(
@@ -190,7 +205,7 @@ import Testing
         let link = "https://firma.example/a"
         let checker = guardOver([
             ("marta", "Jeśli Tomek się zgodzi, wyślę ankietę Tomkowi w piątek o czternastej, jest na \(link)."),
-            ("marta", "Wyślę ankietę w przyszły wtorek o trzeciej albo o czwartej."),
+            ("marta", "Jednak wyślę ankietę w przyszły wtorek o trzeciej albo o czwartej."),
         ])
         let older = mail(
             "wyślę ankietę Tomkowi w piątek", description: "Ankieta dla Tomka", to: ["Tomek"], datePhrase: "w piątek",
@@ -215,11 +230,13 @@ import Testing
         #expect(merged.to.isEmpty)
         #expect(merged.condition == nil)
         #expect(merged.links.isEmpty)
-        #expect(merged.description == "")
+        // The later text stays, with its number to be checked, and the earlier one does not take its place.
+        #expect(merged.description == "Dla 300 osób" && merged.uncheckedNumbers == ["300"])
 
         // A third mention that speaks about none of it does not reach past the refusal either.
         let third = guardOver([
-            ("marta", "Wyślę ankietę w piątek."), ("marta", "Wyślę ankietę w przyszły wtorek."), ("marta", "Wyślę ją."),
+            ("marta", "Wyślę ankietę w piątek."), ("marta", "Jednak wyślę ankietę w przyszły wtorek."),
+            ("marta", "Wyślę ją."),
         ])
         let last = ActionMerger.merge(
             third.check([
@@ -245,7 +262,42 @@ import Testing
         let kuba = mail("Ticket na eksport dam Kubie", title: "Eksport", kind: .task, assignee: "Kuba")
         #expect(assignee([tomek]) == ["Tomek"])
         #expect(assignee([tomek, restated]) == ["Tomek"])
-        #expect(assignee([tomek, restated, kuba]) == ["Marta"])
+        // Kuba takes no part, and nothing says whether it is the same ticket: Tomek's stays his, the other has nobody
+        // and not the speaker, and both ask (decision of 2026-12-28).
+        #expect(assignee([tomek, restated, kuba]) == ["Tomek", nil])
+        let cards = ActionMerger.merge(checker.check([tomek, restated, kuba]).kept)
+        #expect(cards.allSatisfy { $0.proposal.question == .withdrawalReported })
+        // Said to be a correction, it is one ticket, no longer Tomek's and not the speaker's.
+        let corrected = guardOver([
+            ("marta", "Ticket na eksport dam Tomkowi."), ("marta", "Ticket na eksport jednak dam Kubie."),
+        ])
+        let one = ActionMerger.merge(
+            corrected.check([
+                tomek, mail("Ticket na eksport jednak dam Kubie", title: "Eksport", kind: .task, assignee: "Kuba"),
+            ]).kept)
+        #expect(one.map(\.proposal.assignee?.name) == [nil])
+    }
+
+    /// What the writer gave as the person in a later mention was refused and names nobody: the person of an earlier
+    /// mention does not come back, and the card asks. Nor does that mention then count as one that named somebody, so
+    /// the words after it still put the speaker on the card (both `!later.refused.contains(.assignee)`).
+    @Test func aRefusedPersonIsNoGapAnEarlierPersonFills() {
+        let checker = guardOver([
+            ("marta", "Ticket na eksport dam Tomkowi."), ("marta", "Ticket na eksport jest do założenia."),
+            ("marta", "Ticket na eksport założę jutro."),
+        ])
+        let tomek = mail("Ticket na eksport dam Tomkowi", title: "Eksport", kind: .task, assignee: "Tomek")
+        let unread = mail("Ticket na eksport jest do założenia", title: "Eksport", kind: .task, assignee: "?")
+        let mine = mail("Ticket na eksport założę jutro", title: "Eksport", kind: .task, assignee: "Marta")
+        #expect(ActionMerger.merge(checker.check([tomek]).kept).map(\.proposal.assignee?.name) == ["Tomek"])
+        let asked = ActionMerger.merge(checker.check([tomek, unread]).kept)
+        #expect(asked.map(\.proposal.assignee?.name) == [nil])
+        #expect(asked.first?.proposal.unreadable.contains(.assignee) == true)
+        let after = ActionMerger.merge(checker.check([tomek, unread, mine]).kept)
+        // Tomek and the speaker are different people, so nobody is in the field (decision of 2026-12-29).
+        #expect(after.map(\.proposal.assignee?.name) == [nil])
+        // No words named a person, whatever an earlier mention named.
+        #expect(after.map(\.isAssigneeNamed) == [false])
     }
 
     /// A later mention that says nothing about the condition does not make the promise certain.
@@ -277,7 +329,11 @@ import Testing
                     mail("Ticket na eksport dam Tomkowi", title: "Eksport", kind: .task, assignee: "Tomek"),
                     mail(later, title: "Eksport", kind: .task, assignee: proposed),
                 ]).kept)
-            #expect(merged.map(\.proposal.assignee?.name) == [expected], "\(later)")
+            // Where the writer names the speaker after Tomek, the two mentions name different people and nobody
+            // stands on the card, whatever the words (decision of 2026-12-29). A takeover the writer names nobody
+            // for asks too; only words that are no takeover, with nobody named, keep the earlier person.
+            let isEarlierAlone = expected == "Tomek" && proposed == nil
+            #expect(merged.map(\.proposal.assignee?.name) == [isEarlierAlone ? "Tomek" : nil], "\(later)")
         }
     }
 
@@ -362,7 +418,9 @@ import Testing
         #expect(cards.map(\.proposal.date) == [day(2026, 11, 20), day(2026, 11, 19)])
         // A mention before the first recipient, whatever the order of the answer.
         #expect(merged([both, tomorrow]).count == 1)
-        #expect(merged([friday, tomorrow]).map(\.proposal.date) == [day(2026, 11, 20)])
+        // Two days and no word that says which holds: two cards, both asking (decision of 2026-12-28).
+        #expect(merged([friday, tomorrow]).map(\.proposal.date) == [day(2026, 11, 20), day(2026, 11, 19)])
+        #expect(merged([friday, tomorrow]).allSatisfy { $0.proposal.question == .withdrawalReported })
     }
 
     /// A withdrawal that names a recipient takes back that card only, one that names nobody takes them all.

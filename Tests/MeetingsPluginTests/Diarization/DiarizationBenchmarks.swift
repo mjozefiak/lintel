@@ -1,5 +1,6 @@
 import Foundation
 import LintelAudio
+import LintelSpeech
 import Testing
 
 @testable import MeetingsPlugin

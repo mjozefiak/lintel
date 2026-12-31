@@ -137,16 +137,16 @@ final class ScriptedSaver: NoteFileSaving {
 }
 
 /// Returns once `condition` holds, woken by changes of the observable state it reads (no polling, no yielding).
-/// A test that never reaches it is stopped by its `.timeLimit`.
+/// A test that never reaches it is failed by its `.timeLimit` or `.hangGuard`, whose cancellation ends the wait.
 @MainActor
 func waitUntil(_ condition: @MainActor () -> Bool) async {
-    while !condition() {
-        await withCheckedContinuation { continuation in
-            withObservationTracking {
-                _ = condition()
-            } onChange: {
-                continuation.resume()
-            }
+    while !condition(), !Task.isCancelled {
+        let (changes, changed) = AsyncStream<Void>.makeStream()
+        withObservationTracking {
+            _ = condition()
+        } onChange: {
+            changed.finish()
         }
+        for await _ in changes {}
     }
 }

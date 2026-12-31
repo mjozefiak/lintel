@@ -36,7 +36,7 @@ import Testing
     @Test func everyDestructiveButtonUsesTheSharedStyle() throws {
         let files = [
             "Sources/ClipboardPlugin/ClipboardSettingsPane.swift",
-            "Sources/DictationPlugin/DictationSettingsPane.swift",
+            "Sources/DictationPlugin/DictationSettingsPane.swift", "Sources/DictationPlugin/DictationNumbersRows.swift",
             "Sources/MeetingsPlugin/UI/MeetingsSettingsPane.swift", "Sources/LintelApp/Settings/FeaturesPane.swift",
             "Sources/LintelApp/Settings/AdvancedPane.swift", "Sources/AppsPlugin/AppsSettingsPane.swift",
         ]
@@ -61,12 +61,19 @@ import Testing
     /// Every plain menu picker of the main window takes the ink tint.
     @Test func plainMenuPickersTakeTheSecondaryTint() throws {
         for (file, minimum) in [
-            ("Sources/LintelApp/Settings/GeneralPane.swift", 1),
-            ("Sources/ClipboardPlugin/ClipboardSettingsPane.swift", 2),
+            ("Sources/LintelUI/Components/MenuPicker.swift", 1),
             ("Sources/DictationPlugin/DictationSettingsPane.swift", 1),
             ("Sources/MeetingsPlugin/UI/MeetingsSettingsPane.swift", 1),
         ] {
             #expect(try source(file).components(separatedBy: ".lintelSecondaryTint()").count - 1 >= minimum, "\(file)")
+        }
+        // These two have only `MenuPicker` rows, which brings the tint.
+        for file in [
+            "Sources/LintelApp/Settings/GeneralPane.swift", "Sources/ClipboardPlugin/ClipboardSettingsPane.swift",
+        ] {
+            let text = try source(file)
+            #expect(text.contains("MenuPicker(selection:"), "\(file)")
+            #expect(text.range(of: #"(?<!Menu)Picker\("#, options: .regularExpression) == nil, "\(file)")
         }
     }
 
@@ -74,6 +81,7 @@ import Testing
     @Test func confirmationsSayItCannotBeUndoneTheSameWay() throws {
         for file in [
             "Sources/ClipboardPlugin/ClipboardSettingsPane.swift", "Sources/DictationPlugin/DictationViews.swift",
+            "Sources/DictationPlugin/DictationNumbersRows.swift",
             "Sources/MeetingsPlugin/UI/MeetingsViews.swift", "Sources/LintelApp/Settings/AdvancedPane.swift",
             "Sources/AppsPlugin/AppsSettingsPane.swift", "Sources/LintelApp/Settings/FeaturesPane.swift",
         ] {

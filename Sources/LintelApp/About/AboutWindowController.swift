@@ -64,7 +64,8 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let controller = NSHostingController(rootView: AboutView(info: info).lintelBrand())
+            let controller = NSHostingController(
+                rootView: AboutView(info: info).lintelTextSize(AppTextSize.current()).lintelBrand())
             controller.sizingOptions = [.preferredContentSize]
             let window = ShellWindow(contentViewController: controller)
             window.styleMask = [.titled, .closable]
@@ -93,72 +94,77 @@ final class AboutWindowController: NSObject, NSWindowDelegate {
 
 struct AboutView: View {
     let info: AboutInfo
+    @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center, spacing: 16) {
+        VStack(alignment: .leading, spacing: LintelSpacing.l) {
+            HStack(alignment: .center, spacing: LintelSpacing.l) {
                 Image(nsImage: NSApp.applicationIconImage ?? NSImage())
                     .resizable()
                     .frame(width: 64, height: 64)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: LintelSpacing.xxs) {
                     Text(verbatim: "Lintel")
-                        .font(.title.weight(.semibold))
+                        .font(textSize.lintelFont(.screenTitle))
                         .accessibilityAddTraits(.isHeader)
                     Text(info.versionText)
-                        .foregroundStyle(.secondary)
+                        .font(textSize.lintelFont(.supporting))
+                        .foregroundStyle(LintelBrand.secondaryText)
                         .textSelection(.enabled)
                     Text(
                         "Search, paste and dictate. By default, all on your Mac.",
                         comment: "About window: one-line description"
                     )
+                    .font(textSize.lintelFont(.body))
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                if let copyright = info.copyright {
-                    Text(verbatim: copyright)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                HStack(spacing: 16) {
-                    if let url = AboutInfo.websiteURL {
-                        Link(destination: url) {
-                            Text("Website", comment: "About window: link to the landing page")
-                        }
-                        .foregroundStyle(LintelBrand.accentText)
+            HStack(spacing: LintelSpacing.l) {
+                if let url = AboutInfo.websiteURL {
+                    Link(destination: url) {
+                        Text("Website", comment: "About window: link to the landing page")
                     }
-                    if let url = AboutInfo.sourceURL {
-                        Link(destination: url) {
-                            Text("Source Code", comment: "About window: link to the GitHub repository")
-                        }
-                        .foregroundStyle(LintelBrand.accentText)
+                }
+                if let url = AboutInfo.sourceURL {
+                    Link(destination: url) {
+                        Text("Source Code", comment: "About window: link to the GitHub repository")
                     }
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
+            .font(textSize.lintelFont(.supportingStrong))
+            .foregroundStyle(LintelBrand.accentText)
+            VStack(alignment: .leading, spacing: LintelSpacing.s) {
                 Text("Third-Party Notices", comment: "About window: section title")
-                    .font(.headline)
+                    .font(textSize.lintelFont(.bodyStrong))
                     .accessibilityAddTraits(.isHeader)
                 ScrollView {
                     Text(verbatim: info.notices ?? AboutView.missingNotices)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.system(size: textSize.pointSize(.explanation), design: .monospaced))
+                        .foregroundStyle(LintelBrand.secondaryText)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
+                        .padding(LintelSpacing.m)
                 }
                 .frame(height: 220)
-                .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                .background(LintelBrand.card)
+                .clipShape(RoundedRectangle(cornerRadius: LintelRadius.card))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(.separator)
+                    RoundedRectangle(cornerRadius: LintelRadius.card)
+                        .strokeBorder(LintelBrand.hairline)
                 }
                 .accessibilityLabel(Text("Third-Party Notices", comment: "About window: section title"))
             }
+            if let copyright = info.copyright {
+                Text(verbatim: copyright)
+                    .font(textSize.lintelFont(.supporting))
+                    .foregroundStyle(LintelBrand.secondaryText)
+            }
         }
-        .padding(24)
+        .foregroundStyle(LintelBrand.ink)
+        .padding(LintelSpacing.xl)
         .frame(width: 600)
         .fixedSize(horizontal: false, vertical: true)
+        .background(LintelBrand.windowBackground)
     }
 
     static var missingNotices: String {

@@ -67,7 +67,14 @@ import Testing
         #expect(!outcome.isPartial)
         #expect(outcome.counts.unreadActions == 0 && outcome.counts.othersDropped == 0)
         #expect(outcome.actions.allSatisfy { $0.evidence.speakerRole == .self && $0.evidence.speakerID == marta })
-        #expect(outcome.actions.allSatisfy { $0.content.readiness == .ready && $0.content.flags == ActionFlags() })
+        // The mail's "do piątku" is named beside its form; no card asks and nothing else is flagged.
+        var named = ActionFlags()
+        named.spokenDay = .init(year: 2026, month: 12, day: 11)
+        // An event asks with whom while nobody is on it, so it says so; this one has its guest.
+        var asksWhom = ActionFlags()
+        asksWhom.asksForGuests = true
+        #expect(outcome.actions.map(\.content.flags) == [named, asksWhom, ActionFlags(), ActionFlags()])
+        #expect(outcome.actions.allSatisfy { $0.content.readiness == .ready })
         #expect(outcome.actions.map(\.evidence.segmentID) == [103, 104, 105, 106])
 
         let mail = outcome.actions[0]
@@ -124,8 +131,8 @@ import Testing
         _ = try store.beginDetection(id)
         let stored = try #require(
             try store.finishDetection(
-                id, actions: outcome.actions, writer: "cli:x", promptVersion: ActionsPrompt.version,
-                at: Fixture.started))
+                id, actions: outcome.actions, writer: ActionsFixtureSet.claudeMark,
+                promptVersion: ActionsPrompt.version, at: Fixture.started))
         #expect(stored.count == 4)
         let mail = try #require(try store.action(uuid: stored[0]))
         #expect(mail.quoteStartMs == 20_000)
@@ -193,10 +200,11 @@ import Testing
         }
     }
 
+    /// Without "jednak" the same lines are two cards that ask (`ActionMattersTests`, "cicha zmiana").
     @Test func aPromiseSaidAgainIsOneCardWithTheLaterDay() throws {
         let pipeline = Fixture.pipeline([
             (marta, "Założę ticket na eksport do piątku."), (tomek, "W piątek jest wydanie."),
-            (marta, "To założę ten ticket na eksport do wtorku."),
+            (marta, "To jednak założę ten ticket na eksport do wtorku."),
         ])
         let outcome = try pipeline.detect([
             Fixture.answer([
@@ -204,7 +212,7 @@ import Testing
                     "task", "jira", "Założę ticket na eksport do piątku", title: "Eksport",
                     ["due": "2026-12-11", "date_phrase": "do piątku", "text": "Eksport CSV."]),
                 Fixture.action(
-                    "task", "jira", "To założę ten ticket na eksport do wtorku", title: "eksport",
+                    "task", "jira", "To jednak założę ten ticket na eksport do wtorku", title: "eksport",
                     ["due": "2026-12-15", "date_phrase": "do wtorku"]),
             ])
         ])
@@ -224,8 +232,9 @@ import Testing
         ])
         let outcome = try pipeline.detect([
             Fixture.answer([
-                Fixture.action("mail", "google", "Wyślę Tomkowi ofertę w piątek", title: "Oferta", ["to": ["Tomek"]]),
-                Fixture.action("mail", "google", "Ofertę wyślę też Oli", title: "Oferta", ["to": ["Ola"]]),
+                Fixture.action(
+                    "mail", "google", "Wyślę Tomkowi ofertę w piątek", title: "Oferta", ["to": ["Tomek"], "text": ""]),
+                Fixture.action("mail", "google", "Ofertę wyślę też Oli", title: "Oferta", ["to": ["Ola"], "text": ""]),
                 Fixture.action(
                     "mail", "google", "Tę ofertę wyślę z cennikiem", title: "Oferta", ["text": "W załączeniu cennik."]),
             ])
@@ -436,7 +445,8 @@ import Testing
         ] as [[String: any Sendable]])
     func aRefusedDayIsNotFilledFromAnOlderMention(_ later: [String: any Sendable]) throws {
         let pipeline = Fixture.pipeline([
-            (marta, "Założę ticket na eksport do piątku."), (marta, "Ticket na eksport założę w przyszły wtorek."),
+            (marta, "Założę ticket na eksport do piątku."),
+            (marta, "Jednak ticket na eksport założę w przyszły wtorek."),
         ])
         func due(_ later: [String: Any]) throws -> DetectedAction {
             let outcome = try pipeline.detect([
@@ -450,7 +460,10 @@ import Testing
             ])
             return try #require(outcome.actions.count == 1 ? outcome.actions.first : nil)
         }
-        #expect(try due(later).due == .empty)
+        // The new day is not borne out: it is only suggested, and the older "do piątku" does not come back.
+        let refused = try due(later)
+        #expect(refused.due != day(12, 11))
+        #expect(refused.content.readiness == .needsYou)
         // Saying nothing about the day keeps it.
         #expect(try due(["due": NSNull()]).due == day(12, 11))
     }
@@ -467,8 +480,13 @@ import Testing
             ])
         ])
         let card = try #require(outcome.actions.first)
-        #expect(card.value("when") == .empty)
-        #expect(card.content.flags == ActionFlags(ambiguousDate: true, conditional: true))
+        // The model's day is offered, and the card asks about it.
+        #expect(card.value("when") != .empty)
+        var expected = ActionFlags(
+            ambiguousDate: true, conditional: true, withdrawalReported: true, suggestedDate: true,
+            suggestedLength: true, unconfirmedDate: true, asksForCondition: true)
+        expected.asksForGuests = true
+        #expect(card.content.flags == expected)
         #expect(card.content.readiness == .needsYou)
     }
 
@@ -489,12 +507,314 @@ import Testing
         let clock: [String: Any] = ["time": "14:30", "time_phrase": "o 14:30"]
         #expect(try when([:])?.value == day(12, 14))
         #expect(try when([:])?.type == .date)
-        #expect(try when(clock)?.value == .date(.dateTime(start)))
-        #expect(try when(clock)?.type == .dateTime)
+        // A day and an hour with no length said: Lintel takes half an hour (owner decision, round 7).
+        #expect(try when(clock)?.value == .timeRange(ActionTimeRange(start: start, end: start + 1_800)))
+        #expect(try when(clock)?.type == .timeRange)
         #expect(
             try when(clock.merging(["duration_min": 30]) { $1 })?.value
                 == .timeRange(ActionTimeRange(start: start, end: start + 1_800)))
+        // A length was given and the words do not confirm it: nothing is put in its place, the card asks.
         #expect(try when(clock.merging(["duration_min": 60]) { $1 })?.value == .date(.dateTime(start)))
+    }
+
+    /// Only an event with a day, an hour and no length gets Lintel's half hour, and says it is Lintel's.
+    @Test func halfAnHourIsSuggestedOnlyWhenNoLengthWasSaid() throws {
+        func card(_ line: String, _ fields: [String: Any]) throws -> DetectedAction {
+            let pipeline = Fixture.pipeline([(marta, line)])
+            let outcome = try pipeline.detect([
+                Fixture.answer([
+                    Fixture.action(
+                        "event", "google", "Umówię nas w poniedziałek", title: "Spotkanie",
+                        ["date_phrase": "w poniedziałek"].merging(fields) { $1 })
+                ])
+            ])
+            return try #require(outcome.actions.first)
+        }
+        let start = try moment(12, 14, 14, 30)
+        let clock: [String: Any] = ["time": "14:30", "time_phrase": "o 14:30"]
+        let suggested = try card("Umówię nas w poniedziałek o 14:30.", clock)
+        #expect(suggested.content.flags.suggestedLength && suggested.content.readiness == .ready)
+        #expect(suggested.value("when") == .timeRange(ActionTimeRange(start: start, end: start + 1_800)))
+        let said = try card(
+            "Umówię nas w poniedziałek o 14:30 na godzinę.", clock.merging(["duration_min": 60]) { $1 })
+        #expect(!said.content.flags.suggestedLength)
+        #expect(said.value("when") == .timeRange(ActionTimeRange(start: start, end: start + 3_600)))
+        let dayOnly = try card("Umówię nas w poniedziałek.", [:])
+        #expect(!dayOnly.content.flags.suggestedLength && dayOnly.content.readiness == .needsYou)
+    }
+
+    /// A guest the card cannot hold is asked about, never left out without a word; nobody named is nothing to ask.
+    @Test func aGuestWhoCannotBeConfirmedMakesTheCardAsk() throws {
+        let line = "Umówię nas w poniedziałek o 14:30, z Tomkiem i zespołem mobilnym."
+        func card(_ participants: Any?) throws -> DetectedAction {
+            let pipeline = Fixture.pipeline([(marta, line)])
+            var fields: [String: Any] = [
+                "date_phrase": "w poniedziałek", "time": "14:30", "time_phrase": "o 14:30",
+            ]
+            fields["participants"] = participants
+            let outcome = try pipeline.detect([
+                Fixture.answer([
+                    Fixture.action("event", "google", "Umówię nas w poniedziałek", title: "Spotkanie", fields)
+                ])
+            ])
+            return try #require(outcome.actions.first)
+        }
+        for participants in [["Tomek", "zespół mobilny"], ["zespół mobilny"], 5] as [Any] {
+            let asks = try card(participants)
+            #expect(asks.content.flags.personUnconfirmed && asks.content.readiness == .needsYou, "\(participants)")
+        }
+        #expect(try card(["Tomek", "zespół mobilny"]).names("guests") == ["Tomek"])
+        for participants in [nil, [String](), ["Tomek"]] as [Any?] {
+            let ready = try card(participants)
+            #expect(!ready.content.flags.personUnconfirmed && ready.content.readiness == .ready)
+        }
+    }
+
+    /// The same for who a mail or a message goes to, also when others stay on it.
+    @Test(arguments: [("mail", "google"), ("message", "slack")])
+    func aRecipientWhoCannotBeConfirmedMakesTheCardAsk(_ kind: String, _ target: String) throws {
+        let line = "Wyślę Tomkowi i działowi prawnemu ofertę."
+        func card(_ to: [String]) throws -> DetectedAction {
+            let outcome = try Fixture.pipeline([(marta, line)]).detect([
+                Fixture.answer([
+                    Fixture.action(
+                        kind, target, "Wyślę Tomkowi", title: "Oferta", ["to": to, "text": "Oferta."])
+                ])
+            ])
+            return try #require(outcome.actions.first)
+        }
+        let asks = try card(["Tomek", "dział prawny"])
+        #expect(asks.names("to") == ["Tomek"])
+        #expect(asks.content.flags.personUnconfirmed && asks.content.readiness == .needsYou)
+        let ready = try card(["Tomek"])
+        #expect(!ready.content.flags.personUnconfirmed && ready.content.readiness == .ready)
+    }
+
+    /// A length that was said wins over Lintel's half hour also when the model gave none. In the sentence of the
+    /// promise it goes on the card; anywhere else in the turn, or vague, the card asks.
+    @Test(
+        arguments: [
+            ("Umówię nas w poniedziałek o 14:30 na godzinę.", "14:30", "o 14:30", 60),
+            ("Umówię nas w poniedziałek o 14:30 na półtorej godziny.", "14:30", "o 14:30", 90),
+            ("Umówię nas w poniedziałek od 14 do 15:30.", "14:00", "od 14", 90),
+            ("Umówię nas w poniedziałek 14:00-14:45.", "14:00", "14:00", 45),
+            ("Umówię nas w poniedziałek o 14:30. Na godzinę.", "14:30", "o 14:30", nil),
+            ("Umówię nas w poniedziałek o 14:30 na godzinkę.", "14:30", "o 14:30", nil),
+            ("Umówię nas w poniedziałek o 14:30 na kwadrans.", "14:30", "o 14:30", nil),
+            ("Umówię nas w poniedziałek o 14:30 na godzinę albo na dwie godziny.", "14:30", "o 14:30", nil),
+            // A range that does not start where the card does.
+            ("Umówię nas w poniedziałek o 14:30, mam czas od 9 do 11.", "14:30", "o 14:30", nil),
+        ] as [(String, String, String, Int?)])
+    func aSaidLengthIsNeverReplaced(_ line: String, _ time: String, _ phrase: String, _ length: Int?) throws {
+        try check(line, "Umówię nas w poniedziałek", "w poniedziałek", time, phrase, length)
+    }
+
+    @Test(
+        arguments: [
+            ("I'll set us up on Monday at 2:30 pm for an hour.", "14:30", "at 2:30 pm", 60),
+            ("I'll set us up on Monday from 2 to 3:30 pm.", "14:00", "from 2", 90),
+            ("I'll set us up on Monday at 2:30 pm. For an hour.", "14:30", "at 2:30 pm", nil),
+            ("I'll set us up on Monday at 2:30 pm, all day probably.", "14:30", "at 2:30 pm", nil),
+        ] as [(String, String, String, Int?)])
+    func aSaidLengthIsNeverReplacedInEnglish(
+        _ line: String, _ time: String, _ phrase: String, _ length: Int?
+    ) throws {
+        try check(line, "I'll set us up on Monday", "on Monday", time, phrase, length)
+    }
+
+    /// Any sentence that says something of how long, in words Lintel reads no length from, asks.
+    @Test(arguments: [
+        "Umówię nas w poniedziałek o 14:30, między 14 a 16.",
+        "Umówię nas w poniedziałek o 14:30, do 15:30.",
+        "Umówię nas w poniedziałek o 14:30, do szesnastej.",
+        "Umówię nas w poniedziałek o 14:30 na godzinne spotkanie.",
+        "Umówię nas w poniedziałek o 14:30 na całodniowy warsztat.",
+        "Umówię nas w poniedziałek o 14:30, to będzie całodzienne.",
+        "Umówię nas w poniedziałek o 14:30 na jakieś 20 minutek.",
+        "I'll set us up on Monday at 2:30 pm until 4.",
+        "I'll set us up on Monday at 2:30 pm for the whole day.",
+        "I'll set us up on Monday at 2:30 pm for a quarter of an hour.",
+        "I'll set us up on Monday at 2:30 pm for a couple of hours.",
+        "I'll set us up on Monday at 2:30 pm, a half-day thing.",
+    ])
+    func wordsAboutHowLongAsk(_ line: String) throws {
+        let card = try card(line)
+        #expect(!card.content.flags.suggestedLength, "\(line)")
+        #expect(card.content.readiness == .needsYou, "\(line)")
+    }
+
+    @Test(arguments: [
+        "Umówię nas w poniedziałek o 14:30.",
+        "Umówię nas w poniedziałek o godzinie 14:30.",
+        "Umówię nas w poniedziałek o 14:30 w sali 12.",
+        "Dzień dobry, umówię nas w poniedziałek o 14:30.",
+        "I'll set us up on Monday at 2:30 pm.",
+        "I'll set us up on Monday at 2:30 pm in room 4.",
+    ])
+    func aSentenceSilentAboutHowLongKeepsTheHalfHour(_ line: String) throws {
+        let card = try card(line)
+        #expect(card.content.flags.suggestedLength, "\(line)")
+        #expect(card.content.readiness == .ready, "\(line)")
+    }
+
+    /// "Między … a …" is a range like "between … and": two hours on the card, or it asks.
+    @Test(arguments: [
+        "Umówię nas w poniedziałek o 14, między 14 a 16.",
+        "Umówię nas w poniedziałek o 14, między drugą a czwartą.",
+        "Umówię nas w poniedziałek o 14, między czternastą i szesnastą.",
+    ])
+    func aRangeBetweenTwoHoursIsNeverHalfAnHour(_ line: String) throws {
+        let card = try timed(line, "14:00", "o 14")
+        #expect(!card.content.flags.suggestedLength, "\(line)")
+        guard card.content.readiness == .ready else { return }
+        guard case .timeRange(let range)? = card.value("when") else {
+            Issue.record("no time range: \(line)")
+            return
+        }
+        #expect(range.end.timeIntervalSince(range.start) == 7200, "\(line)")
+    }
+
+    /// The words of the card's own time say when, not how long.
+    @Test(arguments: [
+        ("Umówię nas w poniedziałek o czternastej trzydzieści.", "14:30", "o czternastej trzydzieści"),
+        ("Umówię nas w poniedziałek wpół do trzeciej.", "14:30", "wpół do trzeciej"),
+        ("Umówię nas w poniedziałek o kwadrans po drugiej.", "14:15", "kwadrans po drugiej"),
+        ("I'll set us up on Monday at ten thirty.", "10:30", "at ten thirty"),
+        ("I'll set us up on Monday at quarter past two.", "14:15", "at quarter past two"),
+    ])
+    func theWordsOfTheTimeKeepTheHalfHour(_ line: String, _ time: String, _ phrase: String) throws {
+        let card = try timed(line, time, phrase)
+        #expect(card.content.flags.suggestedLength, "\(line)")
+        #expect(card.content.readiness == .ready, "\(line)")
+    }
+
+    /// A time phrase that carries more than the time hides nothing.
+    @Test(arguments: [
+        ("Umówię nas w poniedziałek o 14:30, do 16.", "o 14:30, do 16"),
+        ("Umówię nas w poniedziałek o 14:30 na całodniowy warsztat.", "o 14:30 na całodniowy"),
+        ("Umówię nas w poniedziałek wpół do trzeciej do czwartej.", "wpół do trzeciej do czwartej"),
+    ])
+    func aTimePhraseThatSaysMoreStillAsks(_ line: String, _ phrase: String) throws {
+        let card = try timed(line, "14:30", phrase)
+        #expect(!card.content.flags.suggestedLength, "\(line)")
+    }
+
+    private func timed(_ line: String, _ time: String, _ phrase: String) throws -> DetectedAction {
+        let isEnglish = line.hasPrefix("I'll")
+        let outcome = try Fixture.pipeline([(marta, line)]).detect([
+            Fixture.answer([
+                Fixture.action(
+                    "event", "google", isEnglish ? "I'll set us up on Monday" : "Umówię nas w poniedziałek",
+                    title: "Spotkanie",
+                    ["date_phrase": isEnglish ? "on Monday" : "w poniedziałek", "time": time, "time_phrase": phrase])
+            ])
+        ])
+        return try #require(outcome.actions.first)
+    }
+
+    private func check(_ line: String, _ length: Int?) throws {
+        let isEnglish = line.hasPrefix("I'll")
+        try check(
+            line, isEnglish ? "I'll set us up on Monday" : "Umówię nas w poniedziałek",
+            isEnglish ? "on Monday" : "w poniedziałek", "14:30",
+            isEnglish ? "at 2:30 pm" : line.contains("o godzinie") ? "o godzinie 14:30" : "o 14:30", length)
+    }
+
+    private func card(_ line: String) throws -> DetectedAction {
+        let isEnglish = line.localizedCaseInsensitiveContains("I'll")
+        let outcome = try Fixture.pipeline([(marta, line)]).detect([
+            Fixture.answer([
+                Fixture.action(
+                    "event", "google", isEnglish ? "I'll set us up on Monday" : "w poniedziałek o", title: "Spotkanie",
+                    [
+                        "date_phrase": isEnglish ? "on Monday" : "w poniedziałek", "time": "14:30",
+                        "time_phrase": isEnglish
+                            ? "at 2:30 pm" : line.contains("o godzinie") ? "o godzinie 14:30" : "o 14:30",
+                    ])
+            ])
+        ])
+        return try #require(outcome.actions.first)
+    }
+
+    /// The card of an event whose model answer has no length: `length` minutes said by the words, or `nil` and it asks.
+    private func check(
+        _ line: String, _ quote: String, _ day: String, _ time: String, _ phrase: String, _ length: Int?
+    ) throws {
+        let outcome = try Fixture.pipeline([(marta, line)]).detect([
+            Fixture.answer([
+                Fixture.action(
+                    "event", "google", quote, title: "Spotkanie",
+                    ["date_phrase": day, "time": time, "time_phrase": phrase])
+            ])
+        ])
+        let card = try #require(outcome.actions.first)
+        #expect(!card.content.flags.suggestedLength, "\(line)")
+        guard let length else {
+            #expect(card.content.readiness == .needsYou, "\(line)")
+            #expect(card.content.fields[1].type == .dateTime, "\(line)")
+            return
+        }
+        guard case .timeRange(let range)? = card.value("when") else {
+            Issue.record("no time range: \(line)")
+            return
+        }
+        #expect(range.end.timeIntervalSince(range.start) == Double(length * 60), "\(line)")
+        #expect(card.content.readiness == .ready, "\(line)")
+    }
+
+    /// Lists that differ with no word that corrects are two cards, and the one that could not take somebody says so.
+    @Test(arguments: ["mail", "event"], [false, true])
+    func theCardThatCouldNotTakeSomebodySaysSo(_ kind: String, _ isLongerFirst: Bool) throws {
+        let short = "Wyślę Tomkowi ofertę."
+        let long = "Wyślę Tomkowi i działowi prawnemu ofertę."
+        let lines = isLongerFirst ? [long, short] : [short, long]
+        func mention(_ line: String) -> [String: Any] {
+            let names = line == long ? ["Tomek", "dział prawny"] : ["Tomek"]
+            return Fixture.action(
+                kind, "google", String(line.dropLast()), title: "Oferta",
+                [kind == "mail" ? "to" : "participants": names])
+        }
+        let outcome = try Fixture.pipeline(lines.map { (marta, $0) })
+            .detect([Fixture.answer(lines.map(mention))])
+        #expect(outcome.actions.count == 2)
+        for action in outcome.actions {
+            #expect(action.content.flags.personUnconfirmed == action.evidence.quote.contains("prawnemu"), "\(lines)")
+        }
+    }
+
+    /// The whole list of the same promise brings along that somebody on it could not be taken.
+    @Test func aWholerListKeepsThatSomebodyDroppedOut() throws {
+        let line = "Wyślę Tomkowi, Oli i działowi prawnemu ofertę."
+        func mail(_ to: [String], _ title: String) -> [String: Any] {
+            Fixture.action("mail", "google", "Wyślę Tomkowi", title: title, ["to": to])
+        }
+        let outcome = try Fixture.pipeline([(marta, line)]).detect([
+            Fixture.answer([mail(["Tomek"], "Oferta"), mail(["Tomek", "Ola", "dział prawny"], "Oferta")])
+        ])
+        let flags = outcome.actions.map(\.content.flags.personUnconfirmed)
+        #expect(!flags.isEmpty && flags.allSatisfy { $0 })
+    }
+
+    /// Half an hour is half an hour on the night the clocks move.
+    @Test(arguments: [
+        // 2027-03-26 10:00 UTC and 2026-10-23 10:00 UTC, both a Friday; the clocks move on the Sunday after.
+        (1_806_055_200.0, "1:45"), (1_792_749_600.0, "2:45"),
+    ])
+    func theSuggestedEndSurvivesAClockChange(_ startedAt: Double, _ hour: String) throws {
+        let line = "Włączę to w niedzielę o \(hour), wpiszę do kalendarza."
+        let document = Fixture.document([(marta, line)], startedAt: Date(timeIntervalSince1970: startedAt))
+        let outcome = try Fixture.pipeline(document).detect([
+            Fixture.answer([
+                Fixture.action(
+                    "event", "google", "Włączę to w niedzielę", title: "Włączenie",
+                    ["date_phrase": "w niedzielę", "time": hour, "time_phrase": "o \(hour)"])
+            ])
+        ])
+        guard case .timeRange(let range)? = outcome.actions.first?.value("when") else {
+            Issue.record("no time range")
+            return
+        }
+        #expect(range.end.timeIntervalSince(range.start) == 1_800)
     }
 
     /// 2027-03-28 02:30 does not exist in Warsaw, so the card has the day and no made-up hour.

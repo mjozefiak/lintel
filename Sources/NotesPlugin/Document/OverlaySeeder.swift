@@ -19,9 +19,11 @@ struct SeedPlan: Sendable, Equatable {
 /// without an overlay always shows the source's current text.
 enum OverlaySeeder {
     /// Seeding is allowed in `.ready`, `.partial`, `.stale`, `.failed`, `.needsModel` and `.interrupted`, and only
-    /// with text for that layer; never while recording, processing or writing.
+    /// with text for that layer; never while recording, processing or writing, and never a layer nobody may change.
     static func canSeed(state: NoteState, layer: NoteLayer) -> Bool {
-        guard !layer.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard layer.isEditable, !layer.markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
         switch state {
         case .ready, .partial, .stale, .failed, .needsModel, .interrupted: return true
         case .recording, .processing, .writing: return false

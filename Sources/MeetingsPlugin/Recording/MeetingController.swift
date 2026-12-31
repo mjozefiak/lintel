@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LintelAudio
 import LintelCore
@@ -15,11 +16,15 @@ protocol RecordingSession: Sendable {
     func stopCapture() async
     /// Starts a microphone that is not recording again. Returns whether it records now.
     @discardableResult func retryMicrophone() async -> Bool
+    /// Runs `action` once no input of this recording is being opened any more: at once when none is, and after a
+    /// limit when one does not answer.
+    func whenNoInputOpens(_ action: @escaping @Sendable () -> Void)
 }
 
 extension RecordingSession {
     @discardableResult func retryMicrophone() async -> Bool { false }
     func stopCapture() async {}
+    func whenNoInputOpens(_ action: @escaping @Sendable () -> Void) { action() }
 }
 
 extension MeetingSession: RecordingSession {}
@@ -69,6 +74,10 @@ final class MeetingController {
         var makeSession: @MainActor (MeetingSessionRequest) -> any RecordingSession
         var hud: any HUDPresenter
         var clock: any Clock<Duration>
+        /// VoiceOver or Switch Control runs: the "Ready" pill then stays longer (`hidesAfter(assisted:)`).
+        var usesAssistiveTechnology: @MainActor () -> Bool = {
+            NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled
+        }
         var openSettings: @MainActor () -> Void
         var openURL: @MainActor (URL) -> Void
         /// `PluginContext.openModels`: where the HUD's model problems lead (the speech model's download).
@@ -77,10 +86,6 @@ final class MeetingController {
         var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
         /// How long the consent reminder stays on the HUD.
         var consentDuration: Duration = .seconds(8)
-        /// Where "Copy message" puts the consent sentence (`PluginContext.pasteboard`); nil = nothing to copy to.
-        var pasteboard: (any PasteboardClient)?
-        /// The time stored when the sentence is copied.
-        var now: @MainActor () -> Date = { Date() }
         /// How long the system track may stay silent before the HUD says so (spec: 20 s).
         var silentSystemAfter: Duration = .seconds(20)
         /// How long the microphone track may deliver only digital silence before the HUD says so.
@@ -98,9 +103,27 @@ final class MeetingController {
         /// Told every state the HUD shows, and `nil` when it is hidden (the plugin's live recorder maps it to
         /// the Notes window's `LiveRecordingStatus`; it changes nothing here).
         var hudObserver: @MainActor (MeetingHUDState?) -> Void = { _ in }
+        /// Opens a meeting (the Open of the "Ready" and "Saved" pills).
+        var openMeeting: @MainActor (Int64) -> Void = { _ in }
+        /// The meeting the "Ready" pill is up for, `nil` once it is gone.
+        var readyPillChanged: @MainActor (Int64?) -> Void = { _ in }
+        /// Told that the user ended the attempt or the recording: `stop()` (the shortcut, the pill's Stop, the
+        /// window, the suggestion's end question) and the microphone question's Dismiss, before the HUD changes
+        /// for it, so the live recorder can tell it from an end of its own. `shutDown()` never tells it.
+        var userEnded: @MainActor () -> Void = {}
+        /// Told that a recording was discarded and whether its removal is confirmed, before the HUD says so.
+        var recordingDiscarded: @MainActor (_ recordingRemoved: Bool) -> Void = { _ in }
         /// Told the meeting's row id once the recording really started (the session is up and the row is
         /// registered): the HUD shows `recording` before that, and a session whose start fails never gets here.
         var meetingRegistered: @MainActor (Int64) -> Void = { _ in }
+        /// Asked before the pill says why a recording did not start: `true` when the caller of this start says it
+        /// itself (`LiveRecorder.start(saysRefusal:)`), and the pill then stays away.
+        var takesRefusal: @MainActor (MeetingHUDState.Problem) -> Bool = { _ in false }
+        /// `PluginContext.showLiveRecording`: asked once a recording started from outside the window runs and the
+        /// user wants the reminder.
+        var showLiveRecording: @MainActor () -> Bool = { false }
+        /// Whether the window takes the reminder over from the pill (`LiveRecorder.setReminderDisplay`).
+        var windowShowsReminder: @MainActor (_ fromWindow: Bool) -> Bool = { _ in false }
         /// The meeting detector (Phase 3), told when a recording runs, how loud it is and when it ends.
         var recordingObserver: (any MeetingRecordingObserver)?
         /// Who is recording, app-wide. A meeting takes it with or without a microphone and is refused only while
@@ -142,11 +165,6 @@ final class MeetingController {
     /// The row id of the running recording's meeting; `nil` until the session has one (the live recorder reads
     /// it for the meeting's Notes key).
     private(set) var meetingID: Int64?
-    /// "Copy message" was pressed before the meeting had an id.
-    private var pendingConsentCopy: Date?
-    /// Writes that time: a queue of its own, because the write can wait for the database for a moment and neither
-    /// the main thread nor a thread of Swift's pool may. `shutDown()` waits for it before the library can close.
-    private let consentWrites = DispatchQueue(label: "com.lintelapp.meetings.consent", qos: .userInitiated)
     /// The app of the suggestion the user accepted for the attempt that is running; set by `begin` once its
     /// guards have passed, so a refused start never leaves it behind.
     private var sourceBundleID: String?
@@ -158,6 +176,8 @@ final class MeetingController {
     private var runTask: Task<Void, Never>?
     private var eventsTask: Task<Void, Never>?
     private var watchers: [Task<Void, Never>] = []
+    /// The running attempt was started by a button of the main window.
+    private var isFromWindow = false
     private var sawSystemSignal = false
     /// Microphone watcher: any level arrived, and any level that was not digital silence since the last check.
     private var sawMicrophoneLevel = false
@@ -165,6 +185,16 @@ final class MeetingController {
     /// How many microphone checks ran (tests wait on it; not counted in `watcherFirings`).
     private(set) var microphoneChecks = 0
     private var lastShownLevels = (mic: Float(0), system: Float(0))
+    /// The meeting of the "Ready" pill on screen, with what takes the pill away: its time and a new recording.
+    private var readyPill: (meetingID: Int64, ends: [Task<Void, Never>])? {
+        didSet {
+            if oldValue?.meetingID != readyPill?.meetingID { deps.readyPillChanged(readyPill?.meetingID) }
+        }
+    }
+
+    /// The meeting of the last "Saved" pill, for its Open. It stays while a next recording runs, so a press that
+    /// comes late still opens the meeting it was shown for.
+    private var savedMeetingID: Int64?
 
     init(_ dependencies: Dependencies) {
         deps = dependencies
@@ -172,12 +202,14 @@ final class MeetingController {
 
     /// Shows a HUD state and tells the observer (the live recorder) about it, in that order.
     private func showHUD(_ state: MeetingHUDState) {
+        forgetReadyPill()
         deps.hud.show(state)
         deps.hudObserver(state)
     }
 
     /// Hides the HUD and tells the observer.
     private func hideHUD() {
+        forgetReadyPill()
         deps.hud.hide()
         deps.hudObserver(nil)
     }
@@ -211,9 +243,10 @@ final class MeetingController {
     }
 
     /// Starts a recording. Ignored while one runs or is being processed.
-    func start() {
+    /// `fromWindow` says that a button of the window was pressed, so the window is not put up for the recording.
+    func start(fromWindow: Bool = false) {
         guard phase == .idle else { return }
-        begin(systemOnly: false)
+        begin(systemOnly: false, fromWindow: fromWindow)
     }
 
     /// Starts a recording the user accepted from the meeting suggestion; `bundleID` is stored with the meeting
@@ -235,14 +268,16 @@ final class MeetingController {
         default: return
         }
         guard let session else { return }
+        deps.userEnded()
         phase = .finishing
         cancelWatchers()
         showHUD(.finishing)
         requestFinish(session, token: runToken)
     }
 
-    /// Gives back an attempt that has no session yet.
+    /// Gives back an attempt that has no session yet; only the user does this (`shutDown()` has its own path).
     private func cancelPreparation() {
+        deps.userEnded()
         runToken += 1
         runTask?.cancel()
         releaseActivity()
@@ -286,33 +321,51 @@ final class MeetingController {
         }
     }
 
-    /// "Copy message": the sentence goes to the pasteboard in the system language and the time is stored with the
-    /// meeting (never the text). A click before the meeting has an id is stored as soon as it has one.
-    private func copyConsentText() {
-        guard let pasteboard = deps.pasteboard else { return }
-        pasteboard.setString(MeetingConsentText.sentence)
-        let now = deps.now()
-        if let id = meetingID {
-            storeConsentCopy(at: now, meetingID: id)
-        } else if pendingConsentCopy == nil {
-            pendingConsentCopy = now
+    // MARK: Ready actions
+
+    /// "Ready · N actions" for a meeting whose notes and actions are both there. The pill goes by itself after
+    /// `MeetingHUDState.hidesAfter`, with its ✕, its Open or when something starts to record; it never does anything
+    /// with an action. Nothing is shown while something records (a meeting, a voice note, a dictation), or while this
+    /// controller prepares, finishes or asks something: what waits is then left to the menu bar dot. The live
+    /// recorder hears nothing of it (it is no state of a recording), so this goes around `showHUD`.
+    func showReadyActions(_ count: Int, meetingID: Int64) {
+        guard count > 0, !isCaptureStopped, phase == .idle, deps.claim.holder == nil else { return }
+        // Of two meetings the later one takes the pill. Hidden first, so the panel times it anew and reads it.
+        hideReadyPill()
+        let state = MeetingHUDState.ready(actions: count)
+        deps.hud.show(state)
+        var ends: [Task<Void, Never>] = []
+        if let delay = state.hidesAfter(assisted: deps.usesAssistiveTechnology()) {
+            let clock = deps.clock
+            ends.append(
+                Task { [weak self] in
+                    try? await clock.sleep(for: delay)
+                    guard !Task.isCancelled else { return }
+                    self?.hideReadyPill()
+                })
         }
+        let claim = deps.claim
+        ends.append(
+            Task { [weak self] in
+                for await holder in claim.changes() where holder != nil {
+                    guard !Task.isCancelled else { return }
+                    self?.hideReadyPill()
+                    return
+                }
+            })
+        readyPill = (meetingID, ends)
     }
 
-    private func storeConsentCopy(at date: Date, meetingID id: Int64) {
-        pendingConsentCopy = nil
-        let store = deps.library.store
-        let changed = deps.changed
-        let logger = deps.logger
-        // A recording that starts must not wait for the database.
-        consentWrites.async {
-            do {
-                try store?.markConsentTextCopied(id, at: date)
-                changed()
-            } catch {
-                logger.error("Could not store the consent copy time")
-            }
-        }
+    private func hideReadyPill() {
+        guard readyPill != nil else { return }
+        forgetReadyPill()
+        deps.hud.hide()
+    }
+
+    /// The pill is gone or another state took its place: nothing of it may act later.
+    private func forgetReadyPill() {
+        for end in readyPill?.ends ?? [] { end.cancel() }
+        readyPill = nil
     }
 
     /// A button of the HUD.
@@ -320,9 +373,10 @@ final class MeetingController {
         switch action {
         case .stop: stop()
         case .openSettings: deps.openSettings()
-        case .copyConsentText: copyConsentText()
         case .retryMicrophone: retryMicrophone()
         case .openModels: deps.openModels(deps.settings.speechModelID)
+        case .openMeeting: openMeetingOfThePill()
+        case .close: hideReadyPill()
         case .openMicrophoneSettings:
             if let url = Self.microphonePrivacyURL { deps.openURL(url) }
         case .recordSystemAudioOnly:
@@ -339,6 +393,21 @@ final class MeetingController {
         }
     }
 
+    /// "Open" of the "Ready" pill, else of the "Saved" one.
+    private func openMeetingOfThePill() {
+        if let meetingID = readyPill?.meetingID {
+            hideReadyPill()
+            return deps.openMeeting(meetingID)
+        }
+        guard let meetingID = savedMeetingID else { return }
+        // Only the pill of a finished recording goes: the next recording's pill stays.
+        if phase == .idle { hideHUD() }
+        // A meeting deleted since the pill appeared is not opened.
+        let meeting = try? deps.library.store?.loadDocument(id: meetingID)
+        guard let meeting, meeting.deletedAt == nil else { return }
+        deps.openMeeting(meetingID)
+    }
+
     // MARK: Activity
 
     private func acquireActivity() {
@@ -347,9 +416,13 @@ final class MeetingController {
         deps.activity.begin()
     }
 
+    /// Gives the place back, or leaves it to the session while a restart or a late start of an input is under way:
+    /// the microphone it may still open is closed as soon as it answers.
     private func releaseClaim() {
-        claimToken?.release()
+        guard let token = claimToken else { return }
         claimToken = nil
+        guard let session else { return token.release() }
+        session.whenNoInputOpens { token.release() }
     }
 
     /// Gives back the activity and, if the capture did not give it back already, the recording claim.
@@ -362,7 +435,7 @@ final class MeetingController {
 
     // MARK: Start
 
-    private func begin(systemOnly: Bool, source: String? = nil) {
+    private func begin(systemOnly: Bool, source: String? = nil, fromWindow: Bool = false) {
         guard !isCaptureStopped else { return }
         // The activity is held from here until the meeting is over: before the model check, the spool folder,
         // the row and any lease exist (the contract of `MeetingActivity`).
@@ -378,15 +451,15 @@ final class MeetingController {
         deps.recordingObserver?.recordingPreparing()
         runToken += 1
         let token = runToken
+        isFromWindow = fromWindow
         runTask = Task { [weak self] in await self?.run(systemOnly: systemOnly, token: token) }
     }
 
-    /// A voice note records: nothing starts. Hiding the HUD also answers a waiting `LiveRecorder.start()`. The
-    /// pill that says who records comes with the voice note's recorder.
+    /// A voice note records: nothing starts, and the reason is said once, as every other refusal (`refuse(_:)`).
     private func refused(by holder: RecordingClaim.Holder) {
         deps.logger.notice("Meeting recording did not start: \(holder.rawValue, privacy: .public) is recording")
         phase = .idle
-        hideHUD()
+        refuse(.noteRecording)
     }
 
     /// Whether the attempt `token` is still the one being prepared.
@@ -437,7 +510,6 @@ final class MeetingController {
         recording = MeetingHUDState.Recording()
         recording.recordsMicrophone = !systemOnly
         recording.recordsSystem = recordsSystem
-        recording.showsConsent = deps.settings.consentReminder
         sawSystemSignal = false
         sawMicrophoneLevel = false
         sawMicrophoneSignal = false
@@ -465,7 +537,6 @@ final class MeetingController {
         meetingID = id
         library.registerLive(meetingID: id)
         deps.meetingRegistered(id)
-        if let copiedAt = pendingConsentCopy { storeConsentCopy(at: copiedAt, meetingID: id) }
         if phase == .preparing {
             phase = .recording
             startWatchers(recordsSystem: recordsSystem)
@@ -473,6 +544,11 @@ final class MeetingController {
         }
         deps.logger.info("Meeting recording started")
         if !systemOnly { deps.logger.info("Microphone recording started") }
+        // The meeting has its row: the lists show it from now on, not only once it is saved. Last, so that nothing
+        // of the start waits for it.
+        deps.changed()
+        // The window comes up only now, over a recording that already runs.
+        if phase == .recording, deps.settings.consentReminder, !isFromWindow { _ = deps.showLiveRecording() }
         // Until `.finished` arrives (or the stream is cancelled by a forced shutdown).
         await consumer.value
     }
@@ -487,6 +563,12 @@ final class MeetingController {
         if offersSystemOnly {
             // Waiting for the user's decision holds nothing; `begin` takes the activity again.
             releaseActivity()
+            // A window that says it offers its own fix: the pill asks nothing, and nothing stays half started.
+            if deps.takesRefusal(.microphoneDenied(offersSystemOnly: true)) {
+                sourceBundleID = nil
+                phase = .idle
+                return hideHUD()
+            }
             phase = .awaitingMicrophoneDecision
             showHUD(.problem(.microphoneDenied(offersSystemOnly: true)))
         } else {
@@ -505,13 +587,19 @@ final class MeetingController {
         default: problem = .couldNotStart
         }
         endSession()
-        showHUD(.problem(problem))
+        refuse(problem)
     }
 
     private func fail(_ problem: MeetingHUDState.Problem) {
         releaseActivity()
         sourceBundleID = nil
         phase = .idle
+        refuse(problem)
+    }
+
+    /// Why an attempt did not start, said once: by the window that waits for it, else by the pill.
+    private func refuse(_ problem: MeetingHUDState.Problem) {
+        guard !deps.takesRefusal(problem) else { return hideHUD() }
         showHUD(.problem(problem))
     }
 
@@ -646,7 +734,10 @@ final class MeetingController {
 
     private func startWatchers(recordsSystem: Bool) {
         let clock = deps.clock
-        if recording.showsConsent {
+        // Decided once, now that the recording runs: nothing done with the window later shortens the pill's time.
+        if deps.settings.consentReminder, !deps.windowShowsReminder(isFromWindow) {
+            recording.showsConsent = true
+            refresh()
             let delay = deps.consentDuration
             watchers.append(
                 Task { [weak self] in
@@ -715,21 +806,20 @@ final class MeetingController {
 
     private func conclude(_ outcome: MeetingSessionOutcome) {
         guard session != nil else { return }
-        // A meeting that ended before `start()` answered still keeps the time of a copy made meanwhile.
-        if let copiedAt = pendingConsentCopy, let id = outcome.meetingID {
-            storeConsentCopy(at: copiedAt, meetingID: id)
-        }
         endSession()
         deps.library.refreshCount()
         deps.changed()
         deps.logger.info("Meeting recording ended")
+        if outcome.result == .ready || outcome.result == .incomplete { savedMeetingID = outcome.meetingID }
         switch outcome.result {
         case .ready:
             showHUD(.saved)
             if let id = outcome.meetingID { deps.library.meetingReady(id) }
         case .incomplete: showHUD(.savedIncomplete)
         case .failed: showHUD(.problem(.failed))
-        case .discarded: showHUD(.problem(.nothingHeard))
+        case .discarded:
+            deps.recordingDiscarded(outcome.recordingRemoved)
+            showHUD(.problem(.nothingHeard))
         case .notStarted: hideHUD()
         }
     }
@@ -741,7 +831,6 @@ final class MeetingController {
         releaseActivity()
         deps.recordingObserver?.recordingEnded()
         meetingID = nil
-        pendingConsentCopy = nil
         sourceBundleID = nil
         session = nil
         eventsTask?.cancel()
@@ -781,6 +870,7 @@ final class MeetingController {
     /// The caller must keep the library open until that.
     @discardableResult
     func shutDown() async -> Bool {
+        hideReadyPill()
         guard let session else {
             runToken += 1
             runTask?.cancel()
@@ -792,7 +882,6 @@ final class MeetingController {
                 phase = .idle
                 hideHUD()
             }
-            await consentWritten()
             return true
         }
         cancelWatchers()
@@ -801,7 +890,6 @@ final class MeetingController {
         if let runTask {
             await Self.wait(for: runTask, upTo: deps.shutdownTimeout, on: deps.clock)
         }
-        await consentWritten()
         if self.session != nil {
             deps.logger.notice("A meeting was still being finished at shutdown; it stays registered until it ends")
             return false
@@ -809,11 +897,6 @@ final class MeetingController {
         runTask = nil
         hideHUD()
         return true
-    }
-
-    /// Resolves when every consent copy time asked for so far is stored.
-    private func consentWritten() async {
-        await withCheckedContinuation { continuation in consentWrites.async { continuation.resume() } }
     }
 
     /// Resolves when the recording that is running (or being finished) is over.

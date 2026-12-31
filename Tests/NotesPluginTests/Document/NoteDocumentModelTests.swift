@@ -33,24 +33,79 @@ struct NoteDocumentModelTests {
         #expect(document.layerID == "transcript")
     }
 
-    @Test("a quote chip shows the transcript at the segment that was talking")
+    /// Segments start at 761, 762, 763, 764 and 766 s and are named "0" to "4".
+    private func quote(_ ref: String? = "2", startMs: Int? = 763_000, text: String = "words") -> ActionQuote {
+        ActionQuote(text: text, startMs: startMs, segmentRef: ref)
+    }
+
+    @Test("Show in Transcript tints the fragment the words came from and asks to scroll there")
     func jump() {
         let document = meeting()
-        #expect(document.jumpToTranscript(atMs: 763_500))
+        document.showQuote(quote())
         #expect(document.layerID == "transcript")
-        // Segments start at 761, 762, 763, 764 and 766 s: 763.5 s is inside the third.
         #expect(document.highlightedBlock == 2)
-        #expect(document.scrollRequest == NoteDocumentModel.ScrollRequest(blockIndex: 2, serial: 1))
-        // The same time again is a new request, so the view scrolls again.
-        document.jumpToTranscript(atMs: 763_500)
-        #expect(document.scrollRequest?.serial == 2)
-        // Before the first segment: the first one. After the last: the last one.
-        document.jumpToTranscript(atMs: 1_000)
-        #expect(document.highlightedBlock == 0)
-        document.jumpToTranscript(atMs: 9_999_000)
-        #expect(document.highlightedBlock == 4)
-        // Leaving the transcript clears the tint.
+        #expect(document.takeScroll() == NoteDocumentModel.ScrollRequest(blockIndex: 2, serial: 1))
+        // A view that comes back does not scroll again; the same link pressed again does.
+        #expect(document.takeScroll() == nil)
+        document.showQuote(quote())
+        #expect(document.takeScroll()?.serial == 2)
+        // A view that comes on screen later (the full window) asks for the same fragment itself.
+        #expect(document.askForHighlightAgain())
+        #expect(document.takeScroll() == NoteDocumentModel.ScrollRequest(blockIndex: 2, serial: 3))
+        // A reload keeps the tint on its fragment; leaving the transcript clears it.
+        document.apply(NotesQAFixtures.content(for: NotesQAFixtures.meetingID))
+        #expect(document.highlightedBlock == 2)
         document.selectLayer("notes")
+        #expect(document.highlightedBlock == nil)
+        #expect(!document.askForHighlightAgain(), "nothing is tinted")
+        #expect(document.takeScroll() == nil)
+    }
+
+    @Test("asked before the note is read, the jump happens when it is")
+    func jumpAfterTheRead() {
+        let document = NoteDocumentModel(id: .live(NotesQAFixtures.meetingID))
+        document.preferredLayerID = "transcript"
+        document.showQuote(quote())
+        #expect(document.highlightedBlock == nil)
+        document.apply(NotesQAFixtures.content(for: NotesQAFixtures.meetingID))
+        #expect(document.layerID == "transcript")
+        #expect(document.highlightedBlock == 2)
+    }
+
+    @Test("another layer picked while the note is read ends the wait")
+    func anotherLayerEndsTheWait() {
+        let document = NoteDocumentModel(id: .live(NotesQAFixtures.meetingID))
+        document.showQuote(quote())
+        document.preferredLayerID = "notes"
+        document.selectLayer("notes")
+        document.apply(NotesQAFixtures.content(for: NotesQAFixtures.meetingID))
+        #expect(document.layerID == "notes")
+        #expect(document.highlightedBlock == nil)
+    }
+
+    @Test(
+        "a fragment that is gone shows the transcript with nothing tinted",
+        arguments: [("9", 763_000), ("2", 900_000), ("3", 763_000)])
+    func goneFragment(ref: String, startMs: Int) {
+        let document = meeting()
+        document.showQuote(quote(ref, startMs: startMs))
+        #expect(document.layerID == "transcript")
+        #expect(document.highlightedBlock == nil)
+        #expect(document.scrollRequest == nil)
+    }
+
+    @Test("words without a fragment's name are found only where they start then")
+    func jumpByTimeAndWords() throws {
+        let document = meeting()
+        document.selectLayer("transcript")
+        let words = document.blocks[2].source.replacingOccurrences(of: "\\", with: "")
+        document.showQuote(quote(nil, text: words))
+        #expect(document.highlightedBlock == 2)
+        // The time is right and the words are not there: nothing.
+        document.showQuote(quote(nil, text: "words nobody said"))
+        #expect(document.highlightedBlock == nil)
+        // The words are there and the time is not.
+        document.showQuote(quote(nil, startMs: 763_500, text: words))
         #expect(document.highlightedBlock == nil)
     }
 
@@ -58,7 +113,7 @@ struct NoteDocumentModelTests {
     func noTranscript() {
         let document = NoteDocumentModel(id: .live(NotesQAFixtures.dictationID))
         document.apply(NotesQAFixtures.content(for: NotesQAFixtures.dictationID))
-        #expect(!document.jumpToTranscript(atMs: 1_000))
+        document.showQuote(quote())
         #expect(document.layerID == "cleaned")
         #expect(document.scrollRequest == nil)
     }

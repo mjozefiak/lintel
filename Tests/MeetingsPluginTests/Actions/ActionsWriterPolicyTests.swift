@@ -5,7 +5,8 @@ import Testing
 @testable import MeetingsPlugin
 
 /// The decision table of `ActionsWriterPolicy` (spec `2026-12-09-post-meeting-actions`, "Writer (D8)",
-/// step 1.6): every outcome, the pairs where an input does not matter, and the 4B never chosen.
+/// step 1.6): every outcome, the pairs where an input does not matter, and the 4B never chosen. Every input has the
+/// model on this Mac released; the switch off is `ActionsMacModelSwitchTests`.
 @Suite struct ActionsWriterPolicyTests {
     private static let actions = LLMModelCatalog.actionsModel
     private static let fourB = LLMModelCatalog.qwen3Small
@@ -26,7 +27,8 @@ import Testing
     ) -> ActionsWriterPolicy.Input {
         ActionsWriterPolicy.Input(
             notes: notes, localModel: model, modelDownloaded: downloaded, modelFitsMemory: fits,
-            macIsCapable: capable, choice: choice, consent: consent, serverURL: server, writerAsked: asked)
+            macIsCapable: capable, choice: choice, consent: consent, serverURL: server, writerAsked: asked,
+            isMacModelReleased: true)
     }
 
     // MARK: No consent
@@ -41,6 +43,7 @@ import Testing
             input(choice: .server, consent: false, server: Self.local),
             input(capable: false, choice: .claude, consent: false),
             input(capable: false, choice: .server, consent: false, server: Self.local),
+            input(choice: .thisMac, consent: false),
             input(capable: false, choice: .none, consent: false),
             input(capable: false, choice: .none, consent: false, asked: true),
             input(capable: false, model: Self.fourB, consent: false),
@@ -52,24 +55,23 @@ import Testing
 
     // MARK: Notes written by Claude
 
-    /// Notes by Claude → Claude, whatever the local model, the memory, the user's choice and the server are.
-    @Test func notesWrittenByClaudeAlwaysUseClaude() {
+    /// Without a choice for actions, notes by Claude → Claude where that choice covers the actions, else nothing until
+    /// the user says so, whatever the local model, the memory and the server are.
+    @Test(arguments: [true, false])
+    func withoutAChoiceNotesWrittenByClaudeUseClaudeOnlyWhenCovered(covers: Bool) {
         for model in [nil, Self.fourB, Self.thirtyB, Self.actions] as [LLMModel?] {
             for downloaded in [false, true] {
                 for fits in [false, true] {
                     for capable in [false, true] {
-                        for choice in [
-                            ActionsWriterPolicy.UserChoice.none, .claude, .server,
-                        ] {
-                            for server in [nil, Self.local, Self.remote] as [URL?] {
-                                for asked in [false, true] {
-                                    let value = input(
-                                        notes: .claude, capable: capable, model: model, downloaded: downloaded,
-                                        fits: fits, choice: choice, server: server, asked: asked)
-                                    #expect(
-                                        ActionsWriterPolicy.decide(value) == .claude,
-                                        "notes by Claude must use Claude: \(value)")
-                                }
+                        for server in [nil, Self.local, Self.remote] as [URL?] {
+                            for asked in [false, true] {
+                                var value = input(
+                                    notes: .claude, capable: capable, model: model, downloaded: downloaded,
+                                    fits: fits, server: server, asked: asked)
+                                value.notesChoiceCoversActions = covers
+                                #expect(
+                                    ActionsWriterPolicy.decide(value) == (covers ? .claude : .needsWriter),
+                                    "notes by Claude go to Claude or wait: \(value)")
                             }
                         }
                     }
@@ -78,13 +80,43 @@ import Testing
         }
     }
 
+    // MARK: A choice for actions
+
+    /// Owner decision of 2026-12-23: the choice for actions comes before the notes' origin.
+    @Test(arguments: [ActionsWriterPolicy.NotesSource.claude, .local])
+    func aChoiceForActionsWinsWhoeverWroteTheNotes(notes: ActionsWriterPolicy.NotesSource) {
+        #expect(ActionsWriterPolicy.decide(input(notes: notes, choice: .claude)) == .claude)
+        #expect(
+            ActionsWriterPolicy.decide(input(notes: notes, choice: .server, server: Self.local))
+                == .server(Self.local))
+        #expect(ActionsWriterPolicy.decide(input(notes: notes, choice: .server)) == .needsWriter)
+        #expect(ActionsWriterPolicy.decide(input(notes: notes, choice: .thisMac)) == .localModel(Self.actions))
+    }
+
+    /// The model on this Mac was chosen and is not there: its download or nothing, never Claude.
+    @Test(arguments: [ActionsWriterPolicy.NotesSource.claude, .local])
+    func theChosenModelOnThisMacIsNeverReplaced(notes: ActionsWriterPolicy.NotesSource) {
+        #expect(
+            ActionsWriterPolicy.decide(input(notes: notes, downloaded: false, choice: .thisMac))
+                == .offerDownload(Self.actions))
+        #expect(
+            ActionsWriterPolicy.decide(input(notes: notes, downloaded: false, choice: .thisMac, asked: true))
+                == .needsWriter)
+        #expect(ActionsWriterPolicy.decide(input(notes: notes, capable: false, choice: .thisMac)) == .needsWriter)
+        #expect(ActionsWriterPolicy.decide(input(notes: notes, fits: false, choice: .thisMac)) == .needsWriter)
+    }
+
     // MARK: Local model
 
-    /// No choice, and the local model is downloaded and fits the memory → the local model, also after "Not now".
-    @Test func aDownloadedActionsModelOnACapableMacRunsLocally() {
+    /// A file on the disk runs nothing by itself (decision of 2026-12-29): the choice is asked for, after "Not now"
+    /// nothing, and the chosen model runs.
+    @Test func aDownloadedActionsModelRunsOnlyWhenChosen() {
         let ready = input(capable: true, downloaded: true, fits: true)
-        #expect(ActionsWriterPolicy.decide(ready) == .localModel(Self.actions))
-        #expect(ActionsWriterPolicy.decide(input(downloaded: true, asked: true)) == .localModel(Self.actions))
+        #expect(ActionsWriterPolicy.decide(ready) == .chooseWriter)
+        #expect(ActionsWriterPolicy.decide(input(downloaded: true, asked: true)) == .needsWriter)
+        #expect(
+            ActionsWriterPolicy.decide(input(downloaded: true, choice: .thisMac, asked: true))
+                == .localModel(Self.actions))
     }
 
     /// Owner decision 2026-12-23: an explicit choice wins over a ready local model, so downloading the model never
@@ -153,7 +185,10 @@ import Testing
         #expect(
             ActionsWriterPolicy.decide(input(capable: false, model: Self.fourB, choice: .none))
                 == .chooseWriter)
-        #expect(ActionsWriterPolicy.decide(input(notes: .claude, model: Self.fourB)) == .claude)
+        var covered = input(notes: .claude, model: Self.fourB)
+        #expect(ActionsWriterPolicy.decide(covered) == .needsWriter)
+        covered.notesChoiceCoversActions = true
+        #expect(ActionsWriterPolicy.decide(covered) == .claude)
     }
 
     /// A model too large for this Mac's memory cannot run locally and is not offered: the user's choice
@@ -245,10 +280,11 @@ import Testing
 
     // MARK: Stored choice
 
-    @Test func theStoredChoiceReadsOnlyClaudeOrServer() {
+    @Test func theStoredChoiceReadsOnlyTheThreeWriters() {
         #expect(ActionsWriterPolicy.UserChoice(stored: "claude") == .claude)
         #expect(ActionsWriterPolicy.UserChoice(stored: "server") == .server)
-        for stored in [nil, "", "notes", "CLAUDE", "Server", " claude ", "other", "local"] as [String?] {
+        #expect(ActionsWriterPolicy.UserChoice(stored: "thisMac") == .thisMac)
+        for stored in [nil, "", "notes", "CLAUDE", "Server", " claude ", "other", "local", "thismac"] as [String?] {
             #expect(
                 ActionsWriterPolicy.UserChoice(stored: stored) == .none,
                 "unexpected choice for \(stored ?? "nil")")

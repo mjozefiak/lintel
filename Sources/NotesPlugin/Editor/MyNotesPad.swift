@@ -25,6 +25,8 @@ final class MyNotesPad {
     private(set) var isSaving = false
     let session: NoteEditingSession?
     private let fixedReason: ReadOnlyReason?
+    /// The pad's note is gone (its recording was thrown away): a field still on screen writes nothing through it.
+    private var isClosed = false
     #if DEBUG
     /// Gallery: a pad that shows the failed state, or takes typing, without a store.
     private var galleryFailed = false
@@ -63,7 +65,7 @@ final class MyNotesPad {
 
     /// An edit of the whole text. Ignored while the pad is read-only.
     func edit(_ edit: NoteEditorEdit) {
-        guard isEditable, let session else { return }
+        guard !isClosed, isEditable, let session else { return }
         text = edit.text
         isSaving = true
         session.handle(edit)
@@ -74,6 +76,12 @@ final class MyNotesPad {
         guard let session else { return }
         _ = await session.flush(closingSession: closingSession)
         if !session.writer.hasPendingText { isSaving = false }
+    }
+
+    /// Takes no more typing, for good.
+    func close() {
+        isClosed = true
+        isSaving = false
     }
 
     /// "Try Now" on the failed strip.

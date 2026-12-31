@@ -557,24 +557,41 @@ final class ScriptedGenerator: NotesGenerating, @unchecked Sendable {
         try #require(Bundle.module.url(forResource: "Fixtures", withExtension: nil)).appending(path: name)
     }
 
-    private var rendered: String {
-        WholeNotesPrompt.messages(transcript: "[00:01] Ala: Tekst.", part: nil).map {
+    private func rendered(_ limits: NotesListLimits) -> String {
+        WholeNotesPrompt.messages(transcript: "[00:01] Ala: Tekst.", part: nil, limits: limits).map {
             "== \($0.role) ==\n\($0.content)"
         }
         .joined(separator: "\n") + "\n== merge ==\n"
-            + WholeNotesPrompt.mergeMessages(drafts: ["SUMMARY: A."]).map { "== \($0.role) ==\n\($0.content)" }
+            + WholeNotesPrompt.mergeMessages(drafts: ["SUMMARY: A."], limits: limits)
+            .map { "== \($0.role) ==\n\($0.content)" }
             .joined(separator: "\n") + "\n"
     }
 
-    @Test func thePromptMatchesItsGolden() throws {
+    /// The golden of `whole2` stays as it is: a short conversation gets byte for byte the same prompt.
+    @Test func theShortPromptIsStillTheTextOfWhole2() throws {
         let url = try golden("whole-notes-prompt-v2.txt")
+        #expect(try String(contentsOf: url, encoding: .utf8) == rendered(.short))
+    }
+
+    @Test func thePromptMatchesItsGolden() throws {
+        let url = try golden("whole-notes-prompt-v4.txt")
         if ProcessInfo.processInfo.environment["LINTEL_UPDATE_GOLDEN"] != nil {
-            try rendered.write(
-                to: TestPaths.repoRoot.appending(path: "Tests/MeetingsPluginTests/Fixtures/whole-notes-prompt-v2.txt"),
+            try rendered(.ceiling).write(
+                to: TestPaths.repoRoot.appending(path: "Tests/MeetingsPluginTests/Fixtures/whole-notes-prompt-v4.txt"),
                 atomically: true, encoding: .utf8)
         }
-        #expect(WholeNotesPrompt.version == "whole2")
-        #expect(try String(contentsOf: url, encoding: .utf8) == rendered)
+        #expect(WholeNotesPrompt.version == "whole4")
+        #expect(try String(contentsOf: url, encoding: .utf8) == rendered(.ceiling))
+    }
+
+    /// Only the longer lists say what is no task: the short ones keep their text (the golden of `whole2`).
+    @Test func onlyTheLongerListsSayWhatIsNoTask() {
+        let rule = WholeNotesPrompt.commitmentRule
+        #expect(!rendered(.short).contains(rule))
+        for limits in [NotesListLimits(decisions: 11, tasks: 15), NotesListLimits(decisions: 10, tasks: 16)] {
+            #expect(WholeNotesPrompt.system(limits: limits).hasSuffix("\n" + rule))
+            #expect(!WholeNotesPrompt.mergeSystem(limits: limits).contains(rule), "drafts do not show who answered")
+        }
     }
 
     @Test func theSerializerMatchesItsGolden() throws {
@@ -692,7 +709,7 @@ enum ExampleSeparation {
         #expect(generator.calls.count == 1)
         #expect(generator.opened == 1 && generator.released == 1)
         #expect(result.status == .ok)
-        #expect(result.promptVersion == "whole2")
+        #expect(result.promptVersion == "whole4")
         #expect(result.markdown?.contains("Omówiono punkty agendy") == true)
         #expect(generator.calls[0].last?.content.contains("[00:00] Anna: Omawiamy") == true)
     }
@@ -860,7 +877,8 @@ enum ExampleSeparation {
     @Test func theTrackNeverLogsAndNeverTraps() throws {
         let names = [
             "WholeNotesPipeline.swift", "WholeNotesPrompt.swift", "NotesDraft.swift", "NotesDraftComposer.swift",
-            "NotesFactGuard.swift", "NotesNumberForms.swift", "NotesGenerating.swift", "NotesLayout.swift",
+            "NotesFactGuard.swift", "NotesListLimits.swift", "NotesNumberForms.swift", "NotesGenerating.swift",
+            "NotesLayout.swift",
         ]
         for name in names {
             let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)

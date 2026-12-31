@@ -14,8 +14,19 @@ enum NotesPane: CaseIterable, Sendable {
 /// A stored width is in points as the user dragged it; `nil` (stored as 0) means "the default", which scales with
 /// the text size and is capped, as the fixed widths were before.
 enum NotesPaneLayout {
-    /// The smallest a pane may be, in points (shrinks with a text size below Medium, never grows).
+    /// The smallest a pane may be, in points: shrinks with a text size below Medium, and grows only for the list at
+    /// Large and Extra Large, where a 180 pt row had too little room for one long word (LIN-144).
     static func minimumWidth(_ pane: NotesPane, textScale: CGFloat) -> CGFloat {
+        if pane == .explorer, textScale >= extraLargeScale { return 215 }
+        if pane == .explorer, textScale >= largeScale { return 195 }
+        return shrunkMinimum(pane, textScale: textScale)
+    }
+
+    /// `TextSize.large.scale` and `TextSize.extraLarge.scale`.
+    private static let largeScale: CGFloat = 1.15
+    private static let extraLargeScale: CGFloat = 1.3
+
+    private static func shrunkMinimum(_ pane: NotesPane, textScale: CGFloat) -> CGFloat {
         base(pane).minimum * min(max(textScale, 0.5), 1)
     }
 
@@ -36,8 +47,9 @@ enum NotesPaneLayout {
     /// the width it has (spec 3a, owner decision on #348: wrap and lay out, not a minimum window width). An unmeasured
     /// section (`.infinity`, before the first layout) is never compact.
     static func isCompact(sectionWidth: CGFloat, textScale: CGFloat) -> Bool {
+        // Without the larger list minimums: the sections that stack are the same as before them.
         sectionWidth.isFinite
-            && sectionWidth < minimumWidth(.explorer, textScale: textScale) + previewMinimumWidth * max(textScale, 1)
+            && sectionWidth < shrunkMinimum(.explorer, textScale: textScale) + previewMinimumWidth * max(textScale, 1)
     }
 
     /// What the centre column needs at Medium (`NotesWorkspaceModel.centreMinimumWidth` is this value).

@@ -17,6 +17,15 @@ struct GalleryScenesTests {
         let scenes = GalleryTestSupport.scenes
         #expect(GalleryScene.validationProblems(scenes).isEmpty, "\(GalleryScene.validationProblems(scenes))")
         #expect(scenes.map(\.id).contains("meetings.notes-provider"))
+        // The suggestion pills with Hum (LIN-145, step 3).
+        let suggestions = scenes.first { $0.id == "meetings.suggestion-pills" }
+        #expect(
+            suggestions?.states.map(\.id) == [
+                "meeting", "meeting-hover", "meeting-long-name", "end-recording", "increased-contrast-meeting",
+            ])
+        // The welcome window's step, on a screen that fits it and on a small one (LIN-147).
+        let welcome = scenes.first { $0.id == "meetings.welcome" }
+        #expect(welcome?.states.map(\.id) == ["nothing-yet", "short-screen"])
         let ids = Set(scenes.flatMap { $0.states.map(\.id) })
         // The states of the spec's pilot table (the host's banner states are the shell's, not this plugin's).
         for id in [
@@ -338,7 +347,10 @@ struct GoldenBudgetTests {
     }
 
     private func expectNoOrphans(prefix: String, scenes: [GalleryScene]) throws {
+        // Only this prefix's files: a scene with another id (`actions.pill`) has no golden until the owner accepts it.
+        // The welcome step has no goldens yet: they are recorded on the CI runner after the screen is approved.
         let expected = GalleryGoldens.expectedFiles(scenes)
+            .filter { $0.hasPrefix(prefix) && !$0.hasPrefix("meetings.welcome/") }
         let root = GalleryTestSupport.goldens.standardizedFileURL.path + "/"
         let orphans = try files().map { String($0.standardizedFileURL.path.dropFirst(root.count)) }
             .filter { $0.hasPrefix(prefix) && !expected.contains($0) }

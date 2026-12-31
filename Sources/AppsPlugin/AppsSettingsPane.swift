@@ -40,10 +40,8 @@ struct AppsPaneContent: View {
                         "Shown when the launcher is empty.",
                         comment: "Settings → Apps: help under the Suggest apps switch"
                     )
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
+                    .settingsExplanation()
                 }
-                .toggleStyle(.switch)
                 LabeledContent {
                     Button {
                         managesHidden = true
@@ -67,10 +65,8 @@ struct AppsPaneContent: View {
                     "Also lists apps outside the searched folders that Spotlight knows.",
                     comment: "Settings description of the Spotlight app supplement"
                 )
-                .font(textSize.font(.callout))
-                .foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
             }
-            .toggleStyle(.switch)
             SearchedFoldersRow(roots: model.roots())
         } data: {
             LabeledContent {
@@ -88,8 +84,7 @@ struct AppsPaneContent: View {
                 Text("Usage history", comment: "Settings → Apps: label of the recorded app activity row")
                     .font(textSize.font(.body))
                 Text("Stored on this Mac only.", comment: "Settings → Apps: help under Usage history")
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
+                    .settingsExplanation()
             }
         }
         .onAppear { model.reload() }

@@ -170,7 +170,7 @@ extension ActionDateResolver {
         return ["am", "pm", "o", "oclock", "sharp", "in"].contains(next) || ActionText.cardinal(next) != nil
     }
 
-    private static let lengthWords: Set<String> = [
+    static let lengthWords: Set<String> = [
         "leave", "away", "off", "vacation", "holiday", "holidays", "pto", "sabbatical", "trip", "busy", "free", "until",
         "till", "through",
     ]
@@ -212,6 +212,17 @@ extension ActionDateResolver {
 
     // MARK: The sentence
 
+    /// Words that take something said before back and put another thing in its place.
+    static let takingBack: Set<String> = [
+        "mean", "meant", "actually", "rather", "sorry", "wait", "instead", "raczej", "jednak", "lepiej", "zamiast",
+        "poprawka",
+    ]
+    /// Those, and the words that say which was meant.
+    private static let corrections = takingBack.union([
+        "specifically", "exactly", "precisely", "konkretnie", "wlasciwie", "najlepiej", "czyli", "znaczy", "tzn",
+        "tj", "dokladnie",
+    ])
+
     /// Whether the sentence that holds the phrase leaves this date in doubt: it takes the day back in words of
     /// correction ("Friday, no, Monday", "w czwartek, a konkretnie dwudziestego ósmego"), it gives a range of days, or
     /// it has a "may" that may be no month. A day that is only a reason or a purpose ("bo piętnastego mam urlop")
@@ -220,8 +231,14 @@ extension ActionDateResolver {
         guard !Self.isDoubtfulMay(sentence) else { return true }
         let (words, breaks) = Self.clauseWords(sentence)
         // The phrase may be cut out of "twice a week from Friday" or "on leave a week from Friday".
+        // "Two weeks from tomorrow, that's Thursday the 15th" is that day, when the sentence names no other.
+        let named = mentions(in: words, breaks: breaks)
+        let again = countsBesideTheirDates(in: words, breaks: breaks).first { pair in
+            pair.day == date && named.allSatisfy { pair.said.overlaps($0.words) || $0.day == date }
+        }
         let isLength = weeksFromADay(in: words, breaks: breaks).contains {
-            $0.days.contains(date) && !($0.isCertain && Self.isDoneOnce($0, in: words, breaks: breaks))
+            $0.days.contains(date) && $0.words.lowerBound != again?.count.lowerBound
+                && !($0.isCertain && Self.isDoneOnce($0, in: words, breaks: breaks))
         }
         if isLength { return true }
         let day =
@@ -230,21 +247,16 @@ extension ActionDateResolver {
         let range = " (?:between|miedzy|pomiedzy) (?:the )?\(day) (?:and|a|i) (?:(?:the|w|we) )?\(day) "
         if ActionRegex.contains(range, in: " " + words.joined(separator: " ") + " ") { return true }
 
-        let corrections: Set<String> = [
-            "mean", "meant", "actually", "rather", "sorry", "wait", "instead", "specifically", "exactly", "precisely",
-            "konkretnie", "wlasciwie", "raczej", "jednak", "najlepiej", "lepiej", "czyli", "znaczy", "tzn", "tj",
-            "zamiast", "poprawka", "dokladnie",
-        ]
         let reasons: Set<String> = [
             "bo", "poniewaz", "gdyz", "zeby", "aby", "because", "since", "so", "as", "cause", "cuz",
         ]
         var previous: Int?
-        for mention in mentions(in: words, breaks: breaks) {
+        for mention in named where again?.said.overlaps(mention.words) != true {
             if let previous, previous <= mention.words.lowerBound, mention.day != date {
                 let between = words[previous..<mention.words.lowerBound]
                 // "Friday, no, let's do Monday": a "no" that stands by itself.
                 let isCorrected =
-                    between.contains(where: corrections.contains)
+                    between.contains(where: Self.corrections.contains)
                     || between.indices.contains { ["no", "nie"].contains(words[$0]) && breaks.contains($0) }
                     || Self.isSaidAgain(words, at: mention.words.lowerBound, after: previous)
                 if isCorrected, !between.contains(where: reasons.contains) {
@@ -254,6 +266,12 @@ extension ActionDateResolver {
             previous = mention.words.upperBound
         }
         return false
+    }
+
+    /// Whether the sentence names a day other than this one, in words that are a day by themselves.
+    func namesAnotherDay(than date: ActionDay, in sentence: String) -> Bool {
+        let (words, breaks) = Self.clauseWords(sentence)
+        return mentions(in: words, breaks: breaks).contains { $0.day != date }
     }
 
     /// "No", "nie", "that is" and "to będzie" take a day back only right before the other one: "Friday, no, Monday",
@@ -267,6 +285,53 @@ extension ActionDateResolver {
         if ["no", "nie", "not"].contains(words[index]) { return true }
         let pair = words[max(index - 1, 0)...index].joined(separator: " ")
         return ["that is", "that s", "which is", "which s", "to jest", "to bedzie", "it is", "it s"].contains(pair)
+    }
+
+    /// Whether the text puts this day aside: another stands in its place ("nie w środę, tylko w czwartek", "zamiast
+    /// środy", "ze środy na czwartek", "instead of Wednesday") or it is said not to work ("środa odpada", "Wednesday
+    /// is off"). Reading a day so when it was not meant costs only the suggestion of it (LIN-124).
+    func replaces(_ day: ActionDay, in text: String) -> Bool {
+        let (words, breaks) = Self.clauseWords(text)
+        return mentions(in: words, breaks: breaks).contains { mention in
+            guard mention.day == day || Self.weekday(words[mention.words.lowerBound]) == day.weekday else {
+                return false
+            }
+            return Self.isPutAside(words, breaks: breaks, before: mention.words.lowerBound)
+                || Self.isRuledOut(words, breaks: breaks, after: mention.words.upperBound - 1)
+        }
+    }
+
+    /// The word before the day, past a preposition and within its clause: "No, Friday" takes nothing from Friday.
+    private static func isPutAside(_ words: [String], breaks: Set<Int>, before day: Int) -> Bool {
+        let between: Set<String> = [
+            "w", "we", "na", "do", "od", "on", "the", "by", "at", "a", "this", "next", "ten", "te", "ta", "tym",
+        ]
+        var index = day - 1
+        while index >= 0, !breaks.contains(index), between.contains(words[index]) { index -= 1 }
+        guard index >= 0, !breaks.contains(index) else { return false }
+        let previous = index > 0 ? words[index - 1] : ""
+        // "A week from Friday" counts from that day.
+        if words[index] == "from" { return !["week", "weeks", "day", "days"].contains(previous) }
+        // "Z piątku" is from Friday; "że piątek", folded to the same letters, is not.
+        if ["z", "ze"].contains(words[index]) {
+            return ["ku", "dy", "ty", "li", "ego", "jutra"].contains { words[day].hasSuffix($0) }
+        }
+        return ["nie", "not", "zamiast"].contains(words[index])
+            || ["instead of", "rather than"].contains("\(previous) \(words[index])")
+    }
+
+    private static func isRuledOut(_ words: [String], breaks: Set<Int>, after day: Int) -> Bool {
+        let between: Set<String> = ["jednak", "akurat", "raczej", "mi", "nam", "is", "s"]
+        var index = day
+        while index + 1 < words.count, !breaks.contains(index), between.contains(words[index + 1]) { index += 1 }
+        guard index + 1 < words.count, !breaks.contains(index) else { return false }
+        let next = words[index + 1]
+        if ["odpada", "off", "out", "doesn", "doesnt", "won", "wont", "cannot", "isn", "isnt"].contains(next) {
+            return true
+        }
+        // "W środę nie później niż o dziesiątej" is that Wednesday.
+        let after = index + 2 < words.count ? words[index + 2] : ""
+        return ["nie", "not"].contains(next) && !["pozniej", "wczesniej", "later", "earlier"].contains(after)
     }
 
     /// Every day a sentence names, in order.

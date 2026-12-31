@@ -98,6 +98,7 @@ struct LayoutsWindowView: View {
                         } label: {
                             Text("Edit…", comment: "Layouts window: opens the layout in the editor")
                         }
+                        .buttonStyle(LintelSecondaryButtonStyle())
                         .fixedSize()
                         .disabled(!model.canEditSelected)
                         Button {
@@ -105,6 +106,7 @@ struct LayoutsWindowView: View {
                         } label: {
                             Text("Rename…", comment: "Layouts window: changes the name of the selected layout")
                         }
+                        .buttonStyle(LintelSecondaryButtonStyle())
                         .fixedSize()
                         .disabled(!model.canEditSelected)
                     }
@@ -116,6 +118,7 @@ struct LayoutsWindowView: View {
                         } label: {
                             Text("Delete…", comment: "Layouts window: deletes the selected layout")
                         }
+                        .lintelDestructiveButton()
                         .fixedSize()
                         .disabled(!model.canEditSelected)
                     }
@@ -125,8 +128,9 @@ struct LayoutsWindowView: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LintelBrand.card))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LintelBrand.hairline))
+        .background(RoundedRectangle(cornerRadius: LintelRadius.card, style: .continuous).fill(LintelBrand.card))
+        .overlay(
+            RoundedRectangle(cornerRadius: LintelRadius.card, style: .continuous).strokeBorder(LintelBrand.hairline))
     }
 
     private func applyMenu(_ layout: GridLayout) -> some View {

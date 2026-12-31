@@ -66,7 +66,8 @@ Like the first one, it is for confirming a finished configuration: never tune on
 
 Twenty-six meetings (13 Polish, 13 English; 65 actions, 59 traps) for the quality check of LIN-54: ordinary meetings
 with cancelled sends, false alarms and promised files, described in `holdout3/MANIFEST.md`. The gold also says
-`needs_file` and `file_name`. It is frozen: `test_holdout3.py` and `ActionsHoldoutFreezeTests` keep the hash of its
+`needs_file` and `file_name`. `MANIFEST.md` is part of the frozen bytes; on the order of `h3pl13` and `h3en13`
+against the rules this file is the accurate one. It is frozen: `test_holdout3.py` and `ActionsHoldoutFreezeTests` keep the hash of its
 bytes, so a new or corrected meeting goes into a new directory. It is measured with the app's own prompt and guard, by
 the Swift grader `Tests/MeetingsPluginTests/Actions/ActionsEval.swift`, not by `run.py`.
 
@@ -79,6 +80,9 @@ harness's guard, and no rule had been tuned on it. The date rules of LIN-54 were
 from the two phrases the ticket names; neither phrase was taken from the set. The 24 earlier meetings are unchanged.
 
 ## Running
+
+The quality check of the app's own prompt and guard with a real model is in Swift and runs on `holdout3`:
+`docs/qa.md`, "Actions quality check". What follows is the harness of the spike.
 
 ```sh
 # local model: start llama-server by hand on the GGUF the app uses (loopback only)

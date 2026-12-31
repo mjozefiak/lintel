@@ -797,10 +797,11 @@ final class NotesService: ProviderNotesControl {
         deps.configureWhole(&configuration)
         let pipeline = WholeNotesPipeline(generator: generator, configuration: configuration, sleep: deps.sleep)
 
+        let owner = NotesUtterance.ownerNames(in: document, selfName: settings.selfName)
         let outcome: Result<NotesResult, any Error>
         do {
             outcome = .success(
-                try await pipeline.run(utterances: utterances) { [weak self] event in
+                try await pipeline.run(utterances: utterances, owner: owner) { [weak self] event in
                     Task { @MainActor in self?.apply(event, to: id) }
                 })
         } catch {

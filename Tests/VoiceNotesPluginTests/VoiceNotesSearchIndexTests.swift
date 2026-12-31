@@ -11,7 +11,7 @@ import Testing
 /// real encrypted file, decrypted here (free pages and unused space included), and in what the tables return.
 /// A word that a new recognition replaced leaves the search index (the earlier sentences of a note are kept with
 /// it on purpose, and go when it is removed). All text is invented.
-@Suite struct VoiceNotesSearchIndexTests {
+@Suite(.ownThread) struct VoiceNotesSearchIndexTests {
     /// SplitMix64: the same seed makes the same history.
     private struct Seeded: RandomNumberGenerator {
         var state: UInt64
@@ -194,6 +194,19 @@ import Testing
         #expect(try fixture.traces(of: Set(old + longer)).count == 0, "both recognitions")
         try fixture.store.remove([second], at: Date())
         #expect(try fixture.traces(of: Set(other + old + longer)).count == 0)
+    }
+
+    @Test func renamingLeavesNoWordOfTheOldTitle() throws {
+        var random = Seeded(state: 79)
+        let fixture = try Fixture()
+        let uuid = try fixture.record(Self.words(200, &random))
+        let old = Self.words(3, &random)
+        #expect(try fixture.store.renameTitle(uuid, to: old.joined(separator: " ")))
+        #expect(try fixture.indexed(Set(old)) == Set(old), "the probe sees the title")
+
+        #expect(try fixture.store.renameTitle(uuid, to: Self.words(1, &random)[0]))
+
+        #expect(try fixture.traces(of: Set(old)).count == 0)
     }
 
     // MARK: Random histories

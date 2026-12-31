@@ -10,6 +10,15 @@ public struct ConnectorRequest: Sendable, Redacted {
         case write
     }
 
+    /// The only reasons a `POST` of an app on trial needs no permit (`LockedTransport` checks each itself).
+    public enum PermitExemption: Sendable, Equatable {
+        /// A GraphQL query: the transport reads the body and takes only one that changes nothing.
+        case graphQLQuery
+        /// A token exchange, refresh or revocation, form encoded, to this address of the sign-in profile. Named only by
+        /// the OAuth code (`SourceScanTests`).
+        case tokenGrant(endpoint: URL)
+    }
+
     public var method: String
     public var url: URL
     /// A call with a `Host` of its own is refused: the server it names could be another one than `url`.
@@ -18,10 +27,13 @@ public struct ConnectorRequest: Sendable, Redacted {
     public var effect: Effect
     /// For the whole call, the connection included.
     public var timeLimit: Duration
+    /// What `TargetLock` allowed this request to change; a networked connector's transport sends no write without it.
+    public var permit: WritePermit?
+    public var exemption: PermitExemption?
 
     public init(
         method: String, url: URL, headers: [String: String] = [:], body: Data? = nil, effect: Effect,
-        timeLimit: Duration = .seconds(15)
+        timeLimit: Duration = .seconds(15), permit: WritePermit? = nil, exemption: PermitExemption? = nil
     ) {
         self.method = method
         self.url = url
@@ -29,6 +41,8 @@ public struct ConnectorRequest: Sendable, Redacted {
         self.body = body
         self.effect = effect
         self.timeLimit = timeLimit
+        self.permit = permit
+        self.exemption = exemption
     }
 }
 
@@ -58,7 +72,8 @@ public struct HTTPSConnectorTransport: ConnectorTransport {
     private let hosts: HostAllowlist
     private let session: HTTPSession
 
-    public init(hosts: HostAllowlist) {
+    /// Built only by `ConnectorNetwork`, which knows whether the app is admitted (`SourceScanTests`).
+    init(hosts: HostAllowlist) {
         self.init(hosts: hosts, session: HTTPSession())
     }
 
@@ -257,7 +272,8 @@ final class HTTPExchange: NSObject, URLSessionDataDelegate, Sendable {
         }
         let response = task.response as? HTTPURLResponse
         if let status = response?.statusCode, (300..<400).contains(status) {
-            return .failure(.rejected(httpStatus: status))
+            // Never followed. A server may have done a write before it answered so (`ConnectorError.writeRefusals`).
+            return .failure(effect == .write ? .unknownOutcome : .rejected(httpStatus: status))
         }
         if error == nil, !end.isTooLarge, let response {
             return .success(

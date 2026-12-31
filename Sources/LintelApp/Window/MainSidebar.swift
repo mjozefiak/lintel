@@ -18,13 +18,15 @@ enum MainSidebarModel {
     }
 }
 
-/// The sidebar of Workspace mode: the sections' blocks stacked, Settings at the bottom. Warm sidebar background and
-/// hairline from the brand tokens; Verdigris only marks the selected row.
+/// The sidebar of Workspace mode: Record on top while a plugin records, the sections' blocks stacked, Settings at the
+/// bottom. The window's own background with a hairline beside the section; Verdigris is Record and the selected row.
 struct MainSidebar: View {
     let sections: [WorkspaceSection]
     let selectedSection: String
     let select: @MainActor (String) -> Void
     let openSettings: @MainActor () -> Void
+    /// The recording the shell drives; without one (or while no plugin records) there is no button and no gap.
+    var recorder: SidebarRecorderModel?
     /// The room the window gives the sidebar and the section together; `nil` is unmeasured (the full width).
     var windowWidth: CGFloat?
     @Environment(\.lintelTextSize) private var textSize
@@ -41,10 +43,17 @@ struct MainSidebar: View {
         return 56
     }
 
+    static func isRail(windowWidth: CGFloat?) -> Bool { width(windowWidth: windowWidth) < 220 }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    // Above every section's block, not part of one.
+                    if let recorder, let state = recorder.state {
+                        SidebarRecordBlock(model: recorder, state: state)
+                            .padding(.bottom, 10 * textSize.scale)
+                    }
                     // Drawn from the tested model, so the view and `MainSidebarTests` cannot disagree on the order.
                     let byID = Dictionary(sections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     ForEach(MainSidebarModel.entries(sections: sections), id: \.sectionID) { entry in
@@ -62,11 +71,20 @@ struct MainSidebar: View {
             .padding(.horizontal, SidebarRow.rowInset)
             .padding(.vertical, 8 * textSize.scale)
         }
-        .environment(\.lintelSidebarRail, Self.width(windowWidth: windowWidth) < 220)
+        .environment(\.lintelSidebarRail, Self.isRail(windowWidth: windowWidth))
+        // Outside the scroll view, so no row ever scrolls under the window buttons.
+        .padding(.top, MainWindowController.titleBarInset)
         .frame(width: Self.width(windowWidth: windowWidth) * textSize.scale)
         .frame(maxHeight: .infinity)
-        .background(LintelBrand.sidebarBackground)
-        .overlay(alignment: .trailing) { LintelDivider(axis: .vertical) }
+        // It takes no hits: a fill that reaches under the title bar and does keeps a press there for itself, and the
+        // window could not be dragged by the space above the sidebar (`MainWindowDragAreaTests`).
+        .background { LintelBrand.windowBackground.ignoresSafeArea().allowsHitTesting(false) }
+        // The line runs from the top of the window. The rail is narrower than the window buttons, so there it starts
+        // under them.
+        .overlay(alignment: .trailing) {
+            LintelDivider(axis: .vertical)
+                .padding(.top, Self.isRail(windowWidth: windowWidth) ? MainWindowController.titleBarInset : 0)
+        }
     }
 
     @ViewBuilder private func block(of section: WorkspaceSection) -> some View {

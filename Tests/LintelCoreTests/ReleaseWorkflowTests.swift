@@ -272,6 +272,18 @@ import Testing
                     + "          path: ${{ runner.temp }}/test-watchdog\n"))
     }
 
+    /// The same limit on tests run at a time as in ci.yml (`CIWorkflowTests`), and every test still runs: the
+    /// command takes no filter and skips nothing.
+    @Test func theTestRunStartsOnlyAFewTestsAtATimeAndLeavesNoneOut() throws {
+        let test = try step("build", named: "Test").joined(separator: "\n")
+        #expect(test.contains("        env:\n          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8\n"))
+        #expect(
+            test.hasSuffix(
+                "        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build\n"))
+        let set = try workflow().components(separatedBy: "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH")
+        #expect(set.count == 2, "set once, for the step that runs the tests")
+    }
+
     @Test func notarizationIsBoundedAndItsLogsAreKept() throws {
         let sign = code(try #require(try jobs()["sign"]))
         let text = sign.joined(separator: "\n")

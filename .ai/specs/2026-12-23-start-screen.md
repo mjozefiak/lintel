@@ -4,14 +4,14 @@ Extends: `.ai/specs/2026-11-24-notes-explorer-main-window.md` (one more section 
 Extends: `.ai/specs/2026-12-09-post-meeting-actions.md` (a second place that shows waiting actions)
 Supersedes: the rule "Calendar access is write-only" (`AGENTS.md`, `.claude/rules/connectors.md`) for one reader, by the owner decision C1 below
 
-> Status: **design. The owner decided S1–S6, C1 and C2 (2026-12-23); S7 is an assumption.** Nothing is implemented.
+> Status: **design. The owner decided S1–S6, C1 and C2 (2026-12-23); S7 is an assumption.** Part 1a of step 1 (the screen without actions) is built behind the switch, which is off.
 > Tracking: LIN-146. Look: owner-approved mockup 2 (2026-12-23), Figma "Lintel Design System".
 
 ## TLDR
 
 **Who:** a person who opens Lintel between meetings.
 **Today:** the window opens on a list of notes. What needs a decision is one click away, and nothing says what comes next.
-**Proposed (future behaviour):** a first row "Start" in the sidebar. It shows how many actions wait, a line of the day with the recorded meetings, the waiting actions, the last notes, and small numbers about dictation. After a click on "Show…" and the consent of macOS, the line of the day also has today's meetings from the calendar of this Mac.
+**Proposed (future behaviour):** a first row "Start" in the sidebar. It shows how many actions wait, a line of the day with the recorded meetings, the waiting actions, the last notes, and small numbers about dictation. After a click on "Show…" or the switch in Settings, and the consent of macOS, the line of the day also has today's meetings from the calendar of this Mac.
 **Why:** the actions feature only pays off when people see that something waits.
 
 ## Owner decisions (2026-12-23)
@@ -43,11 +43,16 @@ Everything is drawn from the approved mockup; this section only settles behaviou
 
    The button on the card:
 
+   **Built so far (2026-12-26): one button of S4, for a mail that can only be a draft.** "Open as Draft" (`actions.button.openAsDraft`) stands on a card only when all of this holds: the action is a mail on Lintel's own mail card, `ready`, with no question; no account could send it (`accountChoices` is empty); no earlier try of it may have gone through (`unconfirmedEarlierTry`: only the full card warns of that); somebody is in "To", everybody there has a name, and nobody is in "Cc" (the card of Start shows "To" only); content is not hidden. An address is not needed: the draft leaves a person without one out, so under the "To" line the card says who has none, in the full card's own sentence (`actions.noAddress`), before the click, to VoiceOver on the card and on the button, and after it. It calls `ActionSource.openAsDraft(_:revision:shownAccountID:)` with the drawn revision and no account, never `approve`, and one click asks for one draft. An opened card stays in its place with "Opened as a draft" and no button, is not counted, and goes when Start is left, when the next draft opens, on a new day, or when the source lists it as waiting again. A draft that did not open leaves the card waiting with "Review…", and says so where the source did not change the state: Start does not try again. This step uses `openAsDraft` and adds no `oneClick`. The rest of S4 (an event without guests with "Undo", Reminders) comes later and is not declined.
+
+   The table is the whole of S4, as designed:
+
    | State | Button |
    |---|---|
-   | `ready` and `oneClick` (S4, see Architecture) | the action itself ("Open Draft"): `approve(_:revision:shownAccountID:)` with the revision that is drawn |
+   | `ready` mail that can only be a draft, also with no address for somebody in "To" (built, see above) | "Open as Draft": `openAsDraft(_:revision:shownAccountID:)` with the revision that is drawn |
+   | `ready` and `oneClick` (S4, see Architecture; not built) | the action itself ("Open Draft"): `approve(_:revision:shownAccountID:)` with the revision that is drawn |
    | `needsYou`, only the speaker is unsure | the question the full card asks (one shared string); opens the card |
-   | everything else: `ready` without `oneClick`, any other `needsYou` (a mail without an address is common), `failed`, `unknownOutcome`, `notConnected`, `signInExpired` | "Review…"; opens the card |
+   | everything else: `ready` without `oneClick`, any other `needsYou` (a mail that asks for an address among them), `failed`, `unknownOutcome`, `notConnected`, `signInExpired` | "Review…"; opens the card |
 
    Trying again after an unknown result could add an event twice, so it is never one click from Start. A card that was started from Start stays in its place, with Undo, while it is held or running and until its Undo ends; only then does the next one move up. Holds, Undo and errors are those of the source; when Undo ends comes from the same place as on the full card (`ActionToast`, step 2.4 of the actions spec), never from a time of its own.
 4. **Last notes.** Three newest notes and meetings that have no waiting action. Dictations are not notes here. A click opens the note.
@@ -69,7 +74,7 @@ Everything is drawn from the approved mockup; this section only settles behaviou
 
 ## Numbers
 
-**What is stored:** one row per day: the day, the number of words, the milliseconds recorded. No text, app, language or time of day. A new file `Plugins/dictation/activity.sqlite` (0600, not encrypted, like `ranking.sqlite`): a separate file, because `dictation.sqlite` is closed when history is off, and the numbers must work without the history and without a Keychain question.
+**What is stored:** one row per day: the day, the number of words, the milliseconds recorded. No text, app, language or time of day. A new file `Plugins/dictation/activity.sqlite` (0600, not encrypted, like `ranking.sqlite`): a separate file, because `dictation.sqlite` is closed when history is off, and the numbers must be able to work without the history and without a Keychain question.
 
 ```sql
 CREATE TABLE activity_day (
@@ -84,7 +89,7 @@ CREATE TABLE activity_meta (
 );
 ```
 
-**When:** where a finished dictation is handed to the history, before the history decides whether to keep it. The words are counted as in the notes list (`DictationNoteMapping.wordCount`, the text that was pasted). A cancelled or empty dictation counts nothing. Pasting from the history again counts nothing.
+**When:** only while counting is on (see Control), and where a finished dictation is handed to the history, before the history decides whether to keep it. The words are counted as in the notes list (`DictationNoteMapping.wordCount`, the text that was pasted). A cancelled or empty dictation counts nothing. Pasting from the history again counts nothing.
 
 **Formulas** (pure functions in `LintelCore`; day and calendar are arguments):
 
@@ -92,12 +97,13 @@ CREATE TABLE activity_meta (
 - **Pace:** words this week ÷ recorded minutes this week, rounded. Shown from one recorded minute on; the time includes pauses, so the label says "per minute", not "speaking speed".
 - **Days in a row:** consecutive calendar days with at least one word, ending today, or yesterday when today has none yet. Weekends count as days. Shown from 2.
 - **Wave:** the last 30 calendar days with today last; the height is relative to the largest day; a day without words is a dot.
+- **The row:** drawn only when at least one of those 30 days has a word. Otherwise there is no row, not "0 words" over thirty dots.
 
 Days are compared as calendar dates, never as 24 hours, so a clock change does not break a row. A stored day is never moved when the time zone changes; after a flight west a stored day can be "tomorrow", and such a day is left out of every formula until it comes. A dictation that crosses midnight belongs to the day it ended.
 
-**Existing users:** the file and its `activity_meta` row are made in one transaction, together with the days filled from the live history entries (not the ones in Recently deleted) with `created_at` before that moment. `fill` is `skipped` when the history is off or locked then, or counting is off, and it is never tried again. So a dictation is counted either by the fill or when it ends, never by both, and an install whose history was locked starts from zero.
+**Existing users:** *(assumption until the owner answers: there is no fill. The numbers start at zero and no history entry is read for them. The fill described here is built and tested but switched off by one constant, `DictationSettings.fillsNumbersFromHistory`. Before it is switched on, one case needs a decision: with counting off no file is made, so a later start would still fill, against "never tried again".)* With the fill on, the file and its `activity_meta` row are made in one transaction, together with the days filled from the live history entries (not the ones in Recently deleted) with `created_at` before that moment. `fill` is `skipped` when the history is off or locked then, or counting is off, and it is never tried again. So a dictation is counted either by the fill or when it ends, never by both, and an install whose history was locked starts from zero.
 
-**Control:** *(from step 2B of `2026-12-23-settings-welcome.md` on: the switch is "Count words and minutes" on General & privacy, and "Clear Numbers…" is a line of Erase Data; the key stays)* Settings → Dictation, next to the history settings: "Count dictated words" (`plugins.dictation.countsWords`, Bool, default `true`) and "Clear Numbers…". Off means nothing is counted and the row is not drawn; the numbers already stored stay until Clear. "Clear History" keeps the numbers, and its confirmation says so. Clear deletes the days and keeps `activity_meta`, so the numbers do not come back from the history. Erase Data removes everything with the folder; `DictationPlugin.eraseData()` closes this file first. Days older than 400 are deleted when a day is written.
+**Control:** *(from step 2B of `2026-12-23-settings-welcome.md` on: the switch is "Count words and minutes" on General & privacy, and "Clear Numbers…" is a line of Erase Data; the key stays)* Settings → Dictation, next to the history settings: "Count dictated words" and "Clear Numbers…". **The counting does not depend on the dictation history** (owner decision 130 A, 2026-12-28): one switch and one key, `plugins.dictation.countsWords` (Bool, default `true`), the same with the history on and off. Off means nothing is counted and the row is not drawn; the numbers already stored stay until Clear. "Clear History" keeps the numbers, and its confirmation says so. Clear deletes the days and keeps `activity_meta`, so the numbers do not come back from the history. Erase Data removes everything with the folder; `DictationPlugin.eraseData()` closes this file first. Days older than 400 are deleted when a day is written.
 
 ## Calendar
 
@@ -174,6 +180,7 @@ macOS calls this "full access" in its own question. Our text there must say what
 ## Architecture
 
 - **Start is a second `WorkspaceSection` of `NotesPlugin`** (id `start`, ordered before Notes). Opening notes, the recorder and Hide content are there today; the action card and the inbox will be there when the actions spec is built (today `NotesPlugin` uses neither `ActionItem` nor `ActionSource`, and the shell does not fill `PluginContext.actionSources` yet). Notes cannot be turned off, so Start is always there. *Rejected:* Start in `LintelApp`; it would need copies of the card and of Hide content.
+- **The first one-click button needs no contract change** (2026-12-26): a mail draft is what `ActionSource.openAsDraft` already does, so Start decides by the card's values (`StartActions.opensDraft`, no connector ids). `oneClick` below is for the rest of S4.
 - **`LintelKit`, additive, with defaults:**
   - **`ActionItem.oneClick: Bool`** (init default `false`). The kind and the connector do not tell whether an action is safe: a mail is a draft through one connector and is sent through another, and an event card of this Mac can have guests. `NotesPlugin` must not know connector ids. So the connector answers for the exact draft (`ActionConnectors.isOneClick(_:)`, default `false`), the source copies the answer, and it is part of `revision`: a card that gets a guest is a new revision and loses the button.
   - **`PluginContext.openRoute: (WorkspaceRoute) -> Bool`** (default `false`). Today a plugin can only ask for `openNote`, and `NotesWorkspaceModel.handle` refuses every other route. The actions spec needs `showActions` too (steps 2.7 and 2.8); whichever lands first adds it.
@@ -191,7 +198,7 @@ Each is one PR on a `feat/` branch. They depend on LIN-144 (buttons, titles) and
 1. **Screen with actions and notes.** The section, heading, line of the day with recorded meetings, waiting actions, last notes, all states without the numbers and the calendar, narrow window, Hide content, gallery scenes. It can be built in two parts: first without the actions column and Hum, then with them. *Condition for turning the switch on (S6):* the actions are released in the app, their card is merged, steps 1 and 2 are on `main`, and the owner agrees. With the switch off nothing of Start is visible and no file of its numbers is made.
    Tests: which three actions and notes are shown; routes of every click; the revision passed to `approve`; the button for every `ActionState`; `oneClick` for a mail draft, a mail sent through an account, an event without and with guests, `dynamic`, `zapierSuggestion` and an unknown connector; the card stays until its Undo ends; a locked store never reads "All reviewed"; more than one page of finished cards; S5 with a route, with "Settings…" and with a stored Settings mode; ⌘⇧H on Start; Meetings off; a failing source leaves the others; overlapping meetings.
 2. **Numbers.** The store, counting, one-time fill, formulas, the row on Start, switch and Clear.
-   Tests: history off still counts; text never reaches the file (the bytes of the file and its `-wal` are searched for a short sentinel and for the app's bundle id); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; a day that is still "tomorrow"; the fill with the history open, off and locked, with counting off, with trashed entries, and with a dictation right after it; no fill after Clear; Clear, Erase Data, retention; file mode 0600.
+   Tests: history off counts nothing unless the user turns the counting on; text never reaches the file (the bytes of the file and its `-wal` are searched for a short sentinel and for the app's bundle id); 23- and 25-hour days, midnight, a changed time zone, week starting on Monday and Sunday, an empty today; a day that is still "tomorrow"; the fill with the history open, off and locked, with counting off, with trashed entries, and with a dictation right after it; no fill after Clear; Clear, Erase Data, retention; file mode 0600.
 3. **Calendar.** Port, reader, consent, dashed events, "in 25 minutes", settings row, every place listed above.
    Tests: no EventKit call before the click (counting fake); every row of the status table and the sentence shown for it, in both languages; refusal hides the row for good; consent withdrawn; no read and no observer unless the switch is on and the status is `fullAccess` (switch on with `denied` and with `writeOnly`: zero calls); the switch in Settings asks like "Show…"; the port is "unavailable" for every plugin but `notes`; no banner after a refusal; all-day, cancelled and declined events left out; a source scan that only the reader and `EventKitCalendarStore` import EventKit, that the reader has no `save` or `remove`, and that event titles reach no logger; `ShellTests` for both texts.
    Manual, on the owner's Mac or a separate macOS user, as consent cannot be scripted: a fresh install; a refusal there followed by approving an event; an install that already allowed adding events, with a yes and with a no (expected: `writeOnly` stays and an approved event is still added); consent given, and withdrawn, in System Settings while Lintel runs. With screenshots. If a no does take away an existing write-only access, the `writeOnly` sentence is wrong: it is changed and the owner is told before the step is merged.
@@ -217,3 +224,11 @@ Every step: light and dark, English and Polish, text sizes M and XL, keyboard an
 - 2026-12-23: independent review of `8b673666`: the cost of a refusal, `oneClick`, the button per state, the fill marker, missing contracts and documents.
 - 2026-12-23: the sentence before the system's window (owner), and what a refused upgrade from write-only does (TN3153).
 - 2026-12-23: the owner agreed to build Start now behind a switch that is off (S6); ⌘N and ⌘P on Start as an assumption (S7).
+- 2026-12-24: part 1a: the section behind the switch, the date, the line of the day with recorded meetings, the last notes, the first day, the narrow window, Hide content, the first opening (S5). No actions, numbers, calendar or Hum.
+- 2026-12-24: part 2b: the row of numbers on Start, read through `activitySources` (the shell does not fill it yet, so the row shows only over sample data), and Hum in the header and on the first day, always waiting. In a narrow window Hum stands over the date.
+- 2026-12-24: part 1b: the waiting actions, the heading with their number, the meeting filter and `PluginContext.openRoute`. Start only opens: every card has "Review…", so no `oneClick` and no `approve` yet; "Show all" of the whole inbox came later (2026-12-26).
+- 2026-12-26: "Show all" opens the list of all actions (`showActions(nil)`, LIN-146). It stands while more actions wait than the column lists and a source looks for actions; under a meeting filter the same words only clear the filter, and VoiceOver calls the first one "Show all actions".
+- 2026-12-26: "Open as Draft" on a ready mail that can only be a draft (LIN-146, the first step of S4). It uses `openAsDraft` and adds no `oneClick`; the rest of S4 comes later and is not declined.
+- 2026-12-26: the first day's voice note row (LIN-146) shows the shortcut the user has and starts a recording (`VoiceRecording.start`, only starts). While a meeting or a dictation holds the microphone it is off and says so in the words of the Record button of the Notes list; why a start did not happen is said by the voice note pill, as for that button.
+- 2026-12-26: part 2a: the numbers are counted and shown (behind the switch), with the two Settings rows and `LintelPlugin.activitySource`. Two assumptions until the owner answers: switching the dictation history off stops the counting too, unless the user turns it on by itself; and there is no first fill from the history. No numbers row when no word was dictated in the last 30 days.
+- 2026-12-26: "Open as Draft" no longer needs an address (LIN-146): Lintel knows none by itself, so on a fresh meeting the button never showed. Like the full card, the card of Start now says who in "To" has none. Anybody in "Cc", with an address or not, leaves "Review…", as does a person in "To" without a name.

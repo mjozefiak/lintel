@@ -8,9 +8,13 @@ struct DetectionState: Equatable, Sendable {
     var status: ActionsStatus
     /// `ready` and not in Recently deleted.
     var isLive: Bool
+    /// There are words to read: a claim refuses a transcript without them.
+    var hasTranscript: Bool
     var notes: NotesIdentity
     /// `notes_provider`: the provider that wrote the notes, `nil` for the built-in model.
     var notesProvider: String?
+    /// When the meeting ended, in seconds since 1970; its start when no end was stored.
+    var endedAt: Double
 
     /// The notes are the ones of the transcript as it is now: not `stale`, and not being written again.
     var hasCurrentNotes: Bool {
@@ -28,6 +32,8 @@ struct DetectionClaim: Sendable {
     let previous: ActionsStatus
     let document: MeetingDocument
     let notes: NotesIdentity
+    /// `DetectionState.endedAt`.
+    var endedAt: Double = 0
 }
 
 /// Which notes a meeting has: two equal values are the same text of the same run, neither written again nor made stale
@@ -59,7 +65,8 @@ extension MeetingsStore {
                 db,
                 sql: """
                     SELECT uuid, actions_status, (status = 'ready' AND deleted_at IS NULL) AS live, notes_status,
-                        notes_provider, notes_generated_at, notes_markdown
+                        notes_provider, notes_generated_at, notes_markdown, COALESCE(ended_at, started_at) AS ended,
+                        EXISTS(SELECT 1 FROM meeting_segment WHERE meeting_id = meeting.id) AS spoken
                     FROM meeting WHERE id = ?
                     """,
                 arguments: [meetingID])
@@ -71,10 +78,11 @@ extension MeetingsStore {
         else { return nil }
         return DetectionState(
             uuid: try columns.value("uuid"), status: shown(status, of: meetingID), isLive: try columns.value("live"),
+            hasTranscript: try columns.value("spoken"),
             notes: NotesIdentity(
                 status: notesStatus, generatedAt: try columns.optional("notes_generated_at"),
                 markdown: try columns.optional("notes_markdown")),
-            notesProvider: try columns.optional("notes_provider"))
+            notesProvider: try columns.optional("notes_provider"), endedAt: try columns.value("ended"))
     }
 
     static func notesIdentity(_ meetingID: Int64, in db: Database) throws -> NotesIdentity? {
@@ -110,6 +118,22 @@ extension MeetingsStore {
             return status
         }
         return settled
+    }
+
+    /// The meetings that wait for a writer and ended at or after `endedSince`, with notes of their transcript as it
+    /// is now; never one in Recently deleted.
+    func meetingsWaitingForWriter(endedSince: Date) throws -> [Int64] {
+        try read { db in
+            try Int64.fetchAll(
+                db,
+                sql: """
+                    SELECT id FROM meeting
+                    WHERE actions_status = 'needsWriter' AND status = 'ready' AND deleted_at IS NULL
+                        AND notes_status IN ('ok', 'partial') AND COALESCE(ended_at, started_at) >= ?
+                    ORDER BY id
+                    """,
+                arguments: [endedSince.timeIntervalSince1970])
+        }
     }
 
     /// Which of these meetings exist and are not in Recently deleted.

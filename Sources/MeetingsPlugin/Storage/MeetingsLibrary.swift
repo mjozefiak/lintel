@@ -31,6 +31,8 @@ final class MeetingsLibrary {
     /// The open store for readers that are not on the main actor (the Notes workspace's `MeetingNoteSource`):
     /// `nil` exactly while `store` is.
     @ObservationIgnored nonisolated let storeBox = Mutex<MeetingsStore?>(nil)
+    /// Every decision about an action is pressed here, whichever screen or call makes it (`ActionGate`).
+    @ObservationIgnored nonisolated let actionGate = ActionGate()
     /// The working keys of the open library, for the session that records into it.
     private(set) var keys: MeetingKeys?
 

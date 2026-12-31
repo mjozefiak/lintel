@@ -52,7 +52,7 @@ import Testing
         Titled("Wyślę ofertę na 1\u{00A0}250 zł.", "Oferta 250 zł"),
         Titled("Wyślę fakturę na 12\u{202F}500 złotych.", "Faktura 500 zł"),
     ])
-    func aNumberNobodySaidDropsTheAction(_ titled: Titled) {
+    func aTitleWithANumberNobodySaidIsNotTaken(_ titled: Titled) {
         #expect(!isKept(titled))
     }
 
@@ -107,7 +107,7 @@ import Testing
         Titled("Wyślę oba raporty.", "Wysłać 2 raporty"),
         Titled("I'll send ten percent.", "Send 10%"),
     ])
-    func actionsStillDroppedForTheirTitle(_ titled: Titled) {
+    func titlesStillNotTaken(_ titled: Titled) {
         #expect(!isKept(titled))
     }
 

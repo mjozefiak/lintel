@@ -1,6 +1,7 @@
 import AppKit
 import LintelKit
 import LintelTestSupport
+import LintelTestWindows
 import SwiftUI
 import Testing
 
@@ -60,12 +61,12 @@ struct NoteEditorReturnTests {
     }
 
     private func window(_ model: NotesWorkspaceModel, _ page: Page) -> NSWindow {
-        let window = NSWindow(
+        let window = OffScreenWindow(
             contentRect: NSRect(x: -10_000, y: -10_000, width: 900, height: 600), styleMask: [.titled],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Host(model: model, page: page))
-        window.orderFrontRegardless()
+        window.show()
         return window
     }
 

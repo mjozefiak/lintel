@@ -18,6 +18,23 @@ enum MeetingEdits {
         MarkdownText.cleaned(text, keepNewlines: false).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Two names are the same person's when they read the same, whatever the case or invisible characters.
+    static func sameName(_ lhs: String, _ rhs: String) -> Bool {
+        let left = visible(lhs)
+        let right = visible(rhs)
+        return !left.isEmpty && left.compare(right, options: [.caseInsensitive], locale: nil) == .orderedSame
+    }
+
+    /// The other speaker that already has `name`, when merging is possible: never for a generic label, a meeting
+    /// with tracks instead of speakers or one that is recorded or processed. The meeting window and Notes ask this.
+    static func speakerHolding(_ name: String, besides speakerID: Int64, in document: MeetingDocument)
+        -> MeetingDocument.Speaker?
+    {
+        guard document.speakerMode != .channels, !document.status.isActive, !NotesGuard.isGenericLabel(visible(name))
+        else { return nil }
+        return document.speakers.first { $0.id != speakerID && sameName($0.label, name) }
+    }
+
     /// Sets the title; a blank one clears it. The notes stay current (the title is not part of them).
     static func renameTitle(_ id: Int64, to title: String, in store: MeetingsStore) throws {
         try store.renameMeeting(id, title: visible(title))
@@ -35,17 +52,61 @@ enum MeetingEdits {
         try store.renameSpeaker(speakerID, label: trimmed)
     }
 
-    /// Marks the speaker as the user and sets the notes `stale`. Refused for a meeting that is being recorded
-    /// or has tracks instead of speakers; a speaker that is already the user changes nothing.
-    static func markSelf(_ speakerID: Int64, of meetingID: Int64, in store: MeetingsStore) throws {
+    /// `renameSpeaker` with the record `undoRename` needs; `nil` when nothing changes.
+    static func renameSpeakerRecording(
+        _ speakerID: Int64, of meetingID: Int64, to name: String, in store: MeetingsStore
+    ) throws -> MeetingsStore.SelfMarkRecord? {
         guard let speaker = try store.speakers(meetingID: meetingID).first(where: { $0.id == speakerID }) else {
             throw Failure.notFound
         }
-        guard !speaker.isSelf else { return }
+        let trimmed = visible(name)
+        guard !trimmed.isEmpty, trimmed != speaker.label else { return nil }
+        return try store.renameSpeakerRecording(speakerID, label: trimmed)
+    }
+
+    /// Takes a rename of this meeting back (`MeetingsStore.undoRename`); `refused` when it must not.
+    static func undoRename(
+        _ record: MeetingsStore.SelfMarkRecord, speaker speakerID: Int64, of meetingID: Int64,
+        in store: MeetingsStore
+    ) throws {
+        guard record.meetingID == meetingID else { throw Failure.notFound }
+        guard try store.undoRename(record, speakerID: speakerID) else { throw Failure.refused }
+    }
+
+    /// Marks the speaker as the user and sets the notes `stale`. Refused for a meeting that is being recorded
+    /// or has tracks instead of speakers; a speaker that is already the user changes nothing.
+    static func markSelf(_ speakerID: Int64, of meetingID: Int64, in store: MeetingsStore) throws {
+        guard try needsSelfMark(speakerID, of: meetingID, in: store) else { return }
+        guard try store.markSelf(speakerID: speakerID) else { throw Failure.refused }
+    }
+
+    /// `markSelf` with the record `undoMarkSelf` needs; `nil` when the speaker is the user already.
+    static func markSelfRecording(_ speakerID: Int64, of meetingID: Int64, in store: MeetingsStore) throws
+        -> MeetingsStore.SelfMarkRecord?
+    {
+        guard try needsSelfMark(speakerID, of: meetingID, in: store) else { return nil }
+        guard let record = try store.markSelfRecording(speakerID: speakerID) else { throw Failure.refused }
+        return record
+    }
+
+    /// Takes a "To ja" of this meeting back (`MeetingsStore.undoMarkSelf`); `refused` when it must not.
+    static func undoMarkSelf(_ record: MeetingsStore.SelfMarkRecord, of meetingID: Int64, in store: MeetingsStore)
+        throws
+    {
+        guard record.meetingID == meetingID else { throw Failure.notFound }
+        guard try store.undoMarkSelf(record) else { throw Failure.refused }
+    }
+
+    /// The checks both ways of "To ja" make first: `false` when the speaker is the user already.
+    private static func needsSelfMark(_ speakerID: Int64, of meetingID: Int64, in store: MeetingsStore) throws -> Bool {
+        guard let speaker = try store.speakers(meetingID: meetingID).first(where: { $0.id == speakerID }) else {
+            throw Failure.notFound
+        }
+        guard !speaker.isSelf else { return false }
         guard try store.speakerMode(of: meetingID) != .channels,
             try store.recoverableMeeting(id: meetingID)?.status != .recording
         else { throw Failure.refused }
-        guard try store.markSelf(speakerID: speakerID) else { throw Failure.refused }
+        return true
     }
 
     /// "Tak" on a suggestion: `name` becomes the speaker's name (the user's own) and the notes become `stale`.

@@ -21,7 +21,17 @@ enum HUDState: Equatable, Sendable {
     case copied(TextPaster.CopyReason)
     /// Pasted, and the text of this dictation went to a model outside this Mac; said once per launch.
     case sentOutside
+    /// The screen locked, the Mac slept or another user took over during a dictation: it ended without a paste. Shown
+    /// when the user is back, with where the text is.
+    case interrupted(InterruptedText)
     case problem(Problem)
+
+    /// Where the text of an interrupted dictation is.
+    enum InterruptedText: Equatable, Sendable {
+        case inHistory
+        /// The history is off, or could not save it.
+        case copied
+    }
 
     struct Recording: Equatable, Sendable {
         /// 0...1 loudness.
@@ -71,6 +81,8 @@ enum HUDState: Equatable, Sendable {
         case modelFailedToLoad
         /// Another speech model (a meeting's) is in use, so dictation cannot load its own.
         case speechModelBusy
+        /// A voice note records, and it records alone.
+        case noteRecording
         case microphoneDenied
         case noMicrophone
         case nothingHeard
@@ -121,7 +133,8 @@ extension HUDState {
         return PillContent(
             glyph: .live(dot: false), badge: fallbackLine != nil, live: live,
             text: showsLine ? fallbackLine : nil, truncation: .middle,
-            hoverText: fallbackLine != nil && !showsLine ? "\(time) · \(fallbackLine ?? "")" : time,
+            // Hover takes the line's place (`PillContent.hoverText`), so it keeps the microphone's name.
+            hoverText: fallbackLine.map { "\(time) · \($0)" } ?? time,
             close: PillClose(
                 id: HUDPillAction.cancel,
                 accessibilityName: String(
@@ -161,6 +174,22 @@ extension HUDState {
             )
         case .pastedAsSpoken(let notice):
             return (.attention, Self.pastedAsSpokenLine(notice), nil)
+        case .interrupted(.inHistory):
+            return (
+                .attention,
+                String(
+                    localized: "Dictation stopped, text is in history",
+                    comment: "HUD pill: sleep or a lock ended a dictation; the text is in the history"
+                ), nil
+            )
+        case .interrupted(.copied):
+            return (
+                .attention,
+                String(
+                    localized: "Dictation stopped, text copied",
+                    comment: "HUD pill: sleep or a lock ended a dictation; the text was copied"),
+                nil
+            )
         case .sentOutside:
             return (
                 .attention,
@@ -183,23 +212,23 @@ extension HUDState {
         case .tooSlow:
             String(
                 localized: "\(notice.name) too slow, pasted as spoken",
-                comment: "Dictation HUD when the provider was not back in time and the raw text was pasted")
+                comment: "HUD pill: the provider was not back in time and the raw text was pasted")
         case .notSignedIn:
             String(
                 localized: "\(notice.name) is signed out, pasted as spoken",
-                comment: "Dictation HUD when the provider is signed out and the raw text was pasted")
+                comment: "HUD pill: the provider is signed out and the raw text was pasted")
         case .rateLimited:
             String(
                 localized: "\(notice.name) limit reached, pasted as spoken",
-                comment: "Dictation HUD when the provider's usage limit is reached and the raw text was pasted")
+                comment: "HUD pill: the provider's usage limit is reached and the raw text was pasted")
         case .network:
             String(
                 localized: "No network for \(notice.name), pasted as spoken",
-                comment: "Dictation HUD when the provider cannot be reached and the raw text was pasted")
+                comment: "HUD pill: the provider cannot be reached and the raw text was pasted")
         case .unavailable:
             String(
                 localized: "\(notice.name) unavailable, pasted as spoken",
-                comment: "Dictation HUD when the provider cannot be used and the raw text was pasted")
+                comment: "HUD pill: the provider cannot be used and the raw text was pasted")
         }
     }
 
@@ -233,6 +262,11 @@ extension HUDState {
                     localized: "Dictation is back after the meeting",
                     comment: "HUD pill: a meeting uses a different speech model, so dictation cannot load its own"),
                 nil
+            )
+        case .noteRecording:
+            return (
+                .attention,
+                String(localized: "A note is being recorded", comment: "HUD pill: a voice note is recording"), nil
             )
         case .microphoneDenied:
             return (
@@ -270,12 +304,7 @@ extension HUDState {
                     comment: "HUD pill, VoiceOver: dictation is recording, the placeholder is the running time")
             ]
             if let fallback = recording.fallback { parts.append(fallback.message) }
-            if let left = recording.secondsLeft {
-                parts.append(
-                    String(
-                        localized: "Stops in \(left) s",
-                        comment: "HUD pill, VoiceOver: countdown before the recording limit"))
-            }
+            if let left = recording.secondsLeft { parts.append(Self.countdownLine(left)) }
             parts.append(
                 recording.escapeCancels
                     ? String(localized: "Esc cancels", comment: "HUD pill, VoiceOver: how to cancel the dictation")
@@ -308,12 +337,36 @@ extension HUDState {
         switch self {
         case .pasted: .milliseconds(600)
         case .pastedUnformatted, .pastedAsSpoken, .copied, .sentOutside, .problem: .seconds(3)
+        // Longer than the others: the user has just come back.
+        case .interrupted: .seconds(8)
         default: nil
         }
     }
 
-    /// What VoiceOver says when the state appears (spec: announcements on start, stop and pasted). Level changes,
-    /// the countdown tick and a partial cleanup (which shows nothing, OD-4) stay silent.
+    /// How long a pill with a button stays while VoiceOver or Switch Control runs (LIN-145): reaching the button takes
+    /// longer than 3 s. The same time as the meeting pill that asks about the microphone.
+    static let assistedButtonDuration: Duration = .seconds(20)
+
+    /// `hidesAfter`, but longer for a pill with a button when `assisted` (VoiceOver or Switch Control runs).
+    func hidesAfter(assisted: Bool) -> Duration? {
+        assisted && pill()?.action != nil ? Self.assistedButtonDuration : hidesAfter
+    }
+
+    /// What VoiceOver says once, when the countdown before the recording limit begins; `nil` outside the countdown.
+    var countdownAnnouncement: String? {
+        guard case .recording(let recording) = self, let left = recording.secondsLeft else { return nil }
+        return Self.countdownLine(left)
+    }
+
+    private static func countdownLine(_ secondsLeft: Int) -> String {
+        String(
+            localized: "Stops in \(secondsLeft) s",
+            comment: "HUD pill, VoiceOver: countdown before the recording limit")
+    }
+
+    /// What VoiceOver says about the state's words when it appears (spec: announcements on start, stop and pasted).
+    /// Level changes and a partial cleanup (which shows nothing, OD-4) stay silent. The button's name and the start of
+    /// the countdown are added by `AnnouncementGate`.
     var announcement: String? {
         switch self {
         case .recording(let recording) where recording.fallback != nil && !recording.loadingModel:
@@ -326,7 +379,7 @@ extension HUDState {
             accessibilityLabel()
         case .pastedUnformatted(all: false):
             nil
-        case .pastedUnformatted, .pastedAsSpoken, .copied, .sentOutside, .problem:
+        case .pastedUnformatted, .pastedAsSpoken, .copied, .sentOutside, .interrupted, .problem:
             messageLine?.text
         default:
             nil

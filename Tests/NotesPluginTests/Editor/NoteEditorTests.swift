@@ -260,9 +260,11 @@ struct NoteEditorTests {
         let controller = makeController(text: "plain")
         let storage = try #require(controller.textView.textStorage)
         let before = (storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+        #expect(before == TextSize.default.pointSize(.noteBody))
         controller.setTextSize(.extraLarge)
         let after = (storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
-        #expect(abs(after / before - TextSize.extraLarge.scale) < 0.01)
+        // Whole points, as the reading view draws them.
+        #expect(after == TextSize.extraLarge.pointSize(.noteBody) && after > before)
     }
 
     @Test("a 60 000 character document opens and a typed character restyles one block")

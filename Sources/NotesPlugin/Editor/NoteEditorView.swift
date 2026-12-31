@@ -36,6 +36,7 @@ struct NoteEditorSurface<Header: View>: View {
     var qaSelect: String?
     #endif
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.noteTextMargins) private var margins
 
     init(
         text: Binding<String>, pasteboard: any PasteboardClient, isReadOnly: Bool = false, wrapsLines: Bool = true,
@@ -68,7 +69,7 @@ struct NoteEditorSurface<Header: View>: View {
             header
             NoteEditorRepresentable(
                 controller: controller, text: $text, isReadOnly: isReadOnly, wrapsLines: wrapsLines, mode: mode,
-                textSize: textSize,
+                textSize: textSize, leadingMargin: margins.leading,
                 highlights: highlights, pending: draft?.range, onSelectionChange: selectionChanged,
                 onComment: openComment, onFocusChange: onFocusChange, onEdit: onEdit
             )
@@ -171,6 +172,8 @@ struct NoteEditorRepresentable: NSViewRepresentable {
     let wrapsLines: Bool
     let mode: NoteEditorMode
     let textSize: TextSize
+    /// Where the text starts, in points at Medium (`NoteTextMargins`).
+    let leadingMargin: CGFloat
     let highlights: [CommentHighlight]
     let pending: NSRange?
     let onSelectionChange: (NSRange) -> Void
@@ -194,9 +197,11 @@ struct NoteEditorRepresentable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let scale = textSize.scale
+        // The multiple of the line height puts the space above a line, the reading view below it: the first line
+        // starts at the same height in both.
         scroll.contentInsets = NSEdgeInsets(
-            top: 6 * scale, left: 5.4 * 12.5 * scale, bottom: 24 * scale,
-            right: 40 * scale
+            top: max(0, 6 * scale - NoteTextLayout.lineSpacing(textSize)), left: leadingMargin * scale,
+            bottom: 24 * scale, right: 40 * scale
         )
         scroll.hasHorizontalScroller = !wrapsLines
         let binding = $text
@@ -210,6 +215,7 @@ struct NoteEditorRepresentable: NSViewRepresentable {
         if let onFocusChange { controller.onFocusChange = onFocusChange }
         controller.setTextSize(textSize)
         controller.setMode(mode)
+        controller.textView.maximumColumnWidth = NoteTextLayout.columnWidth * scale
         controller.setWrapsLines(wrapsLines)
         if controller.text != text { controller.setText(text) }
         controller.setHighlights(highlights, pending: pending)
@@ -238,7 +244,8 @@ struct NoteFormatBar: View {
                 }
             }
             Spacer(minLength: 0)
-            commentButton
+            // Offered all the room left, so the label gives up its parts only when they do not fit.
+            commentButton.layoutPriority(1)
         }
         .padding(.horizontal, 12 * textSize.scale)
         .frame(height: 33.75 * textSize.scale)
@@ -270,10 +277,11 @@ struct NoteFormatBar: View {
         Button {
             onComment()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "text.bubble")
-                Text("Comment", comment: "Format bar: comment on the selected text")
-                Text(verbatim: "⇧⌘M").font(textSize.font(.footnote)).foregroundStyle(LintelBrand.secondaryText)
+            // One line at every width: the shortcut gives way first, then the word. The button keeps its name.
+            ViewThatFits(in: .horizontal) {
+                commentLabel(word: true, shortcut: true)
+                commentLabel(word: true, shortcut: false)
+                commentLabel(word: false, shortcut: false)
             }
             .font(textSize.font(.callout, weight: .semibold))
             .foregroundStyle(LintelBrand.accentText)
@@ -295,6 +303,17 @@ struct NoteFormatBar: View {
                 : Text(
                     "Select text first. Opens a field for your comment.",
                     comment: "Accessibility hint of the format bar's Comment button"))
+    }
+
+    private func commentLabel(word: Bool, shortcut: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "text.bubble")
+            if word { Text("Comment", comment: "Format bar: comment on the selected text").lineLimit(1) }
+            if shortcut {
+                Text(verbatim: "⇧⌘M").font(textSize.font(.footnote)).foregroundStyle(LintelBrand.secondaryText)
+                    .lineLimit(1)
+            }
+        }
     }
 
     /// Why Comment is off for a long selection.

@@ -52,7 +52,7 @@ extension NoteDocumentModel {
     /// The widest column: a longer name wraps inside it instead of pushing the words to the right.
     static func maximumSpeakerColumn(scale: CGFloat) -> CGFloat { 13 * 12.5 * scale }
 
-    /// A column as wide as the longest name (measured in the bold callout font of the text size, plus a little
+    /// A column as wide as the longest name (measured in the font it is drawn in, plus a little
     /// room for the difference between AppKit's measure and SwiftUI's drawing), never narrower than the minimum
     /// and never wider than the maximum.
     static func speakerColumnWidth(names: [String], font: NSFont, scale: CGFloat) -> CGFloat {
@@ -66,8 +66,8 @@ extension NoteDocumentModel {
     func speakerColumnWidth(textSize: TextSize) -> CGFloat {
         let names = speakers.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         if let cache = speakerColumnCache, cache.names == names, cache.scale == textSize.scale { return cache.width }
-        let base = textSize.nsFont(.callout)
-        let font = NSFont.systemFont(ofSize: base.pointSize, weight: .bold)
+        let style = LintelTextStyle.bodyStrong
+        let font = NSFont.systemFont(ofSize: textSize.pointSize(style), weight: style.weight)
         let width = Self.speakerColumnWidth(names: names, font: font, scale: textSize.scale)
         speakerColumnCache = SpeakerColumnCache(names: names, scale: textSize.scale, width: width)
         return width

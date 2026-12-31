@@ -45,14 +45,7 @@ struct FormTextField: NSViewRepresentable {
         field.setAccessibilityLabel(accessibilityLabel)
         if wantsFocus, context.coordinator.handledTick != focusTick {
             context.coordinator.handledTick = focusTick
-            DispatchQueue.main.async { [weak field] in
-                guard let field, let window = field.window else { return }
-                window.makeFirstResponder(field)
-                // The caret goes to the end of the text instead of selecting all of it.
-                if let editor = field.currentEditor() {
-                    editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
-                }
-            }
+            field.takeKeyboard()
         }
     }
 
@@ -97,6 +90,27 @@ struct FormTextField: NSViewRepresentable {
 /// An `NSTextField` that says when it gains or loses the keyboard.
 final class FocusReportingTextField: NSTextField {
     var onFocusChange: (Bool) -> Void = { _ in }
+    private var wantsKeyboard = false
+
+    /// Takes the keyboard on the next turn of the run loop, the caret at the end of the text. A field that is not in
+    /// a window by then takes it once it is.
+    func takeKeyboard() {
+        wantsKeyboard = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.wantsKeyboard, let window = self.window else { return }
+            self.wantsKeyboard = false
+            window.makeFirstResponder(self)
+            // The caret goes to the end of the text instead of selecting all of it.
+            if let editor = self.currentEditor() {
+                editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+            }
+        }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if wantsKeyboard, window != nil { takeKeyboard() }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let result = super.becomeFirstResponder()

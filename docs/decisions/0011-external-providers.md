@@ -579,3 +579,27 @@ kinds).
   session id, the CLI's version, the kind of system and the processor. A consent text has to name them: the notes
   provider's "Details" list and the dictation choice show `ClaudeProgramDisclosure` (`LintelUI`), and the short notes
   notice points at it.
+
+## Amendment of 2026-12-28: choosing the model of the notes is the consent for actions too
+
+Owner decision (the actions spec, D11 of 2026-12-28). It extends decision 1 of the amendment of 2026-11-20 and replaces
+the separate question before Claude looks for actions.
+
+- **What leaves.** With the notes written by Claude and "Find actions after every meeting" on, the transcript of each
+  new meeting goes to Anthropic a second time, on its own, to find actions; an answer that cannot be read is asked for
+  once more with the same text, at most once. The sentence at the choice says the first, the "Details" list both.
+- **A new choice** made under that sentence covers the actions: `plugins.meetings.notesProviderCoversActions`, with the
+  moment of the choice.
+- **A choice made without those words** is told on Start and above the notes list. Nothing goes for actions until that
+  information was in a shown window that other windows did not wholly cover; then the mark is stored. A meeting that
+  ended before the update, before the choice, or before the information was shown is never sent for actions by itself
+  (2026-12-28, narrowed from "more than 24 hours before"; the owner confirms it in question 163).
+- **Notes written again** while the actions of a meeting are being looked for send the transcript for actions once
+  more; after a search has ended they do not. The "Details" list says so.
+- **Turning it off** is the switch: while Claude writes the notes the actions card has no "Stop Using Claude".
+- **The switch off** sends nothing and tells nothing. **A model on this Mac** for the notes removes the mark and its
+  times. Another writer chosen for the actions keeps its own consent, as before.
+- **Unchanged:** every action is approved by the user before anything is made or sent.
+- **The dictation vocabulary** is in neither request: no port lends it to Meetings (the extension point of ADR 0013 is
+  not built). The notice and the "Details" list therefore name it under "Not sent" and no longer among what leaves.
+  Building it changes those words in the same change.

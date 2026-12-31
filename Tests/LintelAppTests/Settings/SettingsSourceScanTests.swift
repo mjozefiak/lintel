@@ -12,6 +12,7 @@ import Testing
         "Sources/FilesPlugin/FilesSettingsPane.swift",
         "Sources/ClipboardPlugin/ClipboardSettingsPane.swift",
         "Sources/DictationPlugin/DictationSettingsPane.swift",
+        "Sources/DictationPlugin/DictationNumbersRows.swift",
         "Sources/MeetingsPlugin/UI/MeetingsSettingsPane.swift",
     ]
 

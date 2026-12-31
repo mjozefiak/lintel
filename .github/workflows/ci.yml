@@ -139,6 +139,10 @@ jobs:
       # The limit of release.yml. 700 s was too tight on a slow runner: run 52717757280 was ended at 700 s, one second
       # after the last suite that had finished passed (about 12 min of tests, nothing hung).
       - name: Test
+        # swift-testing starts every test at once unless told otherwise, and a test's time limit runs while its body
+        # waits for the main thread. A few at a time keeps each one inside its limit on a runner with few cores.
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8
         timeout-minutes: 21
         run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build
 
@@ -235,8 +239,9 @@ jobs:
       # languages come from the app bundle, the build the owner approves (it has the accent colour and the compiled
       # string catalog that `swift test` lacks); the language is a property of the process (`-AppleLanguages`). A
       # change of the renderer fingerprint (macOS build, Xcode) fails here on every open PR until the goldens are
-      # recorded again (gallery-goldens.yml). The two language passes render about 400 pictures now (the catalog grows
-      # with every screen), which takes close to 10 minutes. The app build comes on top: a few minutes from the cache,
+      # recorded again (gallery-goldens.yml). The two language passes run side by side, each a process that reads the
+      # goldens and draws on its own main thread; a picture takes about half a second (the catalog grows with every
+      # screen). The app build comes on top: a few minutes from the cache,
       # and up to the 12 minutes "Build" is allowed without one (a pull request that moves Xcode or a dependency starts
       # cold on every run, because only main saves). The limit holds both; a catalog that outgrows it needs sharding, a
       # decision of its own (spec Q, docs/perf.md).
@@ -254,10 +259,15 @@ jobs:
           CONFIGURATION=debug scripts/make-app.sh
           echo "make-app: $((SECONDS - started)) s"
           status=0
+          passes=()
           for language in en pl; do
             dist/Lintel-QA.app/Contents/MacOS/Lintel-QA --qa \
               --qa-gallery-compare Tests/MeetingsPluginTests/Gallery/Goldens --qa-gallery-language "$language" \
-              -AppleLanguages "($language)" -AppleLocale "$language" || status=1
+              -AppleLanguages "($language)" -AppleLocale "$language" &
+            passes+=("$!")
+          done
+          for pass in "${passes[@]}"; do
+            wait "$pass" || status=1
           done
           echo "gallery step: $((SECONDS - started)) s"
           exit "$status"
@@ -341,8 +351,12 @@ jobs:
       # The filter is the union of what used to be seven steps, so the sanitizer build and the test bundle are made
       # once. CIWorkflowTests keeps the list.
       - name: Test under Thread Sanitizer
+        # As many tests at a time as in the "Test" step, for the same reason: under the sanitizer each one takes
+        # longer still.
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8
         timeout-minutes: 28
-        run: scripts/test-with-watchdog.sh --limit 1500 --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "PluginHostTests|RecoveryOrderingTests|PluginServicesTests|NotesPluginTests|FilesPluginTests|SpeechEngineLeaseTests|RecordingClaimTests|LLMLeaseTests|LLMShutDownTests|ModelManagerRegistryTests|ModelManagerQueueTests|DictationSessionLeaseTests|WindowEngineTests|WindowEngineConcurrencyTests|EventFlowTests|EngineStopTests|StopBudgetTests|EchoAndJournalOrderTests|RecoveryTests|StartStopRaceTests|WaiterLeakTests|LayoutStrategyTests|ToyStrategyTests|TilingEngineTests|ZoneEngineTests|ZoneDragControllerTests|ZoneDragSignalTests|LintelProvidersTests|ProviderNotesMatrixTests|ProviderNotesGeneratorTests|ConnectorTransportTests|LoopbackRedirectListenerTests|OAuthPKCEClientTests|OAuthPKCEReachTests|ConnectorTokenSessionTests|ConnectorTokenSessionGapTests|ConnectorTokenSessionRaceTests|ConnectorTokenSessionSpentTests|OAuthTokenRefresherTests|ActionsServiceTests|ActionsJobTests|ActionsAuthorizationTests|ActionsTriggerTests|ActionsQueueTests|ActionsRandomEventsTests|LintelTestSupportTests|VoiceNotesPluginTests"
+        run: scripts/test-with-watchdog.sh --limit 1500 --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "PluginHostTests|RecoveryOrderingTests|PluginServicesTests|NotesPluginTests|FilesPluginTests|SpeechEngineLeaseTests|RecordingClaimTests|LLMLeaseTests|LLMShutDownTests|ModelManagerRegistryTests|ModelManagerQueueTests|DictationSessionLeaseTests|WindowEngineTests|WindowEngineConcurrencyTests|EventFlowTests|EngineStopTests|StopBudgetTests|EchoAndJournalOrderTests|RecoveryTests|StartStopRaceTests|WaiterLeakTests|LayoutStrategyTests|ToyStrategyTests|TilingEngineTests|ZoneEngineTests|ZoneDragControllerTests|ZoneDragSignalTests|LintelProvidersTests|ProviderNotesMatrixTests|ProviderNotesGeneratorTests|ConnectorTransportTests|LoopbackRedirectListenerTests|OAuthPKCEClientTests|OAuthPKCEReachTests|ConnectorTokenSessionTests|ConnectorTokenSessionGapTests|ConnectorTokenSessionRaceTests|ConnectorTokenSessionSpentTests|OAuthTokenRefresherTests|ActionsServiceTests|ActionsJobTests|ActionsAuthorizationTests|ActionsTriggerTests|ActionsQueueTests|ActionsRandomEventsTests|MeetingActionSourceTests|ActionRunTests|LintelTestSupportTests|VoiceNotesPluginTests"
 
       - name: Record the build in the Thread Sanitizer cache
         timeout-minutes: 3

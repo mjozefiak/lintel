@@ -43,6 +43,9 @@ before you publish. If you want credit, say so and you will be named in the rele
 
 - The clipboard, dictation, meetings and notes stores are encrypted with SQLCipher. Their keys live in the
   login keychain.
+- The dictation numbers of the Start screen (`Plugins/dictation/activity.sqlite`, made only while Start is
+  released) are not encrypted. The file holds one row per day, with the number of words and the recorded
+  time, and no text or app names.
 - Plugins are compiled into the app. Lintel does not load plugins at runtime (no plugin bundles, dylibs or
   scripts).
 

@@ -88,9 +88,10 @@ import SwiftUI
             throw GalleryError.languageMismatch(state: state.id, variant: variant.name, process: process)
         }
         let appearance = NSAppearance(named: variant.appearance.name)
+        let pending = GalleryPendingBox()
         let readiness = Readiness(isReady: !state.awaitsReady)
         let root = GalleryRoot(
-            content: state.make(), presentation: state.presentation, variant: variant,
+            content: state.make(), presentation: state.presentation, variant: variant, pending: pending,
             ready: { readiness.isReady = true })
         let host = SnapshotBackdropHostingView(rootView: root)
         host.appearance = appearance
@@ -116,9 +117,10 @@ import SwiftUI
         var stableRenders = 0
         var latest: NSBitmapImageRep?
         // Layout and the tasks a state starts (a probe that answers, a text that loads) need a few turns of the
-        // loop; the picture counts as settled when two renders in a row are the same. A view that is still empty holds
-        // still too, so a state that fills itself later says when it has (`awaitsReady`); waiting for that is bounded
-        // by the deadline only.
+        // loop; the picture counts as settled when two renders in a row are the same, and none of them was taken
+        // while the state said its content is not there yet (`galleryPending`). Such turns count as attempts too.
+        // A view that is still empty holds still too, so a state that fills itself later says when it has
+        // (`awaitsReady`); waiting for that is bounded by the deadline only.
         var attempts = 0
         while stableRenders < 2 && attempts < maxAttempts && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(15))
@@ -130,11 +132,17 @@ import SwiftUI
                 stableRenders = 0
                 continue
             }
+            if pending.isPending {
+                stableRenders = 0
+                previous = nil
+                continue
+            }
             let bytes = Self.bytes(of: bitmap)
             stableRenders = (bytes == previous) ? stableRenders + 1 : 0
             previous = bytes
             latest = bitmap
         }
+        guard !pending.isPending else { throw GalleryError.contentNeverCame(state.id) }
         guard readiness.isReady else { throw GalleryError.notReady(state.id) }
         guard let latest, latest.pixelsWide > 0, latest.pixelsHigh > 0 else {
             throw GalleryError.emptyRender(state.id)
@@ -263,6 +271,7 @@ struct GalleryRoot: View {
     let content: AnyView
     let presentation: GalleryPresentation
     let variant: GalleryVariant
+    var pending = GalleryPendingBox()
     var ready: @MainActor @Sendable () -> Void = {}
 
     /// The space around a popover's content for the outline and the arrow.
@@ -273,6 +282,11 @@ struct GalleryRoot: View {
             .lintelTextSize(variant.textSize)
             .environment(\.locale, Locale(identifier: variant.language))
             .transaction { $0.disablesAnimations = true }
+            // Read as the view is built, so the last value is the one kept. `onPreferenceChange` is not called for a
+            // value that changed more than once before the next frame, and no frame passes in a window never shown.
+            .backgroundPreferenceValue(GalleryPendingKey.self) { [pending] isPending in
+                pending.hold(isPending)
+            }
             .environment(\.galleryReady, ready)
     }
 
