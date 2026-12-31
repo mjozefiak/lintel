@@ -167,14 +167,31 @@ struct ChoiceMenuList: View {
                 header: String(
                     localized: "Tools on your subscription", comment: "Provider menu group: CLIs on the user's plan"),
                 items: provider.descriptors.map { descriptor in
-                    ChoiceMenuItem(
-                        id: descriptor.id.rawValue, title: descriptor.displayName,
-                        subtitle: String(
-                            localized: "\(descriptor.recipient) · through the \(descriptor.displayName) on this Mac",
-                            comment: "Provider menu: the company and how the text gets there"),
+                    let route = String(
+                        localized: "\(descriptor.recipient) · through the \(descriptor.displayName) on this Mac",
+                        comment: "Provider menu: the company and how the text gets there")
+                    let sent = whatIsSent(
+                        to: descriptor.recipient, namesActions: provider.choiceNamesActions(descriptor.id))
+                    return ChoiceMenuItem(
+                        id: descriptor.id.rawValue, title: descriptor.displayName, subtitle: route + "\n" + sent,
                         symbol: "terminal")
                 }),
         ]
+    }
+
+    /// Choosing is the consent, so what leaves the Mac stands at the row, before the click: the first words of the
+    /// notice shown with the choice (`NotesWrittenByNotices.noticeSentence`).
+    private static func whatIsSent(to recipient: String, namesActions: Bool) -> String {
+        namesActions
+            ? String(
+                localized: "providerChoice.menuDataLeavesWithActions",
+                defaultValue:
+                    "Meeting transcripts and speaker names leave this Mac and go to \(recipient) to write notes. The transcript goes there once more to find actions.",
+                comment: "Provider menu: the same when the choice covers the actions too; the company")
+            : String(
+                localized: "providerChoice.menuDataLeaves",
+                defaultValue: "Meeting transcripts and speaker names leave this Mac and go to \(recipient).",
+                comment: "Provider menu: what choosing the provider sends, said before the click; the company")
     }
 
     /// The model menu: the chosen provider's models, or the built-in ones while Local is chosen.

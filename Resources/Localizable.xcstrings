@@ -42490,6 +42490,42 @@
         }
       }
     },
+    "providerChoice.menuDataLeaves" : {
+      "comment" : "Provider menu: what choosing the provider sends, said before the click; the company",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting transcripts and speaker names leave this Mac and go to %@."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypty spotkań i imiona mówców opuszczają tego Maca i trafiają do %@."
+          }
+        }
+      }
+    },
+    "providerChoice.menuDataLeavesWithActions" : {
+      "comment" : "Provider menu: the same when the choice covers the actions too; the company",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting transcripts and speaker names leave this Mac and go to %@ to write notes. The transcript goes there once more to find actions."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypty spotkań i imiona mówców opuszczają tego Maca i trafiają do %@, żeby napisać notatki. Transkrypt idzie tam jeszcze raz, żeby znaleźć akcje."
+          }
+        }
+      }
+    },
     "settings.advanced.welcome" : {
       "comment" : "Settings → Advanced: label of the welcome row",
       "extractionState" : "manual",

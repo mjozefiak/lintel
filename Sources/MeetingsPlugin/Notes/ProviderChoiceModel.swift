@@ -118,6 +118,14 @@ final class ProviderChoiceModel {
         _ = actionsChanges
         return readNotesChoiceActions()
     }
+    /// `ActionsService.newChoiceNamesActions`: what the notice will say of the actions once a provider is chosen.
+    @ObservationIgnored var readNewChoiceNamesActions: @MainActor () -> Bool = { false }
+    /// Whether choosing `id` sends the transcript there once more for the actions: what the notice says of the chosen
+    /// provider, else what it would say once this one were.
+    func choiceNamesActions(_ id: ProviderID) -> Bool {
+        _ = actionsChanges
+        return selection?.provider == id ? notesChoiceActions.noticeNamesActions : readNewChoiceNamesActions()
+    }
     /// `ActionsService.recordNotesProviderChoice`: what a choice made now covers for the actions.
     @ObservationIgnored var recordChoice: @MainActor () -> Void = {}
 

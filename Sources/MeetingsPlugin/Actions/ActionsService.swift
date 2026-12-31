@@ -608,10 +608,26 @@ final class ActionsService {
         // An earlier choice that is still to be told of the actions covers them once it was.
         let willCover = deps.notesConsent == .newChoicesCoverActions && !deps.settings.actionsWriterAsked
         let findsByClaude = writer == .claude || writer == .none && (covers || willCover)
-        // Claude chosen for the actions looks whatever the choice for the notes covers, so the notice always names them.
         return NotesChoiceActions(
             saysNotesOnly: deps.notesConsent == .notesOnly, listsWhatActionsSend: findsByClaude,
-            noticeNamesActions: findsByClaude && (writer == .claude || covers))
+            noticeNamesActions: Self.noticeNamesActions(writer: writer, covers: covers))
+    }
+
+    /// `notesChoiceActions.noticeNamesActions` as it reads right after a provider that is not chosen now is chosen:
+    /// the same rule over what that choice records (`recordNotesProviderChoice`).
+    var newChoiceNamesActions: Bool {
+        guard deps.isReleased, deps.settings.actionsEnabled else { return false }
+        let covers =
+            !deps.settings.actionsWriterAsked
+            && (deps.notesConsent == .everyChoiceCoversActions || newChoiceCoversActions)
+        return Self.noticeNamesActions(writer: deps.settings.actionsWriterChoice, covers: covers)
+    }
+
+    /// Claude chosen for the actions looks whatever the choice for the notes covers, so the notice always names them.
+    private nonisolated static func noticeNamesActions(
+        writer: ActionsWriterPolicy.UserChoice, covers: Bool
+    ) -> Bool {
+        writer == .claude || writer == .none && covers
     }
 
     /// A provider chosen now is the consent for actions too: only where new choices cover both and the notice shown

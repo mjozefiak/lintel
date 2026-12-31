@@ -353,6 +353,7 @@ public final class MeetingsPlugin: LintelPlugin {
         ui.model.provider.readNotesChoiceActions = { [weak actions] in
             actions?.notesChoiceActions ?? NotesChoiceActions()
         }
+        ui.model.provider.readNewChoiceNamesActions = { [weak actions] in actions?.newChoiceNamesActions ?? false }
         ui.model.provider.recordChoice = { [weak actions] in actions?.recordNotesProviderChoice() }
         // With the actions not released, Settings has no card for them.
         actionsSettings =
