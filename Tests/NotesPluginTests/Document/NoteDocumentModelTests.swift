@@ -83,6 +83,28 @@ struct NoteDocumentModelTests {
         #expect(document.blocks.map { document.speakerName(of: $0) } == ["Kasia", "You", "Marek", "Kasia", "Marek"])
     }
 
+    @Test("a note whose source is switched off keeps nothing that was read from it")
+    func withdrawn() {
+        let document = meeting()
+        document.canRenameTitle = true
+        document.canEditSpeakers = true
+        document.setActions([NoteSourceAction(id: "a", title: "Example", symbolName: "circle") {}])
+        document.selectLayer("transcript")
+        document.setCompare(
+            CompareState(
+                layer: "notes", revisionID: 1, baseAuthor: .agent, baseDate: Fixtures.epoch, author: .human,
+                date: Fixtures.epoch, result: NoteDiff.Result(lines: [], added: 0, removed: 0)))
+        document.withdraw()
+        #expect(document.compare == nil, "an open comparison shows the note's words")
+        #expect(document.phase == .unavailable)
+        #expect(document.content == nil && document.markdown == nil && document.layerID == nil)
+        #expect(document.blocks.isEmpty && document.blockInfos.isEmpty && document.actions.isEmpty)
+        #expect(!document.canRenameTitle && !document.canEditSpeakers)
+        // The source is back: the note is read like any other.
+        document.apply(NotesQAFixtures.content(for: NotesQAFixtures.meetingID))
+        #expect(document.phase == .loaded && !document.blocks.isEmpty)
+    }
+
     @Test("gone and unavailable are different")
     func phases() {
         let document = meeting()

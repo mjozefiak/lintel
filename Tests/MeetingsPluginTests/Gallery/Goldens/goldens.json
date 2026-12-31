@@ -420,6 +420,51 @@
       "sha256" : "4d0e3dfb9cd7d74b6ed15bb03bab78d397952ea34d0efbf7f1b79de7516aac10",
       "width" : 536
     },
+    "dictation.search-notice\/few@dark-m-en.png" : {
+      "height" : 284,
+      "sha256" : "fece03c1ee1c01b3f42e5a2c7af49bf88ad9fcb62bda2c3547906de258ff0a82",
+      "width" : 1520
+    },
+    "dictation.search-notice\/few@light-m-en.png" : {
+      "height" : 284,
+      "sha256" : "5923b53a30872966185ffd79f56694acad8217147e245e259832202d695f87f4",
+      "width" : 1520
+    },
+    "dictation.search-notice\/few@light-xl-pl.png" : {
+      "height" : 306,
+      "sha256" : "2e7c78fa11989b9b99dd363c7657280cd6fb8c9eee8e45df5cc3cae0f9f9037d",
+      "width" : 1520
+    },
+    "dictation.search-notice\/many@dark-m-en.png" : {
+      "height" : 284,
+      "sha256" : "da59899bc3a819edb15179ebc04c4ae0c19674b955fd81513efd05bf3270b298",
+      "width" : 1520
+    },
+    "dictation.search-notice\/many@light-m-en.png" : {
+      "height" : 284,
+      "sha256" : "6c8ecbaf955fd8253e9442977dc4617e7c3f1ce020f24bcdbb7b0df53be8677e",
+      "width" : 1520
+    },
+    "dictation.search-notice\/many@light-xl-pl.png" : {
+      "height" : 306,
+      "sha256" : "ae42129214e2855bb11e76203501e4ad1f46c709c37381b050192edcc8817e6f",
+      "width" : 1520
+    },
+    "dictation.search-notice\/one@dark-m-en.png" : {
+      "height" : 284,
+      "sha256" : "42b0bd31be3477099e5c082e00f1758b478e12f20321e57e39b14bbfdf7d7ec3",
+      "width" : 1520
+    },
+    "dictation.search-notice\/one@light-m-en.png" : {
+      "height" : 284,
+      "sha256" : "6da25cea4bfb6b2367206e8f1251b04e912f894915e0935f132a5bb513b43410",
+      "width" : 1520
+    },
+    "dictation.search-notice\/one@light-xl-pl.png" : {
+      "height" : 306,
+      "sha256" : "8d072fa8bf165fbc776ce0df7ab855a9cb1c5a221bf62d40274847eb171ea675",
+      "width" : 1520
+    },
     "dictation.server-model\/elsewhere@dark-m-en.png" : {
       "height" : 756,
       "sha256" : "bb589cc3446115bb834d9ecae3e8f5250bf9321deae53a6bc8d20c97e1c3088b",
@@ -1478,6 +1523,21 @@
     "notes.preview\/loading@light-xl-pl.png" : {
       "height" : 1000,
       "sha256" : "10012ee0f788ce15e677c3e45e4f8b2e9c1726484daf1940609d76380f9c0a3a",
+      "width" : 1120
+    },
+    "notes.preview\/meeting-left-out@dark-m-en.png" : {
+      "height" : 1000,
+      "sha256" : "28576b300ac40b13774e833f85d2d0d1c71f730e02f1ac1bfeef04fea3170a9f",
+      "width" : 1120
+    },
+    "notes.preview\/meeting-left-out@light-m-en.png" : {
+      "height" : 1000,
+      "sha256" : "f363b1a9de0df814dba87c56eaa8c890ebebf0754101b4eb993d50f7839e8bab",
+      "width" : 1120
+    },
+    "notes.preview\/meeting-left-out@light-xl-pl.png" : {
+      "height" : 1000,
+      "sha256" : "df085cba4564f69d524c324b5b976e6c561a916e1b4f94ebdeb9022b20a243a1",
       "width" : 1120
     },
     "notes.preview\/meeting-notes@dark-m-en.png" : {
@@ -2597,7 +2657,7 @@
     "scale" : 2,
     "xcode" : "Xcode 27.3 Build version 27C47 "
   },
-  "recordRun" : "51458393837",
+  "recordRun" : "52629266782",
   "threshold" : {
     "channel" : 3,
     "share" : 0.001

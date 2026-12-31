@@ -107,7 +107,9 @@ final class AppCoordinator {
                     openNote: { key in noteRelay.openNote(WorkspaceRoute(kind: "openNote", id: key.rawValue)) },
                     keptNoteCopies: { owner in await noteRelay.keptCopies(owner) },
                     deleteKeptNoteCopies: { owner, erased in await noteRelay.deleteKeptCopies(owner, erased) },
-                    liveRecorder: { noteRelay.liveRecorder() }
+                    liveRecorder: { noteRelay.liveRecorder() },
+                    keptNoteCopiesAreUnreadable: { owner in await noteRelay.keptCopiesAreUnreadable(owner) },
+                    noteHistoryOffOwners: { noteRelay.historyOffOwners() }
                 )
             },
             settings: environment.settings
@@ -134,6 +136,7 @@ final class AppCoordinator {
         noteRelay.sources = {
             Self.activeNoteSources(host, report: { once.report($0) })
         }
+        noteRelay.historyOffOwners = { Self.noteHistoryOffOwners(host) }
         noteRelay.openNote = { [weak self] route in self?.openNote(route) ?? false }
         noteRelay.commands = { [weak self] in self?.paletteCommands() ?? [] }
         noteRelay.liveRecorder = {
@@ -142,6 +145,9 @@ final class AppCoordinator {
         noteRelay.keptCopies = { [weak self] owner in await self?.host.keptNoteCopies(ofOwner: owner) ?? 0 }
         noteRelay.deleteKeptCopies = { [weak self] owner, erased in
             await self?.host.deleteKeptNoteCopies(ofOwner: owner, ownerErased: erased) ?? true
+        }
+        noteRelay.keptCopiesAreUnreadable = { [weak self] owner in
+            await self?.host.keptNoteCopiesAreUnreadable(ofOwner: owner) ?? false
         }
         observeNoteSources()
     }
@@ -184,6 +190,11 @@ final class AppCoordinator {
         return result
     }
 
+    /// The active plugins that keep no history (`LintelPlugin.noteHistoryIsOff`).
+    static func noteHistoryOffOwners(_ host: PluginHost) -> Set<PluginID> {
+        Set(host.entries.filter { $0.state.isActive && $0.plugin.noteHistoryIsOff }.map(\.manifest.id))
+    }
+
     /// The first active plugin's live recorder (the Notes window's Record button); plugin order decides. A
     /// recorder whose `pluginID` is not its plugin's id, and any recorder after the first, is dropped and
     /// reported once (`NoteSourcesRelay.liveRecorder` reports each message once).
@@ -204,10 +215,12 @@ final class AppCoordinator {
         return found
     }
 
-    /// Tells Notes when a plugin was switched on or off, failed or recovered: its set of sources changed.
+    /// Tells Notes when its set of sources changed: a plugin was switched on or off, failed or recovered, or hands
+    /// out other sources than before (dictation hands out none while its history is off).
     private func observeNoteSources() {
         withObservationTracking {
             _ = host.entries.map(\.state)
+            _ = Self.activeNoteSources(host)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }

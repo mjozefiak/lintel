@@ -4,7 +4,8 @@ import Foundation
 // All of them are additive: `LintelPlugin.noteSources`, `PluginContext.noteSources` / `noteSourcesChanged` /
 // `openNote` and `PasteboardClient.write(_:options:)` have defaults, so a plugin written before them compiles
 // unchanged. Step 4.6 adds `LintelPlugin.keptNoteCopyCount(ofOwner:)` / `deleteKeptNoteCopies(ofOwner:ownerErased:)` and
-// `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` (same rule: defaults). Note sources carry plain `String` text only: no attributed, HTML or other markup is ever returned.
+// `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` (same rule: defaults),
+// and `keptNoteCopiesAreUnreadable` on both, with a default. Note sources carry plain `String` text only: no attributed, HTML or other markup is ever returned.
 //
 // The notes explorer (spec `.ai/specs/2026-11-24-notes-explorer-main-window.md`, phase 1.1) adds, also additively:
 // the optional `NoteSourceTrash` refinement with `NoteSourceError` and `TrashBatch`, the `TrashSource` /
@@ -281,6 +282,10 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
     /// `.thisMac`, `"claude-code"` is `.claude`, anything else or no notes is `nil`; see `NoteWriter`), never the
     /// UI. Added with the notes explorer.
     public var writer: NoteWriter?
+    /// Whole sentences about this layer, already localized by the source (Meetings: how many points the notes
+    /// left out), shown above the layer where it is read and only while the source's own text is on screen. Never
+    /// part of its text: a view keeps them out of copies, exports, the editor's buffer, history and `version`.
+    public var notices: [String]
 
     public init(
         id: String,
@@ -288,7 +293,8 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         markdown: String,
         provenance: [NoteBlockProvenance] = [],
         version: String,
-        writer: NoteWriter? = nil
+        writer: NoteWriter? = nil,
+        notices: [String] = []
     ) {
         self.id = id
         self.author = author
@@ -296,6 +302,7 @@ public struct NoteLayer: Sendable, Equatable, Identifiable {
         self.provenance = provenance
         self.version = version
         self.writer = writer
+        self.notices = notices
     }
 }
 

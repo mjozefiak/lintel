@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import LintelKit
 import SwiftUI
 
 /// DEBUG only (spec `2026-11-23-swiftui-design-gallery`): one cell of the gallery matrix, the look a state is drawn
@@ -111,6 +112,12 @@ public enum GalleryPresentation: Sendable, Equatable {
     }
 }
 
+extension EnvironmentValues {
+    /// What the view of a `GalleryState` with `awaitsReady` calls once it shows what the state is about. It does
+    /// nothing outside the renderer.
+    @Entry public var galleryReady: @MainActor @Sendable () -> Void = {}
+}
+
 public struct GalleryState: Identifiable, Sendable {
     /// kebab-case and stable: it is part of the golden file's name.
     public let id: String
@@ -120,18 +127,21 @@ public struct GalleryState: Identifiable, Sendable {
     public let variants: [GalleryVariant]
     /// The owner's sheet (export, the window's "Full matrix") also draws the L size; CI compares `variants` only.
     public let includesLargeInSheet: Bool
+    /// The view fills itself after it is on screen and calls `\.galleryReady` when it has: no picture is taken before.
+    public let awaitsReady: Bool
     public let make: @MainActor @Sendable () -> AnyView
 
     public init(
         id: String, summary: String, presentation: GalleryPresentation,
         variants: [GalleryVariant] = GalleryVariant.ciSubset, includesLargeInSheet: Bool = false,
-        make: @escaping @MainActor @Sendable () -> AnyView
+        awaitsReady: Bool = false, make: @escaping @MainActor @Sendable () -> AnyView
     ) {
         self.id = id
         self.summary = summary
         self.presentation = presentation
         self.variants = variants
         self.includesLargeInSheet = includesLargeInSheet
+        self.awaitsReady = awaitsReady
         self.make = make
     }
 
@@ -190,6 +200,27 @@ public protocol GalleryProviding {
     @MainActor static var galleryScenes: [GalleryScene] { get }
 }
 
+/// One state of a line a plugin puts above the launcher's results (`LintelPlugin.searchStatus`). A plugin cannot draw
+/// the panel, so the shell's gallery draws these with the real one.
+public struct GallerySearchStatus: Sendable {
+    /// kebab-case and stable, like `GalleryState.id`.
+    public let id: String
+    /// What the owner approves, in English.
+    public let summary: String
+    public let status: SearchStatus
+
+    public init(id: String, summary: String, status: SearchStatus) {
+        self.id = id
+        self.summary = summary
+        self.status = status
+    }
+}
+
+/// A plugin type that has such lines; the shell finds it through `PluginRegistry.all`.
+public protocol GallerySearchStatusProviding {
+    @MainActor static var gallerySearchStatuses: [GallerySearchStatus] { get }
+}
+
 public enum GalleryError: Error, Equatable, CustomStringConvertible {
     /// The view stayed at zero size.
     case emptyRender(String)
@@ -200,6 +231,8 @@ public enum GalleryError: Error, Equatable, CustomStringConvertible {
     /// Two renders in a row never came out the same within the settle limit (an animation that does not stop, a task
     /// that keeps changing the view): the picture would not be a golden.
     case didNotSettle(String)
+    /// A state that awaits `\.galleryReady` never called it: the picture would be of a view still empty.
+    case notReady(String)
 
     public var description: String {
         switch self {
@@ -208,6 +241,7 @@ public enum GalleryError: Error, Equatable, CustomStringConvertible {
             "gallery state \(state): variant \(variant) is not drawn in this process (language \(process))"
         case .bitmap(let message): "gallery bitmap: \(message)"
         case .didNotSettle(let id): "gallery state \(id) did not settle: two renders in a row never matched"
+        case .notReady(let id): "gallery state \(id) never said it was ready"
         }
     }
 }

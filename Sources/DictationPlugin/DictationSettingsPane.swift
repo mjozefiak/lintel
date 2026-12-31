@@ -60,7 +60,8 @@ struct DictationPaneContent: View {
         }
         .destructiveConfirmation(
             isPresented: $confirmsClear,
-            HistorySection.confirmationInMainWindow(keptCopies: history.keptCopyCount),
+            HistorySection.confirmationInMainWindow(
+                keptCopies: history.keptCopyCount, copiesUnreadable: history.keptCopiesUnreadable),
             onConfirmWithOption: { alsoDeleteKeptCopies in
                 history.clear(alsoDeleteKeptCopies: alsoDeleteKeptCopies)
             }
@@ -232,7 +233,6 @@ struct DictationPaneContent: View {
             Text("Keep for", comment: "Dictation settings label of the retention period")
                 .font(textSize.font(.body))
         }
-        .disabled(!history.isEnabled)
         MenuPicker(selection: $history.maximumEntries) {
             ForEach(history.entryChoices(), id: \.self) { count in
                 Text("\(count) entries", comment: "Dictation settings entry limit choice").font(textSize.font(.body))
@@ -246,7 +246,6 @@ struct DictationPaneContent: View {
             )
             .font(textSize.font(.body))
         }
-        .disabled(!history.isEnabled)
         LabeledContent {
             Button(role: .destructive) {
                 // The number of copies Notes keeps is read first, so the sheet can say it.
@@ -259,7 +258,7 @@ struct DictationPaneContent: View {
                     .font(textSize.font(.body))
             }
             .lintelDestructiveButton()
-            .disabled(history.history.status != .ready || history.history.entryCount == 0)
+            .disabled(!history.canClear)
         } label: {
             Text("History", comment: "Dictation settings section title")
                 .font(textSize.font(.body))
@@ -358,8 +357,9 @@ struct ServerModelRows: View {
 
 extension HistorySection {
     /// Clear History: also says that copies edited or commented on in Notes stay, with the "Also delete kept
-    /// copies" checkbox (owner decision L1-39).
-    static func confirmationInMainWindow(keptCopies: Int) -> DestructiveConfirmation {
-        keptCopies > 0 ? confirmation.with(option: .keptNotesCopies(count: keptCopies)) : confirmation
+    /// copies" checkbox (owner decision L1-39), or that Notes is locked.
+    static func confirmationInMainWindow(keptCopies: Int, copiesUnreadable: Bool = false) -> DestructiveConfirmation {
+        if copiesUnreadable { return confirmation.with(note: DestructiveConfirmation.notesLocked) }
+        return keptCopies > 0 ? confirmation.with(option: .keptNotesCopies(count: keptCopies)) : confirmation
     }
 }

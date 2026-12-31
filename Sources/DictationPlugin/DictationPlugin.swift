@@ -85,7 +85,8 @@ public final class DictationPlugin: LintelPlugin {
     /// The history as a Notes source (`noteSources`); its change streams end on `deactivate()`.
     let noteSource: DictationNoteSource
     private let noteChanges = NoteChangeHub()
-    private let historyModel: HistorySettingsModel
+    /// Internal for the tests (the pane's model of the History section).
+    let historyModel: HistorySettingsModel
     private(set) var controller: DictationController?
     /// Where app activations are posted (tests use their own centre).
     var appActivationCenter: NotificationCenter = .default
@@ -174,7 +175,13 @@ public final class DictationPlugin: LintelPlugin {
         let keptNoteCopies = context.keptNoteCopies
         let deleteKeptNoteCopies = context.deleteKeptNoteCopies
         historyModel.keptCopies = { await keptNoteCopies(Self.manifest.id) }
-        historyModel.deleteKeptCopies = { await deleteKeptNoteCopies(Self.manifest.id, false) }
+        let keptNoteCopiesAreUnreadable = context.keptNoteCopiesAreUnreadable
+        historyModel.copiesUnreadable = { await keptNoteCopiesAreUnreadable(Self.manifest.id) }
+        // A switched-off history cannot tell Notes which dictations are gone; after a Clear they all are.
+        let cleared = history
+        historyModel.deleteKeptCopies = {
+            await deleteKeptNoteCopies(Self.manifest.id, cleared.storeBox.value == nil)
+        }
         let transport = LoopbackTransport()
         self.transport = transport
         let probe = EndpointProbe(transport: transport)
@@ -445,6 +452,11 @@ public final class DictationPlugin: LintelPlugin {
                 takeOutsideNotice: { outsideNotice.take() }))
         self.controller = controller
         relay.controller = controller
+        #if DEBUG
+        DictationHistoryQA.seed(context: context, settings: settings)
+        DictationHistoryQA.moveBack(context: context, settings: settings)
+        DictationHistoryQA.writeList(context: context)
+        #endif
         history.open()
         vocabulary.load()
         vocabularyModel.reload()
@@ -569,7 +581,26 @@ public final class DictationPlugin: LintelPlugin {
         ]
     }
 
-    public var noteSources: [any NoteSource] { [noteSource] }
+    /// None while the history is off: Notes then has no dictation source, rather than one that fails to answer. It
+    /// reads the pane's switch, not the stored setting, so that the shell can observe it and tell Notes.
+    public var noteSources: [any NoteSource] { historyModel.isEnabled ? [noteSource] : [] }
+    public var noteHistoryIsOff: Bool { !historyModel.isEnabled }
+
+    /// The one-time line before a switched-off history deletes for the first time. The panel reads this to draw it,
+    /// which is what starts the seven days (`DictationHistory.showExpiryNotice`).
+    public var searchStatus: [SearchStatus] {
+        let history = history
+        guard let notice = history.showExpiryNotice() else { return [] }
+        let openSettings = context.openSettings
+        return [
+            notice.status(
+                openSettings: {
+                    history.dismissExpiryNotice()
+                    openSettings()
+                },
+                dismiss: { history.dismissExpiryNotice() })
+        ]
+    }
 
     /// Offers a history entry to the shell's Notes workspace (`PluginContext.openNote`). `true` only when a
     /// section took it; the default handler returns `false`. The history's "Open in Lintel" action (⌘O) goes through the same context call.

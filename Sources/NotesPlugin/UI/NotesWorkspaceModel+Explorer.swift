@@ -10,6 +10,7 @@ extension NotesWorkspaceModel {
             collection: collection,
             meetingsOn: activePlugins.contains(NoteCollection.meetingPlugin),
             dictationOn: activePlugins.contains(NoteCollection.dictationPlugin),
+            dictationHistoryOff: historyOffPlugins.contains(NoteCollection.dictationPlugin),
             shortcut: environment.dictationShortcut().map(Self.display))
     }
 

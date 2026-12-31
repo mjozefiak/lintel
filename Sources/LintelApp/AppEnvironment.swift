@@ -108,6 +108,8 @@ struct AppEnvironment {
     ///   - keptNoteCopies, deleteKeptNoteCopies: what Notes keeps of a plugin's recordings and its removal
     ///     (`NoteSourcesRelay`, answered by the plugin that implements `keptNoteCopyCount`).
     ///   - liveRecorder: the first active plugin's live recording (`NoteSourcesRelay`).
+    ///   - keptNoteCopiesAreUnreadable: whether Notes cannot look into its library now (`NoteSourcesRelay`).
+    ///   - noteHistoryOffOwners: the active plugins whose history is off (`NoteSourcesRelay`).
     func makeContext(
         for manifest: PluginManifest,
         resultsChanged: @escaping @Sendable () -> Void = {},
@@ -125,7 +127,9 @@ struct AppEnvironment {
         openNote: @escaping @MainActor @Sendable (NoteKey) -> Bool = { _ in false },
         keptNoteCopies: @escaping @MainActor @Sendable (PluginID) async -> Int = { _ in 0 },
         deleteKeptNoteCopies: @escaping @MainActor @Sendable (PluginID, Bool) async -> Bool = { _, _ in true },
-        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil }
+        liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil },
+        keptNoteCopiesAreUnreadable: @escaping @MainActor @Sendable (PluginID) async -> Bool = { _ in false },
+        noteHistoryOffOwners: @escaping @MainActor @Sendable () -> Set<PluginID> = { [] }
     ) -> PluginContext {
         PluginContext(
             storageDirectory: storageDirectory(for: manifest.id),
@@ -160,7 +164,9 @@ struct AppEnvironment {
             liveRecorder: liveRecorder,
             speechLanguages: speechLanguages,
             connectors: connectors,
-            releasedFeatures: VoiceNotesFlag.releasedFeatures()
+            releasedFeatures: VoiceNotesFlag.releasedFeatures(),
+            keptNoteCopiesAreUnreadable: keptNoteCopiesAreUnreadable,
+            noteHistoryOffOwners: noteHistoryOffOwners
         )
     }
 

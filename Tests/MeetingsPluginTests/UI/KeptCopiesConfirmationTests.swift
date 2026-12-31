@@ -81,4 +81,24 @@ import Testing
         await rig.model.refreshKeptCopies()
         #expect(rig.model.keptCopyCount == 4)
     }
+
+    @Test func aLockedNotesIsSaidAndItsCopiesAreNotCounted() async throws {
+        let rig = try SettingsRig()
+        var counts = 0
+        rig.model.keptCopies = {
+            counts += 1
+            return 4
+        }
+        rig.model.copiesUnreadable = { true }
+        await rig.model.refreshKeptCopies()
+        #expect(rig.model.keptCopiesUnreadable)
+        #expect(rig.model.keptCopyCount == 0 && counts == 0)
+        let confirmation = MeetingsConfirmations.clearLibraryInMainWindow(keptCopies: 4, copiesUnreadable: true)
+        #expect(confirmation.note?.key == DestructiveConfirmation.notesLocked.key)
+        #expect(confirmation.option == nil)
+        #expect(MeetingsConfirmations.clearLibraryInMainWindow(keptCopies: 4).note == nil)
+        let pane = try String(
+            contentsOf: TestPaths.meetingsSources.appending(path: "UI/MeetingsSettingsPane.swift"), encoding: .utf8)
+        #expect(pane.contains("copiesUnreadable: model.keptCopiesUnreadable"))
+    }
 }

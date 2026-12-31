@@ -44,6 +44,14 @@ final class NoteDocumentRegistry {
         self.log = log
     }
 
+    /// Notes whose owner is deleting them for Notes. The owner no longer has such a note before its rows are gone,
+    /// so a detach in between would turn what the user deletes into a kept copy.
+    private var deleting = Set<NoteKey>()
+
+    func isDeleting(_ key: NoteKey) -> Bool { deleting.contains(key) }
+    func beginDeleting(_ key: NoteKey) { deleting.insert(key) }
+    func endDeleting(_ key: NoteKey) { deleting.remove(key) }
+
     /// The writer of a document, made by `make` the first time it is opened.
     func writer(for id: NoteDocumentID, item: NoteItemID, make: () -> RevisionWriter) -> RevisionWriter {
         if var existing = entries[id] {
@@ -247,6 +255,8 @@ struct RegistryOverlayDetacher: OverlayDetacher {
 
     func detach(_ key: NoteKey, reason: OverlayDetachReason) async throws {
         for (_, writer) in await registry.writers(forKey: key) { try await writer.flush() }
+        // Asked right before the rows move: `NoteDeleter` removes them itself.
+        if await registry.isDeleting(key) { return }
         let (moved, deleted) = try store.detachOrDeleteTrashed(key)
         if !deleted.isEmpty { await registry.discard(docIDs: Set(deleted)) }
         await registry.rekey(key: key, moved: moved)

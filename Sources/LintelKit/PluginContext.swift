@@ -157,6 +157,9 @@ public struct PluginContext: Sendable {
     /// "Also delete kept copies"; `ownerErased` is true after Erase Data. Returns `false` when something could not
     /// be deleted. Added with the Notes workspace; the default deletes nothing and returns `true`.
     public let deleteKeptNoteCopies: @MainActor @Sendable (_ owner: PluginID, _ ownerErased: Bool) async -> Bool
+    /// Whether Notes cannot look into its library now, so that 0 copies does not mean "none"
+    /// (`LintelPlugin.keptNoteCopiesAreUnreadable`). The default is `false`.
+    public let keptNoteCopiesAreUnreadable: @MainActor @Sendable (_ owner: PluginID) async -> Bool
     /// The Recently deleted of the ACTIVE plugins' stores that are not note sources (`TrashSource`), for the
     /// Recently deleted view and the shell's counts. Added with the notes explorer; the default has none.
     public let trashSources: @MainActor @Sendable () -> [any TrashSource]
@@ -180,6 +183,9 @@ public struct PluginContext: Sendable {
     /// The features behind a release flag that are on in this build, by name (`voicenotes`). A plugin shows nothing
     /// of a feature that is not here. Added with voice notes; the default has none.
     public let releasedFeatures: Set<String>
+    /// The ACTIVE plugins whose history is off (`LintelPlugin.noteHistoryIsOff`), for the Notes section's empty
+    /// states. A change is told by `noteSourcesChanged`. The default has none.
+    public let noteHistoryOffOwners: @MainActor @Sendable () -> Set<PluginID>
 
     public init(
         storageDirectory: URL,
@@ -224,7 +230,9 @@ public struct PluginContext: Sendable {
         actionSources: @escaping @MainActor @Sendable () -> [any ActionSource] = { [] },
         connectors: any ActionConnectors = NoConnectors(),
         setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
-        releasedFeatures: Set<String> = []
+        releasedFeatures: Set<String> = [],
+        keptNoteCopiesAreUnreadable: @escaping @MainActor @Sendable (_ owner: PluginID) async -> Bool = { _ in false },
+        noteHistoryOffOwners: @escaping @MainActor @Sendable () -> Set<PluginID> = { [] }
     ) {
         self.storageDirectory = storageDirectory
         self.settings = settings
@@ -256,6 +264,8 @@ public struct PluginContext: Sendable {
         self.openNote = openNote
         self.keptNoteCopies = keptNoteCopies
         self.deleteKeptNoteCopies = deleteKeptNoteCopies
+        self.keptNoteCopiesAreUnreadable = keptNoteCopiesAreUnreadable
+        self.noteHistoryOffOwners = noteHistoryOffOwners
         self.trashSources = trashSources
         self.liveRecorder = liveRecorder
         self.speechLanguages = speechLanguages

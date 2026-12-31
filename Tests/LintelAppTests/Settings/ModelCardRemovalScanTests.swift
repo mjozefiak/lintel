@@ -38,6 +38,10 @@ import Testing
             "a controller dependency the controller never calls"
         ),
         (
+            "Sources/DictationPlugin/DictationPlugin.swift", "openSettings()",
+            "History Settings on the panel line before a switched-off history deletes: the history, never a model"
+        ),
+        (
             "Sources/MeetingsPlugin/MeetingsPlugin.swift",
             "hud: hud, clock: context.clock, openSettings: context.openSettings,",
             "the HUD's system-audio and library-unavailable links (model problems use openModels)"

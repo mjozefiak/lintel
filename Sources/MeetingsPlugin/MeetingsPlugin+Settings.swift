@@ -107,6 +107,8 @@ final class MeetingsUI {
         let deleteKeptNoteCopies = context.deleteKeptNoteCopies
         model.keptCopies = { await keptNoteCopies(MeetingsPlugin.manifest.id) }
         model.deleteKeptCopies = { await deleteKeptNoteCopies(MeetingsPlugin.manifest.id, false) }
+        let keptNoteCopiesAreUnreadable = context.keptNoteCopiesAreUnreadable
+        model.copiesUnreadable = { await keptNoteCopiesAreUnreadable(MeetingsPlugin.manifest.id) }
     }
 
     /// "Choose File…": the provider's CLI; `ProviderLocator` validates it before any use.

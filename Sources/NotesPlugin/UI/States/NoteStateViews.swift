@@ -194,6 +194,8 @@ struct NoteScreenView: View {
                         comment: "Notes: empty library, where they live")
                 ) {}
             }
+        case .blank:
+            Color.clear
         case .noResults, .list:
             NoteEmptyState(
                 symbol: "note.text",

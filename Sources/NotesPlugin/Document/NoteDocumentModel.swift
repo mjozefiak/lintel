@@ -28,6 +28,14 @@ final class NoteDocumentModel {
 
     let id: NoteItemID
     private(set) var phase: Phase = .loading
+    /// The plugin's change number the content was read under (`NotesWorkspaceModel.Environment.changeNumber`).
+    @ObservationIgnored var readNumber = 0
+    private var sourceIsLate = false
+    private(set) var gaveUp = false
+    /// The source's change number at `gaveUp`.
+    @ObservationIgnored private(set) var gaveUpNumber = 0
+    /// What was read is dropped and its late source is waited for.
+    var isAwaited: Bool { sourceIsLate && phase == .loading }
     private(set) var content: NoteContent?
     private(set) var layerID: String?
     /// The layer the explorer's preview asks for (its Notes or Transcript tab): `apply` shows it whenever the note
@@ -112,6 +120,20 @@ final class NoteDocumentModel {
     /// Editing ended (the pen, another layer): the session still has text to write. Set by the workspace model.
     var onEditingEnded: ((NoteEditingSession) -> Void)?
 
+    /// Unfinished entries whose text lives only in a view: a reply, a new comment, a title.
+    private(set) var entries: Set<UUID> = []
+
+    /// The last of them was sent or dropped, or its view went. Set by the workspace model.
+    var onEntriesEnded: (() -> Void)?
+
+    func holdEntry(_ entry: UUID, _ unfinished: Bool) {
+        if unfinished {
+            entries.insert(entry)
+        } else if entries.remove(entry) != nil, entries.isEmpty {
+            onEntriesEnded?()
+        }
+    }
+
     init(id: NoteItemID) {
         self.id = id
     }
@@ -120,6 +142,22 @@ final class NoteDocumentModel {
     var isManual: Bool { id.key.pluginID == NotesStore.manualPluginID }
 
     var isEditing: Bool { session != nil }
+
+    /// The user's words are in it: an editor that was typed into or still has text to write, My notes still to be
+    /// written, or an agent run. Such a document is not replaced.
+    var holdsTyping: Bool { holdsEditor || myNotes?.isSaving == true }
+
+    /// Typing where the source's text is: such a note is not read over. My notes are the user's own and stay
+    /// through a wait, so they do not hold it.
+    var holdsEditor: Bool {
+        !entries.isEmpty || lock.isActive || (isEditing && !frozenLayers.isEmpty)
+            || session?.writer.hasPendingText == true
+    }
+
+    /// The phase a view draws. A waiting note whose My notes are on screen is drawn as before: the field stays.
+    func drawnPhase(showingPad: Bool) -> Phase {
+        showingPad && isAwaited && myNotes != nil ? .loaded : phase
+    }
 
     func startEditing(_ session: NoteEditingSession) {
         self.session = session
@@ -155,6 +193,7 @@ final class NoteDocumentModel {
     func apply(
         _ incoming: NoteContent?, attributions: [String: LayerAttribution] = [:], proposals: [String: Int] = [:]
     ) {
+        if incoming != nil { gaveUp = false }
         self.attributions = attributions
         self.proposals = proposals
         var content = incoming
@@ -173,12 +212,8 @@ final class NoteDocumentModel {
             content = updated
         }
         guard let content else {
-            self.content = nil
+            forget()
             phase = .gone
-            blocks = []
-            parsed = [:]
-            layerID = nil
-            blockInfos = []
             return
         }
         self.content = content
@@ -204,13 +239,75 @@ final class NoteDocumentModel {
     }
     #endif
 
+    /// The layer a note that was never read shows once it is, when it has it.
+    func restoreLayer(_ id: String?) { layerID = id }
+
     func freezeLayer(_ id: String) { frozenLayers.insert(id) }
 
     func setActions(_ actions: [NoteSourceAction]) { self.actions = actions }
 
+    /// My notes are here and the source's text did not come after the note's own reads: the other tabs say so.
+    func giveUp(at number: Int) {
+        gaveUp = true
+        gaveUpNumber = number
+    }
+
+    /// "Try Again" under such a note: it waits again.
+    func waitAgain() { gaveUp = false }
+
     /// The source did not answer; what was shown before stays.
     func markUnavailable() {
         if content == nil { phase = .unavailable }
+    }
+
+    /// The note has no source (its plugin, or the dictation history, is off): nothing read from it stays. What is
+    /// typed is written first.
+    func withdraw() {
+        leaveEditing()
+        forget()
+        phase = .unavailable
+    }
+
+    /// What the source gave goes. The pad of My notes stays: its text is the user's.
+    func awaitSource() {
+        let pad = myNotes
+        forget()
+        myNotes = pad
+        sourceIsLate = true
+        phase = .loading
+    }
+
+    /// Everything read of the note goes: the layers, their history, comparison and comments, and My notes.
+    private func forget() {
+        gaveUp = false
+        content = nil
+        layerID = nil
+        highlightedBlock = nil
+        blocks = []
+        parsed = [:]
+        blockInfos = []
+        attributions = [:]
+        proposals = [:]
+        actions = []
+        canRenameTitle = false
+        canEditSpeakers = false
+        speakerColumnCache = nil
+        dropOverlayPanes()
+        comments = .idle
+        selectedThreadID = nil
+        editorText = nil
+        resolutionTask?.cancel()
+        resolutionTask = nil
+        resolutions = CommentResolutions()
+        mineMarkdown = nil
+        myNotes = nil
+    }
+
+    /// The history and the comparison of the shown layer, which only `notes.sqlite` knows.
+    func dropOverlayPanes() {
+        compare = nil
+        history = .idle
+        pendingDiscard = nil
     }
 
     // MARK: Attribution

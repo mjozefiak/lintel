@@ -32,8 +32,9 @@ extension NotesWorkspaceModel {
     /// ⌘⌫ in the explorer, the row's menu and "Delete…" in Details: builds the request, which the sheet shows.
     func requestDelete(_ id: NoteItemID) async {
         guard canDelete(id) else { return }
+        let heads = await environment.overlayHeads(id) ?? []
+        // Read after the wait, so the sheet never shows a title from before a change made during it.
         let summary = row(for: id)?.summary ?? documents[id]?.summary
-        let heads = await environment.overlayHeads(id)
         let subject: DeleteRequest.Subject
         switch id {
         case .detached: subject = .copy
@@ -57,7 +58,7 @@ extension NotesWorkspaceModel {
             switch failure {
             case .overlaysNotRemoved:
                 // The owner deleted it: the note is gone, only the copy in Notes stays until the next sweep.
-                dropDocument(request.id)
+                remove([request.id])
                 show(.copyNotRemoved)
                 await refresh()
             default:
@@ -68,7 +69,7 @@ extension NotesWorkspaceModel {
             show(.deleteFailed)
             return
         }
-        dropDocument(request.id)
+        remove([request.id])
         show(.deleted)
         await refresh()
     }
@@ -76,6 +77,6 @@ extension NotesWorkspaceModel {
     /// The registry discarded these documents behind the UI's back: they leave the screen and the list is read again.
     func documentsDiscarded(_ items: Set<NoteItemID>) {
         for id in items { dropDocument(id) }
-        Task { await refresh() }
+        Task { await refresh(retrying: false) }
     }
 }

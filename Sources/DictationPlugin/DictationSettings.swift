@@ -25,6 +25,7 @@ struct DictationSettings: Sendable {
         static let historyEnabled = "historyEnabled"
         static let retentionDays = "retentionDays"
         static let maximumEntries = "maximumEntries"
+        static let expiryHold = "expiryHold"
         static let vocabularyEnabled = "vocabularyEnabled"
     }
 
@@ -251,6 +252,23 @@ struct DictationSettings: Sendable {
     var historyEnabled: Bool { settings.bool(Key.historyEnabled, default: true) }
     var retentionDays: Int { max(1, settings.integer(Key.retentionDays, default: Self.defaultRetentionDays)) }
     var maximumEntries: Int { max(1, settings.integer(Key.maximumEntries, default: Self.defaultMaximumEntries)) }
+
+    /// The seven days before the first deletion in a history that was switched off; `nil` while nothing was
+    /// decided. A string that cannot be read is `waiting`.
+    var expiryHold: DictationHistoryHold? { settings.string(Key.expiryHold).map(DictationHistoryHold.init(stored:)) }
+    /// Whether the line was shown, or none is owed (`DictationHistoryHold.isSettled`); `false` while nothing is
+    /// stored.
+    var isExpiryHoldSettled: Bool {
+        settings.string(Key.expiryHold).map(DictationHistoryHold.isSettled(stored:)) ?? false
+    }
+    /// Without `settled` the stored value keeps what it says about the line.
+    func setExpiryHold(_ hold: DictationHistoryHold, settled: Bool? = nil) {
+        settings.set(hold.stored(settled: settled ?? isExpiryHoldSettled), for: Key.expiryHold)
+    }
+    #if DEBUG
+    /// DEBUG only, for `DictationHistoryQA`: as before the first start that knows the seven days.
+    func forgetExpiryHold() { settings.removeValue(for: Key.expiryHold) }
+    #endif
 
     func setHistoryEnabled(_ value: Bool) { settings.set(value, for: Key.historyEnabled) }
     func setRetentionDays(_ days: Int) { settings.set(days, for: Key.retentionDays) }

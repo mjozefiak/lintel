@@ -58,8 +58,9 @@ jobs:
     # macOS 27-only APIs). See the Phase 0 PR for the decision.
     runs-on: xcode-27
     # Each step limit below is that step's worst case on its own; this limit bounds the whole job (a normal run
-    # is far shorter, see docs/perf.md, "CI time"): a cold test compile about 9 min, the test run about 7, the
-    # build and the setup about 8.
+    # is far shorter, see docs/perf.md, "CI time"): a cold test compile about 9 min, the test run about 12, the
+    # build and the setup about 8. With those, a test run that the watchdog ends at its 1100 s (about 19 min with the
+    # samples) still ends inside the job.
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -135,9 +136,11 @@ jobs:
           path: .build
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
 
+      # The limit of release.yml. 700 s was too tight on a slow runner: run 52717757280 was ended at 700 s, one second
+      # after the last suite that had finished passed (about 12 min of tests, nothing hung).
       - name: Test
-        timeout-minutes: 14
-        run: scripts/test-with-watchdog.sh --limit 700 --name test -- swift test --skip-build
+        timeout-minutes: 21
+        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build
 
       # A hung test run leaves stack samples and the names of the unfinished tests here (never test output).
       - name: Upload watchdog diagnostics

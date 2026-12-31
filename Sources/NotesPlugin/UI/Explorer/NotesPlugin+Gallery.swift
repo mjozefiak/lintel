@@ -33,6 +33,8 @@ extension NotesPlugin: GalleryProviding {
         case slowText
         /// The fixtures and one note you wrote (`GalleryManualNote`).
         case withManualNote
+        /// The fixtures, the meeting notes saying that points were left out of them.
+        case leftOut
     }
 
     var sources: Sources = .fixtures
@@ -104,18 +106,21 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     case .withManualNote:
         sources = NotesQAFixtureSource.all(now: galleryNow)
         overlays = GalleryManualNote.Overlays()
+    case .leftOut:
+        sources = NotesQAFixtureSource.all(now: galleryNow, contentStyle: .leftOut)
+        overlays = NoOverlays()
     }
+    // No source of a picture is ever "late": how fast the machine is must not change what is drawn.
+    let patience = Duration.seconds(3600)
     var environment = NotesWorkspaceModel.Environment(
-        library: NoteLibrary(sources: { sources }, overlays: overlays, detacher: overlays),
+        library: NoteLibrary(sources: { sources }, overlays: overlays, detacher: overlays, budget: patience),
         pasteboard: GalleryPasteboard(), now: { galleryNow }, calendar: galleryCalendar, locale: .current)
     environment.canCreateNotes = true
     environment.dictationShortcut = { scenario.dictationShortcut }
     if scenario.canRetry { environment.liveRecorder = { GalleryRecorder() } }
-    if scenario.sources == .slowText {
-        // The read never ends while the picture is taken: with the usual budget it would turn into "couldn't read
-        // this note" part-way through a recording, so the golden and the contact sheet could differ.
-        environment.contentBudget = .seconds(3600)
-    }
+    // With `.slowText` the read never ends while the picture is taken; with the usual budget it would turn into
+    // "couldn't read this note" part-way through a recording, so the golden and the contact sheet could differ.
+    environment.contentBudget = patience
     if scenario.sources == .withManualNote {
         environment.overlayHeads = { id in id.key == GalleryManualNote.key ? [GalleryManualNote.head] : [] }
     }
@@ -178,6 +183,7 @@ private struct NotesExplorerGalleryHost: View {
     let model: NotesWorkspaceModel
     let scenario: NotesExplorerGalleryCase
     let part: Part
+    @Environment(\.galleryReady) private var ready
 
     var body: some View {
         Group {
@@ -188,7 +194,14 @@ private struct NotesExplorerGalleryHost: View {
             }
         }
         .background(LintelBrand.windowBackground)
+        // The text of the `.slowText` state never arrives, and `refresh()` below waits for it: the picture is finished
+        // as soon as the note that is selected waits for its text.
+        .onChange(of: scenario.sources == .slowText && model.previewDocument?.phase == .loading, initial: true) {
+            _, isDrawn in
+            if isDrawn { ready() }
+        }
         .task {
+            defer { ready() }
             guard scenario.readsList else { return }
             if scenario.query != nil {
                 await model.runSearch()
@@ -216,6 +229,7 @@ private struct NotesExplorerGalleryHost: View {
 private struct NotesSidebarGalleryHost: View {
     let model: NotesWorkspaceModel
     let collection: NoteCollection
+    @Environment(\.galleryReady) private var ready
 
     var body: some View {
         NotesSidebarBlock(
@@ -227,6 +241,7 @@ private struct NotesSidebarGalleryHost: View {
         .task {
             model.prepareCollection(collection)
             await model.refresh()
+            ready()
         }
     }
 }
@@ -250,7 +265,7 @@ private struct NotesSidebarGalleryHost: View {
         return GalleryState(
             id: id, summary: summary,
             presentation: narrow ? narrowWindow : part == .list ? listWindow : previewWindow,
-            variants: narrow ? narrowVariants : variants
+            variants: narrow ? narrowVariants : variants, awaitsReady: true
         ) {
             AnyView(NotesExplorerGalleryHost(model: galleryModel(scenario), scenario: scenario, part: part))
         }
@@ -323,6 +338,10 @@ private struct NotesSidebarGalleryHost: View {
                     "meeting-notes",
                     "A meeting's notes with the tabs Notes, My notes and Transcript as the note's own text.",
                     NotesExplorerGalleryCase(selected: NotesQAFixtures.summaryID), part: .preview),
+                state(
+                    "meeting-left-out",
+                    "A meeting's notes from which points were left out: one quiet line under the tabs says how many.",
+                    NotesExplorerGalleryCase(sources: .leftOut, selected: NotesQAFixtures.summaryID), part: .preview),
                 state(
                     "meeting-transcript",
                     "The Transcript tab: speakers and times, the text read-only.",
@@ -398,7 +417,7 @@ private struct NotesSidebarGalleryHost: View {
                 return GalleryState(
                     id: "selected-\(name)",
                     summary: "The Notes block with \(collection.rawValue) selected; the counts come from the sources.",
-                    presentation: .window(width: 240)
+                    presentation: .window(width: 240), awaitsReady: true
                 ) {
                     AnyView(
                         NotesSidebarGalleryHost(

@@ -117,6 +117,10 @@ public protocol LintelPlugin: AnyObject {
     /// The recorded notes this plugin owns, read by the Notes section (`NoteSource`). Added with the Notes
     /// workspace; the default has none.
     var noteSources: [any NoteSource] { get }
+    /// `true` while the plugin is on but keeps no history, so it hands out no note source: the Notes section then
+    /// says that the history is off, not the plugin. A change comes with a change of `noteSources`. Added with the
+    /// switched-off dictation history; the default is `false`.
+    var noteHistoryIsOff: Bool { get }
     /// The Recently deleted of the stores this plugin owns that are not note sources (the clipboard, Notes' own
     /// manual notes), read by the Recently deleted view. Added with the notes explorer; the default has none.
     var trashSources: [any TrashSource] { get }
@@ -139,6 +143,10 @@ public protocol LintelPlugin: AnyObject {
     /// Both are owner-scoped: an implementation counts and deletes only copies of `owner`, and a second implementer
     /// must scope by owner the same way.
     func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool
+
+    /// Notes only: whether the plugin keeps a library it cannot look into now (a Keychain that refuses, a file
+    /// that does not open). `keptNoteCopyCount` answers 0 then, which does not mean "none". The default is `false`.
+    func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool
 
     /// Puts right what an earlier run left half done (for example puts back what the plugin moved), before
     /// the plugin is activated and whether or not it is enabled. The host runs it once per launch for every
@@ -180,10 +188,12 @@ extension LintelPlugin {
     public var busyReason: BusyReason? { nil }
     public var modelUsage: [ModelUsage] { [] }
     public var noteSources: [any NoteSource] { [] }
+    public var noteHistoryIsOff: Bool { false }
     public var trashSources: [any TrashSource] { [] }
     public var liveRecorder: (any LiveRecorder)? { nil }
     public var actionSources: [any ActionSource] { [] }
     public func keptNoteCopyCount(ofOwner owner: PluginID) async -> Int { 0 }
     public func deleteKeptNoteCopies(ofOwner owner: PluginID, ownerErased: Bool) async -> Bool { true }
+    public func keptNoteCopiesAreUnreadable(ofOwner owner: PluginID) async -> Bool { false }
     public func eraseData() async throws {}
 }

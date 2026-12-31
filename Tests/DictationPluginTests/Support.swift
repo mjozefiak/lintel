@@ -110,7 +110,11 @@ struct DictationHarness {
     let changes = ChangeCounter()
     let context: PluginContext
 
-    init(settings initial: [String: SettingValue] = [:], keychain: any KeychainClient = NoKeychain()) throws {
+    init(
+        settings initial: [String: SettingValue] = [:], keychain: any KeychainClient = NoKeychain(),
+        deleteKeptNoteCopies: @escaping @MainActor @Sendable (PluginID, Bool) async -> Bool = { _, _ in true },
+        openSettings: @escaping @MainActor @Sendable () -> Void = {}
+    ) throws {
         // Every plugin a test builds gets the quiet provider system: no process is looked for or started.
         DictationProviders.standard = .quiet
         let directory = try TemporaryDirectory()
@@ -135,7 +139,9 @@ struct DictationHarness {
             permissions: permissions,
             clock: ContinuousClock(),
             resultsChanged: { changes.bump() },
-            modelsDirectory: directory.url.appending(path: "Models", directoryHint: .isDirectory)
+            openSettings: openSettings,
+            modelsDirectory: directory.url.appending(path: "Models", directoryHint: .isDirectory),
+            deleteKeptNoteCopies: deleteKeptNoteCopies
         )
     }
 

@@ -305,11 +305,18 @@ final class MeetingsSettingsModel {
     /// How many copies of meetings Notes keeps because the user edited or commented on them ("N copies in Notes are
     /// kept"). Read before a confirmation sheet opens (`refreshKeptCopies()`); 0 without Notes.
     private(set) var keptCopyCount = 0
-    /// `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` for this plugin; the defaults mean "no Notes".
+    /// Notes cannot be opened, so its copies cannot be counted. Read with the count.
+    private(set) var keptCopiesUnreadable = false
+    /// `PluginContext.keptNoteCopies` / `deleteKeptNoteCopies` / `keptNoteCopiesAreUnreadable` for this plugin; the
+    /// defaults mean "no Notes".
     @ObservationIgnored var keptCopies: @MainActor () async -> Int = { 0 }
     @ObservationIgnored var deleteKeptCopies: @MainActor () async -> Bool = { true }
+    @ObservationIgnored var copiesUnreadable: @MainActor () async -> Bool = { false }
 
-    func refreshKeptCopies() async { keptCopyCount = await keptCopies() }
+    func refreshKeptCopies() async {
+        keptCopiesUnreadable = await copiesUnreadable()
+        keptCopyCount = keptCopiesUnreadable ? 0 : await keptCopies()
+    }
 
     /// Called after the pane's confirmation. `alsoDeleteKeptCopies` is the sheet's "Also delete kept copies"
     /// checkbox (off by default): the copies are removed through Notes ONLY when the box is ticked AND the library

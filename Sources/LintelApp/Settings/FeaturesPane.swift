@@ -22,6 +22,11 @@ struct FeatureControls {
     /// How many copies of a feature's recordings Notes keeps (the "N copies in Notes are kept" of the Erase sheet).
     func keptNoteCopies(of id: PluginID) async -> Int { await host.keptNoteCopies(ofOwner: id) }
 
+    /// Whether Notes cannot look into its library now, so that 0 copies would not mean "none".
+    func keptNoteCopiesAreUnreadable(of id: PluginID) async -> Bool {
+        await host.keptNoteCopiesAreUnreadable(ofOwner: id)
+    }
+
     /// "Erase Data". Returns the error message to show, or `nil` when it worked. `alsoDeleteKeptCopies` is the
     /// sheet's "Also delete kept copies" checkbox (off by default): the copies in Notes are deleted ONLY when it is
     /// ticked and only AFTER the feature's own data was erased; a failed erase leaves them alone.
@@ -33,7 +38,13 @@ struct FeatureControls {
             return error.localizedDescription
         }
         guard alsoDeleteKeptCopies else { return nil }
-        if await host.deleteKeptNoteCopies(ofOwner: id, ownerErased: true) { return nil }
+        // Looked at again after the deletion: success is said only when Notes can look and finds none.
+        if await host.deleteKeptNoteCopies(ofOwner: id, ownerErased: true),
+            await !host.keptNoteCopiesAreUnreadable(ofOwner: id),
+            await host.keptNoteCopies(ofOwner: id) == 0
+        {
+            return nil
+        }
         return String(
             localized: "The data was erased, but some copies in Notes could not be removed.",
             comment: "Alert text: Erase Data worked but Also delete kept copies did not")
@@ -151,7 +162,8 @@ struct FeaturesPaneContent: View {
             ForEach(controls.host.entries, id: \.manifest.id.eraseRowID) { entry in
                 FeatureEraseRow(
                     manifest: entry.manifest,
-                    keptCopies: { await controls.keptNoteCopies(of: entry.manifest.id) }
+                    keptCopies: { await controls.keptNoteCopies(of: entry.manifest.id) },
+                    copiesUnreadable: { await controls.keptNoteCopiesAreUnreadable(of: entry.manifest.id) }
                 ) { alsoDeleteKeptCopies in
                     Task {
                         eraseError = await controls.erase(
@@ -282,12 +294,15 @@ struct FeatureEraseRow: View {
     let manifest: PluginManifest
     /// How many copies Notes keeps of this feature's recordings; read before the sheet opens.
     var keptCopies: () async -> Int = { 0 }
+    /// Whether Notes cannot look into its library; read before the count.
+    var copiesUnreadable: () async -> Bool = { false }
     /// Receives the "Also delete kept copies" checkbox (always `false` without one).
     let erase: (Bool) -> Void
 
     @Environment(\.lintelTextSize) private var textSize
     @State private var confirmsErase = false
     @State private var keptCount = 0
+    @State private var keptUnreadable = false
 
     /// The features whose data Notes can keep copies of (owner decision L1-39).
     static let featuresWithNotesCopies: Set<PluginID> = ["meetings", "dictation"]
@@ -305,10 +320,14 @@ struct FeatureEraseRow: View {
     }
 
     /// Erase Data: for Meetings and Dictation it also says that copies edited or commented on in Notes stay,
-    /// with the "Also delete kept copies" checkbox.
-    static func confirmation(for manifest: PluginManifest, keptCopies: Int = 0) -> DestructiveConfirmation {
+    /// with the "Also delete kept copies" checkbox, or that Notes is locked.
+    static func confirmation(
+        for manifest: PluginManifest, keptCopies: Int = 0, copiesUnreadable: Bool = false
+    ) -> DestructiveConfirmation {
         let confirmation = eraseConfirmation(for: manifest)
-        guard featuresWithNotesCopies.contains(manifest.id), keptCopies > 0 else { return confirmation }
+        guard featuresWithNotesCopies.contains(manifest.id) else { return confirmation }
+        if copiesUnreadable { return confirmation.with(note: DestructiveConfirmation.notesLocked) }
+        guard keptCopies > 0 else { return confirmation }
         return confirmation.with(option: .keptNotesCopies(count: keptCopies))
     }
 
@@ -317,7 +336,8 @@ struct FeatureEraseRow: View {
             Button {
                 // The number of copies Notes keeps is read first, so the sheet can say it.
                 Task {
-                    keptCount = await keptCopies()
+                    keptUnreadable = await copiesUnreadable()
+                    keptCount = keptUnreadable ? 0 : await keptCopies()
                     confirmsErase = true
                 }
             } label: {
@@ -334,7 +354,8 @@ struct FeatureEraseRow: View {
                 .font(textSize.font(.body))
         }
         .destructiveConfirmation(
-            isPresented: $confirmsErase, Self.confirmation(for: manifest, keptCopies: keptCount),
+            isPresented: $confirmsErase,
+            Self.confirmation(for: manifest, keptCopies: keptCount, copiesUnreadable: keptUnreadable),
             onConfirmWithOption: erase)
     }
 }

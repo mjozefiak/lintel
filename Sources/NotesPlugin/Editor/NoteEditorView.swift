@@ -27,6 +27,8 @@ struct NoteEditorSurface<Header: View>: View {
     @State private var draft: CommentDraft?
     /// Told when the shortcut finds a selection a comment cannot point at (it shows a strip and VoiceOver speaks it).
     var onCommentRefused: ((CommentFailure) -> Void)?
+    /// The note that is held while the new-comment popover is open.
+    var holder: NoteDocumentModel?
     /// The format bar above the text; My notes is a plain pad and leaves it out.
     var showsFormatBar = true
     #if DEBUG
@@ -125,7 +127,7 @@ struct NoteEditorSurface<Header: View>: View {
                     let written = await onAddComment(body, draft.range, draft.buffer)
                     if written { close() }
                     return written
-                }, onCancel: close
+                }, onCancel: close, holder: holder
             )
             .offset(
                 x: min(max(0, draft.rect.minX), max(0, proxy.size.width - width)), y: draft.rect.maxY + 6)

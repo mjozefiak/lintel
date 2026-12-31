@@ -12,7 +12,8 @@ import LintelPersistence
 struct IndexSnapshot: Sendable {
     static let fileName = "index.snapshot"
     static let magic: [UInt8] = Array("PNCEIDX".utf8) + [0]
-    static let schemaVersion: UInt32 = 1
+    /// A file with any other version is deleted and every root is scanned again. Version 1 has the same layout.
+    static let schemaVersion: UInt32 = 2
 
     struct Root: Hashable, Sendable {
         let path: String

@@ -7,6 +7,8 @@ struct CommentPopover: View {
     /// Writes the comment; `true` when it was written (the popover then closes), `false` keeps the text.
     let onSubmit: (String) async -> Bool
     let onCancel: () -> Void
+    /// The note that is held while something is written here.
+    var holder: NoteDocumentModel?
     @State private var text = ""
     @State private var isSending = false
     /// The write in flight: Cancel and Escape cancel it, so a comment the user gave up on is not written.
@@ -74,6 +76,7 @@ struct CommentPopover: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("New comment", comment: "Comment popover: title"))
         .onAppear { focused = true }
+        .holdsNote(holder, while: !text.isEmpty)
     }
 
     private func cancel() {

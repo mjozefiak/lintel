@@ -152,6 +152,7 @@ struct ScriptedTrashSource: NoteSourceTrash {
 
         let layer = NoteLayer(id: "notes", author: .agent, markdown: "Text", version: "v1")
         #expect(layer.writer == nil)
+        #expect(layer.notices == [])
     }
 
     @Test func theNewRowFieldsAndTheWriterAreKept() {

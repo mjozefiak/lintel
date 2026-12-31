@@ -163,6 +163,11 @@ struct MeetingHUDView: View {
 
     private var still: Bool { reduceMotion || model.reducesMotion }
 
+    /// The width test's two ways in. `swift test` compiles no string catalog, so the test lays the pill out with the
+    /// words of a language through `words`, and `onButtonLayout` tells it where each button ended up.
+    var words: (String) -> String = { $0 }
+    var onButtonLayout: (MeetingHUDState.Action, CGRect) -> Void = { _, _ in }
+
     var body: some View {
         let state = model.state
         VStack(alignment: .leading, spacing: 4) {
@@ -172,7 +177,7 @@ struct MeetingHUDView: View {
                 if case .recording(let recording) = state {
                     recordingRow(recording, compact: state.actions.count > 1)
                 } else {
-                    Text(state.title)
+                    Text(words(state.title))
                         .font(.callout.weight(.medium))
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)
@@ -180,10 +185,13 @@ struct MeetingHUDView: View {
                 }
                 ForEach(Array(state.actions.enumerated()), id: \.offset) { _, action in
                     actionButton(action, in: state)
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+                            onButtonLayout(action, $0)
+                        }
                 }
             }
             if let detail = state.detail {
-                Text(detail)
+                Text(words(detail))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -207,31 +215,36 @@ struct MeetingHUDView: View {
     }
 
     /// `compact`: a link sits next to "End recording" (a notice with a place to go), so the meters lose their names
-    /// to leave room; the clock and the buttons never wrap.
+    /// to leave room. Where the row is still too narrow, both meters go: the clock and the buttons are always whole.
     private func recordingRow(_ recording: MeetingHUDState.Recording, compact: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text(MeetingHUDState.clock(recording.elapsedSeconds))
-                .font(.callout.monospacedDigit().weight(.medium))
-                .lineLimit(1)
-                .fixedSize()
-                .accessibilityHidden(true)
-            Spacer(minLength: 4)
-            if recording.recordsMicrophone {
-                LevelMeter(
-                    label: String(localized: "Me", comment: "Meeting HUD level meter of the microphone"),
-                    level: recording.micLevel, animated: !still, showsLabel: !compact)
+        let clock = Text(MeetingHUDState.clock(recording.elapsedSeconds))
+            .font(.callout.monospacedDigit().weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
+            .accessibilityHidden(true)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                clock
+                Spacer(minLength: 4)
+                if recording.recordsMicrophone {
+                    LevelMeter(
+                        label: words(String(localized: "Me", comment: "Meeting HUD level meter of the microphone")),
+                        level: recording.micLevel, animated: !still, showsLabel: !compact)
+                }
+                if recording.recordsSystem {
+                    LevelMeter(
+                        label: words(
+                            String(localized: "System", comment: "Meeting HUD level meter of the system audio")),
+                        level: recording.systemLevel, animated: !still, showsLabel: !compact)
+                }
             }
-            if recording.recordsSystem {
-                LevelMeter(
-                    label: String(localized: "System", comment: "Meeting HUD level meter of the system audio"),
-                    level: recording.systemLevel, animated: !still, showsLabel: !compact)
-            }
+            clock.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder
     private func actionButton(_ action: MeetingHUDState.Action, in state: MeetingHUDState) -> some View {
-        let title = state.title(for: action)
+        let title = words(state.title(for: action))
         switch action {
         case .stop:
             Button(title) { model.onAction(action) }

@@ -17,7 +17,7 @@ enum MeetingNoteLayers {
 
     /// The notes, `nil` when there is no text. Each block that ends with the time of its quote (`[mm:ss]`, as
     /// `NotesComposer` writes it) carries that time in `quoteTimesMs`.
-    static func notesLayer(_ document: MeetingDocument) -> NoteLayer? {
+    static func notesLayer(_ document: MeetingDocument, isWriting: Bool = false) -> NoteLayer? {
         guard let raw = document.notesMarkdown else { return nil }
         let markdown = MarkdownText.cleaned(raw, keepNewlines: true).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !markdown.isEmpty else { return nil }
@@ -30,7 +30,10 @@ enum MeetingNoteLayers {
             id: notesLayerID, author: .agent, markdown: markdown, provenance: provenance,
             version: version(markdown: markdown, provenance: provenance),
             writer: MeetingNoteMapping.writer(
-                notesStatus: document.notesStatus, hasNotes: true, provider: document.notesProvider))
+                notesStatus: document.notesStatus, hasNotes: true, provider: document.notesProvider),
+            // The conditions of the meeting window's banner (`MeetingWindowModel.banners`).
+            notices: document.notesDroppedCount > 0 && !isWriting
+                ? [NotesMessages.dropped(document.notesDroppedCount)] : [])
     }
 
     /// The transcript, `nil` when no segment has visible text.
@@ -56,8 +59,9 @@ enum MeetingNoteLayers {
             version: version(markdown: markdown, provenance: provenance))
     }
 
-    static func layers(_ document: MeetingDocument) -> [NoteLayer] {
-        [notesLayer(document), transcriptLayer(document)].compactMap { $0 }
+    /// `isWriting`: a notes job of this meeting is queued or running.
+    static func layers(_ document: MeetingDocument, isWriting: Bool = false) -> [NoteLayer] {
+        [notesLayer(document, isWriting: isWriting), transcriptLayer(document)].compactMap { $0 }
     }
 
     /// Id, shown name and "is me" of every speaker row. The ids are the rows' own and may change when the

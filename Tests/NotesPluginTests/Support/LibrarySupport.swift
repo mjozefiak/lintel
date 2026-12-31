@@ -197,6 +197,7 @@ final class ScriptedNoteSource: NoteSource, Sendable {
         var continuations: [UUID: AsyncStream<Void>.Continuation] = [:]
         var listGate: Gate?
         var contentGate: Gate?
+        var existsGate: Gate?
         var deleteFails = false
         var onDelete: (@Sendable (NoteKey) -> Void)?
         var onSubscribe: (@Sendable () -> Void)?
@@ -262,6 +263,10 @@ final class ScriptedNoteSource: NoteSource, Sendable {
         get { state.withLock { $0.contentGate } }
         set { state.withLock { $0.contentGate = newValue } }
     }
+    var existsGate: Gate? {
+        get { state.withLock { $0.existsGate } }
+        set { state.withLock { $0.existsGate = newValue } }
+    }
     func waitForListStarts(_ count: Int = 1) async { await listStarts.wait(atLeast: count) }
     func waitForExistsStarts(_ count: Int = 1) async { await existsStarts.wait(atLeast: count) }
     func waitForContentStarts(_ count: Int = 1) async { await contentStarts.wait(atLeast: count) }
@@ -295,11 +300,12 @@ final class ScriptedNoteSource: NoteSource, Sendable {
     }
 
     func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> {
-        let (behavior, known) = state.withLock { state -> (Behavior, Set<NoteKey>?) in
+        let (behavior, known, gate) = state.withLock { state -> (Behavior, Set<NoteKey>?, Gate?) in
             state.existsCalls.append(keys)
-            return (state.existsBehavior, state.existing)
+            return (state.existsBehavior, state.existing, state.existsGate)
         }
         existsStarts.increment()
+        await gate?.pass()
         switch behavior {
         case .throwsError: throw ScriptedError()
         case .hangs:

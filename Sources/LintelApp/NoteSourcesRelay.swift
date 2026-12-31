@@ -14,6 +14,8 @@ final class NoteSourcesRelay: Sendable {
 
     /// The active plugins' sources. Set by the coordinator.
     @MainActor var sources: () -> [any NoteSource] = { [] }
+    /// The active plugins whose history is off. Set by the coordinator.
+    @MainActor var historyOffOwners: () -> Set<PluginID> = { [] }
     /// An `openNote` request: `true` when a section handled it. Set by the coordinator.
     @MainActor var openNote: (WorkspaceRoute) -> Bool = { _ in false }
     /// The commands for the Notes palette (`PluginContext.availableCommands`). Set by the coordinator.
@@ -23,6 +25,8 @@ final class NoteSourcesRelay: Sendable {
     /// The first active plugin's live recorder (the Notes section's Record button). Set by the coordinator.
     @MainActor var liveRecorder: () -> (any LiveRecorder)? = { nil }
     @MainActor var deleteKeptCopies: (PluginID, Bool) async -> Bool = { _, _ in true }
+    /// Whether Notes cannot look into its library now. Set by the coordinator.
+    @MainActor var keptCopiesAreUnreadable: (PluginID) async -> Bool = { _ in false }
 
     /// One stream per call, finished when its consumer stops.
     nonisolated func changes() -> AsyncStream<Void> {

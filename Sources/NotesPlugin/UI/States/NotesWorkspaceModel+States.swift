@@ -9,6 +9,8 @@ extension NotesWorkspaceModel {
     enum Screen: Equatable {
         /// Nothing read yet.
         case loading
+        /// The list was just emptied by a change: it says nothing for a moment.
+        case blank
         /// `notes.sqlite` cannot be read and there is nothing from the sources to show.
         case locked
         /// No notes at all; `recordingOff` when neither Meetings nor Dictation is on.
@@ -19,18 +21,21 @@ extension NotesWorkspaceModel {
     }
 
     var screen: Screen {
-        if loadState == .loading { return .loading }
+        if loadState == .loading || (late.isAwaited && rows.isEmpty) { return isEmptied ? .blank : .loading }
         if !overlaysAvailable && rows.isEmpty { return .locked }
-        if rows.isEmpty {
+        // "No notes" and "nothing found" are said only when every source answered.
+        if rows.isEmpty && unavailable.isEmpty {
             if let query = searchQuery { return .noResults(query.raw) }
-            if unavailable.isEmpty { return .empty(recordingOff: recordingOff) }
+            return .empty(recordingOff: recordingOff)
         }
         return .list
     }
 
-    /// Neither recording plugin is active (Notes itself stays available).
+    /// Neither recording plugin is active (Notes itself stays available). Dictation with its history off still
+    /// records.
     var recordingOff: Bool {
-        loadState == .loaded && activePlugins.isDisjoint(with: environment.recordingPluginIDs)
+        loadState == .loaded
+            && activePlugins.union(historyOffPlugins).isDisjoint(with: environment.recordingPluginIDs)
     }
 
     // MARK: Status bar
@@ -47,7 +52,10 @@ extension NotesWorkspaceModel {
 
     /// The left part of the status bar before "Encrypted on this Mac" (`nil` when there is nothing to say).
     var statusLine: StatusLine? {
+        if let line = lateStatusLine { return line }
         switch screen {
+        case .blank:
+            return nil
         case .loading:
             return StatusLine(
                 kind: .busy(progress: nil),
@@ -108,8 +116,9 @@ extension NotesWorkspaceModel {
     var statusRight: String {
         if hidesContent { return "" }
         switch screen {
-        case .loading, .locked: return ""
-        default: return statusSummary
+        case .loading, .blank, .locked: return ""
+        // With no row, a count would say there are none while a source has not answered.
+        default: return rows.isEmpty && !unavailable.isEmpty ? "" : statusSummary
         }
     }
 

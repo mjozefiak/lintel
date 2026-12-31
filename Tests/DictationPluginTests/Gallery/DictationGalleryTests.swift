@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import LintelUI
+import SwiftUI
 import Testing
 
 @testable import DictationPlugin
@@ -91,9 +92,21 @@ struct DictationGalleryTests {
         #expect(grouped == Set(declared), "the states that draw the same picture are \(grouped)")
     }
 
+    /// The line above the results: the shell draws it (`SearchNoticeGallery`) under this plugin's id, from the states the
+    /// plugin gives, so its goldens are counted here. Only the ids matter; nothing of this scene is drawn.
+    private static var searchNotice: GalleryScene {
+        GalleryScene(
+            id: "\(DictationPlugin.manifest.id.rawValue).search-notice", title: "Launcher → line above the results",
+            states: DictationPlugin.gallerySearchStatuses.map { line in
+                GalleryState(id: line.id, summary: line.summary, presentation: .window(width: 1)) {
+                    AnyView(EmptyView())
+                }
+            })
+    }
+
     @Test("no golden image of this plugin belongs to a state that no longer exists, and every state has its goldens")
     func goldensMatchTheStates() throws {
-        let expected = GalleryGoldens.expectedFiles(DictationPlugin.galleryScenes)
+        let expected = GalleryGoldens.expectedFiles(DictationPlugin.galleryScenes + [Self.searchNotice])
         let root = Self.goldens.standardizedFileURL.path + "/"
         let walker = FileManager.default.enumerator(at: Self.goldens, includingPropertiesForKeys: nil)
         let present = Set(

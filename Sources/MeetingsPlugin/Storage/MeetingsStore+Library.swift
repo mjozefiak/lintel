@@ -54,6 +54,45 @@ extension MeetingsStore {
         var id: Int64
     }
 
+    /// The index pattern of a query text, `nil` when it has no searchable word.
+    private static func searchPattern(_ text: String) -> FTS5Pattern? {
+        // A pasted page is not a search: only the first words count.
+        let words = FullTextFolding.fold(text).split(whereSeparator: \.isWhitespace).prefix(maxQueryWords)
+        return FTS5Pattern(matchingAllPrefixesIn: words.joined(separator: " "))
+    }
+
+    /// What a search row is marked from, without the rest of the meeting: its notes, and the first segment in time
+    /// order that the index finds for `text` and `accepts`.
+    func searchMarks(meetingID: Int64, matching text: String, accepts: (String) -> Bool) throws -> (
+        notes: String?, segment: String?
+    ) {
+        try read { db in
+            let notes = try String.fetchOne(
+                db, sql: "SELECT notes_markdown FROM meeting WHERE id = ?", arguments: [meetingID])
+            guard let pattern = Self.searchPattern(text),
+                let range = try Row.fetchOne(
+                    db, sql: "SELECT MIN(id), MAX(id) FROM meeting_segment WHERE meeting_id = ?",
+                    arguments: [meetingID]),
+                let first = range[0] as Int64?, let last = range[1] as Int64?
+            else { return (notes, nil) }
+            // The index is asked only about this meeting's ids: a common word is in most of the library.
+            let texts = try String.fetchCursor(
+                db,
+                sql: """
+                    SELECT text FROM meeting_segment
+                    WHERE meeting_id = :meeting AND id IN (
+                        SELECT rowid FROM meeting_fts
+                        WHERE meeting_fts MATCH :pattern AND rowid BETWEEN :first AND :last)
+                    ORDER BY start_ms, id
+                    """,
+                arguments: ["meeting": meetingID, "pattern": pattern, "first": first, "last": last])
+            while let segment = try texts.next() {
+                if accepts(segment) { return (notes, segment) }
+            }
+            return (notes, nil)
+        }
+    }
+
     /// The WHERE clause and arguments of a library query, or `nil` when the text has no searchable word (it
     /// finds nothing).
     private func libraryConditions(
@@ -68,9 +107,7 @@ extension MeetingsStore {
             arguments += ["afterStart": after.startedAt, "afterID": after.id]
         }
         if let text {
-            // A pasted page is not a search: only the first words count.
-            let words = FullTextFolding.fold(text).split(whereSeparator: \.isWhitespace).prefix(Self.maxQueryWords)
-            guard let pattern = FTS5Pattern(matchingAllPrefixesIn: words.joined(separator: " ")) else { return nil }
+            guard let pattern = Self.searchPattern(text) else { return nil }
             arguments += ["pattern": pattern]
             conditions.append(
                 """

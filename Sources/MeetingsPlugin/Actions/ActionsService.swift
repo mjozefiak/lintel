@@ -101,12 +101,16 @@ final class ActionsService {
         /// The status the meeting must still have when the job starts: `failed` for a retry the user asked for. A job
         /// expecting `none` also takes a meeting that waits for a writer.
         var expected = ActionsStatus.none
+        /// Set by `enqueue`, later for a later job; see `drop`.
+        var number = 0
     }
 
     /// A meeting of this start at `needsWriter`.
     private struct Waiting {
         /// The settings a writer was tried with and could not work: they are not tried again by themselves.
         var failed: ActionsWriterResolver.Choice?
+        /// Like `Job.number`.
+        var number: Int
     }
 
     let board = ActionsBoard()
@@ -140,6 +144,8 @@ final class ActionsService {
     private var running: Set<Int64> = []
     /// What the job that just ended read and whether it left a result; for the one that asked for another look.
     private var lastEnd: (meetingID: Int64, notes: NotesIdentity, hasResult: Bool)?
+    /// The number of the last job or waiting entry, across starts.
+    private var lastNumber = 0
     /// Counts every request in `again`: a look at the notes that began before a newer request is not about it.
     private var againCount = 0
     /// Bumped by `shutDown`: a job that did not stop in time must not touch the state of a later start.
@@ -289,7 +295,7 @@ final class ActionsService {
 
     private func wait(for meetingID: Int64, failed: ActionsWriterResolver.Choice? = nil) {
         guard accepting else { return }
-        waiting[meetingID] = Waiting(failed: failed)
+        waiting[meetingID] = Waiting(failed: failed, number: nextNumber())
         watchForWriter()
     }
 
@@ -375,6 +381,8 @@ final class ActionsService {
         let serial = lookSerial
         let pause = deps.statusesReadPause
         let asked = deps.settings.actionsWriterAsked
+        // What is queued after this is not what this look reads about.
+        let last = lastNumber
         liveCheck = Task { [weak self] in
             async let liveIDs = ActionsIO.live(ids, in: store)
             async let liveUUIDs = ActionsIO.live(uuids: shown, in: store)
@@ -387,7 +395,7 @@ final class ActionsService {
             self.liveCheck = nil
             if !Task.isCancelled, self.deps.library.store === store {
                 let before = self.board.snapshot
-                if let live { self.drop(ids.subtracting(live)) }
+                if let live { self.drop(ids.subtracting(live), upTo: last) }
                 if let alive { self.board.remove(shown.subtracting(alive)) }
                 // What the database says now, for a meeting that came back from Recently deleted. A status the
                 // service has set stays. `boardChanged`, not `changed`: that one calls this method again.
@@ -403,14 +411,22 @@ final class ActionsService {
         }
     }
 
-    private func drop(_ gone: Set<Int64>) {
-        queue.removeAll { gone.contains($0.meetingID) }
-        if let current, gone.contains(current.meetingID) { jobTask?.cancel() }
-        if let again, gone.contains(again.meetingID) { self.again = nil }
+    /// Forgets the jobs of meetings a look read as gone, and only those numbered up to `last`: a meeting may have come
+    /// back from Recently deleted while the look read, with new notes and a job of their own.
+    private func drop(_ gone: Set<Int64>, upTo last: Int) {
+        func isDropped(_ job: Job) -> Bool { gone.contains(job.meetingID) && job.number <= last }
+        queue.removeAll(where: isDropped)
+        if let current, isDropped(current) { jobTask?.cancel() }
+        if let again, isDropped(again) { self.again = nil }
         for id in gone {
-            behindLateJob[id] = nil
-            waiting[id] = nil
+            if behindLateJob[id].map(isDropped) == true { behindLateJob[id] = nil }
+            if let entry = waiting[id], entry.number <= last { waiting[id] = nil }
         }
+    }
+
+    private func nextNumber() -> Int {
+        lastNumber += 1
+        return lastNumber
     }
 
     /// What can stop a job without a look at the database or the disk.
@@ -430,6 +446,8 @@ final class ActionsService {
     private func enqueue(_ job: Job) -> Bool {
         guard mayRun(job) else { return false }
         var job = job
+        // Also the number of a job merged with an earlier one: what is wanted now was asked for now.
+        job.number = nextNumber()
         if let waiting = behindLateJob.removeValue(forKey: job.meetingID) { job = Self.job(job, after: waiting) }
         if let current, current.meetingID == job.meetingID {
             again = Self.job(job, after: again ?? current)

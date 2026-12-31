@@ -33,6 +33,36 @@ struct NoteExportTests {
         #expect(NoteMarkdownExport.markdown(content, layerID: "missing") == "")
     }
 
+    @Test("what a source says about a layer is in no copy, export or editor seed, and is said only of its own text")
+    func notices() throws {
+        let sentence = "3 points were left out"
+        var said = try content(NotesQAFixtures.meetingID)
+        let index = try #require(said.layers.firstIndex { $0.id == "notes" })
+        said.layers[index].notices = [sentence]
+
+        let document = NoteDocumentModel(id: .live(NotesQAFixtures.meetingID))
+        document.apply(said)
+        #expect(document.selectedLayer?.notices == [sentence])
+        #expect(document.markdown?.contains(sentence) == false)
+        #expect(document.blocks.allSatisfy { !$0.source.contains(sentence) })
+        let seed = try #require(OverlaySeeder.plan(content: said, layerID: "notes"))
+        #expect(!OverlaySeeder.document(for: seed, now: Fixtures.epoch).body.contains(sentence))
+
+        // A note that was only opened or commented on holds the source's text; an edited one, or one whose newer text
+        // waits as a proposal, does not.
+        for (text, notices) in [(said.layers[index].markdown, [sentence]), ("Edited", [])] {
+            let head = OverlayLayerHead(
+                layerID: "notes", markdown: text, provenance: [], seedSpeakers: [], attribution: nil)
+            let composed = NoteOverlayContent.compose(
+                item: .live(NotesQAFixtures.meetingID), source: said, heads: [head], summary: nil)
+            #expect(composed?.layers[index].markdown == text)
+            #expect(composed?.layers[index].notices == notices)
+        }
+
+        document.selectLayer(NoteDocumentModel.transcriptLayerID)
+        #expect(document.selectedLayer?.notices == [])
+    }
+
     @Test("a title cannot start Markdown of its own")
     func titleIsEscaped() {
         var summary = NoteSummary(

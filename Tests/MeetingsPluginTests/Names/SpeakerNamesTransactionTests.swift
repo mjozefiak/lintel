@@ -11,15 +11,18 @@ import Testing
 /// either entirely before the resolution sees the meeting or entirely after it was written; it can never land
 /// between the read and the write and be overwritten by a stale resolution.
 @Suite struct SpeakerNamesTransactionTests {
-    @Test func aUserWriteWaitsForTheResolveTransaction() async throws {
+    @Test(.timeLimit(.minutes(5))) func aUserWriteWaitsForTheResolveTransaction() async throws {
         let rig = try await SpeakerNamesRig.make()
         let bartek = rig.bartek
         let store = rig.store
         let meetingID = rig.meetingID
         let entered = CountLatch()
         // The plan holds the transaction open until the test lets go. A semaphore with a limit, never a spin: whatever
-        // happens to the test body, the transaction ends within the limit instead of hanging the whole run.
+        // happens to the test body, the transaction ends within the limit instead of hanging the whole run. The limit
+        // is longer than the test may run, so a slow machine does not let the transaction go by itself.
         let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let holdRanOut = Mutex(false)
         let seen = Mutex<[MeetingsStore.SpeakerNameState]>([])
 
         // The plan runs inside the store's transaction and holds it until the test lets go. A `DatabaseQueue` write
@@ -31,7 +34,7 @@ import Testing
                 try store.resolveSpeakerNames(meetingID: meetingID) { document, states, _ in
                     seen.withLock { $0 = states }
                     entered.increment()
-                    _ = release.wait(timeout: .now() + 60)
+                    if release.wait(timeout: .now() + 600) == .timedOut { holdRanOut.withLock { $0 = true } }
                     return MeetingSpeakerNames.Plan(
                         speakers: document.speakers.count,
                         updates: [
@@ -57,6 +60,7 @@ import Testing
         for _ in 0..<20 where rename.count == 0 {
             try await Task.sleep(for: .milliseconds(25))
         }
+        #expect(!holdRanOut.withLock { $0 }, "the hold ran out")
         #expect(rename.count == 0)
 
         // Let the resolution finish. It saw the speaker before the rename, and its write committed first.

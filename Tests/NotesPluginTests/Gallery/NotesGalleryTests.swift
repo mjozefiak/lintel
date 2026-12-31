@@ -40,10 +40,16 @@ struct NotesGalleryTests {
         let preview = Set(try #require(scenes.first { $0.id == "notes.preview" }).states.map(\.id))
         #expect(
             preview == [
-                "meeting-notes", "meeting-transcript", "my-notes", "my-notes-saving", "my-notes-failed", "dictation",
-                "own-note", "writing", "needs-model",
+                "meeting-notes", "meeting-left-out", "meeting-transcript", "my-notes", "my-notes-saving",
+                "my-notes-failed", "dictation", "own-note", "writing", "needs-model",
                 "failed-with-retry", "narrow-failed", "notes-off", "loading", "unreadable",
             ])
+    }
+
+    @Test("every state says when it is ready, so no picture is taken of a view still empty")
+    func everyStateSaysWhenItIsReady() {
+        let states = NotesPlugin.galleryScenes.flatMap(\.states)
+        #expect(states.filter { !$0.awaitsReady }.map(\.id) == [])
     }
 
     @Test("every state draws real content in the CI appearances")

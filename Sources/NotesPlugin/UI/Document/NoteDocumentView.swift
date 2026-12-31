@@ -11,9 +11,10 @@ struct NoteDocumentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            switch document.phase {
+            // With My notes there a wait keeps a way back to the field.
+            switch document.drawnPhase(showingPad: document.compare == nil) {
             case .loading:
-                NoteSkeletonDocument()
+                NoteWaitingView(model: model, document: document)
             case .unavailable:
                 message(Text("This note is not available right now.", comment: "Document: its source did not answer"))
             case .gone:
@@ -54,6 +55,8 @@ struct NoteDocumentView: View {
                     }
                 }
                 .notesFade(.editorSwitch)
+            } else if document.isAwaited {
+                awaited
             } else if let session = document.session {
                 NoteEditingDocument(model: model, document: document, session: session)
                     .id(document.layerID)
@@ -66,6 +69,28 @@ struct NoteDocumentView: View {
         .notesAnimation(.editorSwitch, value: document.isEditing)
         .notesAnimation(.editorSwitch, value: document.compare != nil)
         .notesAnimation(.editorSwitch, value: document.showsMine)
+    }
+
+    /// Another layer of a note whose source's text is awaited: the switch back to My notes, and the wait or, once
+    /// its reads are spent, the words.
+    private var awaited: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            LayerSwitch(model: model, document: document)
+                .padding(.horizontal, 24 * textSize.scale)
+                .padding(.top, 16 * textSize.scale)
+            if document.gaveUp {
+                message(Text("This note is not available right now.", comment: "Document: its source did not answer"))
+                Button {
+                    Task { await model.retryContent(document.id) }
+                } label: {
+                    Text("Try Again", comment: "Notes: tries the failed step again")
+                }
+                .buttonStyle(LintelSecondaryButtonStyle())
+                .padding(.horizontal, 24 * textSize.scale)
+            } else {
+                NoteWaitingView(model: model, document: document)
+            }
+        }
     }
 
     private func message(_ text: Text) -> some View {
@@ -90,6 +115,9 @@ struct NoteDocumentBody: View {
                     if let summary = document.summary {
                         NoteDocumentHeader(model: model, document: document, summary: summary)
                     }
+                    NoteLayerNotices(
+                        layer: document.selectedLayer, leading: 5.4 * 12.5 * textSize.scale,
+                        trailing: 24 * textSize.scale)
                     if document.blocks.isEmpty {
                         (document.state == .interrupted
                             ? Text("No transcript yet.", comment: "Document: an interrupted meeting has no transcript")
@@ -115,6 +143,28 @@ struct NoteDocumentBody: View {
 
     private func previous(of block: NoteBlock) -> NoteBlock? {
         block.index > 0 && block.index - 1 < document.blocks.count ? document.blocks[block.index - 1] : nil
+    }
+}
+
+/// What the source says about the layer on screen (`NoteLayer.notices`): a quiet line under the header of the
+/// reading views. It is not part of the note's text, so no copy, export or editor gets it.
+struct NoteLayerNotices: View {
+    let layer: NoteLayer?
+    let leading: CGFloat
+    let trailing: CGFloat
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        ForEach(layer?.notices ?? [], id: \.self) { notice in
+            Text(verbatim: notice)
+                .font(textSize.font(.callout))
+                .foregroundStyle(LintelBrand.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
+                .padding(.bottom, 4 * textSize.scale)
+        }
     }
 }
 
@@ -284,6 +334,8 @@ struct NoteTitleField: View {
     let document: NoteDocumentModel
     let summary: NoteSummary
     @State private var draft: String
+    /// The last words that were written: they hold the note no more, whenever the source says them back.
+    @State private var saved: String?
     @FocusState private var focused: Bool
     @Environment(\.lintelTextSize) private var textSize
 
@@ -311,6 +363,7 @@ struct NoteTitleField: View {
         .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
         .onChange(of: summary.title) { _, title in if !focused { draft = title ?? "" } }
         .onDisappear(perform: commit)
+        .holdsNote(document, while: draft != (summary.title ?? "") && draft != saved)
         .disabled(!model.canEditTitle(document))
         .accessibilityAddTraits(.isHeader)
     }
@@ -318,6 +371,6 @@ struct NoteTitleField: View {
     private func commit() {
         let text = draft
         let document = document
-        Task { await model.setTitle(of: document, to: text) }
+        Task { if await model.setTitle(of: document, to: text) { saved = text } }
     }
 }

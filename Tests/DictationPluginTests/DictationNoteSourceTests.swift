@@ -264,6 +264,24 @@ struct DictationNoteSourceTests {
         await plugin.deactivate()
         #expect(await iterator.next() == nil)
     }
+
+    @Test("a history that is on and cannot be opened keeps its source, one that is off has none")
+    func offOrBroken() async throws {
+        let keychain = MemoryKeychain()
+        keychain.state.withLock { $0.readError = .accessDenied }
+        let harness = try DictationHarness(keychain: keychain)
+        defer { harness.tearDown() }
+        let plugin = DictationPlugin(context: harness.context)
+        plugin.history.open()
+        let source = try #require(plugin.noteSources.first)
+        await #expect(throws: DictationNoteSourceError.storeUnavailable) { _ = try await source.exists([]) }
+        #expect(!plugin.noteHistoryIsOff)
+        plugin.historyModel.isEnabled = false
+        #expect(plugin.noteSources.isEmpty && plugin.noteHistoryIsOff)
+        plugin.historyModel.isEnabled = true
+        #expect(plugin.noteSources.count == 1 && !plugin.noteHistoryIsOff)
+        await plugin.deactivate()
+    }
 }
 
 @MainActor

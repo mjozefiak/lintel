@@ -4572,24 +4572,6 @@
         }
       }
     },
-    "Can lower other apps’ volume." : {
-      "comment" : "Settings → Meetings: help under Reduce echo",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can lower other apps’ volume."
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Może ściszać inne aplikacje."
-          }
-        }
-      }
-    },
     "Can't be checked" : {
       "comment" : "System Audio Recording state: macOS does not tell apps",
       "extractionState" : "manual",
@@ -6120,6 +6102,24 @@
         }
       }
     },
+    "Couldn’t read some of your notes." : {
+      "comment" : "Start: a source of notes did not answer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t read some of your notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się odczytać części notatek."
+          }
+        }
+      }
+    },
     "Creates a note and opens it for writing" : {
       "comment" : "Accessibility hint of the new-note button",
       "extractionState" : "manual",
@@ -7052,6 +7052,80 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historia dyktowania"
+          }
+        }
+      }
+    },
+    "Dictation history is off. On %@ Lintel will delete %lld old entries." : {
+      "comment" : "Panel notice before a switched-off dictation history deletes old entries for the first time: the date, then the number of entries",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation history is off. On %1$@ Lintel will delete %#@entries@."
+          },
+          "substitutions" : {
+            "entries" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg old entry"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg old entries"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historia dyktowania jest wyłączona. %1$@ Lintel usunie %#@entries@."
+          },
+          "substitutions" : {
+            "entries" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stary wpis"
+                    }
+                  },
+                  "few" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg stare wpisy"
+                    }
+                  },
+                  "many" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg starych wpisów"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg starego wpisu"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -9540,6 +9614,24 @@
         }
       }
     },
+    "Got it" : {
+      "comment" : "Panel button that hides a notice for good",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rozumiem"
+          }
+        }
+      }
+    },
     "Grid" : {
       "comment" : "Layouts window: the style of a layout",
       "extractionState" : "manual",
@@ -9896,6 +9988,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historia jest wstrzymana"
+          }
+        }
+      }
+    },
+    "History Settings" : {
+      "comment" : "Panel button that opens the Dictation settings, where the history is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History Settings"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ustawienia historii"
           }
         }
       }
@@ -15012,6 +15122,23 @@
         }
       }
     },
+    "Notes is locked. Copies in Notes will not be deleted." : {
+      "comment" : "Confirmation sheet of Clear and Erase: Notes cannot be opened, so its copies stay",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes is locked. Copies in Notes will not be deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki są zablokowane. Kopie w Notatkach nie zostaną usunięte."
+          }
+        }
+      }
+    },
     "Notes list" : {
       "comment" : "Accessibility label of the explorer's list",
       "extractionState" : "manual",
@@ -17690,24 +17817,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ponów"
-          }
-        }
-      }
-    },
-    "Reduce echo from speakers" : {
-      "comment" : "Settings → Meetings switch of voice processing",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reduce echo from speakers"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Redukuj echo z głośników"
           }
         }
       }
@@ -20808,6 +20917,24 @@
         }
       }
     },
+    "Still loading…" : {
+      "comment" : "Notes: the list is still waiting for some notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still loading…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wczytuję dalej…"
+          }
+        }
+      }
+    },
     "Still recording, finish the text later" : {
       "comment" : "HUD pill: meeting, text is no longer written while recording; it can be finished afterwards",
       "localizations" : {
@@ -20821,6 +20948,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywam dalej, tekst dokończysz później"
+          }
+        }
+      }
+    },
+    "Still searching…" : {
+      "comment" : "Notes: a search is still waiting for some notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still searching…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szukam dalej…"
           }
         }
       }

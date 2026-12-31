@@ -65,6 +65,35 @@ import Testing
         #expect(withOption.confirmTitle.key == plain.confirmTitle.key)
     }
 
+    @Test func theNoteStaysWithTheWordsAndTheOption() {
+        let plain = DestructiveConfirmation(prompt: "Erase?", detail: "Gone.", confirmTitle: "Erase")
+        #expect(plain.note == nil)
+        let noted = plain.with(note: "Locked.")
+        #expect(noted.note?.key == "Locked.")
+        #expect(noted.option == nil)
+        #expect(noted.prompt.key == plain.prompt.key)
+        #expect(noted.with(option: .keptNotesCopies).note?.key == "Locked.")
+        #expect(plain.with(option: .keptNotesCopies).with(note: "Locked.").option != nil)
+    }
+
+    @Test func aSheetWithTheNoteRendersTallerThanWithoutIt() throws {
+        func height(_ note: LocalizedStringResource?) throws -> CGFloat {
+            let view = ConfirmSheet(
+                prompt: "Erase?", detail: "Gone.", confirmTitle: "Erase", option: nil, onConfirm: { _ in },
+                onCancel: {}, note: note)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            return try #require(renderer.nsImage).size.height
+        }
+        #expect(try height("Notes is locked.") > height(nil))
+        // The modifier hands the confirmation's sentence to the sheet.
+        let source = try String(
+            contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appending(path: "Sources/LintelUI/Components/ConfirmSheet.swift"),
+            encoding: .utf8)
+        #expect(source.contains("note: confirmation.note"))
+    }
+
     @Test func aSheetWithTheCheckboxRenders() throws {
         let view = sheet(Deleter(), option: .keptNotesCopies).lintelTextSize(.extraLarge)
         let renderer = ImageRenderer(content: view)

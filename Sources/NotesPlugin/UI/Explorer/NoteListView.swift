@@ -76,6 +76,7 @@ struct NoteListView: View {
                                 ForEach(group.rows) { row in NoteRowView(model: model, row: row).id(row.id) }
                             }
                         }
+                        LateNoteInList(model: model)
                         if model.hasMore {
                             Color.clear.frame(height: 1).task(id: model.pageToken) { await model.loadMore() }
                         }
@@ -83,8 +84,13 @@ struct NoteListView: View {
                     .padding(.vertical, 2)
                 }
                 .hiddenContent(model.hidesContent)
+                .modifier(PinsLateNote(model: model))
                 .onChange(of: model.explorer.selection) { _, id in
                     if let id { proxy.scrollTo(id) }
+                }
+                // A list that comes back after it was emptied, or a section shown again, goes to the selected note.
+                .onAppear {
+                    if let id = model.explorer.selection { proxy.scrollTo(id) }
                 }
             }
             .focusable()
@@ -104,6 +110,8 @@ struct NoteListView: View {
             .accessibilityLabel(Text(verbatim: Self.title(of: model.collection)))
         case .loading:
             ExplorerSkeleton()
+        case .blank:
+            Color.clear
         case .locked:
             ExplorerEmptyView(content: .locked, model: model)
         case .empty:

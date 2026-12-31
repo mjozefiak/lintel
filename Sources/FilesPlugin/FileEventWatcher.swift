@@ -12,6 +12,27 @@ struct FileEvent: Hashable, Sendable {
     func has(_ flag: Int) -> Bool {
         flags & UInt32(flag) != 0
     }
+
+    /// Events were dropped or event ids wrapped: the stream no longer says everything that changed.
+    var reportsDroppedEvents: Bool {
+        has(kFSEventStreamEventFlagUserDropped) || has(kFSEventStreamEventFlagKernelDropped)
+            || has(kFSEventStreamEventFlagEventIdsWrapped)
+    }
+
+    /// Whether the event makes the index scan whole trees again, not compare one folder.
+    var asksForAScan: Bool {
+        reportsDroppedEvents || has(kFSEventStreamEventFlagMustScanSubDirs) || has(kFSEventStreamEventFlagRootChanged)
+    }
+}
+
+/// A stream of file events as `IndexController` reads it: `FileEventWatcher`, or a test's stream.
+protocol FileEventStream: AnyObject, Sendable {
+    /// Yields after new events were buffered; ends with `stop()`.
+    var wakeups: AsyncStream<Void> { get }
+    /// `false` when the stream could not be started.
+    func start() -> Bool
+    func stop()
+    func drain() -> (events: [FileEvent], overflowed: Bool)
 }
 
 /// Watches the index roots with FSEvents (spec step 3.4): file-level events, coalesced by FSEvents for
@@ -20,7 +41,7 @@ struct FileEvent: Hashable, Sendable {
 /// Events go into a buffer and a wake-up signal goes into an `AsyncStream` with `.bufferingNewest(1)`, so a
 /// slow consumer never blocks FSEvents and never loses an event: it drains the whole buffer on each
 /// wake-up. If the buffer overflows, `drain()` reports it and the consumer rescans.
-final class FileEventWatcher: Sendable {
+final class FileEventWatcher: FileEventStream {
     static let maximumBuffered = 200_000
 
     private struct Buffer {
@@ -202,9 +223,7 @@ enum RescanPlanner {
                 plan.historyDone = true
                 continue
             }
-            if event.has(kFSEventStreamEventFlagUserDropped) || event.has(kFSEventStreamEventFlagKernelDropped)
-                || event.has(kFSEventStreamEventFlagEventIdsWrapped)
-            {
+            if event.reportsDroppedEvents {
                 plan.everything = true
                 continue
             }

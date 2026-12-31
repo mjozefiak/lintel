@@ -173,7 +173,7 @@ struct NoteCenter: View {
                 .notesFade(.tab)
         } else {
             switch model.screen {
-            case .list: Color.clear
+            case .list, .blank: Color.clear
             case let screen: NoteScreenView(model: model, screen: screen)
             }
         }

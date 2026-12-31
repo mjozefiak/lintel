@@ -155,20 +155,23 @@ enum MeetingMatchLocator {
         return (start > text.startIndex ? "…" : "") + body + (end < text.endIndex ? "…" : "")
     }
 
-    /// The matched layers and whether the title matched.
-    static func matches(for document: MeetingDocument, words: [String]) -> (layers: [NoteLayerMatch], title: Bool) {
-        guard !words.isEmpty else { return ([], false) }
+    static func titleMatches(_ title: String?, words: [String]) -> Bool {
+        title.map { match(in: MeetingEdits.visible($0), words: words) != nil } ?? false
+    }
+
+    /// The matched layers, from the notes and the transcript's segments in time order.
+    static func layers(notes: String?, segments: some Sequence<String>, words: [String]) -> [NoteLayerMatch] {
+        guard !words.isEmpty else { return [] }
         var layers: [NoteLayerMatch] = []
-        let titleMatched = document.title.map { match(in: MeetingEdits.visible($0), words: words) != nil } ?? false
-        if let notes = document.notesMarkdown {
+        if let notes {
             let text = MarkdownText.cleaned(notes, keepNewlines: false)
             if let range = match(in: text, words: words) {
                 layers.append(
                     NoteLayerMatch(layerID: MeetingNoteLayers.notesLayerID, snippet: snippet(in: text, around: range)))
             }
         }
-        for segment in document.segments {
-            let text = MeetingEdits.visible(segment.text)
+        for segment in segments {
+            let text = MeetingEdits.visible(segment)
             if let range = match(in: text, words: words) {
                 layers.append(
                     NoteLayerMatch(
@@ -176,6 +179,6 @@ enum MeetingMatchLocator {
                 break
             }
         }
-        return (layers, titleMatched)
+        return layers
     }
 }

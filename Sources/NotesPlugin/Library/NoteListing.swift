@@ -46,4 +46,26 @@ struct NoteListing: Sendable {
     var overlaysAvailable: Bool
     /// The set of sources changed since the cursor was made, so this page is the first one again.
     var restarted: Bool
+    /// Sources that have not answered and are still being read.
+    var pending: Set<PluginID> = []
+    /// The longest limit a source of this listing needed; `nil` when the budget was enough for all.
+    var limit: Duration?
+    /// Sources still within their budget since they changed or were first asked: what is shown of them stays.
+    var held: Set<PluginID> = []
+    /// The library's state the first page was put together from (`NoteLibrary.nextUpdate`).
+    var version = 0
+}
+
+extension NoteListing {
+    /// Takes out what was read from sources that changed since they were asked: they are asked again.
+    mutating func drop(_ changed: Set<PluginID>) {
+        let gone = rows.filter { changed.contains($0.id.key.pluginID) }.count
+        rows.removeAll { changed.contains($0.id.key.pluginID) }
+        total -= gone
+        unavailable.removeAll { changed.contains($0.pluginID) }
+        unavailable += changed.sorted().map { UnavailableSource(pluginID: $0, reason: .timedOut) }
+        pending.formUnion(changed)
+        held.subtract(changed)
+        next = nil
+    }
 }
