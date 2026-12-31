@@ -23,6 +23,8 @@ final class LoopbackRedirectListener: Sendable, Redacted {
     /// With the empty line that ends it.
     private static let headLimit = 16 << 10
     private static let openLimit = 16
+    private static let fixedPortTries = 11
+    private static let fixedPortPause = Duration.milliseconds(50)
 
     let redirect: LoopbackRedirect
     private let state = Mutex(State())
@@ -38,13 +40,22 @@ final class LoopbackRedirectListener: Sendable, Redacted {
 
     // MARK: Start
 
-    /// - Throws: `.unsupported` when this Mac gives no port.
+    /// - Parameter port: a fixed port for an app that accepts only that one; `nil` for one of the system's.
+    /// - Throws: `.unsupported` when this Mac gives no port; `.portInUse` when the fixed one is taken. Lintel never
+    ///   moves on to another port then: the app would refuse the address.
     static func start(
-        host: LoopbackRedirect.Host, bind: Bind = bind
+        host: LoopbackRedirect.Host, port fixed: UInt16? = nil, bind: Bind = bind,
+        pause: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws(ConnectorError) -> LoopbackRedirectListener {
         let queue = DispatchQueue(label: "com.lintelapp.connectors.sign-in")
-        for _ in 0..<8 {
-            guard case .bound(let first, let port) = await bind(.ipv4(.loopback), .any, queue) else { continue }
+        let wanted = fixed.flatMap { NWEndpoint.Port(rawValue: $0) } ?? .any
+        // A fixed port is asked for again for up to half a second: the listener of the sign-in before lets go of it a
+        // few milliseconds after `close()`. A port another program holds is still taken then.
+        for attempt in 0..<(fixed == nil ? 8 : fixedPortTries) {
+            if fixed != nil, attempt > 0 {
+                do { try await pause(fixedPortPause) } catch { break }
+            }
+            guard case .bound(let first, let port) = await bind(.ipv4(.loopback), wanted, queue) else { continue }
             let second = await bind(.ipv6(.loopback), port, queue)
             // Another program has the port on `::1`, and `localhost` may lead the browser to it: take another port.
             if case .taken = second {
@@ -56,6 +67,7 @@ final class LoopbackRedirectListener: Sendable, Redacted {
             listener.listen(on: [first, second.listener].compactMap(\.self))
             return listener
         }
+        if let fixed { throw .portInUse(fixed) }
         throw .unsupported
     }
 
@@ -78,7 +90,8 @@ final class LoopbackRedirectListener: Sendable, Redacted {
         // The first listener must allow it, or the system refuses the second one on the same port. The second does not,
         // so it never shares a port with another program. Measured on macOS 27: no other process can bind the port of
         // either, whatever options it sets.
-        parameters.allowLocalEndpointReuse = port == .any
+        // The `127.0.0.1` listener of a fixed port is the first one too.
+        parameters.allowLocalEndpointReuse = port == .any || host == .ipv4(.loopback)
         guard let listener = try? NWListener(using: parameters) else { return .taken }
         let (states, continuation) = AsyncStream<NWListener.State>.makeStream()
         listener.stateUpdateHandler = { continuation.yield($0) }
@@ -114,6 +127,9 @@ final class LoopbackRedirectListener: Sendable, Redacted {
     }
 
     // MARK: Wait and close
+
+    /// Whether the browser may still come back.
+    var isOpen: Bool { !state.withLock { $0.isClosed } }
 
     /// Waits once for the browser.
     func wait(

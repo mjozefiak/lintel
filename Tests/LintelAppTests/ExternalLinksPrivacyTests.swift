@@ -87,6 +87,21 @@ import Testing
             ],
             "Sources/DictationPlugin/DictationSettingsPane.swift": ["http://127.0.0.1:11434"],
             "Sources/DictationPlugin/DictationPlugin+Gallery.swift": ["http://127.0.0.1:11434"],
+            // Linear, on trial: a release does not offer it and no build may reach it yet (`TrialAdmission`). The
+            // privacy page must name these two hosts before a release offers Linear.
+            // Google, on trial in the same way; the privacy page must name these hosts before a release offers it.
+            "Sources/LintelConnectors/Google/GoogleAPI.swift": [
+                "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token",
+                "https://oauth2.googleapis.com/revoke", "https://openidconnect.googleapis.com/v1/userinfo",
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+                "https://www.googleapis.com/calendar/v3/calendars", "https://www.googleapis.com/auth/gmail.send",
+                "https://www.googleapis.com/auth/calendar.events.owned",
+                "https://www.googleapis.com/auth/userinfo.email",
+            ],
+            "Sources/LintelConnectors/Linear/LinearAPI.swift": [
+                "https://api.linear.app/graphql", "https://linear.app/oauth/authorize",
+                "https://api.linear.app/oauth/token", "https://api.linear.app/oauth/revoke",
+            ],
         ]
         #expect(found == expected)
     }

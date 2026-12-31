@@ -111,6 +111,8 @@ import Testing
         "a@x.example\u{A0}evil", "a@x.example\u{0}", "<a@x.example", "a@x.example>", "\"a\"@x.example",
         "a@x.example,\u{301}", "a@x.example,evil@y.example", "b@x.example\r\nBcc: z@y.example", "ingrid", "@x.example",
         "a@", "a@@x.example", "a@x.example@evil.example",
+        // Characters that draw nothing or turn the text around (Unicode category Cf).
+        "a@x\u{200B}.example", "a\u{2060}@x.example", "a@x.\u{202E}example", "a@x.exa\u{200D}mple",
     ]
 
     /// The bad address stands next to a good one: the draft is refused, never opened without it.

@@ -22,23 +22,51 @@ import Testing
 
         let receipt = try await calendar.execute(eventDraft())
         #expect(store.requests == 1)
-        #expect(receipt == ActionReceipt(remoteID: "event-1", completedAt: completion))
+        // The link opens the app: write-only access reads no event back to link to.
+        let calendarApp = URL(string: "ical://")
+        // And no id: write-only access removes nothing, so no card may offer Undo.
+        #expect(receipt == ActionReceipt(link: calendarApp, completedAt: completion))
         _ = try await calendar.execute(eventDraft())
         #expect(store.requests == 1, "asked once")
         let event = CalendarEvent(title: "Kick-off", start: start, end: start + 3600, details: "Plan")
         #expect(store.added == [event, event])
     }
 
-    @Test func refusedAccessIsForbiddenAndAddsNothing() async {
+    @Test func refusedAccessIsNotConnectedAndAddsNothing() async {
         let asked = FakeCalendarStore(.notAsked, answer: false)
         let calendar = connector(asked)
         for _ in 1...2 {
             let found = await failure(of: eventDraft(), in: calendar)
-            #expect(found == .forbidden)
+            #expect(found == .notConnected)
         }
         #expect(asked.requests == 1, "a refusal is not asked again")
         #expect(asked.added.isEmpty)
         #expect(await calendar.status() == .notConnected)
+    }
+
+    /// An id in a receipt offers Undo (`ActionItem.canUndo`), so an app that cannot remove anything gives none.
+    @Test func anAppThatRemovesNothingNamesNothingItMade() async throws {
+        let world = environment()
+        let calendar = CalendarOnThisMacConnector(environment: world)
+        let mail = MailDraftConnector(environment: world)
+        let event = try await calendar.execute(eventDraft(), context: ActionExecutionContext())
+        let draft = try await mail.execute(mailDraft(), context: ActionExecutionContext())
+        #expect(event.remoteID == nil && draft.remoteID == nil)
+        for connector in [calendar as any Connector, mail] {
+            await #expect(throws: ConnectorError.unsupported) {
+                try await connector.revert(remoteID: "made", kind: .event)
+            }
+        }
+        #expect(ConnectorRegistry.all.count == 2, "a new app: say here whether it names what it made")
+    }
+
+    /// Only a refusal is for System Settings: an app macOS has not asked about, or a build that cannot ask, is not.
+    @Test func onlyARefusalNeedsSystemSettings() async {
+        for (access, isRefused) in [
+            (CalendarAccess.notAsked, false), (.allowed, false), (.denied, true), (.unavailable, false),
+        ] {
+            #expect(await connector(FakeCalendarStore(access)).needsSystemSettings() == isRefused, "\(access)")
+        }
     }
 
     @Test(arguments: [true, false])
@@ -52,7 +80,7 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
         #expect(store.requests == 1)
         store.answered.open()
-        for approve in approves { #expect(await approve.value == (allowed ? nil : .forbidden)) }
+        for approve in approves { #expect(await approve.value == (allowed ? nil : .notConnected)) }
         #expect(store.added.count == (allowed ? 2 : 0))
         #expect(await calendar.question.waiting == 0)
     }
@@ -61,7 +89,7 @@ import Testing
         let store = FakeCalendarStore(.notAsked, answer: false)
         let calendar = connector(store)
         let refused = await failure(of: eventDraft(), in: calendar)
-        #expect(refused == .forbidden)
+        #expect(refused == .notConnected)
         store.set(.allowed)  // The user allows it in System Settings.
         #expect(await failure(of: eventDraft(), in: calendar) == nil)
         #expect(store.added.count == 1)
@@ -139,7 +167,7 @@ import Testing
     }
 
     @Test(arguments: [
-        (CalendarStoreError.notAllowed, ConnectorError.forbidden), (.noCalendar, .notFound),
+        (CalendarStoreError.notAllowed, ConnectorError.notConnected), (.noCalendar, .needsField(.calendar)),
         (.failed, .serverError(httpStatus: nil)),
     ])
     func theStoresErrorsHaveACode(stored: CalendarStoreError, expected: ConnectorError) async {
@@ -148,11 +176,83 @@ import Testing
         #expect(found == expected)
     }
 
+    /// The invitation goes by email after the event: a guest it cannot go to is asked for before anything is added.
+    @Test func aGuestWithoutOneAddressStopsTheEventBeforeItIsAdded() async {
+        let store = FakeCalendarStore(.notAsked)
+        let guest = ActionPerson(name: "Ingrid", address: "ingrid@example.com, ola@example.com")
+        let found = await failure(of: eventDraft(guests: [guest]), in: connector(store))
+        #expect(found == .needsField(.guests))
+        #expect(store.requests == 0 && store.added.isEmpty)
+    }
+
+    /// Lintel knows no addresses in its first release: a guest without one does not stop the event.
+    @Test func aGuestWithNoAddressDoesNotStopTheEvent() async throws {
+        let store = FakeCalendarStore(.allowed)
+        _ = try await connector(store).execute(eventDraft(guests: [ActionPerson(name: "Ingrid")]))
+        #expect(store.added.count == 1)
+    }
+
     @Test func onlyAnEventIsAdded() async {
         let store = FakeCalendarStore(.notAsked)
         let calendar = connector(store)
         let found = await failure(of: mailDraft(), in: calendar)
         #expect(found == .unsupported)
         #expect(store.requests == 0)
+    }
+}
+
+private let guestsLine = "Guests: Kofi Mensah and Anna Lis"
+
+/// The line with the guests' names that the card announced (`ActionDraft.descriptionLine`).
+@Suite struct CalendarDescriptionLineTests {
+    private let guests = [ActionPerson(name: "Kofi Mensah"), ActionPerson(name: "Anna Lis")]
+
+    private func draft(details: String, line: String?, guests: [ActionPerson]) -> ActionDraft {
+        var draft = eventDraft(guests: guests, details: details)
+        draft.descriptionLine = line
+        return draft
+    }
+
+    @Test(arguments: [
+        ("Plan", "Plan\n\n\(guestsLine)"), ("Plan\n\n", "Plan\n\n\(guestsLine)"),
+        ("One\n\nTwo \n", "One\n\nTwo\n\n\(guestsLine)"), ("", guestsLine), (" \n", guestsLine),
+    ])
+    func theLineStandsAfterAnEmptyLineOrAlone(details: String, written: String) async throws {
+        let store = FakeCalendarStore(.allowed)
+        let calendar = CalendarOnThisMacConnector(environment: environment(calendar: store))
+        let receipt = try await calendar.execute(draft(details: details, line: guestsLine, guests: guests))
+        #expect(store.added.map(\.details) == [written])
+        #expect(receipt.wroteDescriptionLine)
+    }
+
+    @Test(arguments: ["Plan", "Plan\n\n", ""])
+    func withoutALineTheDescriptionIsAsItWas(details: String) async throws {
+        let store = FakeCalendarStore(.allowed)
+        let calendar = CalendarOnThisMacConnector(environment: environment(calendar: store))
+        let receipt = try await calendar.execute(draft(details: details, line: nil, guests: guests))
+        #expect(store.added.map(\.details) == [details])
+        #expect(!receipt.wroteDescriptionLine)
+    }
+
+    /// The invitation, its text and its `.ics` file are the same to the byte with and without the line.
+    @MainActor @Test func theInvitationHasNoneOfTheLine() async throws {
+        let invited = [ActionPerson(name: "Kofi Mensah", address: "kofi@example.com")]
+        var messages: [MailMessage] = []
+        var files: [Data] = []
+        for line in [guestsLine, nil] {
+            let folder = TemporaryFolder()
+            let mail = FakeMailComposer()
+            let connector = MailDraftConnector(environment: environment(mail: mail, invitations: folder.url))
+            _ = try await connector.execute(draft(details: "Plan", line: line, guests: invited))
+            guard case .message(let message, let file?) = mail.calls.first else {
+                Issue.record("no invitation was composed")
+                return
+            }
+            messages.append(message)
+            files.append(try Data(contentsOf: file))
+        }
+        #expect(messages.count == 2 && messages.first == messages.last)
+        #expect(files.first == files.last)
+        #expect(messages.first?.body == "Plan")
     }
 }

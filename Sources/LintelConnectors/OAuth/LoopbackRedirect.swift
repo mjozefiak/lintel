@@ -7,7 +7,8 @@ struct LoopbackRedirect: Sendable, Equatable {
     enum Host: String, Sendable, CaseIterable {
         /// What Google and MCP servers get (RFC 8252, section 7.3).
         case address = "127.0.0.1"
-        /// Only for an app that registers nothing else (Microsoft); a browser may resolve it to `127.0.0.1` or `::1`.
+        /// Only for an app registered with this name (Linear) or that registers nothing else (Microsoft); a browser may
+        /// resolve it to `127.0.0.1` or `::1`.
         case localhost
     }
 

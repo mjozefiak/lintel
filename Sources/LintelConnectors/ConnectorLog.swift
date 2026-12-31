@@ -10,6 +10,10 @@ public enum ConnectorLog {
         logger.info("executed \(connector.id.rawValue, privacy: .public)")
     }
 
+    public static func reverted(_ connector: ConnectorDescriptor) {
+        logger.info("reverted \(connector.id.rawValue, privacy: .public)")
+    }
+
     public static func failed(_ connector: ConnectorDescriptor, _ error: ConnectorError) {
         logger.error("failed \(connector.id.rawValue, privacy: .public) \(error.code, privacy: .public)")
     }

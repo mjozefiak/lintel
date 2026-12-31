@@ -58,6 +58,38 @@ import Testing
         #expect(try files(containing: #"import EventKit|EKEventStore"#) == ["CalendarEventStore.swift"])
     }
 
+    /// A connector cannot get round the admission by building its own transport, browser, sign-in or session, or name
+    /// the token exemption for a request of its own.
+    @Test func onlyTheNetworkBuildsTheWayOut() throws {
+        #expect(try files(containing: #"HTTPSConnectorTransport\("#) == ["ConnectorNetwork.swift"])
+        #expect(try files(containing: #"systemBrowser"#) == ["ConnectorNetwork.swift", "OAuthPKCEClient.swift"])
+        #expect(try files(containing: #"OAuthPKCEClient\("#) == ["Connector.swift"])
+        #expect(try files(containing: #"ConnectorTokenSession\("#) == ["TrialConnector.swift"])
+        #expect(
+            try files(containing: #"\.tokenGrant"#) == [
+                "ConnectorTokenSession.swift", "OAuthPKCEClient.swift", "OAuthRevocation.swift", "TargetLock.swift",
+            ])
+    }
+
+    /// No target of the app reads a launch argument or a setting that would add to the admitted apps: a network is built
+    /// only here and by the pretend apps, the app takes the one of `TrialAdmission`, and no `--trial…` argument exists.
+    @Test func noSourceOpensTheRealAccounts() throws {
+        #expect(
+            try files(containing: #"ConnectorNetwork\("#) == [
+                "ConnectorNetwork.swift", "GoogleDemo.swift", "JiraDemo.swift", "LinearDemo.swift",
+            ])
+        #expect(try files(containing: #"TrialAdmission\.live"#) == ["ConnectorNetwork.swift"])
+        let sources = Self.root.appending(path: "Sources", directoryHint: .isDirectory)
+        let all = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        var read = 0
+        for case let file as URL in all where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains("\"--trial"), "\(file.lastPathComponent) reads a trial argument")
+            read += 1
+        }
+        #expect(read > 100)
+    }
+
     @Test func noTrapsOrForceUnwraps() throws {
         #expect(try files(containing: #"fatalError|preconditionFailure|try!|as!"#).isEmpty)
         #expect(try files(containing: #"[\w\)\]]!(?!=)"#).isEmpty)

@@ -4157,6 +4157,24 @@
         }
       }
     },
+    "API token" : {
+      "comment" : "Connected apps, connect sheet: Jira token field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API token"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token API"
+          }
+        }
+      }
+    },
     "Another speech model is in use – the text comes after the meeting" : {
       "comment" : "Meeting HUD notice when dictation uses a different speech model",
       "extractionState" : "manual",
@@ -4837,6 +4855,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Według czasu"
+          }
+        }
+      }
+    },
+    "Calendar on this Mac" : {
+      "comment" : "Settings → Connected apps: the Apple Calendar row",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendar on this Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kalendarz na tym Macu"
           }
         }
       }
@@ -6151,6 +6187,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Potwierdź"
+          }
+        }
+      }
+    },
+    "connectors.jira.pickProject" : {
+      "comment" : "Actions: at the Project field of a Jira card while none is picked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a project in Settings → Trial connections."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz projekt w Ustawieniach → Połączenia próbne."
+          }
+        }
+      }
+    },
+    "connectors.jira.viaOwnTask" : {
+      "comment" : "Action card, under the fields: a task for the user themself. Lintel makes the issue and writes no person for them.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to Jira. This is your task, so Lintel does not write you into the issue as the person."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia do Jiry. To Twoje zadanie, więc Lintel nie wpisuje Cię w zgłoszeniu jako osoby."
+          }
+        }
+      }
+    },
+    "connectors.linear.pickTeam" : {
+      "comment" : "Actions: at the Team field of a Linear card while none is picked, in a trial build",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a team in Settings → Trial connections."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz zespół w Ustawieniach → Połączenia próbne."
+          }
+        }
+      }
+    },
+    "connectors.linear.pickTeam.settings" : {
+      "comment" : "Actions: at the Team field of a Linear card while none is picked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a team in Settings → Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz zespół w Ustawieniach → Spotkania."
+          }
+        }
+      }
+    },
+    "connectors.linear.viaOwnTask" : {
+      "comment" : "Action card, under the fields: a task for the user themself. Lintel makes the issue and writes no person for them.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to Linear. This is your task, so Lintel does not write you into the issue as the person."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia do Linear. To Twoje zadanie, więc Lintel nie wpisuje Cię w zgłoszeniu jako osoby."
           }
         }
       }
@@ -8515,6 +8641,24 @@
         }
       }
     },
+    "Email" : {
+      "comment" : "Connected apps, connect sheet: Jira account email field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-mail"
+          }
+        }
+      }
+    },
     "Encrypted on this Mac" : {
       "comment" : "Notes status bar: where the notes are stored",
       "extractionState" : "manual",
@@ -10851,6 +10995,210 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "W Chrome, Slacku i Dokumentach Google ⌘⇧V oznacza „wklej bez formatowania”. Lintel przejmuje ten skrót; możesz go zmienić w Ustawieniach."
+          }
+        }
+      }
+    },
+    "connectors.google.clientID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client ID"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client ID"
+          }
+        }
+      }
+    },
+    "connectors.google.clientSecret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client secret"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client secret"
+          }
+        }
+      }
+    },
+    "connectors.google.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends the mail and adds the events you approve"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysyła zatwierdzone maile i dodaje zatwierdzone wydarzenia"
+          }
+        }
+      }
+    },
+    "connectors.google.name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google"
+          }
+        }
+      }
+    },
+    "connectors.google.ownAddress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In this trial Lintel sends only to your own address"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W próbie Lintel wysyła tylko na Twój adres"
+          }
+        }
+      }
+    },
+    "connectors.google.problem.clientID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the client ID from Google Cloud."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz Client ID z Google Cloud."
+          }
+        }
+      }
+    },
+    "connectors.google.problem.clientSecret" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the client secret from Google Cloud."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wpisz Client secret z Google Cloud."
+          }
+        }
+      }
+    },
+    "connectors.google.problem.events" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google did not allow calendar events. Connect again and tick both boxes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google nie dał zgody na wydarzenia w kalendarzu. Połącz ponownie i zaznacz oba pola."
+          }
+        }
+      }
+    },
+    "connectors.google.problem.permissions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google allowed neither mail nor calendar events. Connect again and tick both boxes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google nie dał zgody ani na maile, ani na wydarzenia. Połącz ponownie i zaznacz oba pola."
+          }
+        }
+      }
+    },
+    "connectors.google.problem.sending" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google did not allow sending mail. Connect again and tick both boxes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google nie dał zgody na wysyłanie maili. Połącz ponownie i zaznacz oba pola."
+          }
+        }
+      }
+    },
+    "connectors.google.target" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, main calendar"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, główny kalendarz"
+          }
+        }
+      }
+    },
+    "connectors.google.via" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to Google. Google gets exactly these fields."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia do Google. Google dostaje dokładnie te pola."
           }
         }
       }
@@ -28747,13 +29095,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Events just for you, without guests"
+            "value" : "Adds events to your default calendar, with the guests’ names in the description. Opens the invitation as an email draft."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wydarzenia tylko dla Ciebie, bez gości"
+            "value" : "Dodaje wydarzenia do domyślnego kalendarza, z imionami gości w opisie. Zaproszenie otwiera jako szkic maila."
           }
         }
       }
@@ -28783,13 +29131,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Goes to Calendar on this Mac. No one else is invited."
+            "value" : "Goes to your default calendar. No one else is invited."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trafi do Kalendarza na tym Macu. Nikt inny nie jest zapraszany."
+            "value" : "Trafi do Twojego domyślnego kalendarza. Nikt inny nie jest zapraszany."
           }
         }
       }
@@ -28981,13 +29329,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No mail account is connected, so this opens as a draft in your mail app."
+            "value" : "This opens as a draft in your mail app."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nie masz połączonej poczty, więc mail otworzy się jako szkic w Twojej aplikacji pocztowej."
+            "value" : "Mail otworzy się jako szkic w Twojej aplikacji pocztowej."
           }
         }
       }
@@ -29006,6 +29354,420 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Możesz zamknąć tę kartę i wrócić do aplikacji Lintel."
+          }
+        }
+      }
+    },
+    "connectors.linear.name" : {
+      "comment" : "Connected apps and actions: Linear",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear"
+          }
+        }
+      }
+    },
+    "connectors.field.due" : {
+      "comment" : "Actions: the day an issue is due",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due date"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termin"
+          }
+        }
+      }
+    },
+    "connectors.linear.person" : {
+      "comment" : "Actions: who the issue is about; written into its description, nobody is assigned",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person (in the description)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba (w opisie)"
+          }
+        }
+      }
+    },
+    "connectors.linear.personLine" : {
+      "comment" : "Linear: a line added to the description of an issue; %@ is one or more names",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba: %@"
+          }
+        }
+      }
+    },
+    "connectors.linear.help" : {
+      "comment" : "Connected apps: what Lintel uses Linear for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creates the issues you approve"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tworzy zatwierdzone zgłoszenia"
+          }
+        }
+      }
+    },
+    "connectors.linear.via" : {
+      "comment" : "Actions: the line of a Linear issue card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to Linear. Linear gets exactly these fields."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia do Linear. Linear dostaje dokładnie te pola."
+          }
+        }
+      }
+    },
+    "connectors.linear.clientID" : {
+      "comment" : "Trial connections: the public id of the OAuth application registered in Linear",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client ID"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Client ID"
+          }
+        }
+      }
+    },
+    "connectors.field.team" : {
+      "comment" : "Actions: the team of an issue",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Team"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zespół"
+          }
+        }
+      }
+    },
+    "connectors.field.priority" : {
+      "comment" : "Actions: the priority of an issue",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priority"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priorytet"
+          }
+        }
+      }
+    },
+    "connectors.linear.priority.urgent" : {
+      "comment" : "Actions: a Linear priority",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Urgent"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pilny"
+          }
+        }
+      }
+    },
+    "connectors.linear.priority.high" : {
+      "comment" : "Actions: a Linear priority",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysoki"
+          }
+        }
+      }
+    },
+    "connectors.linear.priority.medium" : {
+      "comment" : "Actions: a Linear priority",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Medium"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Średni"
+          }
+        }
+      }
+    },
+    "connectors.linear.priority.low" : {
+      "comment" : "Actions: a Linear priority",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niski"
+          }
+        }
+      }
+    },
+    "connectors.jira.name" : {
+      "comment" : "Connected apps and actions: Jira",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira"
+          }
+        }
+      }
+    },
+    "connectors.jira.help" : {
+      "comment" : "Connected apps: what Lintel uses Jira for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creates the issues you approve"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tworzy zatwierdzone zgłoszenia"
+          }
+        }
+      }
+    },
+    "connectors.jira.via" : {
+      "comment" : "Actions: the line of a Jira issue card",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goes to Jira. Jira gets exactly these fields."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia do Jiry. Jira dostaje dokładnie te pola."
+          }
+        }
+      }
+    },
+    "connectors.jira.site" : {
+      "comment" : "Trial connections: the address of the user's Jira, like name.atlassian.net",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site address"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adres witryny"
+          }
+        }
+      }
+    },
+    "connectors.jira.email" : {
+      "comment" : "Trial connections: the address of the Atlassian account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "E-mail"
+          }
+        }
+      }
+    },
+    "connectors.jira.token" : {
+      "comment" : "Trial connections: the token the user creates in their Atlassian account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API token"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token API"
+          }
+        }
+      }
+    },
+    "connectors.field.project" : {
+      "comment" : "Actions: the project of an issue",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt"
+          }
+        }
+      }
+    },
+    "connectors.jira.person" : {
+      "comment" : "Actions: who the issue is about; written into its description, nobody is assigned",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person (in the description)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba (w opisie)"
+          }
+        }
+      }
+    },
+    "connectors.jira.personLine" : {
+      "comment" : "Jira: a line added to the description of an issue; %@ is one or more names",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba: %@"
+          }
+        }
+      }
+    },
+    "connectors.jira.dueLine" : {
+      "comment" : "Jira: a line added to the description of an issue without a due date field; %@ is a date",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Termin: %@"
           }
         }
       }

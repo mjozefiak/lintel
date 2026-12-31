@@ -20,7 +20,7 @@ public struct MailDraftConnector: Connector {
             help: nil,
             via: LocalizedStringResource(
                 "connectors.mailDraft.via",
-                defaultValue: "No mail account is connected, so this opens as a draft in your mail app.",
+                defaultValue: "This opens as a draft in your mail app.",
                 comment: "Actions: the line of an email card without a connected mail account")))
 
     private let environment: ConnectorEnvironment
