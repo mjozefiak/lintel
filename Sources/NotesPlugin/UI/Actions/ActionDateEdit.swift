@@ -8,6 +8,8 @@ struct ActionDateEdit {
     /// anything is sent.
     static let proposedHour = 9
     static let proposedLength: TimeInterval = 30 * 60
+    /// An end earlier in the day than the start is read as the next day's only below this length.
+    static let overnightLimit: TimeInterval = 12 * 60 * 60
 
     var type: ActionFieldType
     var value: ActionValue
@@ -67,10 +69,20 @@ struct ActionDateEdit {
             : .date(.dateTime(picked))
     }
 
-    /// An end time of a range. One before the start moves the start, within that day: no range ends before it begins.
+    /// An end time of a range. The picker chooses an hour only, so its day is not read: the hour is that of the
+    /// start's day, or of the next day when it is not later than the start and the range is then shorter than twelve
+    /// hours. Any other earlier hour moves the start, within its day: no range ends before it begins.
     func picking(end picked: Date) -> ActionValue {
         var first = start
-        if picked < first { first = max(calendar.startOfDay(for: picked), picked.addingTimeInterval(-length)) }
-        return .timeRange(ActionTimeRange(start: first, end: picked))
+        let time = calendar.dateComponents([.hour, .minute], from: picked)
+        if let next = calendar.nextDate(after: first, matching: time, matchingPolicy: .nextTime),
+            calendar.isDate(next, inSameDayAs: first) || next.timeIntervalSince(first) < Self.overnightLimit
+        {
+            return .timeRange(ActionTimeRange(start: first, end: next))
+        }
+        let last =
+            calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: first) ?? picked
+        if last < first { first = max(calendar.startOfDay(for: last), last.addingTimeInterval(-length)) }
+        return .timeRange(ActionTimeRange(start: first, end: last))
     }
 }

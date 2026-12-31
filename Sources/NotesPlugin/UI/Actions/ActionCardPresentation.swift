@@ -137,8 +137,7 @@ struct ActionCardPresentation: Sendable {
         case .people(let people): text = people.map(\.name).joined(separator: ", ")
         case .date(.day(let year, let month, let day)): text = format.day(year: year, month: month, day: day)
         case .date(.dateTime(let date)): text = "\(format.day(date)), \(format.time(date))"
-        case .timeRange(let range):
-            text = "\(format.day(range.start)), \(format.time(range.start))–\(format.time(range.end))"
+        case .timeRange(let range): text = line(of: range)
         case .choice(let choice): text = choice.title
         case .choices(let choices): text = choices.map(\.title).joined(separator: ", ")
         case .number(let number): text = format.number(number)
@@ -147,6 +146,17 @@ struct ActionCardPresentation: Sendable {
         case .unsupported, .empty: return nil
         }
         return text.isEmpty ? nil : text
+    }
+
+    /// The end of a range as its button and its line write it: with its day when that is not the start's.
+    func endText(of range: ActionTimeRange) -> String {
+        let format = context.format
+        let time = format.time(range.end)
+        return format.calendar.isDate(range.end, inSameDayAs: range.start) ? time : "\(format.day(range.end)), \(time)"
+    }
+
+    private func line(of range: ActionTimeRange) -> String {
+        "\(context.format.day(range.start)), \(context.format.time(range.start))–\(endText(of: range))"
     }
 
     private func display(field id: String) -> String? {
@@ -417,10 +427,7 @@ struct ActionCardPresentation: Sendable {
             return "\(label): \((isOfStart ? display(field: "to") : recipientsLine) ?? "—")"
         case .event:
             var parts: [String] = []
-            if case .timeRange(let range)? = field("when")?.value {
-                let format = context.format
-                parts.append("\(format.day(range.start)), \(format.time(range.start))–\(format.time(range.end))")
-            }
+            if case .timeRange(let range)? = field("when")?.value { parts.append(line(of: range)) }
             // A finished card that names them under its result does not name them beside the day too.
             if shape != .none, doneGuests == nil, let guests {
                 let list = ActionGuests(people: guests)

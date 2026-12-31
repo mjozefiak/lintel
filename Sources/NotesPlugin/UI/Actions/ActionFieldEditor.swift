@@ -1208,6 +1208,9 @@ private struct ActionDateEditor: View {
     let presentation: ActionCardPresentation
     var handlers: ActionCardHandlers
     var isInvalid: Bool
+    /// The value the end picker opened with. Every step of one pick counts from it: a typed hour arrives before its
+    /// minutes, and on the way it must not move the start.
+    @State private var endOpened: ActionDateEdit?
 
     private var format: ActionFormatting { presentation.context.format }
 
@@ -1237,10 +1240,10 @@ private struct ActionDateEditor: View {
                 if field.type == .timeRange, case .timeRange(let range) = field.value {
                     Text(verbatim: "–").frame(minHeight: 24)
                     button(
-                        format.time(range.end), part: ActionStrings.a11yEndTime, date: range.end,
-                        components: .hourAndMinute
+                        presentation.endText(of: range), part: ActionStrings.a11yEndTime, date: range.end,
+                        components: .hourAndMinute, opened: { endOpened = edit }
                     ) {
-                        handlers.edit(field.id, edit.picking(end: $0))
+                        handlers.edit(field.id, (endOpened ?? edit).picking(end: $0))
                     }
                 }
             }
@@ -1250,12 +1253,13 @@ private struct ActionDateEditor: View {
     /// `part` names one of several buttons of a field for VoiceOver ("When, end time").
     private func button(
         _ text: String, part: ((String) -> String)? = nil, date: Date, components: DatePicker.Components = .date,
-        set: @escaping @MainActor (Date) -> Void
+        opened: @escaping @MainActor () -> Void = {}, set: @escaping @MainActor (Date) -> Void
     ) -> some View {
         let label = ActionCardPresentation.label(field)
         return ActionDateButton(
             text: text, label: part?(label) ?? label, date: date, components: components,
-            format: format, isInvalid: isInvalid, offersDay: components == .date && edit.day == nil, set: set)
+            format: format, isInvalid: isInvalid, offersDay: components == .date && edit.day == nil,
+            opened: opened, set: set)
     }
 }
 
@@ -1268,12 +1272,14 @@ private struct ActionDateButton: View {
     var isInvalid: Bool
     /// The field has no day: the picker starts on today and reports no pick of it, so a button takes that one.
     var offersDay = false
+    var opened: @MainActor () -> Void = {}
     let set: @MainActor (Date) -> Void
     @State private var isOpen = false
     @Environment(\.notesContentHidden) private var isHidden
 
     var body: some View {
         Button {
+            opened()
             // The popover is a window of its own, which the blur does not cover.
             isOpen = !isHidden
         } label: {

@@ -71,4 +71,43 @@ struct ActionDateEditTests {
             set.picking(end: Self.date(29, 8))
                 == .timeRange(ActionTimeRange(start: Self.date(29, 7), end: Self.date(29, 8))))
     }
+
+    private static func range(_ start: Date, _ end: Date) -> ActionValue {
+        .timeRange(ActionTimeRange(start: start, end: end))
+    }
+
+    /// The end picker chooses an hour and keeps the day of the value it shows, which may be the next one.
+    @Test("an end is an hour of the start's day, or of the next one when it is not later than the start")
+    func endOverMidnight() {
+        let night = edit(.timeRange, Self.range(Self.date(29, 23, 45), Self.date(30, 0, 15)))
+        #expect(night.picking(end: Self.date(30, 23, 55)) == Self.range(Self.date(29, 23, 45), Self.date(29, 23, 55)))
+        #expect(night.picking(end: Self.date(30, 0, 30)) == Self.range(Self.date(29, 23, 45), Self.date(30, 0, 30)))
+
+        // Also from an event that ends on its own day.
+        let evening = edit(.timeRange, Self.range(Self.date(29, 23), Self.date(29, 23, 30)))
+        #expect(evening.picking(end: Self.date(29, 0, 15)) == Self.range(Self.date(29, 23), Self.date(30, 0, 15)))
+    }
+
+    @Test("an end that would make twelve hours or more moves the start, as before")
+    func endFarBeforeTheStart() {
+        let afternoon = edit(.timeRange, Self.range(Self.date(29, 14), Self.date(29, 15)))
+        #expect(afternoon.picking(end: Self.date(29, 13)) == Self.range(Self.date(29, 12), Self.date(29, 13)))
+        // One minute under twelve hours is the next day; twelve hours are not.
+        #expect(afternoon.picking(end: Self.date(29, 1, 59)) == Self.range(Self.date(29, 14), Self.date(30, 1, 59)))
+        #expect(afternoon.picking(end: Self.date(29, 2)) == Self.range(Self.date(29, 1), Self.date(29, 2)))
+    }
+
+    /// Warsaw skips 02:00 to 03:00 on 28 March 2027: the hour is the calendar's, not the old one plus 24 hours.
+    @Test("an end on the next day is that day's hour, also when the clocks change in between")
+    func endAcrossTheClockChange() {
+        func march(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            let parts = DateComponents(year: 2027, month: 3, day: day, hour: hour, minute: minute)
+            return Self.calendar.date(from: parts) ?? .distantPast
+        }
+        let night = edit(.timeRange, Self.range(march(27, 23), march(27, 23, 30)))
+        let picked = night.picking(end: march(27, 3, 30))
+        #expect(picked == Self.range(march(27, 23), march(28, 3, 30)))
+        guard case .timeRange(let range) = picked else { return }
+        #expect(range.end.timeIntervalSince(range.start) == 3.5 * 3600)
+    }
 }
