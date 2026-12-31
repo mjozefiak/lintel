@@ -2485,6 +2485,23 @@
         }
       }
     },
+    "20 minutes reached, note saved" : {
+      "comment" : "HUD pill: the voice note ended at its length limit",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "20 minutes reached, note saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minęło 20 minut, notatka zapisana"
+          }
+        }
+      }
+    },
     "A feature couldn't start" : {
       "comment" : "Settings → Features banner: a plugin failed",
       "extractionState" : "manual",
@@ -2575,6 +2592,23 @@
         }
       }
     },
+    "A meeting is being recorded" : {
+      "comment" : "HUD pill: no voice note during a meeting",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A meeting is being recorded"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trwa nagrywanie spotkania"
+          }
+        }
+      }
+    },
     "A meeting that is being recorded or processed cannot be deleted." : {
       "comment" : "Meeting library: Delete refused for a live meeting",
       "extractionState" : "manual",
@@ -2607,6 +2641,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Imię, które ktoś poda w rozmowie, trafi do transkrypcji i notatek."
+          }
+        }
+      }
+    },
+    "A part of the recording couldn’t be read, so the words are not complete. The recording is kept." : {
+      "comment" : "Voice note: a damaged file, where the note is read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A part of the recording couldn’t be read, so the words are not complete. The recording is kept."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Części nagrania nie dało się odczytać, więc słowa są niepełne. Nagranie jest zachowane."
+          }
+        }
+      }
+    },
+    "A note is being recorded" : {
+      "comment" : "HUD pill: a voice note is recording",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A note is being recorded"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trwa nagrywanie notatki"
           }
         }
       }
@@ -6729,6 +6797,23 @@
         }
       }
     },
+    "Couldn't discard, the note was kept" : {
+      "comment" : "HUD pill: the voice note could not be thrown away and stays",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't discard, the note was kept"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się odrzucić, notatka została"
+          }
+        }
+      }
+    },
     "Couldn’t read some of your notes." : {
       "comment" : "Start: a source of notes did not answer",
       "extractionState" : "manual",
@@ -7775,6 +7860,23 @@
         }
       }
     },
+    "Dictation is on" : {
+      "comment" : "HUD pill: no voice note during a dictation",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation is on"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trwa dyktowanie"
+          }
+        }
+      }
+    },
     "Dictation, finishing" : {
       "comment" : "HUD pill, VoiceOver: the text is being produced after the recording",
       "extractionState" : "manual",
@@ -7865,6 +7967,40 @@
         }
       }
     },
+    "Discard Recording" : {
+      "comment" : "HUD pill, VoiceOver: the name of the ✕ of a voice note",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Recording"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odrzuć nagranie"
+          }
+        }
+      }
+    },
+    "Discard recording?" : {
+      "comment" : "HUD pill: the question after Escape in a voice note",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard recording?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odrzucić nagranie?"
+          }
+        }
+      }
+    },
     "Discard your changes to this layout?" : {
       "comment" : "Layout editor: asked when closing with unsaved changes",
       "extractionState" : "manual",
@@ -7879,6 +8015,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Odrzucić zmiany w tym układzie?"
+          }
+        }
+      }
+    },
+    "Discarding…" : {
+      "comment" : "HUD pill: a voice note is being discarded",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discarding…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odrzucam nagranie…"
+          }
+        }
+      }
+    },
+    "Disk full, note saved" : {
+      "comment" : "HUD pill: the voice note ended on a full disk",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk full, note saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dysk pełny, notatka zapisana"
           }
         }
       }
@@ -8797,6 +8967,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zakończyć nagranie?"
+          }
+        }
+      }
+    },
+    "End Voice Note" : {
+      "comment" : "Command and pill button: end the voice note and save it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End Voice Note"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zakończ notatkę głosową"
+          }
+        }
+      }
+    },
+    "Ends in %@" : {
+      "comment" : "HUD pill: voice note, amber countdown to the 20 minute limit; minutes and seconds",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ends in %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Koniec za %@"
           }
         }
       }
@@ -11975,6 +12179,23 @@
         }
       }
     },
+    "Keep Recording" : {
+      "comment" : "HUD pill: the voice note's question, do not discard",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Recording"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagrywaj dalej"
+          }
+        }
+      }
+    },
     "Keep Separate" : {
       "comment" : "Meeting window: keeps two speakers with the same name",
       "extractionState" : "manual",
@@ -12709,6 +12930,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel"
+          }
+        }
+      }
+    },
+    "Lintel couldn’t open the recording just now. It is kept." : {
+      "comment" : "Voice note: waiting because the audio file could not be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel couldn’t open the recording just now. It is kept."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie mógł teraz otworzyć nagrania. Jest zachowane."
+          }
+        }
+      }
+    },
+    "Lintel couldn’t recognise the words yet. The recording is kept." : {
+      "comment" : "Voice note: waiting after recognition failed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel couldn’t recognise the words yet. The recording is kept."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie rozpoznał jeszcze słów. Nagranie jest zachowane."
           }
         }
       }
@@ -13932,6 +14187,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mikrofon odłączony"
+          }
+        }
+      }
+    },
+    "Microphone lost, note saved" : {
+      "comment" : "HUD pill: the microphone went away",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Microphone lost, note saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon odłączony, notatka zapisana"
           }
         }
       }
@@ -15412,6 +15684,40 @@
         }
       }
     },
+    "No words recognised" : {
+      "comment" : "HUD pill: the voice note is saved without words",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No words recognised"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie rozpoznano słów"
+          }
+        }
+      }
+    },
+    "No words recognised. The recording is kept." : {
+      "comment" : "Voice note: nothing was recognised, where the note is read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No words recognised. The recording is kept."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie rozpoznano słów. Nagranie jest zachowane."
+          }
+        }
+      }
+    },
     "None" : {
       "comment" : "Window Management: a layout slot that is not bound",
       "extractionState" : "manual",
@@ -15606,6 +15912,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niepobrany"
+          }
+        }
+      }
+    },
+    "Not enough disk space to record" : {
+      "comment" : "HUD pill: no room for a voice note",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough disk space to record"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Za mało miejsca na dysku, by nagrywać"
           }
         }
       }
@@ -15858,6 +16181,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notatka utworzona"
+          }
+        }
+      }
+    },
+    "Note ready" : {
+      "comment" : "HUD pill: the voice note and its words are saved",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note ready"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatka gotowa"
+          }
+        }
+      }
+    },
+    "Note saved, some words are missing" : {
+      "comment" : "HUD pill: a part of the voice note's audio could not be read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note saved, some words are missing"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatka zapisana, brakuje części słów"
+          }
+        }
+      }
+    },
+    "Note saved, words come later" : {
+      "comment" : "HUD pill: the voice note is saved and gets its words later",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note saved, words come later"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatka zapisana, słowa będą później"
           }
         }
       }
@@ -16743,6 +17117,23 @@
         }
       }
     },
+    "Only silence, note saved" : {
+      "comment" : "HUD pill: the voice note is saved, but silent",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only silence, note saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cisza w nagraniu, notatka zapisana"
+          }
+        }
+      }
+    },
     "Only the others" : {
       "comment" : "HUD pill: record the other people without your microphone",
       "localizations" : {
@@ -17421,6 +17812,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akapit"
+          }
+        }
+      }
+    },
+    "Part of the recording is unreadable" : {
+      "comment" : "Voice note: its row, a damaged file",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part of the recording is unreadable"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Części nagrania nie da się odczytać"
           }
         }
       }
@@ -18574,6 +18982,24 @@
         }
       }
     },
+    "Record Voice Note" : {
+      "comment" : "Command: start or end a voice note",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Record Voice Note"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagraj notatkę głosową"
+          }
+        }
+      }
+    },
     "Record meetings, keep notes." : {
       "comment" : "Settings → Features: what Meetings does",
       "extractionState" : "manual",
@@ -18660,6 +19086,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nagrywanie spotkania"
+          }
+        }
+      }
+    },
+    "Recording can’t be read" : {
+      "comment" : "Voice note: its row, no recording to read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording can’t be read"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagrania nie da się odczytać"
+          }
+        }
+      }
+    },
+    "Recording discarded" : {
+      "comment" : "HUD pill: the voice note was thrown away",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording discarded"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagranie odrzucone"
           }
         }
       }
@@ -20409,6 +20869,23 @@
         }
       }
     },
+    "Saving the words" : {
+      "comment" : "HUD pill: a voice note is being saved and transcribed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving the words"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisuję słowa"
+          }
+        }
+      }
+    },
     "Search" : {
       "comment" : "Placeholder of the panel's search field",
       "extractionState" : "manual",
@@ -22083,6 +22560,23 @@
         }
       }
     },
+    "Still finishing the last note" : {
+      "comment" : "HUD pill: the shortcut was pressed while the last voice note was still being saved",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still finishing the last note"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeszcze zapisuję poprzednią notatkę"
+          }
+        }
+      }
+    },
     "Still loading…" : {
       "comment" : "Notes: the list is still waiting for some notes",
       "extractionState" : "manual",
@@ -22150,6 +22644,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jeszcze się zatrzymuje"
+          }
+        }
+      }
+    },
+    "Still writing the words" : {
+      "comment" : "HUD pill: the words of a voice note take long",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still writing the words"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Słowa jeszcze się zapisują"
           }
         }
       }
@@ -23216,6 +23727,23 @@
         }
       }
     },
+    "The disk is too slow, note saved" : {
+      "comment" : "HUD pill: the voice note ended because the disk could not keep up",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The disk is too slow, note saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dysk nie nadąża, notatka zapisana"
+          }
+        }
+      }
+    },
     "The Dock icon opens this window." : {
       "comment" : "Settings → General: help under the Dock switch",
       "extractionState" : "manual",
@@ -24170,6 +24698,40 @@
         }
       }
     },
+    "The microphone did not start" : {
+      "comment" : "HUD pill: the input could not be opened",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The microphone did not start"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon się nie uruchomił"
+          }
+        }
+      }
+    },
+    "The microphone hears nothing" : {
+      "comment" : "HUD pill: a voice note records only silence",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The microphone hears nothing"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mikrofon nic nie słyszy"
+          }
+        }
+      }
+    },
     "The model is in use by a meeting or dictation. Remove it when they have finished." : {
       "comment" : "Meetings settings: the model cannot be removed while it is in use",
       "extractionState" : "manual",
@@ -24418,6 +24980,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notatka zmieniła się, gdy agent pracował. Nic nie zostało zmienione."
+          }
+        }
+      }
+    },
+    "The note could not be saved" : {
+      "comment" : "HUD pill: the voice note is not there",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The note could not be saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zapisać notatki"
           }
         }
       }
@@ -24746,6 +25325,23 @@
         }
       }
     },
+    "The recording file is missing or isn’t a recording, so its words can’t be recognised." : {
+      "comment" : "Voice note: no recording to read, where the note is read",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The recording file is missing or isn’t a recording, so its words can’t be recognised."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brakuje pliku nagrania albo to nie jest nagranie, więc nie da się rozpoznać słów."
+          }
+        }
+      }
+    },
     "The server did not give a usable answer, so this is the raw text." : {
       "comment" : "Dictation settings note when Try it fell back to the raw text",
       "extractionState" : "manual",
@@ -24778,6 +25374,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model rozpoznawania osób jest używany przez %@."
+          }
+        }
+      }
+    },
+    "The speech model didn’t answer, so there are no words yet. The recording is kept." : {
+      "comment" : "Voice note: waiting because the speech model did not answer in time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The speech model didn’t answer, so there are no words yet. The recording is kept."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model mowy nie odpowiedział, więc nie ma jeszcze słów. Nagranie jest zachowane."
           }
         }
       }
@@ -25210,6 +25823,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie ma jeszcze notatek do wyeksportowania."
+          }
+        }
+      }
+    },
+    "There is no speech model on this Mac, so there are no words yet. The recording is kept." : {
+      "comment" : "Voice note: waiting because no speech model is installed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no speech model on this Mac, so there are no words yet. The recording is kept."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym Macu nie ma modelu mowy, więc nie ma jeszcze słów. Nagranie jest zachowane."
           }
         }
       }
@@ -27480,6 +28110,40 @@
         }
       }
     },
+    "Voice note, recording, %@" : {
+      "comment" : "HUD pill, VoiceOver: a voice note is recording, the placeholder is the running time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice note, recording, %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatka głosowa, nagrywanie, %@"
+          }
+        }
+      }
+    },
+    "Voice notes library is unavailable" : {
+      "comment" : "HUD pill: the voice notes database or its key cannot be used",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voice notes library is unavailable"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki głosowe są niedostępne"
+          }
+        }
+      }
+    },
     "Voice Notes" : {
       "comment" : "Plugin name of voice notes",
       "extractionState" : "manual",
@@ -27530,6 +28194,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Czeka na model"
+          }
+        }
+      }
+    },
+    "Waiting for words" : {
+      "comment" : "Voice note: its row while it has no words",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for words"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czeka na słowa"
           }
         }
       }
@@ -28429,6 +29110,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pisanie"
+          }
+        }
+      }
+    },
+    "Writing failed, note saved" : {
+      "comment" : "HUD pill: writing the voice note failed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recording cut short, note saved"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nagranie przerwane, notatka zapisana"
           }
         }
       }

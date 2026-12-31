@@ -5,7 +5,7 @@ import PackageDescription
 //   LintelApp -> plugins (AppsPlugin, FilesPlugin, ClipboardPlugin, DictationPlugin, MeetingsPlugin, WindowsPlugin, NotesPlugin) -> LintelUI / LintelPersistence / LintelCore -> LintelKit
 //   LintelUI holds the shared views and brand tokens (SwiftUI and AppKit, no I/O) and imports only LintelKit and
 //   LintelCore (docs/decisions/0008-main-window-and-notes-library.md, decision 8)
-//   VoiceNotesPlugin -> LintelAudio (the encrypted audio file) and LintelNotes (pure text rules)
+//   VoiceNotesPlugin -> LintelAudio (the encrypted audio file), LintelNotes (pure text rules) and LintelSpeech
 //   plugins that use speech (DictationPlugin, MeetingsPlugin) -> LintelSpeech, which depends on no repository target
 //   (docs/decisions/0006-shared-speech-layer.md)
 //   LintelApp -> LintelConnectors (the apps post-meeting actions go to) -> LintelKit; no plugin depends on it
@@ -160,9 +160,12 @@ let package = Package(
             name: "VoiceNotesPlugin",
             dependencies: [
                 "LintelKit",
+                "LintelCore",
                 "LintelPersistence",
                 "LintelAudio",
                 "LintelNotes",
+                "LintelSpeech",
+                "LintelUI",
                 // The plugin owns voicenotes.sqlite and its migrator, like MeetingsPlugin owns meetings.sqlite.
                 .product(name: "GRDB", package: "GRDBCipher"),
             ]
@@ -348,6 +351,7 @@ let package = Package(
             name: "VoiceNotesPluginTests",
             dependencies: [
                 "VoiceNotesPlugin", "LintelNotes", "LintelAudio", "LintelKit", "LintelPersistence", "LintelTestSupport",
+                "LintelSpeech",
                 .product(name: "GRDB", package: "GRDBCipher"),
             ]
         ),

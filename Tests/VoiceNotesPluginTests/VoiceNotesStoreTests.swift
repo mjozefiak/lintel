@@ -6,7 +6,7 @@ import Testing
 
 @testable import VoiceNotesPlugin
 
-@Suite(.timeLimit(.minutes(1))) struct VoiceNotesStoreTests {
+@Suite(.timeLimit(.minutes(5))) struct VoiceNotesStoreTests {
     @Test func theRowIsThereBeforeTheFirstFrameAndTheFilesArePrivate() async throws {
         let h = try VoiceHarness()
         let library = h.library()

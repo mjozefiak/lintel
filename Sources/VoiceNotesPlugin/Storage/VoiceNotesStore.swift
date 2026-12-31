@@ -78,4 +78,6 @@ enum VoiceNotesError: Error, Equatable {
     /// The Keychain is locked, refused or failed. Nothing was changed.
     case keyUnavailable(KeyStoreError)
     case newerSchema
+    /// The audio folder could not be deleted: nothing records it as deleted.
+    case audioNotDeleted
 }

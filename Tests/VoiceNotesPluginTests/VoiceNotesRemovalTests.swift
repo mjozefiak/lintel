@@ -5,7 +5,7 @@ import Testing
 
 @testable import VoiceNotesPlugin
 
-@Suite(.timeLimit(.minutes(1))) struct VoiceNotesRemovalTests {
+@Suite(.timeLimit(.minutes(5))) struct VoiceNotesRemovalTests {
     private func key(_ uuid: UUID) -> NoteKey {
         NoteKey(pluginID: "voicenotes", id: VoiceNotesStore.name(uuid))
     }

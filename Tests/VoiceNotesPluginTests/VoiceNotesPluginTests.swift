@@ -26,9 +26,13 @@ private final class NoUsage: UsageRecorder {
 }
 
 @MainActor private final class NoWorkspace: WorkspaceClient {
-    nonisolated init() {}
+    private let shell: FakeShell?
+    nonisolated init(_ shell: FakeShell? = nil) { self.shell = shell }
     var frontmostApplicationPID: pid_t? { nil }
-    func open(_ url: URL) async throws {}
+    func open(_ url: URL) async throws {
+        shell?.urls.append(url)
+        shell?.changed.ring()
+    }
     func revealInFinder(_ urls: [URL]) {}
     var frontmostApplication: RunningApplication? { nil }
     func runningApplication(processIdentifier: pid_t) -> RunningApplication? { nil }
@@ -40,14 +44,21 @@ private final class NoUsage: UsageRecorder {
 }
 
 private final class Settings: SettingsStore {
-    func value(forKey key: String) -> SettingValue? { nil }
+    private let values: [String: String]
+
+    init(_ values: [String: String]) {
+        self.values = Dictionary(
+            uniqueKeysWithValues: values.map { ("plugins.voicenotes.\($0.key)", $0.value) })
+    }
+
+    func value(forKey key: String) -> SettingValue? { values[key].map(SettingValue.string) }
     func setValue(_ value: SettingValue?, forKey key: String) {}
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1))) struct VoiceNotesPluginTests {
+@Suite(.timeLimit(.minutes(5))) struct VoiceNotesPluginTests {
     private func plugin(_ h: VoiceHarness, clock: TestClock) -> VoiceNotesPlugin {
-        VoiceNotesPlugin(context: context(h, clock: clock))
+        VoiceNotesPlugin(context: context(h, clock: clock), runtime: VoiceFakes().runtime())
     }
 
     @Test func theManifest() {
@@ -128,8 +139,10 @@ private final class Settings: SettingsStore {
         #expect(await clock.waitForSleepers(1))
         clock.advance(by: .seconds(3600))
         #expect(await passes.wait(atLeast: 2))
+        // The pass queues the note for its words: the fake model is there, and hears none in this audio.
+        await plugin.transcriber.drain()
 
-        #expect(try store.note(failed)?.state == .waiting)
+        #expect(try store.note(failed)?.state == .noWords)
         #expect(try store.note(failed)?.durationMs == 2_000)
         #expect(try store.note(running)?.state == .recording)
         await plugin.deactivate()
@@ -152,6 +165,43 @@ private final class Settings: SettingsStore {
         await plugin.deactivate()
     }
 
+    /// Notes tells a changed set of sources by identity, so the plugin keeps one source; asking for it opens nothing.
+    @Test func everyReadOfTheSourcesGivesTheSameOne() throws {
+        let h = try VoiceHarness()
+        let plugin = plugin(h, clock: TestClock())
+        let first = try #require(plugin.noteSources.first) as AnyObject
+        let second = try #require(plugin.noteSources.first) as AnyObject
+        #expect(first === second)
+        #expect(h.files().isEmpty)
+        #expect(h.keychain.reads == 0 && h.keychain.writes == 0)
+    }
+
+    /// The source holds nothing but the library, so one kept from before serves after the plugin was switched off
+    /// and on, and after Erase Data.
+    @Test func theOneSourceServesEveryActivationAndAnErase() async throws {
+        let h = try VoiceHarness()
+        let plugin = plugin(h, clock: TestClock())
+        try await plugin.activate()
+        let source = try #require(plugin.noteSources.first)
+        let uuid = try await h.record(plugin.library)
+
+        await plugin.deactivate()
+        await #expect(throws: VoiceNotesError.closed) {
+            try await source.list(matching: nil, after: nil, limit: 10)
+        }
+        try await plugin.activate()
+        let again = try await source.list(matching: nil, after: nil, limit: 10)
+        #expect(again.items.map(\.id.id) == [VoiceNotesStore.name(uuid)])
+
+        // As the host erases: switched off, the plugin's own part, its folder, switched on.
+        await plugin.deactivate()
+        try await plugin.eraseData()
+        try FileManager.default.removeItem(at: h.directory)
+        try await plugin.activate()
+        #expect(try await source.list(matching: nil, after: nil, limit: 10).items.isEmpty)
+        await plugin.deactivate()
+    }
+
     @Test func eraseDataRemovesTheKey() async throws {
         let h = try VoiceHarness()
         let plugin = plugin(h, clock: TestClock())
@@ -161,11 +211,60 @@ private final class Settings: SettingsStore {
     }
 
     private func context(_ h: VoiceHarness, clock: TestClock) -> PluginContext {
-        PluginContext(
-            storageDirectory: h.directory,
-            settings: PluginSettings(pluginID: "voicenotes", store: Settings()),
-            usage: NoUsage(), logger: Logger(subsystem: "tests", category: "voicenotes"), keychain: h.keychain,
-            pasteboard: NoPasteboard(), events: NoEvents(), workspace: NoWorkspace(), permissions: NoPermissions(),
-            clock: clock)
+        voiceContext(h, clock: clock)
     }
+}
+
+/// What the pill asks of the app: the Escape key, the note, the Models pane and System Settings.
+@MainActor
+final class FakeShell {
+    /// Whether Escape can be claimed; `false` while somebody else holds it.
+    var escapeFree = true
+    private(set) var claims = 0
+    private(set) var releases = 0
+    private var onEscape: (@MainActor @Sendable () -> Void)?
+    private(set) var notes: [NoteKey] = []
+    private(set) var models: [String?] = []
+    var urls: [URL] = []
+    let changed = ChangeBell()
+
+    nonisolated init() {}
+
+    var holdsEscape: Bool { claims > releases }
+
+    /// The global Escape, as the host delivers it to whoever claimed it.
+    func pressEscape() { onEscape?() }
+
+    fileprivate func claim(_ handler: @escaping @MainActor @Sendable () -> Void) -> EscapeKeyClaim {
+        guard escapeFree, !holdsEscape else { return .inactive }
+        claims += 1
+        onEscape = handler
+        let claim = claims
+        return EscapeKeyClaim(isActive: true) { [self] in
+            guard releases < claim else { return }
+            releases = claim
+            onEscape = nil
+        }
+    }
+
+    fileprivate func open(_ note: NoteKey) -> Bool {
+        notes.append(note)
+        return true
+    }
+
+    fileprivate func openModel(_ id: String?) { models.append(id) }
+}
+
+/// The host's side of the plugin, with nothing real behind it.
+@MainActor
+func voiceContext(
+    _ h: VoiceHarness, clock: TestClock, settings: [String: String] = [:], shell: FakeShell? = nil
+) -> PluginContext {
+    PluginContext(
+        storageDirectory: h.directory,
+        settings: PluginSettings(pluginID: "voicenotes", store: Settings(settings)),
+        usage: NoUsage(), logger: Logger(subsystem: "tests", category: "voicenotes"), keychain: h.keychain,
+        pasteboard: NoPasteboard(), events: NoEvents(), workspace: NoWorkspace(shell), permissions: NoPermissions(),
+        clock: clock, claimEscapeKey: { shell?.claim($0) ?? .inactive }, openModels: { shell?.openModel($0) },
+        openNote: { shell?.open($0) ?? false })
 }

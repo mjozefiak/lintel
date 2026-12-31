@@ -3,6 +3,8 @@ import GRDB
 
 /// Removing a note and its audio (spec "Removing a note"). The database is changed first, in one transaction; the
 /// audio files are deleted afterwards, and again by every later pass, so a crash between the two repairs itself.
+/// Deleting only the audio goes the other way round (`VoiceNotesLibrary.removeAudio`): no row calls audio deleted
+/// that is still on the disk.
 extension VoiceNotesStore {
     /// What a list of audio folders is for the database, read at one moment.
     struct Folders: Equatable, Sendable {

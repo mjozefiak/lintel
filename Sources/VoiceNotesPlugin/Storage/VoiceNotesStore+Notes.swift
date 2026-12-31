@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import LintelAudio
+import LintelCore
 import LintelNotes
 
 enum VoiceNoteState: String, Sendable {
@@ -9,8 +10,14 @@ enum VoiceNoteState: String, Sendable {
     case waiting
     case ready
     case noWords = "no_words"
+    /// Only a part of the recording could be read (a damaged file): it has the words of that part, or none, and is
+    /// never complete. Its audio is all there is of the rest, so nothing may delete it on its own (retention).
+    case partial
     /// Discarded, but it could not be removed yet: listed nowhere, never recovered, removed by the next pass.
     case discarded
+    /// There is no recording to read: the audio file is missing, or what is there is not a recording. It waits for
+    /// nothing, and nothing deletes what is left of it on its own (retention).
+    case unreadable
 }
 
 enum VoiceAudioState: String, Sendable {
@@ -23,6 +30,14 @@ enum VoiceEndReason: String, Sendable {
     case stopped
     case limit
     case recovered
+    /// The microphone went away and no input could be started again.
+    case microphoneLost = "microphone_lost"
+    /// More audio waited for the disk than the spec allows.
+    case diskSlow = "disk_slow"
+    case diskFull = "disk_full"
+    case writeFailed = "write_failed"
+    /// The app quit or the plugin was switched off.
+    case closed
 }
 
 struct VoiceNoteRecord: Sendable, Equatable {
@@ -93,8 +108,27 @@ extension VoiceNotesStore {
         }
     }
 
-    /// Closes a recording that was running (ended normally or found after a crash): the audio is kept and the note
-    /// waits for its words. Returns `false` when there is no such note or it is not recording.
+    /// The recorder's own end of the recording it made. It also takes back a row that another copy of Lintel on the
+    /// same folder "recovered" while the recording was still running: what that copy saved then is only a part, its
+    /// words included, so the note waits for them again. `false` when there is no row left to finish (removed, its
+    /// audio deleted or discarded meanwhile).
+    func finishRecording(_ uuid: UUID, durationMs: Int, reason: VoiceEndReason) throws -> Bool {
+        try write { db in
+            try db.execute(
+                sql: """
+                    UPDATE voice_note SET state = 'waiting', audio_state = 'kept', duration_ms = ?, end_reason = ?
+                    WHERE uuid = ? AND state != 'discarded' AND audio_state != 'deleted'
+                        AND (state = 'recording' OR audio_state = 'recording' OR end_reason = ?)
+                    """,
+                arguments: [
+                    max(0, durationMs), reason.rawValue, Self.name(uuid), VoiceEndReason.recovered.rawValue,
+                ])
+            return db.changesCount > 0
+        }
+    }
+
+    /// Closes a recording that was left running (found after a crash): the audio is kept and the note waits for its
+    /// words. Returns `false` when there is no such note or it is not recording.
     @discardableResult
     func endRecording(_ uuid: UUID, durationMs: Int, reason: VoiceEndReason) throws -> Bool {
         try write { db in
@@ -139,10 +173,13 @@ extension VoiceNotesStore {
     // MARK: Words
 
     /// Adds one recognition of the whole note as a new revision; earlier sentences stay. A recognition with no
-    /// words never replaces words that are there. Returns `false` for a note that is gone or still recording.
+    /// words never replaces words that are there: they stay, and the note is done with them. Returns `false` for a note that is gone or still recording, and,
+    /// with `readDurationMs`, for one whose length changed since its audio was read: those are words of a part.
+    /// `incomplete`: the file gave less audio than was recorded, so the note is `partial` with these words.
     @discardableResult
     func saveTranscript(
-        _ sentences: [NoteSentence], of uuid: UUID, language: String?, speechModel: String?
+        _ sentences: [NoteSentence], of uuid: UUID, language: String?, speechModel: String?,
+        readDurationMs: Int? = nil, incomplete: Bool = false
     ) throws -> Bool {
         try write { db in
             guard
@@ -150,16 +187,21 @@ extension VoiceNotesStore {
                     db,
                     sql: """
                         SELECT id, transcript_rev, title, title_by_user FROM voice_note
-                        WHERE uuid = ? AND state NOT IN ('recording', 'discarded')
-                        """, arguments: [Self.name(uuid)])
+                        WHERE uuid = ? AND state NOT IN ('recording', 'discarded') AND (? IS NULL OR duration_ms = ?)
+                        """, arguments: [Self.name(uuid), readDurationMs, readDurationMs])
             else { return false }
             let id: Int64 = note["id"]
             let previous: Int = note["transcript_rev"]
             guard !sentences.isEmpty else {
                 if previous == 0 {
+                    let state: VoiceNoteState = incomplete ? .partial : .noWords
                     try db.execute(
-                        sql: "UPDATE voice_note SET state = 'no_words', language = ?, speech_model = ? WHERE id = ?",
-                        arguments: [language, speechModel, id])
+                        sql: "UPDATE voice_note SET state = ?, language = ?, speech_model = ? WHERE id = ?",
+                        arguments: [state.rawValue, language, speechModel, id])
+                } else {
+                    try db.execute(
+                        sql: "UPDATE voice_note SET state = ? WHERE id = ?",
+                        arguments: [(incomplete ? VoiceNoteState.partial : .ready).rawValue, id])
                 }
                 return true
             }
@@ -180,18 +222,96 @@ extension VoiceNotesStore {
             let title: String? = byUser ? note["title"] : SpokenText.title(of: sentences)
             try db.execute(
                 sql: """
-                    UPDATE voice_note SET transcript_rev = ?, state = 'ready', language = ?, speech_model = ?,
+                    UPDATE voice_note SET transcript_rev = ?, state = ?, language = ?, speech_model = ?,
                         title = ? WHERE id = ?
-                    """, arguments: [revision, language, speechModel, title, id])
+                    """,
+                arguments: [
+                    revision, (incomplete ? VoiceNoteState.partial : .ready).rawValue, language, speechModel, title, id,
+                ])
             try db.execute(sql: "DELETE FROM voice_fts WHERE rowid = ?", arguments: [id])
+            // An earlier revision or a renamed title had a search row: its words leave the index too.
+            let replaced = db.changesCount > 0
             try db.execute(
                 sql: "INSERT INTO voice_fts (rowid, title, words, version) VALUES (?, ?, ?, '')",
                 arguments: [
                     id, VoiceFullText.fold(title ?? ""),
                     VoiceFullText.fold(sentences.map(\.text).joined(separator: " ")),
                 ])
-            // An earlier revision had a search row: its words leave the index too.
-            if previous > 0 { try Self.purgeSearchIndex(db) }
+            if replaced { try Self.purgeSearchIndex(db) }
+            return true
+        }
+    }
+
+    // MARK: Trying again
+
+    /// A note without words, or one that still waits, waits for them (again). Nothing of the words is touched.
+    /// `false` when there is no such note; a note with nothing to redo is left as it is.
+    func waitForWordsAgain(_ uuid: UUID) throws -> Bool {
+        try write { db in
+            try db.execute(
+                sql: "UPDATE voice_note SET state = 'waiting' WHERE uuid = ? AND state = 'no_words' "
+                    + "AND audio_state = 'kept'", arguments: [Self.name(uuid)])
+            return try Bool.fetchOne(
+                db, sql: "SELECT EXISTS (SELECT 1 FROM voice_note WHERE uuid = ? AND state != 'discarded')",
+                arguments: [Self.name(uuid)]) ?? false
+        }
+    }
+
+    /// The file of a waiting note is missing or is not a recording: it stops waiting.
+    func markUnreadable(_ uuid: UUID) throws {
+        try write { db in
+            try db.execute(
+                sql: "UPDATE voice_note SET state = 'unreadable' WHERE uuid = ? AND state = 'waiting'",
+                arguments: [Self.name(uuid)])
+        }
+    }
+
+    /// The file of an unreadable note is back (a folder that was set aside): the note waits for its words again.
+    func markReadableAgain(_ uuid: UUID) throws {
+        try write { db in
+            try db.execute(
+                sql: "UPDATE voice_note SET state = 'waiting' WHERE uuid = ? AND state = 'unreadable'",
+                arguments: [Self.name(uuid)])
+        }
+    }
+
+    // MARK: Title
+
+    /// The user's title, one line; an empty one brings back the automatic one (the first words), which a later
+    /// recognition may change again. The words are untouched. `false` when there is no such note.
+    func renameTitle(_ uuid: UUID, to title: String) throws -> Bool {
+        let typed = MarkdownText.cleaned(title, keepNewlines: false).trimmingCharacters(in: .whitespacesAndNewlines)
+        return try write { db in
+            guard
+                let id = try Int64.fetchOne(
+                    db, sql: "SELECT id FROM voice_note WHERE uuid = ? AND state != 'discarded'",
+                    arguments: [Self.name(uuid)])
+            else { return false }
+            let automatic = try String.fetchAll(
+                db,
+                sql: """
+                    SELECT s.text FROM voice_sentence s JOIN voice_note n ON n.id = s.note_id
+                    WHERE n.id = ? AND s.transcript_rev = n.transcript_rev ORDER BY s.ord
+                    """, arguments: [id])
+            let stored =
+                typed.isEmpty
+                ? SpokenText.title(
+                    of: automatic.map { NoteSentence(text: $0, paragraph: 0, startMs: 0, endMs: 0, words: []) })
+                : typed
+            try db.execute(
+                sql: "UPDATE voice_note SET title = ?, title_by_user = ? WHERE id = ?",
+                arguments: [stored, !typed.isEmpty, id])
+            try db.execute(
+                sql: "UPDATE voice_fts SET title = ? WHERE rowid = ?",
+                arguments: [VoiceFullText.fold(stored ?? ""), id])
+            if db.changesCount > 0 {
+                // The old title leaves the index.
+                try Self.purgeSearchIndex(db)
+            } else {
+                try db.execute(
+                    sql: "INSERT INTO voice_fts (rowid, title, words, version) VALUES (?, ?, '', '')",
+                    arguments: [id, VoiceFullText.fold(stored ?? "")])
+            }
             return true
         }
     }
