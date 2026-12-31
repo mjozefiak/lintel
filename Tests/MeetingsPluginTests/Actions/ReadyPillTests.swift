@@ -417,6 +417,8 @@ final class PillRig {
         plugin = MeetingsPlugin(
             context: harness.context, authorizer: FakeAuthorizer(.granted), system: system,
             adjustActionsDependencies: { dependencies in
+                // `released: false` shuts the gate here: the build's own is open.
+                dependencies.isReleased = released
                 dependencies.detector = detector
                 dependencies.notesConsent = .everyChoiceCoversActions
                 let changed = dependencies.changed

@@ -9,9 +9,11 @@ Lintel opens the app's sign-in page in the user's browser and listens on this Ma
 | `redirect_uri` | Used for |
 |---|---|
 | `http://127.0.0.1:<port>/callback` | every app by default, Google and MCP servers included |
-| `http://localhost:<port>/callback` | only an app that registers nothing else (Microsoft) |
+| `http://localhost:<port>/callback` | only an app registered with this name (Linear) or that registers nothing else (Microsoft) |
 
 `http://[::1]:<port>/callback` is never sent. Lintel listens on `::1` because a browser may resolve `localhost` to it.
+
+**Linear is the exception.** It accepts the redirect address only as it is registered, port included, so its application in Linear and Lintel both use `http://localhost:47821/callback` (`LinearConnector.redirectPort`). When another program holds port 47821, the sign-in does not start and says so; Lintel never moves to another port. This address is registered in Linear, not listed on the website.
 
 ## For the website: `client-metadata.json` (web step 0.2b)
 
@@ -38,4 +40,4 @@ Read on 2026-12-18. **Whether Google's token endpoint accepts a desktop client w
 - The same page, on creating a desktop client: "Your client ID and client secret are generated and displayed in the Google Cloud console. Desktop apps are public clients and cannot keep secrets confidential. Always use PKCE".
 - [Using OAuth 2.0 to Access Google APIs](https://developers.google.com/identity/protocols/oauth2): "The process results in a client ID and, in some cases, a client secret, which you embed in the source code of your application. (In this context, the client secret is obviously not treated as a secret.)"
 
-So the documentation calls it optional, and Lintel sends none unless `OAuthPKCEClient.signIn` is given one. No secret is in this repository. If the first real sign-in (step 4.1) shows that Google refuses without it, the owner decides whether Lintel uses one and where it comes from.
+So the documentation calls it optional. The trial of Gmail and Calendar (`GoogleConnector`, 2026-12-24) still requires it: the user types the client ID and the client secret of their own desktop client in Settings → Trial connections, both are kept in the Keychain, and the secret is sent with the code and with every refresh. Without it no sign-in starts. No secret is in this repository. Whether a release needs one, and where it would come from, is open until a real sign-in (step 4.1) has been tried.

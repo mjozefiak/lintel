@@ -8,7 +8,21 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ### Added
 
+- **Actions.** After a meeting, Lintel prepares emails and calendar events from what was agreed. They are on the meeting's Actions tab. Lintel carries out none of them until you click.
+- Actions need meeting notes. Claude finds them (Claude Code 2.1.354 or newer, signed in to your paid account), and the transcript goes to Anthropic for it. On a Mac with at least 48 GB of memory, a model on this Mac can find them instead after you download it (about 22 GB) and choose it; the transcript then stays on it.
+- If you choose Claude for meeting notes, it also finds actions, unless you chose **Not now** or another model for actions. If you chose Claude before this version, it starts with meetings that end after Lintel has shown you a notice about it. If your notes are written on this Mac, choose what finds actions in Settings → Meetings.
+- Email: **Open as Draft** opens it in your mail app. You send it there.
+- Calendar: the event goes to Calendar on this Mac and invites no one. Guests' names are written in its description. If you add guests' addresses, an email draft with the invitation also opens.
+- **Undo**: during the 6 seconds before the event is added to Calendar.
+- Lintel does not always know who is meant, especially when speakers have no names or someone was not at the meeting. Before you send, compare the recipient with the quote on the card.
+- With similar names, such as Carl and Carla, Lintel can mix people up or leave one of the actions out. Compare the cards with the meeting's notes.
+- If the Actions tab of a meeting shows **Find Actions**, it searches that meeting.
+- To stop looking for actions, turn off Settings → Meetings → **Find actions after each meeting**.
+- Meetings, actions after a meeting: a card for Calendar on this Mac says that the event goes to your default calendar, and that others will see it if that calendar is shared.
+- Meetings, actions after a meeting: on a Mac with 48 GB of memory or more, a model on this Mac can find the actions; it misses some and a card may be wrong, so every card asks to be checked.
+- **Start** screen: today's meetings, actions waiting for you, last notes and words dictated this week. To stop the counting, turn off Settings → Dictation → **Count words and minutes**.
 - **Cancel Dictation** in the menu bar menu while you record a dictation.
+- In this version, Lintel doesn’t send emails or invitations itself and doesn’t create tasks in other apps.
 
 ### Changed
 

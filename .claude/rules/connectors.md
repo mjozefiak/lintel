@@ -16,7 +16,7 @@ Read first: `Sources/LintelConnectors/`, `Sources/LintelApp/Connectors/`, `.ai/s
 
 ## Scope
 
-`LintelConnectors` (spec `2026-12-09-post-meeting-actions`, "Connector model", step 2.3) holds the apps a post-meeting action goes to. Nothing in the UI calls it yet (step 2.4; `MeetingActionSource` does since LIN-59, behind the release gate). In-tree, not a protected contract.
+`LintelConnectors` (spec `2026-12-09-post-meeting-actions`, "Connector model", step 2.3) holds the apps a post-meeting action goes to. `MeetingActionSource` calls it (since LIN-59); actions are released since step 2.10. In-tree, not a protected contract.
 
 ## Apps on trial (networked, 2026-12-24)
 

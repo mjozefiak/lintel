@@ -16,9 +16,9 @@ paths:
 
 Spec `2026-12-09-post-meeting-actions`. The tables and their transitions are in [meetings-storage](meetings-storage.md); this file owns what runs.
 
-## Nothing runs yet: one lock
+## One lock
 
-`ActionsReleaseGate.enabled` is `false` until step 2.10. While it is off `ActionsService` queues nothing, no request leaves the Mac, nothing is written to the store and `MeetingsPlugin.actionSources` is empty: the card source below is complete, but no screen reaches it. One way opens it before the release: the feature `meetingactions` in `PluginContext.releasedFeatures`, which only a DEBUG app hands over, for `--qa-actions` (`MeetingActionsFlag`; `ActionsTriggerTests.thePluginLeavesTheGateToTheService` pins the one line). `ActionsReleaseGate.enabled` stays the only switch of a release. The detector is wired (`ActionsDetector`), so turning the gate on runs real writers.
+`ActionsReleaseGate.enabled` is `true` since step 2.10: actions are released. While it is `false` `ActionsService` queues nothing, no request leaves the Mac, nothing is written to the store and `MeetingsPlugin.actionSources` is empty. The feature `meetingactions` in `PluginContext.releasedFeatures`, which only a DEBUG app hands over, for `--qa-actions` (`MeetingActionsFlag`), opens the plugin past a shut gate (`ActionsTriggerTests.thePluginLeavesTheGateToTheService` pins the one line). `ActionsReleaseGate.enabled` stays the only switch of a release.
 
 ## Writer (step 1.6, D8)
 

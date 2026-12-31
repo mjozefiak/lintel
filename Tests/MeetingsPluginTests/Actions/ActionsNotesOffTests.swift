@@ -67,7 +67,7 @@ private final class HeldModelRead: Sendable {
     }
 }
 
-private struct TargetsOnly: ActionConnectors {
+struct TargetsOnly: ActionConnectors {
     private let none = NoConnectors()
     func targets() async -> [ActionTarget] { PipelineFixtures.targets }
     func fieldSpecs(kind: ActionKind, connector: ConnectorID) async -> [ActionFieldSpec] { [] }

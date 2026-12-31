@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LintelKit
+import LintelSpeech
 import LintelTestWindows
 import SwiftUI
 import Synchronization
@@ -152,7 +153,14 @@ final class PanePlugin: LintelPlugin {
             // Step 3.2: the voice plugins declare their models; the others none.
             switch entry.manifest.id {
             case "dictation": #expect(kinds == [.speech, .llm])
-            case "meetings": #expect(kinds == [.speech, .diarization, .llm])
+            case "meetings":
+                // The shipped plugin on this Mac: the actions model stands first exactly where this Mac can run it.
+                let actions = LLMModelCatalog.actionsModel
+                let runsActions = ProcessInfo.processInfo.physicalMemory >= actions.minimumMemoryBytes
+                #expect(kinds == (runsActions ? [.llm] : []) + [.speech, .diarization, .llm])
+                #expect(
+                    plugin.modelUsage.map { $0.packageID == actions.id }
+                        == (runsActions ? [true] : []) + [false, false, false])
             case "notes": #expect(kinds == [.llm])
             default: #expect(kinds.isEmpty)
             }

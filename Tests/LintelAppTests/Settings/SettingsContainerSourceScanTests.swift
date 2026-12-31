@@ -72,7 +72,7 @@ import Testing
                 rest = code[opening.upperBound...]
             }
         }
-        #expect(seen > 18)
+        #expect(seen > 20)
         // A header that is no title: the search field above the vocabulary, and the line that opens Advanced.
         #expect(
             unmarked == [

@@ -145,6 +145,24 @@
         }
       }
     },
+    "%@ didn’t confirm the sign-in. Nothing was connected." : {
+      "comment" : "Connected apps, connect sheet: why the sign-in failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ didn’t confirm the sign-in. Nothing was connected."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nie potwierdził logowania. Nic nie zostało połączone."
+          }
+        }
+      }
+    },
     "%@ in Application Support" : {
       "comment" : "Models pane storage: the size of the downloads",
       "extractionState" : "manual",
@@ -379,6 +397,42 @@
         }
       }
     },
+    "%@ · sends the card’s fields, title, date, quote and speaker" : {
+      "comment" : "Settings → Connected apps: a webhook row; the masked address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · sends the card’s fields, title, date, quote and speaker"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · wysyła pola karty, tytuł, datę, cytat i mówcę"
+          }
+        }
+      }
+    },
+    "%@ · sends the emails and invites you approve" : {
+      "comment" : "Settings → Connected apps: Google row help with the account address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · sends the emails and invites you approve"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · wysyła zatwierdzone przez Ciebie maile i zaproszenia"
+          }
+        }
+      }
+    },
     "%@ · through the %@ on this Mac" : {
       "comment" : "Provider menu: the company and how the text gets there",
       "extractionState" : "manual",
@@ -393,6 +447,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ · przez %@ na tym Macu"
+          }
+        }
+      }
+    },
+    "%@ · your token is kept in your keychain" : {
+      "comment" : "Settings → Connected apps: Jira row help with the site",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · your token is kept in your keychain"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · token jest w Twoim pęku kluczy"
           }
         }
       }
@@ -1927,6 +1999,24 @@
         }
       }
     },
+    "%lld of %lld tools offered" : {
+      "comment" : "Settings → Connected apps: how many Zapier tools are offered; offered, listed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld tools offered"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oferowanych narzędzi: %lld z %lld"
+          }
+        }
+      }
+    },
     "%lld points not backed by the recording were left out" : {
       "comment" : "Notes: how many points had no quote in the transcript and were left out",
       "extractionState" : "manual",
@@ -2319,6 +2409,54 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld tools are offered, %lld are not (the limit is 40 per app)." : {
+      "comment" : "Connected apps, connect sheet: how many Zapier tools are offered and how many are not",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld tools are offered, %lld are not (the limit is 40 per app)."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oferowanych narzędzi: %lld, nieoferowanych: %lld (limit to 40 na aplikację)."
+          }
+        }
+      }
+    },
+    "%lld tools aren’t offered: Lintel offers at most 40 per app. The ones you enabled in Zapier come first." : {
+      "comment" : "Settings → Connected apps: the tool cap note; the number is the tools left out",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tool isn’t offered: Lintel offers at most 40 per app. The ones you enabled in Zapier come first."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tools aren’t offered: Lintel offers at most 40 per app. The ones you enabled in Zapier come first."
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Narzędzi nieoferowanych: %lld. Lintel oferuje najwyżej 40 na aplikację. Najpierw te włączone u Ciebie w Zapierze."
           }
         }
       }
@@ -3201,6 +3339,24 @@
         }
       }
     },
+    "Access is off. Lintel can’t add reminders until you allow it." : {
+      "comment" : "Settings → Connected apps: Reminders row help while access is refused",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access is off. Lintel can’t add reminders until you allow it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dostęp jest wyłączony. Lintel nie doda przypomnień, dopóki nie zezwolisz."
+          }
+        }
+      }
+    },
     "Accessibility" : {
       "comment" : "Permission name in Settings → Permissions",
       "extractionState" : "manual",
@@ -3772,6 +3928,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akcje znajduje"
+          }
+        }
+      }
+    },
+    "Actions are found by: %@. Change it in Settings → Meetings." : {
+      "comment" : "Settings → Connected apps: footer; the writer's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions are found by: %@. Change it in Settings → Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akcje znajduje: %@. Zmienisz to w Ustawieniach → Spotkania."
           }
         }
       }
@@ -10136,6 +10310,24 @@
         }
       }
     },
+    "Add a Webhook" : {
+      "comment" : "Connected apps, connect sheet: title when adding a webhook",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a Webhook"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj webhook"
+          }
+        }
+      }
+    },
     "Add App…" : {
       "comment" : "Button that adds an app to the ignored apps",
       "extractionState" : "manual",
@@ -10240,6 +10432,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dodaj dostawcę…"
+          }
+        }
+      }
+    },
+    "Add Webhook…" : {
+      "comment" : "Settings → Connected apps: button that adds a webhook",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Webhook…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodaj webhook…"
           }
         }
       }
@@ -10383,6 +10593,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaawansowane"
+          }
+        }
+      }
+    },
+    "After a meeting, Lintel prepares emails, events and issues in these apps. Lintel carries out none of them until you approve it." : {
+      "comment" : "Settings → Connected apps: the sentence under the title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After a meeting, Lintel prepares emails, events and issues in these apps. Lintel carries out none of them until you approve it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po spotkaniu Lintel przygotowuje maile, wydarzenia i zgłoszenia w tych aplikacjach. Lintel nie wykona żadnego z nich, dopóki go nie zatwierdzisz."
+          }
+        }
+      }
+    },
+    "After you sign in, Lintel can send the emails you approve and add the events you approve from your Google account. Lintel keeps the sign-in in your keychain." : {
+      "comment" : "Connected apps, connect sheet: what connecting Google allows",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you sign in, Lintel can send the emails you approve and add the events you approve from your Google account. Lintel keeps the sign-in in your keychain."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Po zalogowaniu Lintel może wysyłać zatwierdzone przez Ciebie maile i dodawać zatwierdzone wydarzenia z Twojego konta Google. Lintel trzyma logowanie w Twoim pęku kluczy."
           }
         }
       }
@@ -10873,6 +11119,24 @@
         }
       }
     },
+    "Allowed (calendar)" : {
+      "comment" : "Connected apps: Lintel may add events to the calendar of this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dozwolony"
+          }
+        }
+      }
+    },
     "Allow…" : {
       "comment" : "Panel button that opens the Full Disk Access settings",
       "extractionState" : "manual",
@@ -11121,6 +11385,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inna kopia pozostaje w folderze Aplikacje; usunąć ją może administrator."
+          }
+        }
+      }
+    },
+    "Another program blocks the sign-in (port %@). Close it and try again." : {
+      "comment" : "Sign-in failed: the port the sign-in comes back to is taken; the port's number",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another program blocks the sign-in (port %@). Close it and try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inny program blokuje logowanie (port %@). Zamknij go i spróbuj ponownie."
           }
         }
       }
@@ -11499,6 +11781,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Układ kafelkowy"
+          }
+        }
+      }
+    },
+    "Automations" : {
+      "comment" : "Settings → Connected apps: group title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automations"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatyzacje"
           }
         }
       }
@@ -12149,6 +12449,42 @@
         }
       }
     },
+    "Check the address and try the test again." : {
+      "comment" : "Connected apps, connect sheet: what to do after a failed webhook test",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the address and try the test again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdź adres i spróbuj testu ponownie."
+          }
+        }
+      }
+    },
+    "Check the email and the token. Nothing was connected." : {
+      "comment" : "Connected apps, connect sheet: what to check",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check the email and the token. Nothing was connected."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdź e-mail i token. Nic nie zostało połączone."
+          }
+        }
+      }
+    },
     "Check the spelling, or try fewer letters." : {
       "comment" : "Hint under the empty-results message",
       "extractionState" : "manual",
@@ -12163,6 +12499,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sprawdź pisownię lub wpisz mniej liter."
+          }
+        }
+      }
+    },
+    "Checking with Jira…" : {
+      "comment" : "Connected apps, connect sheet: the sign-in is being checked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking with Jira…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sprawdzam w Jirze…"
           }
         }
       }
@@ -12199,6 +12553,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wybierz"
+          }
+        }
+      }
+    },
+    "Choose a team" : {
+      "comment" : "Title of the window with the list of teams",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a team"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz zespół"
+          }
+        }
+      }
+    },
+    "Choose a team to create issues." : {
+      "comment" : "Connected apps: under the team row while no team is picked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a team to create issues."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz zespół, żeby zakładać zgłoszenia."
           }
         }
       }
@@ -13355,6 +13745,96 @@
         }
       }
     },
+    "Connect" : {
+      "comment" : "Connected apps, connect sheet: button that connects with what was typed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz"
+          }
+        }
+      }
+    },
+    "Connect %@" : {
+      "comment" : "Connected apps, connect sheet: title; the app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz %@"
+          }
+        }
+      }
+    },
+    "Connect Jira" : {
+      "comment" : "Connected apps, connect sheet: title for Jira (declined in Polish)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect Jira"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz Jirę"
+          }
+        }
+      }
+    },
+    "Connected" : {
+      "comment" : "Settings → Connected apps: status of a connected app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączone"
+          }
+        }
+      }
+    },
+    "Connected apps" : {
+      "comment" : "Settings → Connected apps: pane title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected apps"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączone aplikacje"
+          }
+        }
+      }
+    },
     "connectors.jira.pickProject" : {
       "comment" : "Actions: at the Project field of a Jira card while none is picked",
       "extractionState" : "manual",
@@ -13441,6 +13921,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trafia do Linear. To Twoje zadanie, więc Lintel nie wpisuje Cię w zgłoszeniu jako osoby."
+          }
+        }
+      }
+    },
+    "Connect…" : {
+      "comment" : "Settings → Connected apps: button that opens the connect sheet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz…"
           }
         }
       }
@@ -13733,6 +14231,24 @@
         }
       }
     },
+    "Copy it again from your MCP settings. Nothing was connected." : {
+      "comment" : "Connected apps, connect sheet: what to do about a refused token",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy it again from your MCP settings. Nothing was connected."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skopiuj go ponownie z ustawień MCP. Nic nie zostało połączone."
+          }
+        }
+      }
+    },
     "Copy Markdown" : {
       "comment" : "Meeting window button",
       "extractionState" : "manual",
@@ -13858,6 +14374,42 @@
         }
       }
     },
+    "Couldn’t disconnect" : {
+      "comment" : "Connected apps: the account could not be disconnected",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t disconnect"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się odłączyć"
+          }
+        }
+      }
+    },
+    "Couldn’t load your teams" : {
+      "comment" : "Connected apps: the list of teams could not be read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load your teams"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się wczytać zespołów"
+          }
+        }
+      }
+    },
     "Couldn’t read your actions." : {
       "comment" : "Start: the actions did not answer",
       "extractionState" : "manual",
@@ -13894,6 +14446,24 @@
         }
       }
     },
+    "Couldn’t sign in" : {
+      "comment" : "Connected apps, connect sheet: the sign-in failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t sign in"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zalogować"
+          }
+        }
+      }
+    },
     "Count words and minutes" : {
       "comment" : "Settings → Dictation: switch that counts dictated words per day",
       "extractionState" : "manual",
@@ -13908,6 +14478,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Licz słowa i minuty"
+          }
+        }
+      }
+    },
+    "Create a token…" : {
+      "comment" : "Connected apps, connect sheet: opens Atlassian's token page",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a token…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utwórz token…"
           }
         }
       }
@@ -13944,6 +14532,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie udało się odczytać dzisiejszych spotkań."
+          }
+        }
+      }
+    },
+    "create an issue you approve" : {
+      "comment" : "Connect window: one use of the account, after “only to:”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "create an issue you approve"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "założyć zgłoszenie, które zatwierdzisz"
           }
         }
       }
@@ -15259,6 +15865,78 @@
         }
       }
     },
+    "Disconnect" : {
+      "comment" : "Settings → Connected apps: button that disconnects an account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłącz"
+          }
+        }
+      }
+    },
+    "Disconnect Google?" : {
+      "comment" : "Confirmation: disconnect Google",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect Google?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłączyć Google?"
+          }
+        }
+      }
+    },
+    "Disconnect Linear?" : {
+      "comment" : "Confirmation: disconnect Linear",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect Linear?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłączyć Linear?"
+          }
+        }
+      }
+    },
+    "Disconnect Zapier?" : {
+      "comment" : "Confirmation: disconnect Zapier",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect Zapier?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłączyć Zapier?"
+          }
+        }
+      }
+    },
     "Disk full, note saved" : {
       "comment" : "HUD pill: the voice note ended on a full disk",
       "localizations" : {
@@ -16050,6 +16728,24 @@
         }
       }
     },
+    "Edit Webhook" : {
+      "comment" : "Connected apps, connect sheet: title when editing a webhook",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Webhook"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edytuj webhook"
+          }
+        }
+      }
+    },
     "Edit workspace %lld" : {
       "comment" : "Window Management: edits one workspace (spoken)",
       "extractionState" : "manual",
@@ -16172,6 +16868,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "E-mail"
+          }
+        }
+      }
+    },
+    "Email and calendar" : {
+      "comment" : "Settings → Connected apps: group title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email and calendar"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poczta i kalendarz"
+          }
+        }
+      }
+    },
+    "Email drafts" : {
+      "comment" : "Connected apps: what Lintel uses the mail app for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email drafts"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Szkice maili"
           }
         }
       }
@@ -17128,6 +17860,24 @@
         }
       }
     },
+    "Finish signing in in your browser. Lintel continues here." : {
+      "comment" : "Connected apps, connect sheet: under the waiting title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finish signing in in your browser. Lintel continues here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dokończ logowanie w przeglądarce. Lintel kontynuuje tutaj."
+          }
+        }
+      }
+    },
     "Finish Transcript" : {
       "comment" : "Notes: finish an interrupted transcript",
       "extractionState" : "manual",
@@ -17950,6 +18700,24 @@
         }
       }
     },
+    "Google limits sign-ins for Lintel right now" : {
+      "comment" : "Connected apps, connect sheet: Google's unverified app limit",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google limits sign-ins for Lintel right now"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google ogranicza teraz logowania do aplikacji Lintel"
+          }
+        }
+      }
+    },
     "Grid" : {
       "comment" : "Layouts window: the style of a layout",
       "extractionState" : "manual",
@@ -18251,6 +19019,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ukryj panel boczny"
+          }
+        }
+      }
+    },
+    "Hide tools" : {
+      "comment" : "Settings → Connected apps: folds the Zapier tool list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide tools"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ukryj narzędzia"
           }
         }
       }
@@ -18945,6 +19731,24 @@
         }
       }
     },
+    "in your Atlassian account." : {
+      "comment" : "Connected apps, connect sheet: after \"Create a token…\"",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in your Atlassian account."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "na koncie Atlassian."
+          }
+        }
+      }
+    },
     "In “%@”" : {
       "comment" : "Models pane: the model is used from a folder the user chose; the folder's name",
       "extractionState" : "manual",
@@ -19323,6 +20127,24 @@
         }
       }
     },
+    "Issues go only here." : {
+      "comment" : "Connected apps: under the picked team",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issues go only here."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zgłoszenia trafiają tylko tutaj."
+          }
+        }
+      }
+    },
     "It didn’t work." : {
       "comment" : "Settings → Meetings: the test failed",
       "extractionState" : "manual",
@@ -19553,6 +20375,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jego źródło jest wyłączone"
+          }
+        }
+      }
+    },
+    "Jira Cloud · your token goes into your keychain" : {
+      "comment" : "Settings → Connected apps: Jira row help while not connected",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira Cloud · your token goes into your keychain"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira Cloud · token trafi do Twojego pęku kluczy"
+          }
+        }
+      }
+    },
+    "Jira didn’t accept this" : {
+      "comment" : "Connected apps, connect sheet: Jira refused the sign-in",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira didn’t accept this"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jira tego nie przyjęła"
           }
         }
       }
@@ -19916,6 +20774,24 @@
         }
       }
     },
+    "Kept in your keychain" : {
+      "comment" : "Connected apps, connect sheet: the webhook address is in the Keychain",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept in your keychain"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W Twoim pęku kluczy"
+          }
+        }
+      }
+    },
     "Kept recordings" : {
       "comment" : "Settings → Meetings row of the audio kept after a meeting",
       "extractionState" : "manual",
@@ -20056,6 +20932,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ostatnie notatki"
+          }
+        }
+      }
+    },
+    "Later" : {
+      "comment" : "Window with the list of teams: close it without picking",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Później"
           }
         }
       }
@@ -20420,6 +21314,24 @@
         }
       }
     },
+    "Linear opens in your browser. Sign in there and give your consent." : {
+      "comment" : "Connect window: the first sentence, before the sign-in to Linear",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear opens in your browser. Sign in there and give your consent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linear otworzy się w przeglądarce. Zaloguj się tam i wyraź zgodę."
+          }
+        }
+      }
+    },
     "Link" : {
       "comment" : "Clipboard entry kind and filter",
       "extractionState" : "manual",
@@ -20452,6 +21364,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel"
+          }
+        }
+      }
+    },
+    "Lintel adds a reminder only when you approve it." : {
+      "comment" : "Settings → Connected apps: Reminders row help while allowed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel adds a reminder only when you approve it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel dodaje przypomnienie dopiero wtedy, gdy je zatwierdzisz."
           }
         }
       }
@@ -20492,6 +21422,24 @@
         }
       }
     },
+    "Lintel connects only over https://. Use an address that starts with https://." : {
+      "comment" : "Connected apps, connect sheet: why a plain http address is refused",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel connects only over https://. Use an address that starts with https://."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel łączy się tylko przez https://. Użyj adresu zaczynającego się od https://."
+          }
+        }
+      }
+    },
     "Lintel couldn’t open the recording just now. It is kept." : {
       "comment" : "Voice note: waiting because the audio file could not be read",
       "localizations" : {
@@ -20522,6 +21470,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel nie rozpoznał jeszcze słów. Nagranie jest zachowane."
+          }
+        }
+      }
+    },
+    "Lintel deletes the connection token from your keychain and stops offering Zapier actions. What already ran stays done." : {
+      "comment" : "Confirmation detail: what disconnecting Zapier changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the connection token from your keychain and stops offering Zapier actions. What already ran stays done."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa token połączenia z Twojego pęku kluczy i przestaje proponować akcje Zapiera. To, co już się wykonało, zostaje."
+          }
+        }
+      }
+    },
+    "Lintel deletes the Linear sign-in from your keychain. Issues Lintel already created stay in Linear. Waiting ones ask you to connect again." : {
+      "comment" : "Confirmation detail: what disconnecting Linear changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the Linear sign-in from your keychain. Issues Lintel already created stay in Linear. Waiting ones ask you to connect again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa logowanie do Linear z Twojego pęku kluczy. Zgłoszenia, które Lintel już założył, zostają w Linear. Czekające poproszą o ponowne połączenie."
+          }
+        }
+      }
+    },
+    "Lintel deletes the token from your keychain. Tickets Lintel already created stay in Jira. Waiting tickets say “Jira isn’t connected”." : {
+      "comment" : "Confirmation detail: what removing Jira changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the token from your keychain. Tickets Lintel already created stay in Jira. Waiting tickets say “Jira isn’t connected”."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa token z Twojego pęku kluczy. Zgłoszenia, które Lintel już założył, zostają w Jirze. Czekające zgłoszenia pokażą „Jira: brak połączenia”."
+          }
+        }
+      }
+    },
+    "Lintel deletes the webhook’s address and secret from your keychain. You can’t send cards there any more. What was already sent isn’t changed." : {
+      "comment" : "Confirmation detail: what removing a webhook changes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel deletes the webhook’s address and secret from your keychain. You can’t send cards there any more. What was already sent isn’t changed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel usuwa adres i sekret webhooka z Twojego pęku kluczy. Nie wyślesz tam już kart. To, co już wysłano, się nie zmienia."
           }
         }
       }
@@ -20576,6 +21596,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel słyszy Ciebie i pozostałe osoby w rozmowie."
+          }
+        }
+      }
+    },
+    "Lintel is still waiting for Google to verify the app, and its sign-in limit is full. Until then emails open as drafts in your mail app." : {
+      "comment" : "Connected apps, connect sheet: Google's unverified app limit, explanation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel is still waiting for Google to verify the app, and its sign-in limit is full. Until then emails open as drafts in your mail app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nadal czeka, aż Google zweryfikuje aplikację, a limit logowań jest pełny. Do tego czasu maile otwierają się jako szkice w Twojej aplikacji pocztowej."
           }
         }
       }
@@ -20958,6 +21996,42 @@
         }
       }
     },
+    "Lintel opens a problem report with the subject “Missing app:” filled in. Tell us which app you need there. Lintel adds nothing about you or your meetings." : {
+      "comment" : "Connected apps, connect sheet: what Missing an app opens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel opens a problem report with the subject “Missing app:” filled in. Tell us which app you need there. Lintel adds nothing about you or your meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel otwiera zgłoszenie problemu z wpisanym tematem „Brakująca aplikacja:”. Napisz tam, której aplikacji potrzebujesz. Lintel nie dodaje nic o Tobie ani o Twoich spotkaniach."
+          }
+        }
+      }
+    },
+    "Lintel opens Linear in your browser. After you sign in, it can create the issues you approve, with exactly the fields you see on the card." : {
+      "comment" : "Connected apps, connect sheet: what connecting Linear allows",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel opens Linear in your browser. After you sign in, it can create the issues you approve, with exactly the fields you see on the card."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel otwiera Linear w przeglądarce. Po zalogowaniu może zakładać zatwierdzone zgłoszenia, dokładnie z polami widocznymi na karcie."
+          }
+        }
+      }
+    },
     "Lintel pastes through the clipboard and puts back what was there a second later." : {
       "comment" : "Settings → Dictation: footer under the clipboard restore switch",
       "extractionState" : "manual",
@@ -21066,6 +22140,60 @@
         }
       }
     },
+    "Lintel sends nothing over plain http." : {
+      "comment" : "Connected apps, connect sheet: why http is refused",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel sends nothing over plain http."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel nie wysyła nic zwykłym http."
+          }
+        }
+      }
+    },
+    "Lintel signs each request with it, so your automation can check the sender. The secret itself is never sent." : {
+      "comment" : "Connected apps, connect sheet: under the webhook secret field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel signs each request with it, so your automation can check the sender. The secret itself is never sent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel podpisuje nim każde wysłanie, żeby automatyzacja mogła sprawdzić nadawcę. Samego sekretu nie wysyła."
+          }
+        }
+      }
+    },
+    "Lintel stops sending from %@. Actions that need it wait and ask you to sign in again. Nothing already sent is changed." : {
+      "comment" : "Confirmation detail: what disconnecting Google changes; the address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel stops sending from %@. Actions that need it wait and ask you to sign in again. Nothing already sent is changed."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel przestaje wysyłać z %@. Akcje, które tego potrzebują, czekają i proszą o ponowne logowanie. To, co już wysłano, się nie zmienia."
+          }
+        }
+      }
+    },
     "Lintel uses the %@ installed on your Mac. New notes won’t be written until it is found." : {
       "comment" : "Settings → Meetings banner detail: the provider's CLI is missing",
       "extractionState" : "manual",
@@ -21097,6 +22225,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel korzysta z Claude Code zainstalowanego na Twoim Macu."
+          }
+        }
+      }
+    },
+    "Lintel uses this account only to:" : {
+      "comment" : "Connect window: the sentence over the list of what Lintel does with the account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel uses this account only to:"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel używa tego konta tylko, żeby:"
           }
         }
       }
@@ -21348,6 +22494,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "M"
+          }
+        }
+      }
+    },
+    "macOS asks for access when you approve your first reminder." : {
+      "comment" : "Connected apps: Reminders row help before macOS asked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS asks for access when you approve your first reminder."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS zapyta o dostęp przy zatwierdzeniu pierwszego przypomnienia."
+          }
+        }
+      }
+    },
+    "Mail (connected app)" : {
+      "comment" : "Connected apps: the row",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mail"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poczta"
           }
         }
       }
@@ -21921,6 +23103,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zminimalizuj"
+          }
+        }
+      }
+    },
+    "Missing an app?" : {
+      "comment" : "Connected apps, connect sheet: title of asking for another app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missing an app?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brakuje aplikacji?"
+          }
+        }
+      }
+    },
+    "Missing an app? Tell us which one." : {
+      "comment" : "Settings → Connected apps: link under the list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Missing an app? Tell us which one."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brakuje aplikacji? Napisz, której."
           }
         }
       }
@@ -22680,6 +23898,24 @@
         }
       }
     },
+    "Next" : {
+      "comment" : "Window with the list of teams: pick the marked one",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dalej"
+          }
+        }
+      }
+    },
     "Next Workspace" : {
       "comment" : "Command: switches to the next workspace",
       "extractionState" : "manual",
@@ -22765,6 +24001,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie da się nagrać dźwięku"
+          }
+        }
+      }
+    },
+    "No internet connection. Connect and try again." : {
+      "comment" : "Sign-in failed: this Mac is offline",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No internet connection. Connect and try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak internetu. Połącz się z siecią i spróbuj ponownie."
           }
         }
       }
@@ -25171,6 +26425,24 @@
         }
       }
     },
+    "Open Browser" : {
+      "comment" : "Connected apps, connect sheet: button that opens the sign-in page",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Browser"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz przeglądarkę"
+          }
+        }
+      }
+    },
     "Open Installed Copy" : {
       "comment" : "Move to Applications alert: button that opens the newer installed copy",
       "extractionState" : "manual",
@@ -25369,6 +26641,24 @@
         }
       }
     },
+    "Open Report" : {
+      "comment" : "Connected apps, connect sheet: opens the problem report",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Report"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz zgłoszenie"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "comment" : "Command palette: opens Settings",
       "extractionState" : "manual",
@@ -25513,6 +26803,24 @@
         }
       }
     },
+    "Open the browser again" : {
+      "comment" : "Connected apps, connect sheet: link that opens the browser again",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the browser again"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz przeglądarkę ponownie"
+          }
+        }
+      }
+    },
     "Open the newer Lintel in the Applications folder" : {
       "comment" : "Move to Applications alert: accessibility label of the Open Installed Copy button",
       "extractionState" : "manual",
@@ -25563,6 +26871,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Otwarte: %lld"
+          }
+        }
+      }
+    },
+    "Opening a Zapier card asks Zapier for its fields, which can use tasks from your Zapier plan." : {
+      "comment" : "Connected apps, connect sheet: the Zapier plan's tasks may be used",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening a Zapier card asks Zapier for its fields, which can use tasks from your Zapier plan."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwarcie karty Zapiera pyta Zapiera o jej pola, a to może zużywać zadania z Twojego planu Zapiera."
           }
         }
       }
@@ -25902,6 +27228,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wklej surową wersję ostatniego dyktowania"
+          }
+        }
+      }
+    },
+    "Paste your Zapier connection token. Anyone with this token can run your actions, so treat it like a password. Lintel keeps it in your keychain." : {
+      "comment" : "Connected apps, connect sheet: what the Zapier token is",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paste your Zapier connection token. Anyone with this token can run your actions, so treat it like a password. Lintel keeps it in your keychain."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wklej swój token połączenia Zapiera. Każdy, kto go ma, może uruchamiać Twoje akcje, więc traktuj go jak hasło. Lintel trzyma go w Twoim pęku kluczy."
           }
         }
       }
@@ -26589,6 +27933,24 @@
         }
       }
     },
+    "read your email address, your Linear workspace name and the list of teams" : {
+      "comment" : "Connect window: one use of the account, after “only to:”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "read your email address, your Linear workspace name and the list of teams"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "odczytać Twój adres e-mail, nazwę firmy w Linear i listę zespołów"
+          }
+        }
+      }
+    },
     "Read, edit and comment on your recordings and notes." : {
       "comment" : "Settings → Features: what Notes does",
       "extractionState" : "manual",
@@ -26621,6 +27983,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gotowe"
+          }
+        }
+      }
+    },
+    "Ready (mail)" : {
+      "comment" : "Connected apps: the mail app can be used",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotowa"
+          }
+        }
+      }
+    },
+    "Ready (webhook)" : {
+      "comment" : "Settings → Connected apps: a webhook that can be used",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotowy"
           }
         }
       }
@@ -27572,6 +28970,24 @@
         }
       }
     },
+    "Reminders on this Mac" : {
+      "comment" : "Settings → Connected apps: the Apple Reminders row",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminders on this Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przypomnienia na tym Macu"
+          }
+        }
+      }
+    },
     "Remove" : {
       "comment" : "Button that removes the selected ignored app",
       "extractionState" : "manual",
@@ -27626,6 +29042,24 @@
         }
       }
     },
+    "Remove Jira?" : {
+      "comment" : "Confirmation: remove the Jira token",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Jira?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usunąć Jirę?"
+          }
+        }
+      }
+    },
     "Remove Model" : {
       "comment" : "Button that deletes the downloaded speech model",
       "extractionState" : "manual",
@@ -27676,6 +29110,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usunąć Twój tekst bezpowrotnie?"
+          }
+        }
+      }
+    },
+    "Remove “%@”?" : {
+      "comment" : "Confirmation: remove a webhook; its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@”?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usunąć „%@”?"
           }
         }
       }
@@ -27820,6 +29272,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usuwa „yyy” i „eee”. Nigdy nie zmienia twoich słów."
+          }
+        }
+      }
+    },
+    "Remove…" : {
+      "comment" : "Connected apps, connect sheet: button that removes a webhook",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń…"
           }
         }
       }
@@ -29277,6 +30747,24 @@
         }
       }
     },
+    "Secret (optional)" : {
+      "comment" : "Connected apps, connect sheet: webhook's optional secret field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secret (optional)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sekret (opcjonalny)"
+          }
+        }
+      }
+    },
     "Select All" : {
       "comment" : "Main menu item",
       "extractionState" : "manual",
@@ -29403,6 +30891,24 @@
         }
       }
     },
+    "Sending a test…" : {
+      "comment" : "Connected apps, connect sheet: the webhook test is running",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending a test…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysyłam test…"
+          }
+        }
+      }
+    },
     "Sends a short fixed example, not a meeting." : {
       "comment" : "Settings → Meetings: what the test sends",
       "extractionState" : "manual",
@@ -29417,6 +30923,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wysyła krótki, stały przykład, nie spotkanie."
+          }
+        }
+      }
+    },
+    "Sends the emails and invites you approve" : {
+      "comment" : "Settings → Connected apps: Google row help while not connected",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sends the emails and invites you approve"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysyła zatwierdzone przez Ciebie maile i zaproszenia"
           }
         }
       }
@@ -29853,6 +31377,24 @@
         }
       }
     },
+    "Show tools" : {
+      "comment" : "Settings → Connected apps: opens the Zapier tool list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show tools"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż narzędzia"
+          }
+        }
+      }
+    },
     "Shown when the launcher is empty." : {
       "comment" : "Settings → Apps: help under the Suggest apps switch",
       "extractionState" : "manual",
@@ -29975,6 +31517,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaloguj się w %@"
+          }
+        }
+      }
+    },
+    "Sign-in expired" : {
+      "comment" : "Connected apps: the sign-in expired (status)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in expired"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logowanie wygasło"
+          }
+        }
+      }
+    },
+    "Signing in wasn’t finished. Start again." : {
+      "comment" : "Sign-in failed: nobody came back from the browser",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signing in wasn’t finished. Start again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logowanie nie zostało dokończone. Zacznij jeszcze raz."
+          }
+        }
+      }
+    },
+    "Site" : {
+      "comment" : "Connected apps, connect sheet: Jira site field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Site"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Witryna"
           }
         }
       }
@@ -31595,6 +33191,24 @@
         }
       }
     },
+    "Test (webhook)" : {
+      "comment" : "Connected apps, connect sheet: sends a test request to a webhook",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test"
+          }
+        }
+      }
+    },
     "Test Again" : {
       "comment" : "Meetings button that repeats the system audio test",
       "extractionState" : "manual",
@@ -31609,6 +33223,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Testuj ponownie"
+          }
+        }
+      }
+    },
+    "Test sent. The address answered. Nothing from your meetings was included." : {
+      "comment" : "Connected apps, connect sheet: the webhook test worked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test sent. The address answered. Nothing from your meetings was included."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test wysłany. Adres odpowiedział. Nic z Twoich spotkań nie zostało dołączone."
           }
         }
       }
@@ -32062,6 +33694,24 @@
         }
       }
     },
+    "The account name may still be in the Keychain." : {
+      "comment" : "Connect sheet: after the sentence about the Keychain, when the account's name could not be removed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The account name may still be in the Keychain."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W pęku kluczy mogła zostać nazwa konta."
+          }
+        }
+      }
+    },
     "The actions model isn’t on this Mac" : {
       "comment" : "Settings → Meetings: the writer choice title when the model cannot be downloaded here",
       "extractionState" : "manual",
@@ -32076,6 +33726,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Na tym Macu nie ma modelu akcji"
+          }
+        }
+      }
+    },
+    "The address didn’t answer" : {
+      "comment" : "Connected apps, connect sheet: the webhook test failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The address didn’t answer"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adres nie odpowiedział"
+          }
+        }
+      }
+    },
+    "The consent in Linear is wider: it covers reading the whole account and issues in every team. Lintel writes only to the team you pick next, and assigns nobody." : {
+      "comment" : "Connect window: what Linear's own consent covers and what Lintel does with it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The consent in Linear is wider: it covers reading the whole account and issues in every team. Lintel writes only to the team you pick next, and assigns nobody."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zgoda w Linear jest szersza: obejmuje odczyt całego konta i zgłoszenia we wszystkich zespołach. Lintel zapisuje tylko w zespole, który wybierzesz za chwilę, i nikogo nie przypisuje."
           }
         }
       }
@@ -32633,6 +34319,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Historia została wyczyszczona, ale nie udało się usunąć części kopii w Notatkach."
+          }
+        }
+      }
+    },
+    "The issues you approve go here. You can change it in Settings." : {
+      "comment" : "Window with the list of teams: what picking one means",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The issues you approve go here. You can change it in Settings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu trafią zgłoszenia, które zatwierdzisz. Zmienisz to w Ustawieniach."
           }
         }
       }
@@ -33836,6 +35540,24 @@
         }
       }
     },
+    "The sign-in couldn’t be saved in the Keychain. Try again." : {
+      "comment" : "Connect sheet: the app confirmed the sign-in and the Keychain did not take it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in couldn’t be saved in the Keychain. Try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się zapisać logowania w pęku kluczy. Spróbuj ponownie."
+          }
+        }
+      }
+    },
     "The speaker model is used by %@." : {
       "comment" : "Models pane banner detail: one needed speaker model; the argument lists the features",
       "extractionState" : "manual",
@@ -34572,6 +36294,42 @@
         }
       }
     },
+    "This account has no team yet. Create one in Linear and try again." : {
+      "comment" : "Window with the list of teams: the account has none",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This account has no team yet. Create one in Linear and try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To konto nie ma jeszcze zespołu. Załóż go w Linear i spróbuj ponownie."
+          }
+        }
+      }
+    },
+    "This address isn’t secure" : {
+      "comment" : "Connected apps, connect sheet: the address is not https",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This address isn’t secure"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten adres nie jest bezpieczny"
+          }
+        }
+      }
+    },
     "This choice covers notes only. Finding actions has its own consent." : {
       "comment" : "Settings → Meetings, Details of the provider notice: one point",
       "extractionState" : "manual",
@@ -35237,6 +36995,24 @@
         }
       }
     },
+    "Through your Linear account" : {
+      "comment" : "Connected apps: Linear row help",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Through your Linear account"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przez Twoje konto Linear"
+          }
+        }
+      }
+    },
     "Tidy up my text" : {
       "comment" : "Settings → Dictation: the popup that says how much Lintel tidies the text",
       "extractionState" : "manual",
@@ -35395,6 +37171,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przełącz kierunek podziału"
+          }
+        }
+      }
+    },
+    "Token" : {
+      "comment" : "Connected apps, connect sheet: Zapier token field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token"
           }
         }
       }
@@ -35971,6 +37765,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cofnij"
+          }
+        }
+      }
+    },
+    "undo an issue it created, if nobody changed it" : {
+      "comment" : "Connect window: one use of the account, after “only to:”",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "undo an issue it created, if nobody changed it"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cofnąć zgłoszenie, które sam założył, jeśli nikt go nie zmienił"
           }
         }
       }
@@ -37047,6 +38859,24 @@
         }
       }
     },
+    "Waiting for %@…" : {
+      "comment" : "Connected apps, connect sheet: waiting for the browser",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for %@…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Czekam na %@…"
+          }
+        }
+      }
+    },
     "Voice Notes" : {
       "comment" : "Plugin name of voice notes",
       "extractionState" : "manual",
@@ -37132,6 +38962,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Czeka na Ciebie"
+          }
+        }
+      }
+    },
+    "Webhook addresses must start with https://" : {
+      "comment" : "Connected apps, connect sheet: a plain http webhook address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Webhook addresses must start with https://"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adresy webhooków muszą zaczynać się od https://"
           }
         }
       }
@@ -37311,6 +39159,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gdy w rozmowie coś odwołano, transkrypt może pójść do Claude jeszcze raz, osobno dla każdej odwołanej obietnicy, najwyżej 4 razy. Dzięki temu Lintel rzadziej pyta, czy akcja jest nadal aktualna."
+          }
+        }
+      }
+    },
+    "When you send a card here, Lintel sends the fields on the card, the meeting’s title and date, and the quote and who said it. Never the transcript or the notes. Lintel can’t see what your automation does with it." : {
+      "comment" : "Connected apps, connect sheet: what a webhook sends",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When you send a card here, Lintel sends the fields on the card, the meeting’s title and date, and the quote and who said it. Never the transcript or the notes. Lintel can’t see what your automation does with it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy wyślesz tu kartę, Lintel wysyła pola karty, tytuł i datę spotkania oraz cytat i mówcę. Nigdy transkryptu ani notatek. Lintel nie widzi, co Twoja automatyzacja z tym robi."
           }
         }
       }
@@ -37796,6 +39662,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Słowa podyktowane w ostatnich 30 dniach: %lld"
+          }
+        }
+      }
+    },
+    "Work tools" : {
+      "comment" : "Settings → Connected apps: group title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Work tools"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Narzędzia do pracy"
           }
         }
       }
@@ -38483,6 +40367,24 @@
         }
       }
     },
+    "Your cards are waiting. Nothing goes out until you sign in." : {
+      "comment" : "Connected apps: under an app whose sign-in expired",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your cards are waiting. Nothing goes out until you sign in."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karty czekają. Nic nie wyjdzie, dopóki się nie zalogujesz."
+          }
+        }
+      }
+    },
     "Your Claude plan’s limit is reached. Try again when it resets." : {
       "comment" : "Actions: the limit of the user's Claude plan is reached, so the search failed",
       "extractionState" : "manual",
@@ -38734,6 +40636,24 @@
         }
       }
     },
+    "Your own automation" : {
+      "comment" : "Settings → Connected apps: the row that adds a webhook",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your own automation"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Własna automatyzacja"
+          }
+        }
+      }
+    },
     "Your own notes about this meeting will appear here." : {
       "comment" : "Preview: the My notes tab, nothing written yet",
       "extractionState" : "manual",
@@ -38748,6 +40668,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tu pojawią się Twoje własne notatki z tego spotkania."
+          }
+        }
+      }
+    },
+    "Your token goes into your keychain. Lintel uses it to check your account, to show choices on a card and to create the tickets you approve." : {
+      "comment" : "Connected apps, connect sheet: where the token is kept",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your token goes into your keychain. Lintel uses it to check your account, to show choices on a card and to create the tickets you approve."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token trafia do Twojego pęku kluczy. Lintel używa go do sprawdzenia konta, do list wyboru na karcie i do zakładania zatwierdzonych zgłoszeń."
           }
         }
       }
@@ -38802,6 +40740,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gotowe"
+          }
+        }
+      }
+    },
+    "Zapier didn’t accept this token" : {
+      "comment" : "Connected apps, connect sheet: the Zapier token was refused",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier didn’t accept this token"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier nie przyjął tego tokenu"
+          }
+        }
+      }
+    },
+    "Zapier is connected" : {
+      "comment" : "Connected apps, connect sheet: title after connecting Zapier",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier is connected"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier połączono"
+          }
+        }
+      }
+    },
+    "Zapier, Make, n8n or any HTTPS address. Cards can be sent there after you click." : {
+      "comment" : "Settings → Connected apps: what a webhook can be",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier, Make, n8n or any HTTPS address. Cards can be sent there after you click."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapier, Make, n8n lub dowolny adres HTTPS. Karty można tam wysłać po Twoim kliknięciu."
           }
         }
       }
@@ -39306,6 +41298,366 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Możesz zamknąć tę kartę i wrócić do aplikacji Lintel."
+          }
+        }
+      }
+    },
+    "trial.title" : {
+      "comment" : "Settings pane title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trial connections"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączenia próbne"
+          }
+        }
+      }
+    },
+    "trial.footer" : {
+      "comment" : "Trial connections: under the list of apps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test version only. Lintel writes only to the target picked for each app."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tylko wersja próbna. Lintel zapisuje wyłącznie w celu wybranym dla każdej aplikacji."
+          }
+        }
+      }
+    },
+    "trial.off" : {
+      "comment" : "Trial connections: the app may not be reached yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting is off in this version."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Łączenie jest w tej wersji wyłączone."
+          }
+        }
+      }
+    },
+    "trial.secret" : {
+      "comment" : "Trial connections: under covered fields",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept only in the Keychain of this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trafia tylko do pęku kluczy tego Maca."
+          }
+        }
+      }
+    },
+    "trial.connect" : {
+      "comment" : "Trial connections: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połącz"
+          }
+        }
+      }
+    },
+    "trial.disconnect" : {
+      "comment" : "Trial connections: button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Odłącz"
+          }
+        }
+      }
+    },
+    "trial.target" : {
+      "comment" : "Trial connections: the picker of the only target Lintel writes to",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write only to"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisuj tylko w"
+          }
+        }
+      }
+    },
+    "trial.target.none" : {
+      "comment" : "Trial connections: no target picked yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing picked"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nic nie wybrano"
+          }
+        }
+      }
+    },
+    "trial.status.notConnected" : {
+      "comment" : "Trial connections: state of an app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niepołączone"
+          }
+        }
+      }
+    },
+    "trial.status.connectedAs" : {
+      "comment" : "Trial connections: state of an app; %@ is the account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected as %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączone: %@"
+          }
+        }
+      }
+    },
+    "trial.status.connected" : {
+      "comment" : "Trial connections: state of an app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connected"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Połączone"
+          }
+        }
+      }
+    },
+    "trial.status.expired" : {
+      "comment" : "Trial connections: state of an app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in expired"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logowanie wygasło"
+          }
+        }
+      }
+    },
+    "trial.status.needsUpdate" : {
+      "comment" : "Trial connections: state of an app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel needs an update"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Potrzebna aktualizacja aplikacji Lintel"
+          }
+        }
+      }
+    },
+    "trial.problem.port" : {
+      "comment" : "Trial connections: the sign-in cannot start; %@ is a port number",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another program uses port %@. Close it and try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Port %@ zajmuje inny program. Zamknij go i spróbuj ponownie."
+          }
+        }
+      }
+    },
+    "trial.problem.notConnected" : {
+      "comment" : "Trial connections: connecting did not work",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not connected. Check the fields and try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się połączyć. Sprawdź pola i spróbuj ponownie."
+          }
+        }
+      }
+    },
+    "trial.problem.expired" : {
+      "comment" : "Trial connections: the app no longer accepts the sign-in",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in expired. Connect again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Logowanie wygasło. Połącz ponownie."
+          }
+        }
+      }
+    },
+    "trial.problem.offline" : {
+      "comment" : "Trial connections: the app cannot be reached",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No internet connection."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak połączenia z internetem."
+          }
+        }
+      }
+    },
+    "trial.problem.forbidden" : {
+      "comment" : "Trial connections: the app said no",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app refused: a permission is missing."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aplikacja odmówiła: brakuje uprawnienia."
+          }
+        }
+      }
+    },
+    "trial.problem.rateLimited" : {
+      "comment" : "Trial connections: the app asks to slow down",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too many requests. Wait a moment."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zbyt wiele zapytań. Poczekaj chwilę."
+          }
+        }
+      }
+    },
+    "trial.problem.failed" : {
+      "comment" : "Trial connections: any other failure",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That did not work. Try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się. Spróbuj ponownie."
           }
         }
       }

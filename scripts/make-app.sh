@@ -23,6 +23,7 @@
 #                  (scripts/version-from-tag.sh, git rev-list --count HEAD); with neither set the bundle keeps what
 #                  Resources/Info.plist says (0.0.0 / 0). Setting only one of them is an error. They are written into
 #                  the copied Info.plist before any codesign (scripts/stamp-version.sh), never into the source file.
+#   TRIAL_CONNECTIONS  1 builds a trial version: it offers the connected apps on trial (never a release).
 set -euo pipefail
 
 APP_NAME="Lintel"
@@ -90,6 +91,10 @@ else
   # Stamp the version into the COPIED plist, before any codesign (a later change would break the signature).
   if [[ -n "$APP_VERSION" ]]; then
     "$ROOT/scripts/stamp-version.sh" "$OUT/Contents/Info.plist" "$APP_VERSION" "$APP_BUILD"
+  fi
+  # A trial build of the connected apps (Settings → Trial connections). The Release workflow never sets it.
+  if [[ "${TRIAL_CONNECTIONS:-}" == 1 ]]; then
+    /usr/libexec/PlistBuddy -c "Add :LintelTrialConnections bool true" "$OUT/Contents/Info.plist"
   fi
   printf 'APPL????' > "$OUT/Contents/PkgInfo"
 

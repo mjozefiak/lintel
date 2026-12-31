@@ -11,6 +11,8 @@ final class AppCoordinator {
     let host: PluginHost
     let appSettings: AppSettings
     let hotkeys: HotkeyService
+    /// The "Connected apps" card of Settings; `nil` without the shell's connectors.
+    private let connectedApps: ConnectedAppsModel?
     let panelModel: PanelModel
     let launchAtLogin: any LaunchAtLoginClient
     private(set) var statusItem: StatusItemController?
@@ -38,6 +40,8 @@ final class AppCoordinator {
     }
     /// Settings → Models (spec step 3.2).
     private var modelsPane: ModelsPaneModel?
+    /// Settings → Trial connections, kept so what is typed survives a rebuild of the panes.
+    private var trialConnections: TrialConnectionsModel?
     /// The main window's Record button (LIN-144), over the first active plugin's recording.
     private(set) lazy var sidebarRecorder = makeSidebarRecorder()
     /// Shows the welcome screen's pending steps. Set in `start()` outside QA mode; tests replace it.
@@ -86,6 +90,9 @@ final class AppCoordinator {
             allowsRecording: environment.registersGlobalHotkeys
         )
         self.hotkeys = hotkeys
+        // One for the app run, so a window of a sign-in under way survives a redraw of the pane.
+        let connectedApps = ConnectedAppsModel.make(connectors: environment.connectors)
+        self.connectedApps = connectedApps
         self.host = PluginHost(
             pluginTypes: pluginTypes,
             makeContext: { manifest in
@@ -119,6 +126,9 @@ final class AppCoordinator {
                     voiceRecorder: { noteRelay.voiceRecorder() },
                     showLiveRecording: { noteRelay.showLiveRecording() },
                     activitySources: { noteRelay.activitySources() },
+                    makeConnectedApps: { isActive in
+                        connectedApps.map { AnyView(ConnectedAppsCard(model: $0, isActive: isActive)) }
+                    },
                     keptNoteCopiesAreUnreadable: { owner in await noteRelay.keptCopiesAreUnreadable(owner) },
                     noteHistoryOffOwners: { noteRelay.historyOffOwners() }
                 )
@@ -487,6 +497,12 @@ final class AppCoordinator {
         targets.showMainWindow = { [weak self] in self?.showMainWindow { $0.show() } }
         targets.showMainWindowSettings = { [weak self] pane in self?.showMainWindow { $0.showSettings(pane) } }
         targets.showMainWindowSection = { [weak self] id in self?.showMainWindow { $0.showWorkspace(id) } }
+        let connectedApps = connectedApps
+        targets.connectedAppPane = { connector in
+            guard connectedApps?.shows(connector) == true else { return nil }
+            // The card stands in the pane of the plugin that has actions to carry out.
+            return Self.activeActionSources(host).first?.pluginID.rawValue
+        }
         return MainWindowRouter(targets: targets)
     }
 
@@ -510,7 +526,28 @@ final class AppCoordinator {
     /// The plugin panes of the main window's Settings mode, disabled and failed plugins included, drawn dimmed
     /// (spec steps 1.2 and 1.3).
     func mainWindowPluginPanes() -> [SettingsPluginPane] {
-        host.settingsPanes()
+        host.settingsPanes() + trialConnectionsPanes()
+    }
+
+    /// Settings → Trial connections, when the build offers apps on trial; a release has none, so no pane.
+    private func trialConnectionsPanes() -> [SettingsPluginPane] {
+        if trialConnections == nil, let hub = environment.connectors as? ConnectorHub,
+            !hub.registry.trialApps.isEmpty, let connectorEnvironment = hub.registry.environment
+        {
+            trialConnections = TrialConnectionsModel(
+                apps: hub.registry.trialApps, environment: connectorEnvironment,
+                connectionsChanged: {
+                    await hub.refreshConnections()
+                    // Another picked team is no change of a connection, and the cards show it.
+                    hub.announceChange()
+                })
+        }
+        guard let trialConnections else { return [] }
+        return [
+            SettingsPluginPane(
+                id: TrialConnectionsPane.paneID, title: TrialConnectionsPane.title, symbolName: "testtube.2",
+                view: AnyView(TrialConnectionsHost(model: trialConnections)), order: .max)
+        ]
     }
 
     /// Hides the panel first and shows the About window with the third-party notices.

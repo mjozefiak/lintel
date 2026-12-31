@@ -26,7 +26,9 @@ struct ActionsPrivacyLineTests {
         let harness = try MeetingsHarness(
             settings: settings, releasedFeatures: released ? [MeetingsPlugin.actionsFeature] : [])
         try installSparseSpeechModel(ModelCatalog.parakeetUltra, in: harness.context.modelsDirectory)
-        let plugin = MeetingsPlugin(context: harness.context, authorizer: FakeAuthorizer(.granted))
+        let plugin = MeetingsPlugin(
+            context: harness.context, authorizer: FakeAuthorizer(.granted),
+            adjustActionsDependencies: released ? nil : { $0.isReleased = false })
         try await plugin.activate()
         return (harness, plugin)
     }

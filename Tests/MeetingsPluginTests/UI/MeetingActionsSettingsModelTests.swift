@@ -373,7 +373,9 @@ extension MeetingActionsSettingsModel {
     @Test("with the actions not released the plugin has no card; released, it has one")
     func theGate() throws {
         let closed = try MeetingsHarness()
-        let without = MeetingsPlugin(context: closed.context, authorizer: FakeAuthorizer(.granted))
+        let without = MeetingsPlugin(
+            context: closed.context, authorizer: FakeAuthorizer(.granted),
+            adjustActionsDependencies: { $0.isReleased = false })
         #expect(without.actionsSettings == nil)
 
         let open = try MeetingsHarness(releasedFeatures: [MeetingsPlugin.actionsFeature])

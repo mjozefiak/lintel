@@ -92,6 +92,15 @@ struct SettingsSectionsTests {
         "Basics", "Advanced", "History", "Privacy and data", "Data", "Speaker names",
     ]
     private static let systemAudioNames: Set<String> = ["Test System Audio", "Test (system audio)"]
+    /// The Actions card of Meetings stays on today's pane and has no section yet (`settingsSections()`): its names,
+    /// each as often as it stands there, so that any other name only the pane has still fails.
+    private static let cardWithoutSection: [String: [String]] = [
+        "meetings": [
+            "Actions", "Find actions after each meeting", "Find actions after each meeting",
+            "Lintel prepares emails and events from what was agreed. Lintel carries out none of them until you "
+                + "approve it. Tasks stay in your notes. Needs notes.",
+        ]
+    ]
 
     @Test(arguments: split)
     func thePaneHasTheRowsOfItsSections(_ id: String) async throws {
@@ -102,7 +111,10 @@ struct SettingsSectionsTests {
             let expected = page.pane.filter {
                 !Self.paneOnly.contains($0) && !Self.systemAudioNames.contains($0)
             }
-            #expect(extra(expected, over: drawn) == [], "\(id), \(state): only on the pane")
+            let onlyOnPane = extra(expected, over: drawn)
+            let card = Self.cardWithoutSection[id] ?? []
+            #expect(extra(onlyOnPane, over: card) == [], "\(id), \(state): only on the pane")
+            #expect(extra(card, over: onlyOnPane) == [], "\(id), \(state): gone from the Actions card")
             #expect(extra(drawn, over: expected) == [], "\(id), \(state): only in a section")
         }
     }

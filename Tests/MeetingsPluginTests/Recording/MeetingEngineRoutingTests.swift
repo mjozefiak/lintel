@@ -167,30 +167,31 @@ func installSparseSpeechModel(_ package: ModelPackage, in models: URL) throws {
 /// needed and guards its removal.
 @MainActor
 @Suite struct MeetingsRoutedModelUsageTests {
-    @Test func whisperIsTheSpeechUsageOnlyWhileTheLanguagesNeedItAndItIsInstalled() async throws {
+    @Test(arguments: [UInt64(16), 64])
+    func whisperIsTheSpeechUsageOnlyWhileTheLanguagesNeedItAndItIsInstalled(gibibytes: UInt64) async throws {
         let languages = ChangingSpeechLanguages(["pl", "en"])
         let harness = try MeetingsHarness(speechLanguages: languages)
-        let plugin = MeetingsPlugin(context: harness.context)
+        let plugin = MeetingsPlugin.onAMac(gibibytes: gibibytes, harness.context)
         let whisper = ModelCatalog.whisperLargeV3Turbo
 
         // Before: the standard model.
         await plugin.ui.model.refreshStatus()
-        #expect(plugin.modelUsage[0].packageID == ModelCatalog.parakeetUltra.id)
+        #expect(try plugin.usage(.speech).packageID == ModelCatalog.parakeetUltra.id)
 
         // A language only Whisper knows, Whisper missing: still the standard model (the banner asks for Whisper).
         languages.update(SpeechLanguageSelection(mode: .automatic, languages: ["pl", "ja"], isDerived: false))
-        #expect(plugin.modelUsage[0].packageID == ModelCatalog.parakeetUltra.id)
+        #expect(try plugin.usage(.speech).packageID == ModelCatalog.parakeetUltra.id)
 
         // Whisper installed: it is the speech model Meetings uses and needs, without a folder choice.
         try installSparseSpeechModel(whisper, in: harness.context.modelsDirectory)
         await plugin.ui.model.refreshStatus()
-        let usage = plugin.modelUsage[0]
+        let usage = try plugin.usage(.speech)
         #expect(usage.packageID == whisper.id)
         #expect(usage.kind == .speech)
         #expect(usage.isRequired && usage.isSelected)
         #expect(usage.chooseFolder == nil)
         #expect(usage.customFolder == nil)
-        #expect(plugin.modelUsage.map(\.kind) == [.speech, .diarization, .llm])
+        #expect(plugin.modelUsage.map(\.kind) == MeetingsPlugin.declaredKinds(gibibytes: gibibytes))
 
         // Its removal guard: a recording or finishing meeting holds it; the reservation blocks a new recording.
         #expect(await usage.isInUse() == false)
@@ -203,7 +204,7 @@ func installSparseSpeechModel(_ package: ModelPackage, in models: URL) throws {
 
         // After: the list no longer needs it.
         languages.update(SpeechLanguageSelection(mode: .automatic, languages: ["pl"], isDerived: false))
-        #expect(plugin.modelUsage[0].packageID == ModelCatalog.parakeetUltra.id)
-        #expect(plugin.modelUsage[0].chooseFolder != nil)
+        #expect(try plugin.usage(.speech).packageID == ModelCatalog.parakeetUltra.id)
+        #expect(try plugin.usage(.speech).chooseFolder != nil)
     }
 }

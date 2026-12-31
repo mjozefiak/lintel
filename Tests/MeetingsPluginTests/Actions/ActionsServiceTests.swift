@@ -51,10 +51,10 @@ import Testing
     }
 
     /// The constant of the build.
-    @Test func theReleaseGateIsOff() throws {
-        #expect(!ActionsReleaseGate.enabled)
+    @Test func theReleaseGateIsOn() throws {
+        #expect(ActionsReleaseGate.enabled)
         let rig = try ActionsRig()
-        #expect(!ActionsService.Dependencies(library: rig.library, settings: rig.settings).isReleased)
+        #expect(ActionsService.Dependencies(library: rig.library, settings: rig.settings).isReleased)
         #expect(ActionsService.Dependencies(library: rig.library, settings: rig.settings).detector == nil)
     }
 
@@ -1211,7 +1211,7 @@ import Testing
         await plugin.deactivate()
     }
 
-    /// The order and the hook of the app's own wiring. The gate is off there, so no job can show them.
+    /// The order and the hook of the app's own wiring. No job is needed: the board is set by hand.
     @Test func thePluginStopsTheActionsWithTheLibraryAndBeforeTheNotes() async throws {
         let (plugin, _) = try plugin(CountingProviderProcess())
         try await plugin.activate()
@@ -1225,31 +1225,38 @@ import Testing
         #expect(actions.lowerBound < notes.lowerBound)
     }
 
-    private func plugin(_ process: CountingProviderProcess, releasedFeatures: Set<String> = []) throws
-        -> (MeetingsPlugin, MeetingsHarness)
-    {
-        let harness = try MeetingsHarness(settings: ProviderFixtures.chosen, releasedFeatures: releasedFeatures)
+    /// The plugin in the app's own wiring, on a Mac with 16 GB. `shut` holds the release gate off for a test that
+    /// is about the gate.
+    private func plugin(
+        _ process: CountingProviderProcess, settings: [String: SettingValue] = ProviderFixtures.chosen,
+        releasedFeatures: Set<String> = [], shut: Bool = false, connectors: any ActionConnectors = NoConnectors()
+    ) throws -> (MeetingsPlugin, MeetingsHarness) {
+        let harness = try MeetingsHarness(
+            settings: settings, connectors: connectors, releasedFeatures: releasedFeatures)
         var system = MeetingsSystem.quiet
         system.makeProviderRunner = { _, _ in ProviderFixtures.runner(process, gate: ProviderGate()) }
-        return (MeetingsPlugin(context: harness.context, authorizer: nil, system: system), harness)
+        let plugin = MeetingsPlugin(
+            context: harness.context, authorizer: nil, system: system,
+            adjustActionsDependencies: shut ? { $0.isReleased = false } : nil, physicalMemory: 16 << 30)
+        return (plugin, harness)
     }
 
-    /// The try-out feature (`--qa-actions` in a DEBUG app) is the only way past the shut gate, and only this one.
-    @Test func theTryOutFeatureOpensTheActionsAndNoOtherDoes() async throws {
-        for (features, isOpen) in [(["meetingactions"], true), (["voicenotes"], false), ([], false)] {
+    /// With the gate on, every build has the actions, whatever features the app hands over.
+    @Test func theActionsAreOpenWhateverFeaturesTheAppHandsOver() async throws {
+        for (features, isOpen) in [(["meetingactions"], true), (["voicenotes"], true), ([], true)] {
             let (plugin, _) = try plugin(CountingProviderProcess(), releasedFeatures: Set(features))
             try await plugin.activate()
             #expect(plugin.actions.isReleased == isOpen, "\(features)")
             #expect(plugin.actionSources.count == (isOpen ? 1 : 0), "\(features)")
             await plugin.deactivate()
         }
-        #expect(!ActionsReleaseGate.enabled)
+        #expect(ActionsReleaseGate.enabled)
     }
 
-    /// The app's own wiring, with Claude chosen.
-    @Test func thePluginAsItShipsRunsNoDetectionAndOffersNoActions() async throws {
+    /// The app's own wiring with the gate held off, with Claude chosen.
+    @Test func withTheGateShutThePluginRunsNoDetectionAndOffersNoActions() async throws {
         let process = CountingProviderProcess()
-        let (plugin, _) = try plugin(process)
+        let (plugin, _) = try plugin(process, shut: true)
         try await plugin.activate()
         let store = try #require(plugin.library.store)
         let id = try store.insertMeeting(uuid: "m", startedAt: .now, speechModelID: "m", status: .ready)
@@ -1269,6 +1276,68 @@ import Testing
         await plugin.deactivate()
     }
 
+    /// A ready meeting of the plugin's library that ends a moment from now, so no hold by age keeps it.
+    private func meetingThatEnds(in plugin: MeetingsPlugin, notesBy provider: String?) async throws -> Int64 {
+        let store = try #require(plugin.library.store)
+        let id = try await ActionsRig.seed(store, notes: .ok, provider: provider, startedAt: .now)
+        try store.write {
+            try $0.execute(
+                sql: "UPDATE meeting SET ended_at = ? WHERE id = ?",
+                arguments: [Date().timeIntervalSince1970 + 2, id])
+        }
+        return id
+    }
+
+    /// The plugin as it ships, its gate untouched: one source of cards, and the detection follows the notes where
+    /// the choice of Claude for them covers the actions.
+    @Test func thePluginAsItShipsLooksForActionsAfterTheNotes() async throws {
+        let process = CountingProviderProcess()
+        let settings = ProviderFixtures.chosen.merging(
+            ["plugins.meetings.notesProviderCoversActions": .bool(true)]
+        ) { _, new in new }
+        let (plugin, _) = try plugin(process, settings: settings, connectors: TargetsOnly())
+        try await plugin.activate()
+        #expect(plugin.actionSources.count == 1)
+        let store = try #require(plugin.library.store)
+        let id = try store.insertMeeting(uuid: "m", startedAt: .now, speechModelID: "m", status: .ready)
+        for utterance in NotesFixtures.meeting() {
+            try store.insertSegment(
+                meetingID: id, channel: .system, startMs: utterance.startMs, endMs: utterance.startMs + 2_000,
+                text: utterance.text)
+        }
+        try store.write {
+            try $0.execute(
+                sql: "UPDATE meeting SET ended_at = ? WHERE id = ?",
+                arguments: [Date().timeIntervalSince1970 + 2, id])
+        }
+        plugin.library.meetingReady(id)
+        #expect(await waitFor("the notes and the search") { !plugin.notes.isBusy && !plugin.actions.isBusy })
+        #expect(await waitFor("the request of the search") { process.contentRuns > 1 })
+        #expect(process.specs.dropFirst().allSatisfy { $0.arguments.contains("claude-sonnet-5-6") })
+        #expect(await waitFor("the search ends") { !plugin.actions.isBusy })
+        #expect(try store.actionsStatus(of: id) != ActionsStatus.none)
+        await plugin.deactivate()
+    }
+
+    /// As it ships, with no model chosen for the actions: nothing of a meeting goes anywhere for them.
+    @Test(arguments: [[String: SettingValue](), ProviderFixtures.chosen])
+    func thePluginAsItShipsSendsNothingForActionsWithoutAChosenModel(settings: [String: SettingValue]) async throws {
+        let process = CountingProviderProcess()
+        let (plugin, _) = try plugin(process, settings: settings, connectors: TargetsOnly())
+        try await plugin.activate()
+        #expect(plugin.actionSources.count == 1)
+        // Notes of this Mac without a choice, or by a choice of Claude made without words that name the actions.
+        let id = try await meetingThatEnds(in: plugin, notesBy: settings.isEmpty ? nil : "claude-code")
+        plugin.actions.notesStored(
+            id, origin: settings.isEmpty ? .builtIn : .provider(ActionsFixtureSet.selection))
+        #expect(await waitFor("the search rests") { !plugin.actions.isBusy })
+        let store = try #require(plugin.library.store)
+        #expect(await waitFor("the meeting waits") { (try? store.actionsStatus(of: id)) == .needsWriter })
+        #expect(process.contentRuns == 0)
+        #expect(try store.actions(meetingID: id).isEmpty)
+        await plugin.deactivate()
+    }
+
     /// The one lock left: the plugin wires the detector and never names the gate's value.
     @Test func thePluginLeavesTheGateToTheService() throws {
         let facade = try String(contentsOf: TestPaths.meetingsSource(named: "MeetingsPlugin.swift"), encoding: .utf8)
@@ -1277,7 +1346,7 @@ import Testing
         // It opens past the gate for the try-out feature alone.
         let opens = "ActionsReleaseGate.enabled || context.releasedFeatures.contains(Self.actionsFeature)"
         #expect(facade.components(separatedBy: "isReleased =").count == 2 && facade.contains(opens))
-        #expect(!ActionsReleaseGate.enabled)
+        #expect(ActionsReleaseGate.enabled)
     }
 
     /// Counts and closed codes only: every value a log line of the actions takes is on this list.

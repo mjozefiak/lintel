@@ -17,11 +17,12 @@ import Testing
 
     // MARK: "In use" parity
 
-    @Test func theSpeechAndDiarizationCardsAndModelUsageAskTheSameCheck() async throws {
+    @Test(arguments: [UInt64(16), 64])
+    func theSpeechAndDiarizationCardsAndModelUsageAskTheSameCheck(gibibytes: UInt64) async throws {
         let harness = try MeetingsHarness()
-        let plugin = MeetingsPlugin(context: harness.context)
+        let plugin = MeetingsPlugin.onAMac(gibibytes: gibibytes, harness.context)
         let cards = [plugin.ui.model.speech, plugin.ui.model.diarization]
-        let usages = Array(plugin.modelUsage.prefix(2))
+        let usages = [try plugin.usage(.speech), try plugin.usage(.diarization)]
         #expect(usages.map(\.kind) == [.speech, .diarization])
         for active in [true, false] {
             if active { plugin.activity.begin() } else { plugin.activity.end() }
