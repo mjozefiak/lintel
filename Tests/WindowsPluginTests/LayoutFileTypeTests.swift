@@ -1,5 +1,6 @@
 import Foundation
 import LintelKit
+import LintelTestWindows
 import Testing
 
 @testable import WindowsPlugin
@@ -49,6 +50,7 @@ import Testing
             context: harness.context(windows: client, permissions: ScriptedPermissions(granted: true)),
             hud: RecordingHUD(), activationCenter: NotificationCenter())
         plugin.layoutsWindow.activatesApp = false
+        plugin.layoutsWindow.makeWindow = OffScreenWindow.holding
         try await plugin.activate()
         let url = harness.directory.appending(path: "shared.LintelLayouts")
         let text =
@@ -70,6 +72,7 @@ import Testing
         let plugin = WindowsPlugin(
             context: harness.context(), hud: RecordingHUD(), activationCenter: NotificationCenter())
         plugin.layoutsWindow.activatesApp = false
+        plugin.layoutsWindow.makeWindow = OffScreenWindow.holding
         let url = harness.directory.appending(path: "shared.lintellayouts")
         try Data(#"{"version":1,"layouts":[]}"#.utf8).write(to: url)
         #expect(await plugin.handleOpenedFile(url))
@@ -88,7 +91,10 @@ import Testing
             context: harness.context(windows: client, permissions: ScriptedPermissions(granted: true)),
             hud: RecordingHUD(), activationCenter: NotificationCenter())
         plugin.layoutsWindow.activatesApp = false
+        plugin.layoutsWindow.makeWindow = OffScreenWindow.holding
         plugin.editorWindow.activatesApp = false
+        plugin.editorWindow.makeWindow = OffScreenWindow.holding
+        plugin.editorWindow.makePreview = { ZoneOverlayPanels(screens: { OffScreenDisplay.frames }) }
         try await plugin.activate()
         plugin.layoutsWindow.show()
         plugin.openEditor(layout: LayoutsModel.newDraft(), isNew: true, parent: plugin.layoutsWindow.window)

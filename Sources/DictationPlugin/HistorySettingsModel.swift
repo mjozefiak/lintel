@@ -5,12 +5,29 @@ import Observation
 /// "Clear History".
 @MainActor @Observable
 final class HistorySettingsModel {
+    /// The switch "Keep a history". Switching off a history that has entries asks first
+    /// (`asksAboutOldEntries`), and the switch stays on until the question is answered.
     var isEnabled: Bool {
-        didSet {
-            settings.setHistoryEnabled(isEnabled)
-            history.historyEnabledChanged()
+        get { enabled }
+        set {
+            guard newValue != enabled else { return }
+            if newValue || !history.hasClearableEntries {
+                apply(newValue)
+            } else {
+                question = Task {
+                    await refreshKeptCopies()
+                    if enabled { asksAboutOldEntries = true }
+                }
+            }
         }
     }
+    private var enabled: Bool
+    /// The turn-off question is on screen.
+    var asksAboutOldEntries = false
+    /// "Delete Old Entries" failed: the history is off and the old entries are still there.
+    private(set) var deletionFailed = false
+    /// The read before the question opens, for tests to wait on.
+    @ObservationIgnored private(set) var question: Task<Void, Never>?
     var retentionDays: Int {
         didSet {
             settings.setRetentionDays(retentionDays)
@@ -31,14 +48,55 @@ final class HistorySettingsModel {
     init(settings: DictationSettings, history: DictationHistory) {
         self.settings = settings
         self.history = history
-        isEnabled = settings.historyEnabled
+        enabled = settings.historyEnabled
         retentionDays = settings.retentionDays
         maximumEntries = settings.maximumEntries
     }
 
-    /// Whether "Clear History…" is on: the count is above zero only while a database is open, also the one of a
-    /// switched-off history.
-    var canClear: Bool { history.entryCount > 0 }
+    private func apply(_ value: Bool) {
+        enabled = value
+        if value {
+            deletionFailed = false
+            settings.setHistoryOffExplained(false)
+        }
+        settings.setHistoryEnabled(value)
+        history.historyEnabledChanged()
+    }
+
+    /// "Keep Old Entries": off, and the entries age out as the question said.
+    func keepOldEntries() {
+        asksAboutOldEntries = false
+        settings.setHistoryOffExplained(true)
+        apply(false)
+    }
+
+    /// "Delete Old Entries": off, then every entry goes for good, as with "Clear History".
+    func deleteOldEntries() {
+        keepOldEntries()
+        retryDeletingOldEntries()
+    }
+
+    func retryDeletingOldEntries() {
+        // Opens the kept entries again when they could not be opened before.
+        history.open()
+        do {
+            try history.clear()
+            deletionFailed = false
+        } catch {
+            deletionFailed = true
+        }
+    }
+
+    /// "Cancel": the history stays on.
+    func keepHistoryOn() {
+        asksAboutOldEntries = false
+    }
+
+    /// Whether "Clear History…" is on: also with the history off, while entries from before are still there.
+    var canClear: Bool { history.hasClearableEntries }
+
+    /// Whether "At most" does anything: not for a history switched off through the question, which keeps to the age.
+    var limitApplies: Bool { isEnabled || !settings.historyOffExplained }
 
     /// How many copies of dictations Notes keeps because the user edited or commented on them ("N copies in Notes
     /// are kept"). Read before the Clear sheet opens (`refreshKeptCopies()`); 0 without Notes.
@@ -64,6 +122,8 @@ final class HistorySettingsModel {
         do {
             try history.clear()
             errorMessage = nil
+            // Every entry is gone, the old ones too.
+            deletionFailed = false
         } catch {
             errorMessage = String(
                 localized: "The history could not be cleared.", comment: "Dictation settings error when clearing fails")

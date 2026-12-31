@@ -119,19 +119,19 @@ struct ClipboardBannerRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: banner.symbolName)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(LintelBrand.secondaryText)
                 .accessibilityHidden(true)
             Text(banner.message)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             button
-                .controlSize(.small)
+                .buttonStyle(LintelSecondaryButtonStyle())
+                .lintelCompactButtons()
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: LintelRadius.row, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -162,6 +162,7 @@ struct ClipboardBannerRow: View {
             } label: {
                 Text("Dismiss", comment: "Button that dismisses a notice")
             }
+            .buttonStyle(LintelPlainButtonStyle())
         case .pasteDisabled:
             Button {
                 actions.openAccessibilitySettings()

@@ -2005,6 +2005,81 @@
       "sha256" : "70f51e265a5fbd891ff67a2ace4c005ff46127d70308a49c4a82f5990692c7b5",
       "width" : 480
     },
+    "ui.buttons\/compact@dark-m-en.png" : {
+      "height" : 120,
+      "sha256" : "73c4f80f854a7db132c8b227681ce2d3a1231932fa9de4fcf54cba7fc7e18bad",
+      "width" : 1120
+    },
+    "ui.buttons\/compact@light-m-en.png" : {
+      "height" : 120,
+      "sha256" : "4e3c7d5ab1ebcc3e7a8d0f934f2da8922fb75ed8d66da472e45666110863142c",
+      "width" : 1120
+    },
+    "ui.buttons\/compact@light-xl-pl.png" : {
+      "height" : 136,
+      "sha256" : "4ca8a03b45727cbda5a15f977f19964f60675392c148b3fb129ecdf5a44ecaf0",
+      "width" : 1120
+    },
+    "ui.buttons\/default-ring@dark-m-en.png" : {
+      "height" : 120,
+      "sha256" : "7a3dbbadeee52b6e85d6939dcc789abcb35cccf3d6ccfcc440d8cbc4a7ef004c",
+      "width" : 1120
+    },
+    "ui.buttons\/default-ring@light-m-en.png" : {
+      "height" : 120,
+      "sha256" : "400bbdf97f0ba4e8d879f891c45aa8f9c93f6ef97052eb38b4b09e403266bd1d",
+      "width" : 1120
+    },
+    "ui.buttons\/default-ring@light-xl-pl.png" : {
+      "height" : 136,
+      "sha256" : "4ed41c57f8ecb6adc9616481b5ff9499134d2471c61af394e90d4d1b74b45e35",
+      "width" : 1120
+    },
+    "ui.buttons\/disabled@dark-m-en.png" : {
+      "height" : 852,
+      "sha256" : "80affc62393f42e9aa86046edc31db1891265505385a19d83dca18a012600bf3",
+      "width" : 1120
+    },
+    "ui.buttons\/disabled@light-m-en.png" : {
+      "height" : 852,
+      "sha256" : "4dc4e3fbb9123ff40f1cd018c1b9ae2a37ed3d2cbaeec89f768270783361a816",
+      "width" : 1120
+    },
+    "ui.buttons\/disabled@light-xl-pl.png" : {
+      "height" : 1006,
+      "sha256" : "3f96ac47a46af4b2a82869474c87993c3e5105674efddb1cb99e53f26b0b0935",
+      "width" : 1120
+    },
+    "ui.buttons\/long-polish@dark-m-en.png" : {
+      "height" : 852,
+      "sha256" : "4bb76422c7f78c573493854c80c36a0c158bd333e6a86cea749201ea2bfe30f9",
+      "width" : 1120
+    },
+    "ui.buttons\/long-polish@light-m-en.png" : {
+      "height" : 852,
+      "sha256" : "446307b4ba0f948e17a10ae9b1cd0669d63cd218edfa03ea4d8d2da04c2e06d8",
+      "width" : 1120
+    },
+    "ui.buttons\/long-polish@light-xl-pl.png" : {
+      "height" : 1150,
+      "sha256" : "3370d559796586db47f4e83b18bbad181ab927f6b056fdc742eed81471a85263",
+      "width" : 1120
+    },
+    "ui.buttons\/normal@dark-m-en.png" : {
+      "height" : 852,
+      "sha256" : "ce42a5509f122ceab0abc82bb002d9e5909c7bbcd243af9ddf197e4a89103b80",
+      "width" : 1120
+    },
+    "ui.buttons\/normal@light-m-en.png" : {
+      "height" : 852,
+      "sha256" : "73e4578d596533a0dd6997a0eb0788fb23c705c934bdb741ad450ee520c85898",
+      "width" : 1120
+    },
+    "ui.buttons\/normal@light-xl-pl.png" : {
+      "height" : 1006,
+      "sha256" : "85fcf4e18683671dced7407e1f3c5ee00e1882202edd703ed439296e55546a82",
+      "width" : 1120
+    },
     "ui.hum\/done-without-check@dark-m-en.png" : {
       "height" : 338,
       "sha256" : "c324692e6e8938a974d6363febdd38c395de20f07043fe6d228186a6d09ca830",

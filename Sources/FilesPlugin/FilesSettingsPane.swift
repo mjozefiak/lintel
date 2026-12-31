@@ -49,8 +49,7 @@ struct FilesPaneContent: View {
                     Text("Folders to index", comment: "Settings → Files: label of the searched folders row")
                         .font(textSize.font(.body))
                     rootsSummary
-                        .font(textSize.font(.callout))
-                        .foregroundStyle(LintelBrand.secondaryText)
+                        .settingsExplanation()
                         .lineLimit(2)
                         .truncationMode(.middle)
                 }
@@ -62,11 +61,9 @@ struct FilesPaneContent: View {
                             "Without Full Disk Access, macOS asks once for this folder.",
                             comment: "Settings → Files: help under Include iCloud Drive without Full Disk Access"
                         )
-                        .font(textSize.font(.callout))
-                        .foregroundStyle(LintelBrand.secondaryText)
+                        .settingsExplanation()
                     }
                 }
-                .toggleStyle(.switch)
             } header: {
                 Text("Basics", comment: "Settings pane section title: the main settings of a pane")
                     .settingsSectionHeader()
@@ -80,7 +77,6 @@ struct FilesPaneContent: View {
                 Text("Include hidden files", comment: "Settings toggle that indexes hidden files")
                     .font(textSize.font(.body))
             }
-            .toggleStyle(.switch)
             SettingsFooter(
                 LocalizedStringResource(
                     "Always left out: ~/Library, node_modules, .git, DerivedData and cache folders.",
@@ -284,7 +280,7 @@ struct ExclusionRows: View {
                     .truncationMode(.middle)
             }
         }
-        HStack {
+        SettingsRowLayout(textSize: textSize) {
             TextField(
                 text: $newExclusion,
                 prompt: Text("Name, *.pattern or ~/path", comment: "Placeholder of the new exclusion field")
@@ -294,6 +290,7 @@ struct ExclusionRows: View {
             .font(textSize.font(.body))
             .labelsHidden()
             .onSubmit(add)
+            .settingsField()
             Button(action: add) {
                 Text("Add", comment: "Button that adds an item to a list")
                     .font(textSize.font(.body))

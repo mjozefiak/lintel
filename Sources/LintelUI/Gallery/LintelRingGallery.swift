@@ -7,7 +7,10 @@ import SwiftUI
 /// layer's model values, so it is always the first frame.
 public enum LintelUIGallery {
     @MainActor public static var scenes: [GalleryScene] {
-        [LintelRingGallery.scene, LintelPillGallery.scene, HumGallery.scene]
+        [
+            LintelRingGallery.scene, LintelPillGallery.scene, HumGallery.scene, LintelButtonsGallery.scene,
+            SettingsFormGallery.scene,
+        ]
     }
 }
 

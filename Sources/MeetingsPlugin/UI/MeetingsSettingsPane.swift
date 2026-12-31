@@ -12,11 +12,17 @@ struct MeetingsSettingsPane: View {
     /// `false` while the plugin is off (the main window shows the pane dimmed): the pane then reads no model
     /// folder or device list (`settingsPane()` must not start work while inactive).
     var isActive = true
+    /// The actions card (post-meeting actions, step 2.9); `nil`, with the actions not released, draws nothing.
+    var actions: MeetingActionsSettingsModel?
+    /// The shell's "Connected apps" card (`PluginContext.makeConnectedApps`), under the actions card.
+    var connectedApps: AnyView?
     /// `PluginContext.openModels`: the Models pane on the package's row.
     var openModels: (String?) -> Void = { _ in }
 
     var body: some View {
-        MeetingsPaneContent(model: model, recorder: recorder, isActive: isActive, openModels: openModels)
+        MeetingsPaneContent(
+            model: model, recorder: recorder, isActive: isActive, actions: actions, connectedApps: connectedApps,
+            openModels: openModels)
     }
 
     static func retentionTitle(_ days: Int) -> String {
@@ -31,22 +37,15 @@ struct MeetingsSettingsPane: View {
 /// (Input device, meeting suggestions, Test System Audio) and Privacy and data (the reminder, Clear
 /// Library…, Delete Temporary Recordings…). The models live in Models, the microphone in Permissions; their
 /// state is the host's banner.
+///
+/// Today's page, put together from the rows the settings sections draw (`MeetingsPlugin.settingsSections()`).
 struct MeetingsPaneContent: View {
-    @Bindable var model: MeetingsSettingsModel
+    let model: MeetingsSettingsModel
     let recorder: AnyView?
     var isActive = true
+    var actions: MeetingActionsSettingsModel?
+    var connectedApps: AnyView?
     var openModels: (String?) -> Void = { _ in }
-
-    @Environment(\.lintelTextSize) private var textSize
-    @State private var confirmation: PrivacyConfirmation?
-    @State private var newApp = ""
-
-    private enum PrivacyConfirmation: Identifiable {
-        case clearLibrary
-        case deleteRecordings
-        case deleteKeptRecordings
-        var id: Self { self }
-    }
 
     var body: some View {
         SettingsPane(
@@ -54,63 +53,70 @@ struct MeetingsPaneContent: View {
                 "Privacy and data", comment: "Settings → Meetings section title: the reminder and the library")
         ) {
             Section {
-                basics
+                MeetingsShortcutRow(recorder: recorder)
+                MeetingsWriteNotesRow(model: model)
             } header: {
                 Text("Basics", comment: "Settings pane section title: the main settings of a pane")
                     .settingsSectionHeader()
             }
             NotesWrittenBySections(provider: model.provider, notes: model.notes, openModels: openModels)
+            if let actions { MeetingActionsSection(actions: actions.card) }
+            // The apps an approved action goes to: with the actions card or not at all.
+            if actions != nil, let connectedApps { connectedApps }
+            // Speech model, language and retention: their own card under the notes section (mockup v2).
             Section {
-                recordingRows
+                MeetingsSpeechModelRows(model: model, openModels: openModels)
+                MeetingsLanguagesRow(model: model, openModels: openModels)
+                MeetingsRetentionRow(model: model)
             }
             SpeakerNamesSection(model: model)
         } advanced: {
-            advanced
+            MeetingsInputDeviceRow(model: model)
+            MeetingsSuggestRows(model: model)
+            MeetingsSuggestionAppsRows(model: model)
+            SystemAudioTestRow(test: model.systemAudioTest, openSettings: { model.openSystemAudioSettings() })
+            MeetingsDiagnosticsRow(model: model)
         } data: {
-            privacyRows
+            MeetingsReminderRow(model: model)
+            MeetingsClearLibraryRow(model: model)
+            MeetingsTemporaryRecordingsRow(model: model)
+            MeetingsKeepRecordingsRow(model: model)
+            MeetingsKeptRecordingsRows(model: model)
         }
         .task(id: isActive) {
             guard isActive else { return }
+            await actions?.refresh()
             await model.refresh()
         }
-        .onChange(of: model.privacyMessage) { _, message in
-            if let message { AccessibilityNotification.Announcement(message).post() }
-        }
-        .destructiveConfirmation(
-            isPresented: Binding(
-                get: { model.pendingRetention != nil }, set: { if !$0 { model.cancelRetention() } }),
-            MeetingsConfirmations.olderMeetings(count: model.pendingRetention?.affected ?? 0)
-        ) {
-            model.confirmRetention()
-        }
-        .destructiveConfirmation(
-            isPresented: Binding(
-                get: { confirmation == .clearLibrary }, set: { if !$0 { confirmation = nil } }),
-            MeetingsConfirmations.clearLibraryInMainWindow(
-                keptCopies: model.keptCopyCount, copiesUnreadable: model.keptCopiesUnreadable),
-            onConfirmWithOption: { alsoDeleteKeptCopies in
-                model.clearLibrary(alsoDeleteKeptCopies: alsoDeleteKeptCopies)
-            }
-        )
-        .destructiveConfirmation(
-            isPresented: Binding(
-                get: { confirmation == .deleteRecordings }, set: { if !$0 { confirmation = nil } }),
-            MeetingsConfirmations.deleteRecordings
-        ) {
-            model.deleteTemporaryRecordings()
-        }
-        .destructiveConfirmation(
-            isPresented: Binding(
-                get: { confirmation == .deleteKeptRecordings }, set: { if !$0 { confirmation = nil } }),
-            MeetingsConfirmations.deleteKeptRecordings
-        ) {
-            model.deleteKeptRecordings()
+        .task(id: isActive) {
+            guard isActive else { return }
+            await actions?.followApps()
         }
     }
+}
 
-    // MARK: Basics
+// The rows of Settings → Meetings, one view for each piece a page places on its own. They draw rows only: the card,
+// its heading and the fold are the page's.
 
-    @ViewBuilder private var basics: some View {
+/// A row label with its one-line help under it, as the prototype's `R(label, help, control)`.
+private struct HelpedLabel: View {
+    let title: Text
+    let help: Text
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            title.font(textSize.font(.body))
+            help.settingsExplanation()
+        }
+    }
+}
+
+struct MeetingsShortcutRow: View {
+    let recorder: AnyView?
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
         LabeledContent {
             if let recorder {
                 recorder
@@ -120,8 +126,8 @@ struct MeetingsPaneContent: View {
                     .foregroundStyle(LintelBrand.secondaryText)
             }
         } label: {
-            label(
-                Text(
+            HelpedLabel(
+                title: Text(
                     LocalizedStringResource(
                         "Record meeting (settings)", defaultValue: "Record meeting",
                         comment: "Meetings settings label of the record shortcut")),
@@ -130,20 +136,32 @@ struct MeetingsPaneContent: View {
                     comment: "Settings → Meetings: help under the Record meeting shortcut"))
         }
         .disabled(recorder == nil)
+    }
+}
+
+struct MeetingsWriteNotesRow: View {
+    let model: MeetingsSettingsModel
+
+    var body: some View {
         Toggle(isOn: Binding(get: { model.notes.enabled }, set: { model.notes.enabled = $0 })) {
-            label(
-                Text("Write notes after each meeting", comment: "Meetings settings toggle of automatic notes"),
+            HelpedLabel(
+                title: Text("Write notes after each meeting", comment: "Meetings settings toggle of automatic notes"),
                 help: Text(
                     "Summary, decisions, tasks. Needs the notes model.",
                     comment: "Settings → Meetings: help under Write notes after each meeting"))
         }
-        .toggleStyle(.switch)
         .accessibilityLabel(
             Text("Write notes after each meeting", comment: "Meetings settings toggle of automatic notes"))
     }
+}
 
-    /// Speech model, language and retention: their own card under the notes section (mockup v2).
-    @ViewBuilder private var recordingRows: some View {
+/// The speech model, and the speaker model while the user chose a folder for it.
+struct MeetingsSpeechModelRows: View {
+    let model: MeetingsSettingsModel
+    let openModels: (String?) -> Void
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
         LabeledContent {
             Picker(selection: Binding(get: { model.speechPackageID }, set: { model.selectSpeechModel($0) })) {
                 ForEach(model.speechPackages) { package in
@@ -170,21 +188,6 @@ struct MeetingsPaneContent: View {
         if model.diarization.usesCustomFolder {
             speakerModelRow
         }
-        // Shared with Dictation (spec 2026-11-23-automatic-language-detection): for every model, not only Whisper.
-        SpeechLanguagesSetting(
-            settings: model.speechLanguages, options: MeetingsSettingsModel.speechLanguageOptions,
-            whisperInstalled: model.whisperInstalled
-        ) {
-            openModels(ModelCatalog.whisperLargeV3Turbo.id)
-        }
-        MenuPicker(selection: Binding(get: { model.retentionDays }, set: { model.selectRetention($0) })) {
-            ForEach(model.retentionChoices(), id: \.self) { days in
-                Text(MeetingsSettingsPane.retentionTitle(days)).font(textSize.font(.body)).tag(days)
-            }
-        } label: {
-            Text("Keep meetings for", comment: "Meetings settings label of the retention choice")
-                .font(textSize.font(.body))
-        }
     }
 
     /// The speaker model has no row of its own (prototype `set-meetings`; Models manages it). Only a folder the
@@ -201,10 +204,52 @@ struct MeetingsPaneContent: View {
             }
         }
     }
+}
 
-    // MARK: Advanced
+/// Shared with Dictation (spec 2026-11-23-automatic-language-detection): for every model, not only Whisper.
+struct MeetingsLanguagesRow: View {
+    let model: MeetingsSettingsModel
+    let openModels: (String?) -> Void
 
-    @ViewBuilder private var advanced: some View {
+    var body: some View {
+        SpeechLanguagesSetting(
+            settings: model.speechLanguages, options: MeetingsSettingsModel.speechLanguageOptions,
+            whisperInstalled: model.whisperInstalled
+        ) {
+            openModels(ModelCatalog.whisperLargeV3Turbo.id)
+        }
+    }
+}
+
+/// "Keep meetings for", with the confirmation a shorter time asks for.
+struct MeetingsRetentionRow: View {
+    let model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
+        MenuPicker(selection: Binding(get: { model.retentionDays }, set: { model.selectRetention($0) })) {
+            ForEach(model.retentionChoices(), id: \.self) { days in
+                Text(MeetingsSettingsPane.retentionTitle(days)).font(textSize.font(.body)).tag(days)
+            }
+        } label: {
+            Text("Keep meetings for", comment: "Meetings settings label of the retention choice")
+                .font(textSize.font(.body))
+        }
+        .destructiveConfirmation(
+            isPresented: Binding(
+                get: { model.pendingRetention != nil }, set: { if !$0 { model.cancelRetention() } }),
+            MeetingsConfirmations.olderMeetings(count: model.pendingRetention?.affected ?? 0)
+        ) {
+            model.confirmRetention()
+        }
+    }
+}
+
+struct MeetingsInputDeviceRow: View {
+    @Bindable var model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
         MenuPicker(selection: $model.inputDevice) {
             Text("System default", comment: "Dictation input device choice that follows the system")
                 .font(textSize.font(.body)).tag(String?.none)
@@ -215,6 +260,15 @@ struct MeetingsPaneContent: View {
             Text("Input device", comment: "Dictation settings label")
                 .font(textSize.font(.body))
         }
+    }
+}
+
+/// The suggestions' switch and, while it is on, whether they work on this Mac.
+struct MeetingsSuggestRows: View {
+    @Bindable var model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
         Toggle(isOn: $model.suggestMeetings) {
             Text(
                 LocalizedStringResource(
@@ -223,40 +277,17 @@ struct MeetingsPaneContent: View {
             )
             .font(textSize.font(.body))
         }
-        .toggleStyle(.switch)
         .accessibilityLabel(
             Text(
                 LocalizedStringResource(
                     "Suggest recording (settings)", defaultValue: "Suggest recording when a meeting starts",
                     comment: "Meetings settings toggle of suggestions")))
         if model.suggestMeetings {
-            suggestionRows
-        }
-        SystemAudioTestRow(test: model.systemAudioTest, openSettings: { model.openSystemAudioSettings() })
-        LabeledContent {
-            Button {
-                model.copyDiagnostics()
-            } label: {
-                Text(
-                    model.copiedDiagnostics
-                        ? String(localized: "Copied", comment: "Meetings: the diagnostics were copied")
-                        : String(localized: "Copy diagnostics", comment: "Meetings setting: counters for a bug report"))
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Capture diagnostics", comment: "Meetings setting: counters of what the recording dropped")
-                    .font(textSize.font(.body))
-                Text(
-                    "Numbers about the last recordings: segments, silence and dropped audio. No text, names or titles.",
-                    comment: "Meetings setting: what the diagnostics contain"
-                )
-                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
-            }
+            status
         }
     }
 
-    /// While suggestions are on: whether they work here, the apps the user muted and the apps they added.
-    @ViewBuilder private var suggestionRows: some View {
+    @ViewBuilder private var status: some View {
         if model.suggestionStatus == .unavailable {
             Text(
                 "Not available on this Mac: macOS does not report which apps use the microphone here.",
@@ -269,6 +300,22 @@ struct MeetingsPaneContent: View {
                 .font(textSize.font(.callout))
                 .foregroundStyle(LintelBrand.statusAttention)
         }
+    }
+}
+
+/// While suggestions are on: the apps the user muted and the apps they added.
+struct MeetingsSuggestionAppsRows: View {
+    let model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+    @State private var newApp = ""
+
+    var body: some View {
+        if model.suggestMeetings {
+            rows
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
         if !model.mutedApps.isEmpty {
             secondary(Text("Apps you muted", comment: "Meetings settings: list of apps with suggestions turned off"))
             ForEach(model.mutedApps) { app in
@@ -335,23 +382,64 @@ struct MeetingsPaneContent: View {
     private func secondary(_ text: Text) -> some View {
         text.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
     }
+}
 
-    // MARK: Privacy and data
+struct MeetingsDiagnosticsRow: View {
+    let model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
 
-    @ViewBuilder private var privacyRows: some View {
+    var body: some View {
+        LabeledContent {
+            Button {
+                model.copyDiagnostics()
+            } label: {
+                Text(
+                    model.copiedDiagnostics
+                        ? String(localized: "Copied", comment: "Meetings: the diagnostics were copied")
+                        : String(localized: "Copy diagnostics", comment: "Meetings setting: counters for a bug report"))
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Capture diagnostics", comment: "Meetings setting: counters of what the recording dropped")
+                    .font(textSize.font(.body))
+                Text(
+                    "Numbers about the last recordings: segments, silence and dropped audio. No text, names or titles.",
+                    comment: "Meetings setting: what the diagnostics contain"
+                )
+                .settingsExplanation()
+            }
+        }
+    }
+}
+
+struct MeetingsReminderRow: View {
+    @Bindable var model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+
+    var body: some View {
         Toggle(isOn: $model.consentReminder) {
             Text("Remind me to say I am recording", comment: "Settings → Meetings switch of the consent reminder")
                 .font(textSize.font(.body))
         }
-        .toggleStyle(.switch)
         .accessibilityLabel(
             Text("Remind me to say I am recording", comment: "Settings → Meetings switch of the consent reminder"))
+    }
+}
+
+/// "Clear Library…" with its confirmation. It also speaks the result of the deletions of this page, which stands
+/// under them (`MeetingsKeptRecordingsRows`): this row is always there.
+struct MeetingsClearLibraryRow: View {
+    let model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+    @State private var confirms = false
+
+    var body: some View {
         LabeledContent {
             Button(role: .destructive) {
                 // The number of copies Notes keeps is read first, so the sheet can say it.
                 Task {
                     await model.refreshKeptCopies()
-                    confirmation = .clearLibrary
+                    confirms = true
                 }
             } label: {
                 Text("Clear Library…", comment: "Meetings settings button that deletes all meetings")
@@ -363,9 +451,29 @@ struct MeetingsPaneContent: View {
             Text("Library", comment: "Settings → Meetings row of the meeting library")
                 .font(textSize.font(.body))
         }
+        .onChange(of: model.privacyMessage) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+        .destructiveConfirmation(
+            isPresented: $confirms,
+            MeetingsConfirmations.clearLibraryInMainWindow(
+                keptCopies: model.keptCopyCount, copiesUnreadable: model.keptCopiesUnreadable),
+            onConfirmWithOption: { alsoDeleteKeptCopies in
+                model.clearLibrary(alsoDeleteKeptCopies: alsoDeleteKeptCopies)
+            }
+        )
+    }
+}
+
+struct MeetingsTemporaryRecordingsRow: View {
+    let model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+    @State private var confirms = false
+
+    var body: some View {
         LabeledContent {
             Button(role: .destructive) {
-                confirmation = .deleteRecordings
+                confirms = true
             } label: {
                 Text(
                     "Delete Temporary Recordings…",
@@ -376,26 +484,46 @@ struct MeetingsPaneContent: View {
             .lintelDestructiveButton()
             .disabled(!model.canChangeLibrary)
         } label: {
-            label(
-                Text("Temporary recordings", comment: "Settings → Meetings row of the audio of interrupted meetings"),
+            HelpedLabel(
+                title: Text(
+                    "Temporary recordings", comment: "Settings → Meetings row of the audio of interrupted meetings"),
                 help: Text(
                     "Audio of interrupted meetings.",
                     comment: "Settings → Meetings: help under Temporary recordings"))
         }
+        .destructiveConfirmation(isPresented: $confirms, MeetingsConfirmations.deleteRecordings) {
+            model.deleteTemporaryRecordings()
+        }
+    }
+}
+
+struct MeetingsKeepRecordingsRow: View {
+    @Bindable var model: MeetingsSettingsModel
+
+    var body: some View {
         Toggle(isOn: $model.keepAudio) {
-            label(
-                Text("Keep recordings", comment: "Settings → Meetings switch that keeps the encrypted audio"),
+            HelpedLabel(
+                title: Text("Keep recordings", comment: "Settings → Meetings switch that keeps the encrypted audio"),
                 help: Text(
                     "Keeps the encrypted audio of the voices in your meetings for \(model.keptAudioDays) days, on this Mac only.",
                     comment: "Settings → Meetings: help under Keep recordings (days)"))
         }
-        .toggleStyle(.switch)
         .accessibilityLabel(
             Text("Keep recordings", comment: "Settings → Meetings switch that keeps the encrypted audio"))
+    }
+}
+
+/// The kept recordings with their confirmation, and the result of the last deletion.
+struct MeetingsKeptRecordingsRows: View {
+    let model: MeetingsSettingsModel
+    @Environment(\.lintelTextSize) private var textSize
+    @State private var confirms = false
+
+    var body: some View {
         if model.keepAudio || model.keptAudioCount > 0 {
             LabeledContent {
                 Button(role: .destructive) {
-                    confirmation = .deleteKeptRecordings
+                    confirms = true
                 } label: {
                     Text(
                         "Delete Kept Recordings…",
@@ -406,13 +534,17 @@ struct MeetingsPaneContent: View {
                 .lintelDestructiveButton()
                 .disabled(!model.canChangeLibrary || model.keptAudioCount == 0)
             } label: {
-                label(
-                    Text("Kept recordings", comment: "Settings → Meetings row of the audio kept after a meeting"),
+                HelpedLabel(
+                    title: Text(
+                        "Kept recordings", comment: "Settings → Meetings row of the audio kept after a meeting"),
                     help: Text(
                         model.keepAudio
                             ? "\(model.keptAudioCount) kept."
                             : "\(model.keptAudioCount) kept. Switched off: they stay until they expire or you delete them.",
                         comment: "Settings → Meetings: help under Kept recordings (count)"))
+            }
+            .destructiveConfirmation(isPresented: $confirms, MeetingsConfirmations.deleteKeptRecordings) {
+                model.deleteKeptRecordings()
             }
         }
         if let message = model.privacyMessage {
@@ -420,14 +552,7 @@ struct MeetingsPaneContent: View {
                 .font(textSize.font(.callout))
                 .foregroundStyle(model.privacyFailed ? LintelBrand.statusError : LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    /// A row label with its one-line help under it, as the prototype's `R(label, help, control)`.
-    private func label(_ title: Text, help: Text) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            title.font(textSize.font(.body))
-            help.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .settingsNote()
         }
     }
 }
@@ -465,29 +590,25 @@ struct SystemAudioTestRow: View {
             }
             .disabled(test.isBlocked)
         case .awaitingConfirmation:
-            HStack {
-                button(Text("Cancel", comment: "Button that cancels the model download")) { test.cancel() }
-                button(Text("Play Test Signal", comment: "Meetings button that plays the system audio test tone")) {
-                    test.playSignal()
-                }
-                .disabled(test.isBlocked)
+            button(Text("Cancel", comment: "Button that cancels the model download")) { test.cancel() }
+            button(Text("Play Test Signal", comment: "Meetings button that plays the system audio test tone")) {
+                test.playSignal()
             }
+            .disabled(test.isBlocked)
         case .running:
             ProgressView().controlSize(.small)
         case .finished(let outcome):
-            HStack {
-                if outcome != .works {
-                    button(
-                        Text(
-                            "Open System Audio Settings",
-                            comment: "Meetings button that opens System Audio Recording privacy settings")
-                    ) { openSettings() }
-                }
-                button(Text("Test Again", comment: "Meetings button that repeats the system audio test")) {
-                    test.begin()
-                }
-                .disabled(test.isBlocked)
+            if outcome != .works {
+                button(
+                    Text(
+                        "Open System Audio Settings",
+                        comment: "Meetings button that opens System Audio Recording privacy settings")
+                ) { openSettings() }
             }
+            button(Text("Test Again", comment: "Meetings button that repeats the system audio test")) {
+                test.begin()
+            }
+            .disabled(test.isBlocked)
         }
     }
 
@@ -516,8 +637,7 @@ struct SystemAudioTestRow: View {
     }
 
     private func secondary(_ text: Text) -> some View {
-        text.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText).fixedSize(
-            horizontal: false, vertical: true)
+        text.settingsExplanation()
     }
 
     private func button(_ title: Text, action: @escaping () -> Void) -> some View {
@@ -557,16 +677,12 @@ extension MeetingsConfirmations {
 /// Settings → Meetings, "Speaker names" (spec `2026-11-25-meeting-speaker-names`, UI/UX): "Your name" and the
 /// switch "From the conversation", which is off-limits (with one line saying why) while the notes are off.
 struct SpeakerNamesSection<Model: SpeakerNamesSettings>: View {
-    @Bindable var model: Model
-
-    @Environment(\.lintelTextSize) private var textSize
-    @State private var selfNameDraft = ""
-    @FocusState private var selfNameFocused: Bool
+    let model: Model
 
     var body: some View {
         Section {
-            selfNameRow
-            fromConversationRow
+            SelfNameRow(model: model)
+            NamesFromConversationRow(model: model)
         } header: {
             Text(
                 "Speaker names",
@@ -575,10 +691,18 @@ struct SpeakerNamesSection<Model: SpeakerNamesSettings>: View {
             .settingsSectionHeader()
         }
     }
+}
 
-    /// "Your name": a field that saves on Return or when it loses focus, and a button that fills it from the
-    /// macOS account only when clicked.
-    @ViewBuilder private var selfNameRow: some View {
+/// "Your name": a field that saves on Return or when it loses focus, and a button that fills it from the
+/// macOS account only when clicked.
+struct SelfNameRow<Model: SpeakerNamesSettings>: View {
+    let model: Model
+
+    @Environment(\.lintelTextSize) private var textSize
+    @State private var selfNameDraft = ""
+    @FocusState private var selfNameFocused: Bool
+
+    var body: some View {
         LabeledContent {
             TextField(
                 text: $selfNameDraft,
@@ -589,16 +713,16 @@ struct SpeakerNamesSection<Model: SpeakerNamesSettings>: View {
             .labelsHidden()
             .font(textSize.font(.body))
             .multilineTextAlignment(.trailing)
-            .frame(maxWidth: 200)
             .focused($selfNameFocused)
             .onSubmit { commitSelfName() }
             .onChange(of: selfNameFocused) { _, focused in
                 if !focused { commitSelfName() }
             }
             .onAppear { selfNameDraft = model.selfName }
+            .settingsField()
         } label: {
-            label(
-                Text("Your name", comment: "Meetings settings: label of the owner's name field"),
+            HelpedLabel(
+                title: Text("Your name", comment: "Meetings settings: label of the owner's name field"),
                 help: Text(
                     "Used in notes so tasks get an owner.",
                     comment: "Settings → Meetings: help under the Your name field"))
@@ -620,13 +744,30 @@ struct SpeakerNamesSection<Model: SpeakerNamesSettings>: View {
         }
     }
 
-    /// "From the conversation": on by default; inactive with one line while the notes are off.
-    @ViewBuilder private var fromConversationRow: some View {
+    private func commitSelfName() {
+        if model.saveSelfName(selfNameDraft) { selfNameDraft = model.selfName }
+    }
+
+    private static func selfNameMessage(_ error: MeetingsSettings.SelfNameError) -> LocalizedStringKey {
+        switch error {
+        case .generic:
+            "Use a real name, not a word like “I” or “Speaker 1”."
+        case .tooLong:
+            "The name is too long (60 characters at most)."
+        }
+    }
+}
+
+/// "From the conversation": on by default; inactive with one line while the notes are off.
+struct NamesFromConversationRow<Model: SpeakerNamesSettings>: View {
+    let model: Model
+
+    var body: some View {
         Toggle(
             isOn: Binding(get: { model.namesFromConversation }, set: { model.namesFromConversation = $0 })
         ) {
-            label(
-                Text("From the conversation", comment: "Settings → Meetings switch: names said in the meeting"),
+            HelpedLabel(
+                title: Text("From the conversation", comment: "Settings → Meetings switch: names said in the meeting"),
                 help: model.notesEnabledForNames
                     ? Text(
                         "A name someone says in the meeting goes into the transcript and notes.",
@@ -635,31 +776,9 @@ struct SpeakerNamesSection<Model: SpeakerNamesSettings>: View {
                         "Works when notes are on.",
                         comment: "Settings → Meetings: why From the conversation is inactive"))
         }
-        .toggleStyle(.switch)
         .accessibilityLabel(
             Text("From the conversation", comment: "Settings → Meetings switch: names said in the meeting")
         )
         .disabled(!model.notesEnabledForNames)
-    }
-
-    private func commitSelfName() {
-        if model.saveSelfName(selfNameDraft) { selfNameDraft = model.selfName }
-    }
-
-    static func selfNameMessage(_ error: MeetingsSettings.SelfNameError) -> LocalizedStringKey {
-        switch error {
-        case .generic:
-            "Use a real name, not a word like “I” or “Speaker 1”."
-        case .tooLong:
-            "The name is too long (60 characters at most)."
-        }
-    }
-
-    /// A row label with its one-line help under it, as the prototype's `R(label, help, control)`.
-    private func label(_ title: Text, help: Text) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            title.font(textSize.font(.body))
-            help.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
-        }
     }
 }

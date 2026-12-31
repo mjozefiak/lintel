@@ -39,9 +39,7 @@ public struct SpeechLanguagesRow: View {
                     .foregroundStyle(LintelBrand.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(Self.caption)
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsExplanation()
             }
             .accessibilityElement(children: .combine)
         }

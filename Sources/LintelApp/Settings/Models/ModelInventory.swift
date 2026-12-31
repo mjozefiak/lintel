@@ -15,10 +15,13 @@ struct CatalogModel: Identifiable, Equatable, Sendable {
     let license: String?
     /// Memory the loaded model takes (`LLMModel.residentBytes`); `nil` when the catalog does not know it.
     let residentBytes: Int?
+    /// A model only one feature brings in: listed while some feature says it uses it, or while it (or a part of it) is
+    /// on this Mac.
+    let onDemand: Bool
 
     init(
         id: String, title: String, kind: ModelKind, bytes: Int, canDownload: Bool = true, license: String? = nil,
-        residentBytes: Int? = nil
+        residentBytes: Int? = nil, onDemand: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -27,6 +30,7 @@ struct CatalogModel: Identifiable, Equatable, Sendable {
         self.canDownload = canDownload
         self.license = license
         self.residentBytes = residentBytes
+        self.onDemand = onDemand
     }
 }
 
@@ -81,13 +85,14 @@ final class SharedModelInventory: ModelInventory {
         var packages: [String: ModelPackage] = [:]
         var kinds: [String: ModelKind] = [:]
         func add(
-            _ package: ModelPackage, _ kind: ModelKind, canDownload: Bool = true, residentBytes: Int? = nil
+            _ package: ModelPackage, _ kind: ModelKind, canDownload: Bool = true, residentBytes: Int? = nil,
+            onDemand: Bool = false
         ) {
             catalog.append(
                 CatalogModel(
                     id: package.id, title: package.title, kind: kind, bytes: package.totalBytes,
                     canDownload: canDownload, license: package.license.isEmpty ? nil : package.license,
-                    residentBytes: residentBytes))
+                    residentBytes: residentBytes, onDemand: onDemand))
             packages[package.id] = package
             kinds[package.id] = kind
         }
@@ -98,6 +103,10 @@ final class SharedModelInventory: ModelInventory {
                 canDownload: fitting.contains(model.id) || model.id == LLMModelCatalog.defaultModel.id,
                 residentBytes: model.residentBytes)
         }
+        let actions = LLMModelCatalog.actionsModel
+        add(
+            actions.package, .llm, canDownload: physicalMemory >= UInt64(actions.minimumMemoryBytes),
+            residentBytes: actions.residentBytes, onDemand: true)
         for package in ModelCatalog.diarization { add(package, .diarization) }
         self.catalog = catalog
         self.packages = packages
@@ -153,7 +162,8 @@ final class SharedModelInventory: ModelInventory {
             guard await speechLease.activeLeases > 0 else { return false }
             return await speechLease.residentKey?.modelID == id
         case .llm?:
-            guard let model = LLMModelCatalog.model(id: id), let manager = managers[.llm],
+            let actions = LLMModelCatalog.actionsModel
+            guard let model = id == actions.id ? actions : LLMModelCatalog.model(id: id), let manager = managers[.llm],
                 let folder = await manager.location(of: model.package).folder,
                 let file = model.fileURL(in: folder)
             else { return false }

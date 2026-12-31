@@ -55,20 +55,17 @@ struct ClipboardPaneContent: View {
                     )
                     .font(textSize.font(.body))
                 }
-                .toggleStyle(.switch)
-                Picker(selection: daysBinding) {
+                MenuPicker(selection: daysBinding) {
                     ForEach(RetentionPolicy.dayChoices, id: \.self) { days in
-                        Text(ClipboardSettingsText.days(days)).tag(days)
+                        Text(ClipboardSettingsText.days(days)).font(textSize.font(.body)).tag(days)
                     }
                 } label: {
                     Text("Keep for", comment: "Dictation settings label of the retention period")
                         .font(textSize.font(.body))
                 }
-                .pickerStyle(.menu)
-                .lintelSecondaryTint()
-                Picker(selection: countBinding) {
+                MenuPicker(selection: countBinding) {
                     ForEach(RetentionPolicy.countChoices, id: \.self) { count in
-                        Text(ClipboardSettingsText.maximum(count)).tag(count)
+                        Text(ClipboardSettingsText.maximum(count)).font(textSize.font(.body)).tag(count)
                     }
                 } label: {
                     Text(
@@ -78,8 +75,6 @@ struct ClipboardPaneContent: View {
                     )
                     .font(textSize.font(.body))
                 }
-                .pickerStyle(.menu)
-                .lintelSecondaryTint()
                 LabeledContent {
                     recorder
                 } label: {
@@ -116,13 +111,13 @@ struct ClipboardPaneContent: View {
                 Text("History", comment: "Settings section title")
                     .font(textSize.font(.body))
                 Text("Encrypted on this Mac.", comment: "Settings → Clipboard: help under History in Data")
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
+                    .settingsExplanation()
             }
             if clearFailed {
                 Text("The history could not be cleared.", comment: "Error after Clear History failed")
                     .font(textSize.font(.callout))
                     .foregroundStyle(LintelBrand.statusError)
+                    .settingsNote()
             }
         }
         .destructiveConfirmation(isPresented: $confirmsClear, ClipboardSettingsPane.confirmation) {
@@ -185,12 +180,11 @@ struct IgnoredAppsRows: View {
                 IgnoredAppLabel(bundleID: bundleID, url: url, name: name)
             }
         }
-        HStack {
+        SettingsRowLayout(textSize: textSize) {
             Button(action: addApp) {
                 Text("Add App…", comment: "Button that adds an app to the ignored apps")
                     .font(textSize.font(.body))
             }
-            Spacer()
             Button {
                 settings.restoreDefaultIgnoredApps()
             } label: {

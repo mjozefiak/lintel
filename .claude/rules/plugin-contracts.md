@@ -36,3 +36,15 @@ Notes workspace additions (spec `2026-11-04-notes-workspace`, `Sources/LintelKit
 ## Post-meeting action contracts (spec `2026-12-09-post-meeting-actions`, step 1.1, additive, nothing uses them yet)
 
 `Sources/LintelKit/ActionContract.swift` (`ActionSource`, the card's values `ActionItem` / `ActionField` / `ActionValue`, `ActionDraft`, the port `ActionConnectors` with its default `NoConnectors`), `LintelPlugin.actionSources`, `PluginContext.actionSources` / `connectors` / `setMenuBarAttention`, `WorkspaceRoute.showActions(_:)` and `KeychainClient.updateGenericPassword`; which sets are open and which closed is in `BACKWARD_COMPATIBILITY.md` section 1.
+## Dictation numbers contract (spec `2026-12-23-start-screen`, additive)
+
+`Sources/LintelKit/ActivityContract.swift` (`ActivitySource`, `ActivityDay`, `CalendarDay`), `LintelPlugin.activitySource` (default `nil`) and `PluginContext.activitySources` (active plugins only, filled by `AppCoordinator.activeActivitySources`).
+
+## Settings sections and pages (spec `2026-12-23-settings-welcome`, step 2A, additive, no page is drawn from them yet)
+
+`Sources/LintelKit/SettingsSections.swift`: `SettingsSection` (a part of a page: `page`, `group`, `order`, `isMore`, `rows` as `SettingsRowInfo`, `onShow`, `makeView`), `LintelPlugin.settingsSections()` / `settingsHomePage` (defaults), `SettingsPageID` / `SettingsPageGroupID` (open sets), `SettingsPlace`, `WorkspaceRoute.showSettings(_:)` and `PluginCommand.shortcutPlace`. Rules for a plugin:
+
+- **A section is rows only:** `makeView` draws no `Section`, heading or card (the page does; one card can hold rows of two plugins). A part with cards of its own (the vocabulary, "Notes are written by") stays whole. A piece has its own `@State`; a confirmation and a VoiceOver announcement hang on a single row view that is always there, never on a group of rows (each row would get one).
+- **Building and drawing a section is free of effects**, like `settingsPane()`: the plugin may be off (`InactiveSettingsPaneTests` goes through every section). Work belongs in `onShow`, the same from every section of the plugin; the shell runs it once per page opening for an active plugin (`SettingsPageWork`).
+- **`settingsPane()` is put together from the same row views** (Dictation, Meetings, Notes), in the pane's own file, which several source scans read. A new row goes into a row view and into its section's `rows` (`SettingsSectionsTests`: the pane and the sections hold the same rows, each listed once) and into `SettingsRowList` (`SettingsRowListTests`, the list the pages are checked against).
+- `LintelApp/Settings/SettingsPages.swift` is the pure model of the pages (order, groups, add-ons, where a stored id leads); it names no plugin.

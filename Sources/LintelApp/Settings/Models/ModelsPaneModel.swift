@@ -199,7 +199,8 @@ final class ModelsPaneModel {
     /// "Needs about 3.3 GB of memory while writing.": the catalog's figure for the language model the user most
     /// likely runs (an installed one, else the smallest that can be downloaded); `nil` when the catalog has none.
     var writingMemoryFooter: String? {
-        let writing = rows(of: .llm).filter { $0.model.residentBytes != nil }
+        // Not the model one feature brings in: it is not what writes.
+        let writing = rows(of: .llm).filter { $0.model.residentBytes != nil && !$0.model.onDemand }
         let chosen =
             writing.filter(\.isInstalled).max { ($0.model.residentBytes ?? 0) < ($1.model.residentBytes ?? 0) }
             ?? writing.filter { $0.model.canDownload }.min {
@@ -214,7 +215,13 @@ final class ModelsPaneModel {
 
     /// The rows of one kind, in catalog order.
     func rows(of kind: ModelKind) -> [Row] {
-        inventory.catalog.filter { $0.kind == kind }.map(row)
+        inventory.catalog.filter { $0.kind == kind && isListed($0) }.map(row)
+    }
+
+    private func isListed(_ model: CatalogModel) -> Bool {
+        guard model.onDemand else { return true }
+        return plugins.contains { $0.usages.contains { $0.packageID == model.id } }
+            || states[model.id, default: .missing] != .missing || progress[model.id] != nil
     }
 
     private func row(_ model: CatalogModel) -> Row {
@@ -376,6 +383,8 @@ final class ModelsPaneModel {
     /// "Remove" asks first: the files are several gigabytes and come back only by downloading them again.
     func requestRemoval(_ id: String) {
         guard inventory.catalog.contains(where: { $0.id == id }), !busy.contains(id) else { return }
+        // The question says whether a feature runs on the model now, so the choices are read now.
+        plugins = readUsages()
         pendingRemoval = id
     }
 
@@ -393,15 +402,44 @@ final class ModelsPaneModel {
     /// The confirmation for the pending removal.
     var removalConfirmation: DestructiveConfirmation {
         let title = inventory.catalog.first { $0.id == pendingRemoval }?.title ?? ""
-        return Self.removalConfirmation(title: title)
+        // The actions model never comes back by itself: only the button in Settings → Meetings downloads it.
+        guard let id = pendingRemoval, id == LLMModelCatalog.actionsModel.id else {
+            return Self.removalConfirmation(title: title)
+        }
+        let isChosen = plugins.flatMap(\.usages).contains { $0.packageID == id && $0.isSelected }
+        return Self.actionsModelRemovalConfirmation(title: title, isChosen: isChosen)
     }
 
     static func removalConfirmation(title: String) -> DestructiveConfirmation {
-        DestructiveConfirmation(
-            prompt: LocalizedStringResource("Remove \(title)?", comment: "Meetings model card: confirmation title"),
+        removalConfirmation(
+            title: title,
             detail: LocalizedStringResource(
                 "This model is shared with other Lintel features. It will be downloaded again the next time one of them needs it.",
-                comment: "Meetings model card: what removing a shared model means"),
+                comment: "Meetings model card: what removing a shared model means"))
+    }
+
+    /// `isChosen`: the model is the one that finds the actions of the next meeting.
+    static func actionsModelRemovalConfirmation(title: String, isChosen: Bool) -> DestructiveConfirmation {
+        removalConfirmation(
+            title: title,
+            detail: isChosen
+                ? LocalizedStringResource(
+                    "Without this model, Lintel won’t find new actions. You can download it again in Settings → Meetings.",
+                    comment:
+                        "Models pane: what removing the actions model means while it is the one that finds the actions"
+                )
+                : LocalizedStringResource(
+                    "The model won’t download again by itself. You can download it again in Settings → Meetings.",
+                    comment: "Models pane: what removing the actions model means while another writer finds the actions"
+                ))
+    }
+
+    private static func removalConfirmation(
+        title: String, detail: LocalizedStringResource
+    ) -> DestructiveConfirmation {
+        DestructiveConfirmation(
+            prompt: LocalizedStringResource("Remove \(title)?", comment: "Meetings model card: confirmation title"),
+            detail: detail,
             confirmTitle: LocalizedStringResource(
                 "Remove Model", comment: "Button that deletes the downloaded speech model"))
     }

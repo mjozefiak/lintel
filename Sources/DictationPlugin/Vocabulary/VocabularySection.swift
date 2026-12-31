@@ -17,18 +17,17 @@ struct VocabularySection: View {
         Section {
             switchRow
         } header: {
-            VStack(alignment: .leading, spacing: 8) {
-                header
-                if isActive { strips }
-            }
+            // The title is a view of the header itself, so that it is its heading (`settingsSectionHeader()`).
+            header.settingsSectionHeader()
+            if isActive { strips }
         }
         if isActive {
             Section {
                 VocabularyListView(model: model)
-                    // macOS ignores `listRowInsets` in a grouped form: the list reaches over the row's insets to
-                    // the card's edges and draws its own, as the prototype's card does (2 pt above and below).
-                    .padding(.horizontal, -VocabularyListView.cardInset)
-                    .padding(.vertical, -VocabularyListView.cardVerticalTrim)
+                    // The list runs to the card's edges and keeps its own inset, so a selected row is tinted from
+                    // edge to edge (2 pt above and below, as the prototype's card).
+                    .padding(.vertical, LintelSpacing.xxs)
+                    .settingsRowToEdges()
             } header: {
                 if model.showsSearch { searchRow }
             } footer: {
@@ -64,10 +63,10 @@ struct VocabularySection: View {
             if isActive {
                 Text(countText)
                     .font(textSize.font(.callout, weight: .regular))
+                    .foregroundStyle(LintelBrand.secondaryText)
                     .accessibilityLabel(countText)
             }
         }
-        .settingsSectionHeader()
     }
 
     private var countText: String {
@@ -85,11 +84,9 @@ struct VocabularySection: View {
                     "Replaces what was heard with your spelling. Works without a model.",
                     comment: "Settings → Dictation: help under the Use vocabulary switch"
                 )
-                .font(textSize.font(.callout))
-                .foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
             }
         }
-        .toggleStyle(.switch)
         .disabled(!isActive)
     }
 
@@ -112,7 +109,7 @@ struct VocabularySection: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 8))
+        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: LintelRadius.field))
     }
 
     @ViewBuilder private var footer: some View {
@@ -169,7 +166,7 @@ struct VocabularyStrip<Actions: View>: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
         .frame(minHeight: 30 * textSize.scale)
-        .background(tint, in: RoundedRectangle(cornerRadius: 8))
+        .background(tint, in: RoundedRectangle(cornerRadius: LintelRadius.field))
         .accessibilityElement(children: .contain)
     }
 }
@@ -214,15 +211,13 @@ struct VocabularyNoticeStrip: View {
                         "Show Copy in Finder",
                         comment: "Vocabulary section: button that reveals the kept copy of a damaged file")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(LintelBrand.accentText)
+                .buttonStyle(LintelPlainButtonStyle())
                 Button {
                     model.dismissNotice()
                 } label: {
                     Text("Dismiss", comment: "Button that closes a one-time notice")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(LintelBrand.accentText)
+                .buttonStyle(LintelPlainButtonStyle())
             }
         }
     }
@@ -239,11 +234,9 @@ struct VocabularyListView: View {
 
     /// The list's height before it scrolls: about six rows (prototype `.scrollbox`, 15.4 em).
     private var scrollLimit: CGFloat { 312 * textSize.scale }
-    /// The grouped form's inset from a card's edge to its rows. The list reaches over it and pads its rows by it, so
-    /// a selected row and the form are tinted from edge to edge (prototype `.vr.sel`, `.inl`).
-    static let cardInset: CGFloat = 10
-    /// How much of the grouped form's vertical row inset the list takes back.
-    static let cardVerticalTrim: CGFloat = 6
+    /// The list's own inset from the card's edges, the same as a row's. A selected row and the form reach over it, so
+    /// they are tinted from edge to edge (prototype `.vr.sel`, `.inl`).
+    static let cardInset = SettingsLayout.rowInset
 
     var body: some View {
         content
@@ -472,8 +465,8 @@ struct VocabularyRowView: View {
             .opacity(isDimmed ? 0.5 : 1)
             if showsActions {
                 HStack(spacing: 2) {
-                    iconButton("pencil", action: edit)
-                    iconButton("trash", action: delete)
+                    iconButton("pencil", Text("Edit", comment: "Button that edits an entry"), action: edit)
+                    iconButton("trash", Text("Delete", comment: "Button that confirms a deletion"), action: delete)
                 }
                 .accessibilityHidden(true)
                 .opacity(isDimmed ? 0.5 : 1)
@@ -505,15 +498,12 @@ struct VocabularyRowView: View {
         }
     }
 
-    private func iconButton(_ symbol: String, action: @escaping () -> Void) -> some View {
+    /// The label is what Voice Control answers to; VoiceOver has the same two as actions of the row.
+    private func iconButton(_ symbol: String, _ label: Text, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(textSize.font(.callout))
-                .foregroundStyle(LintelBrand.secondaryText)
-                .frame(width: 28 * textSize.scale, height: 28 * textSize.scale)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LintelCircleButtonStyle(accessibilityLabel: label))
         .focusable(false)
     }
 

@@ -42,7 +42,7 @@ struct SpeechLanguagesSnapshotTests {
                 SpeechLanguagesRow(selection: selection, options: Self.options) {}
             }
         }
-        .formStyle(.grouped)
+        .formStyle(LintelFormStyle())
         .modifier(LintelFormSurfaces())
         .frame(width: SettingsLayout.mainColumnWidth, height: 130)
     }

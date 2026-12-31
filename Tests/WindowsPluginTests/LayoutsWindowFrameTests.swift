@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LintelTestWindows
 import Testing
 
 @testable import WindowsPlugin
@@ -56,6 +57,7 @@ import Testing
                 saved($0)
             })
         controller.activatesApp = false
+        controller.makeWindow = OffScreenWindow.holding
         return (controller, settings)
     }
 
@@ -73,7 +75,7 @@ import Testing
         // Showing sets the window up (centred, sized): that is not the user's doing and is not saved.
         #expect(saves == 0)
         #expect(settings.layoutsWindowFrame == nil)
-        let moved = NSRect(x: 120, y: 140, width: 1000, height: 700)
+        let moved = NSRect(x: -18_000, y: -18_000, width: 1000, height: 700)
         window.setFrame(moved, display: false)
         // Still not saved while the interaction may go on: only when it ends or the window closes.
         #expect(saves == 0)

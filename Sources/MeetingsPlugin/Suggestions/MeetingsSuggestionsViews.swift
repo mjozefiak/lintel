@@ -69,6 +69,7 @@ struct MeetingsSuggestionsSection: View {
             }
         } header: {
             Text("Meeting suggestions", comment: "Meetings settings section title")
+                .settingsSectionHeader()
         } footer: {
             Text(
                 "Lintel only checks which app is using the microphone, never what it hears. It knows Zoom, Teams, Slack, FaceTime, Webex and Discord, and asks before recording; it never starts by itself. A browser counts only if you add it above, because a web page using the microphone can be a false alarm. Only these lists and, for a meeting you start from a suggestion, the app's ID are stored. Apps built on Safari's engine (WebKit helpers) may not be detected, and the pill cannot be operated from the keyboard; VoiceOver reads it and can press its buttons.",
@@ -122,12 +123,13 @@ struct MeetingsSuggestionsSetupPart: View {
     @Bindable var model: MeetingsSettingsModel
 
     var body: some View {
-        // A part of the welcome page's single column (`WelcomeStepColumn`), without an icon.
-        WelcomeStepItem(
-            Text(
-                "Optional: Lintel can suggest recording when Zoom, Teams or another meeting app starts using the microphone. It only checks which app uses the microphone, never what it hears, and never records without your click.",
-                comment: "Meetings onboarding step about meeting suggestions")
-        ) {
+        // A part of the welcome page's single column (`WelcomeStepColumn`), without an icon. The switch always stands
+        // under the text, like the one of the notes: beside it, the text would be squeezed into many lines.
+        VStack(alignment: .leading, spacing: SettingsLayout.rowControlGap) {
+            WelcomeStepItem(
+                Text(
+                    "Optional: Lintel can suggest recording when Zoom, Teams or another meeting app starts using the microphone. It only checks which app uses the microphone, never what it hears, and never records without your click.",
+                    comment: "Meetings onboarding step about meeting suggestions"))
             Toggle(isOn: $model.suggestMeetings) {
                 Text("Suggest recording when a meeting starts", comment: "Meetings settings toggle of suggestions")
             }
@@ -137,8 +139,10 @@ struct MeetingsSuggestionsSetupPart: View {
                     comment: "Meetings settings: the process audio API is unavailable"
                 )
                 .foregroundStyle(LintelBrand.statusAttention)
+                .fixedSize(horizontal: false, vertical: true)
             } else if model.suggestionStatus == .noData {
                 Text(MeetingsSuggestionsSection.noDataMessage).foregroundStyle(LintelBrand.statusAttention)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

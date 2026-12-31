@@ -15,8 +15,9 @@ import Testing
 
     /// The pane views (file, struct) that are scanned.
     static let paneViews: [(file: String, type: String)] = [
-        ("Sources/DictationPlugin/DictationSettingsPane.swift", "DictationPaneContent"),
-        ("Sources/MeetingsPlugin/UI/MeetingsSettingsPane.swift", "MeetingsPaneContent"),
+        ("Sources/DictationPlugin/DictationSettingsPane.swift", "DictationSpeechModelRow"),
+        ("Sources/DictationPlugin/DictationSettingsPane.swift", "DictationTextModelRows"),
+        ("Sources/MeetingsPlugin/UI/MeetingsSettingsPane.swift", "MeetingsSpeechModelRows"),
     ]
 
     /// Every call of a plugin's `openSettings` (`PluginContext.openSettings` and the closures it is passed on as),
@@ -166,7 +167,10 @@ import Testing
     @Test func theModelRoutesUseOpenModels() throws {
         let routes: [(file: String, text: String)] = [
             ("Sources/DictationPlugin/DictationPlugin.swift", "onOpenModels: { openModels(settings.speechModelID) }"),
-            ("Sources/DictationPlugin/DictationPlugin.swift", "openModels: context.openModels))"),
+            (
+                "Sources/DictationPlugin/DictationPlugin.swift",
+                "openModels: context.openModels, numbers: numbersModel))"
+            ),
             ("Sources/MeetingsPlugin/MeetingsPlugin.swift", "openModels: context.openModels, changed:"),
             ("Sources/MeetingsPlugin/MeetingsPlugin.swift", "openNotesModel: { [openModels = context.openModels]"),
             ("Sources/MeetingsPlugin/MeetingsPlugin+Library.swift", "openNotesModel: { openModels("),

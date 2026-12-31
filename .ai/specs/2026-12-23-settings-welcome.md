@@ -163,7 +163,7 @@ Stored names of shortcuts do not change (`KeyboardShortcuts_…`).
 
 ## The container
 
-Every pane goes through `SettingsPane` (`Sources/LintelUI/Components/SettingsPane.swift`), which is a `Form` with `.formStyle(.grouped)`. macOS draws the cards of that style itself and ignores our fill and border; the file records it as an exception. The exception goes away.
+Every pane goes through `SettingsPane` (`Sources/LintelUI/Components/SettingsPane.swift`), a `Form`. Before step 1b it used `.formStyle(.grouped)`: macOS draws the cards of that style itself and ignores our fill and border, so the file recorded it as an exception. The exception is gone.
 
 **`LintelFormStyle`**, a `FormStyle` in LintelUI, replaces `.grouped` in that one place. #539 brings a second `Form` with `.grouped` (`ConnectedAppsPane`); step 1 moves it to `SettingsPane`, and a source test allows `.formStyle(` only there. It goes through `ForEach(sections:)` over the form's content and draws, for each section, its header, one card with its rows, and its footer. The panes keep their `Section { }` code.
 
@@ -171,7 +171,7 @@ Every pane goes through `SettingsPane` (`Sources/LintelUI/Components/SettingsPan
 |---|---|
 | Column | 660 pt, the width of the cards **and** of the banner, centred; in a narrower window it fills the width with at least 24 pt on each side. `SettingsLayout` stays the one owner of the numbers; the difference between column and card (2 × 20 pt, cards of 640) goes, and `SettingsLayoutTests` with it |
 | Card | `LintelBrand.card`, hairline border, radius 14, no shadow |
-| Row | at least 52 pt high at M, 16 pt inside on each side, label on the left, control on the right, at least 16 pt between them. Height and insets come from the form style, not from the row styles, so a toggle inside another layout does not get them twice. A text field is 180 to 320 pt wide |
+| Row | at least 52 pt high at M, 16 pt inside on each side, label on the left, control on the right, at least 16 pt between them. Height and insets come from the form style, not from the row styles, so a toggle inside another layout does not get them twice. A text field is 320 pt wide times the text scale where there is room, and goes down to 180 pt (not scaled) before it goes under its label |
 | Between rows | a hairline inset by 16 pt |
 | Section title | above the card, 13 pt semibold `ink`, 8 pt gap; 24 pt between sections |
 | Explanation in a row | under the label, 11 pt, `secondaryText`, by one shared modifier: the lines set their own size today, so no style reaches them |
@@ -179,9 +179,9 @@ Every pane goes through `SettingsPane` (`Sources/LintelUI/Components/SettingsPan
 | Section without rows (collapsed Advanced) | its header only, no empty card |
 | Control that does not fit | see below |
 
-**A control that does not fit goes under the label.** A button's text never breaks into lines. This is a view of its own, `SettingsRowLayout` in LintelUI: it first tries label and control side by side, with the control at its one-line width and at least 200 pt (times the text scale) for the label; otherwise the control stands under the label, aligned left. The row styles use it, and so do rows built by hand.
+**A control that does not fit goes under the label.** A button's text never breaks into lines. This is a view of its own, `SettingsRowLayout` in LintelUI: it first tries label and control side by side, with the control at its one-line width and at least 200 pt (times the text scale) for the label; otherwise the control stands under the label, aligned left, and several controls wrap into as many lines as they need. The row styles use it, and so do rows built by hand.
 
-It removes a known defect: at 880×560, text size XL and Polish, the three buttons in Permissions break into three lines each. `PermissionRow` is a hand-made `HStack`, which no style reaches, so step 1 moves it to `SettingsRowLayout`, together with the other hand-made rows that end in buttons: Clipboard (`ClipboardSettingsPane`), Files (the exclusion field), Windows (`+Advanced`, three rows), `signInCard` and `confirmCard` in `ProviderChoiceViews`, the paused and downloading states of `MeetingActionsBanner` (#539) and the rows of Connected apps. A row of buttons without a label (Add App… beside Restore Defaults or Reset List) puts them one under the other when they do not fit.
+It removes a known defect: at 880×560, text size XL and Polish, the three buttons in Permissions break into three lines each. `PermissionRow` is a hand-made `HStack`, which no style reaches, so step 1 moves it to `SettingsRowLayout`, together with the other hand-made rows that end in buttons: Clipboard (`ClipboardSettingsPane`), Files (the exclusion field), Windows (`+Advanced`, three rows), `signInCard` and `confirmCard` in `ProviderChoiceViews`, the paused and downloading states of `MeetingActionsBanner` (#539) and the rows of Connected apps. A row of buttons without a label (Add App… beside Restore Defaults or Reset List) fills the row from its leading edge and wraps when they do not fit in one line.
 
 **What leans on the system form today.** `LabeledContent`, `Toggle` and our `MenuPicker` get their look from the row styles. The rest is changed by hand in step 1:
 
@@ -243,7 +243,7 @@ The real app icon, the version, one line, two links and the card with third-part
 
 ## Empty places
 
-`EmptyStateView` gets a `figure`: `.none`, `.symbol(name)`, `.ring` or `.hum` (asleep, 84 pt). The default stays `.ring`, so nothing changes by accident. Sentences, help lines and buttons stay as they are: a place that has no button today gets none.
+`EmptyStateView` gets a `figure`: `.none`, `.symbol(name)`, `.ring` or `.hum` (asleep, 84 pt). The default stays `.ring`, so nothing changes by accident. Sentences, help lines and buttons stay as they are, except two places drawn anew: the empty Meetings list ("Your meetings will show up here", and "Record Meeting" while nothing records) and a search that found nothing.
 
 | Place | Figure |
 |---|---|
@@ -251,7 +251,7 @@ The real app icon, the version, one line, two links and the card with third-part
 | The feature is off ("Meetings are off.", "Dictation is off.") | none; the sentence, its help line and its button |
 | The list is empty, and the preview beside it | the preview stays blank, as today |
 | "Select a note to read it here" | none |
-| Nothing found | none |
+| Nothing found | Hum asleep, with a sentence, a help line, "Clear" and, outside All notes, the quiet "Search All Notes" |
 | Locked, could not be read, the note is gone | a symbol, never Hum: Hum does not stand beside a problem |
 
 Out of scope: the launcher's empty lists (no room for a figure) and `NoteEmptyState` in the full-window note, which has its own layout and gets only the shared buttons.

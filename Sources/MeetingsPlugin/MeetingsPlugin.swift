@@ -47,6 +47,8 @@ public final class MeetingsPlugin: LintelPlugin {
     /// Looks for the follow-ups of a meeting after its notes (`Actions/`). It can run nothing yet: the release gate is
     /// off and it has no detector.
     let actions: ActionsService
+    /// The actions card of Settings → Meetings; `nil` while the actions are not released.
+    let actionsSettings: MeetingActionsSettingsModel?
     let actionSource: MeetingActionSource
     /// The Notes window's live recording (`LintelPlugin.liveRecorder`, notes explorer step 2.3): an adapter over
     /// the controller that follows it between `activate()` and `deactivate()`.
@@ -93,13 +95,14 @@ public final class MeetingsPlugin: LintelPlugin {
     /// `authorizer` replaces the system's microphone permission in the settings and the banner (tests); `nil`
     /// takes the one of `system`. `system` holds everything that reaches the screen, the speakers, the
     /// microphone or Core Audio (tests pass fakes). `adjustActionsDependencies` changes the actions dependencies
-    /// before the service is built (tests turn the release gate on); `nil` in the app. `physicalMemory` stands
-    /// in for the Mac's memory (tests).
+    /// before the service is built (tests turn the release gate on); `nil` in the app. `physicalMemory` and
+    /// `actionsDownload` stand in for the Mac's memory and the download of the actions model (tests).
     init(
         context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard,
         adjustActionsDependencies: ((inout ActionsService.Dependencies) -> Void)? = nil,
         adjustNotesDependencies: ((inout NotesService.Dependencies) -> Void)? = nil,
-        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory,
+        actionsDownload: ActionsModelDownload? = nil
     ) {
         self.context = context
         let settings = MeetingsSettings(context.settings, physicalMemory: physicalMemory)
@@ -223,6 +226,15 @@ public final class MeetingsPlugin: LintelPlugin {
             providerRelay.target?.actionsChanged()
             resultsChanged()
         }
+        // The settings card owns the one download; it is made below, after the models of the pane.
+        let card = ActionsCardRelay()
+        let modelChoice: @MainActor @Sendable (Int64) async -> ActionModelChoice? = { [weak actions] id in
+            guard let model = card.target, let actions else { return nil }
+            // A download of the chosen model is shown while it runs, whatever the tab offers besides.
+            if model.isDownloading { return settings.actionsWriterChoice == .thisMac ? model.modelChoice : nil }
+            guard await actions.choiceOffer(id) != nil else { return nil }
+            return await model.lookForModelChoice()
+        }
         actionSource = MeetingActionSource(
             library: library, settings: settings, connectors: context.connectors, board: actions.board,
             hub: actionChanges, retry: { [weak actions] id in await actions?.retry(id) ?? false },
@@ -270,6 +282,32 @@ public final class MeetingsPlugin: LintelPlugin {
                 ask: { [weak actions] id, assistant in
                     try await actions?.findFirstActions(id, with: assistant) ?? false
                 }),
+            // Each click asks again what is offered: a tab may have been drawn before a later choice or "Not now".
+            model: ActionsModelHooks(
+                offer: modelChoice,
+                download: { [weak actions, settings] id, click in
+                    let offered = await modelChoice(id)?.state
+                    // A newer click came while the disk was read: this one does nothing.
+                    guard settings.isLastActionsClick(click) else { return }
+                    switch offered {
+                    case .download:
+                        guard let download = card.target?.perform(.download) else { return }
+                        // A click on this meeting's tab asks for this meeting too, also one too old to go by itself.
+                        Task {
+                            await download.value
+                            _ = try? await actions?.findFirstActions(id, with: nil)
+                        }
+                    case .noSpace: _ = card.target?.perform(.checkSpace)
+                    case .downloading, .downloaded, nil: break
+                    }
+                },
+                cancel: { _ = card.target?.perform(.cancelDownload) },
+                use: { [weak actions, settings] id, click in
+                    let offered = await modelChoice(id)?.state
+                    guard offered == .downloaded, settings.isLastActionsClick(click) else { return }
+                    await card.target?.perform(.useThisMac)?.value
+                    _ = try? await actions?.findFirstActions(id, with: nil)
+                }),
             searchesNew: { [weak actions] in await actions?.searchesNewMeetings() ?? false },
             changed: changed,
             pasteboard: context.pasteboard,
@@ -286,6 +324,35 @@ public final class MeetingsPlugin: LintelPlugin {
             actions?.notesChoiceActions ?? NotesChoiceActions()
         }
         ui.model.provider.recordChoice = { [weak actions] in actions?.recordNotesProviderChoice() }
+        // With the actions not released, Settings has no card for them.
+        actionsSettings =
+            actions.isReleased
+            ? MeetingActionsSettingsModel(
+                settings: settings, notesProvider: { [provider = ui.model.provider] in provider.selection },
+                modelFile: llmFile,
+                writerChanged: { [provider = ui.model.provider, weak actions] in
+                    // The banner and the sentences about what leaves are read again at once.
+                    provider.actionsChanged()
+                    resultsChanged()
+                    await actions?.writerChanged()
+                },
+                assistantProblem: { await assistantProblem(.followUp) },
+                takeStep: { [workspace = context.workspace, pasteboard = context.pasteboard] step in
+                    switch step {
+                    case .open(let url):
+                        if let url { Task { try? await workspace.open(url) } }
+                    case .copy(let text): pasteboard.setString(text)
+                    }
+                },
+                targets: { [connectors = context.connectors] in await connectors.targets() },
+                appChanges: { [connectors = context.connectors] in connectors.changes() },
+                isMacModelReleased: actions.isMacModelReleased,
+                notesEnabled: { [notes = ui.model.notes] in notes.enabled },
+                followChanges: { [provider = ui.model.provider] in _ = provider.actionsChanges },
+                download: actionsDownload ?? ActionsModelDownload(manager: llmManager),
+                downloadChanged: { actionChanges.notify() })
+            : nil
+        card.target = actionsSettings
         // The banner reads the speech model's place and the microphone; a change makes the shell read it again.
         ui.model.onStatusChange = { resultsChanged() }
         let relay = relay
@@ -414,6 +481,8 @@ public final class MeetingsPlugin: LintelPlugin {
         }
         // Before the first wait: nothing clicked so far is sent once Meetings is being switched off.
         actionSource.switchOff()
+        // Its Cancel goes with the card: what has arrived stays for the next download.
+        actionsSettings?.cancelDownload()
         #if DEBUG
         qaSpeakers?.close()
         qaSpeakers = nil

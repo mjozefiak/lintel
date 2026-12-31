@@ -46,7 +46,11 @@ struct ChoiceMenuButton: View {
                     .font(textSize.font(.caption1)).accessibilityHidden(true)
             }
             .font(textSize.font(.body))
-            .foregroundStyle(LintelBrand.secondaryText)
+            .foregroundStyle(LintelBrand.ink)
+            // The look of the other menus of a settings row: ink on a fill.
+            .padding(.horizontal, LintelSpacing.s)
+            .padding(.vertical, LintelSpacing.xs)
+            .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: LintelRadius.field))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -284,6 +288,30 @@ struct NotesWrittenByRows: View {
             if let path = provider.manualPath { pathRow(path) }
             tryRow
         }
+        // The last row of the card; it follows the model chosen in the row above.
+        if let line = Self.localModelWarning(isLocal: provider.isLocal, model: notes.model) {
+            Text(line)
+                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .settingsNote()
+        }
+    }
+
+    /// What the notes of a model on this Mac lack, as measured for that model; `nil` for a provider, and for a model
+    /// that has no sentence (none today: each model of the menu has one, which a test holds).
+    static func localModelWarning(isLocal: Bool, model: LLMModel) -> LocalizedStringResource? {
+        guard isLocal else { return nil }
+        return switch model.id {
+        case LLMModelCatalog.qwen3Small.id:
+            LocalizedStringResource(
+                "The model on this Mac misses many tasks, and some points may not match what was said. Check the notes before you use them.",
+                comment: "Settings → Meetings: last row of the notes card while a model on this Mac writes")
+        case LLMModelCatalog.qwen3Large.id:
+            LocalizedStringResource(
+                "Some points may not match what was said. Check the notes before you use them.",
+                comment: "Settings → Meetings: last row of the notes card while a model on this Mac writes")
+        default: nil
+        }
     }
 
     // MARK: Rows
@@ -351,7 +379,7 @@ struct NotesWrittenByRows: View {
                     switch Self.localModelHelp(state: notes.choiceState) {
                     case .usedForEveryMeeting:
                         Text("Used for every meeting.", comment: "Settings → Meetings: help under the local model")
-                            .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                            .settingsExplanation()
                     case .summary(let state):
                         // Like the speech model's row: the model is missing or on its way, and Models has it.
                         ModelChoiceRow(title: notes.model.package.title, state: state, style: .help) {
@@ -384,6 +412,7 @@ struct NotesWrittenByRows: View {
         )
         .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
         .fixedSize(horizontal: false, vertical: true)
+        .settingsNote()
     }
 
     private var statusRow: some View {
@@ -446,22 +475,14 @@ struct NotesWrittenByRows: View {
 
     private var tryRow: some View {
         LabeledContent {
-            HStack(spacing: 8) {
-                switch provider.testState {
-                case .idle, .running: EmptyView()
-                case .worked:
-                    Text("It worked.", comment: "Settings → Meetings: the test text went through")
-                        .foregroundStyle(LintelBrand.statusOk)
-                case .failed, .unavailable:
-                    Text("It didn’t work.", comment: "Settings → Meetings: the test failed")
-                        .foregroundStyle(LintelBrand.statusError)
-                }
-                Button {
-                    provider.testProvider()
-                } label: {
-                    Text("Test", comment: "Settings → Meetings: button that tries the provider")
-                }
-                .disabled(provider.testState == .running || provider.status != .ready)
+            switch provider.testState {
+            case .idle, .running: EmptyView()
+            case .worked:
+                Text("It worked.", comment: "Settings → Meetings: the test text went through")
+                    .font(textSize.font(.callout)).foregroundStyle(LintelBrand.statusOk)
+            case .failed, .unavailable:
+                Text("It didn’t work.", comment: "Settings → Meetings: the test failed")
+                    .font(textSize.font(.callout)).foregroundStyle(LintelBrand.statusError)
             }
             Button {
                 provider.testProvider()
@@ -476,7 +497,7 @@ struct NotesWrittenByRows: View {
                     "Sends a short fixed example, not a meeting.",
                     comment: "Settings → Meetings: what the test sends"
                 )
-                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
             }
         }
     }
@@ -498,9 +519,9 @@ struct NotesWrittenByNotices: View {
 
     private var signInCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            SettingsRowLayout(textSize: textSize) {
                 Text(verbatim: ProviderChoiceModel.loginCommand).font(textSize.font(.body).monospaced())
-                Spacer()
+                    .settingsRowLabel()
                 Button {
                     provider.copyLoginCommand()
                 } label: {
@@ -512,18 +533,18 @@ struct NotesWrittenByNotices: View {
                 }
             }
             Text("Lintel never sees your login.", comment: "Settings → Meetings: the sign-in stays in the CLI")
-                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
         }
     }
 
     private var confirmCard: some View {
-        HStack {
+        SettingsRowLayout(textSize: textSize) {
             Text(
                 "A job is running. What was already sent stays with the provider.",
                 comment: "Settings → Meetings: asked once when Use Local is pressed during a job"
             )
             .font(textSize.font(.body)).fixedSize(horizontal: false, vertical: true)
-            Spacer()
+            .settingsRowLabel()
             Button {
                 provider.cancelUseLocal()
             } label: {
@@ -534,7 +555,7 @@ struct NotesWrittenByNotices: View {
             } label: {
                 Text("Use Local", comment: "Settings → Meetings banner button: back to the built-in model")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(LintelPrimaryButtonStyle())
         }
     }
 
@@ -550,7 +571,7 @@ struct NotesWrittenByNotices: View {
                     "Notes written earlier by \(mark.provider) stay.",
                     comment: "Settings → Meetings: after Use Local, the notes a provider wrote earlier stay marked"
                 )
-                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                .settingsExplanation()
             }
         }
     }
@@ -564,7 +585,7 @@ struct NotesWrittenByNotices: View {
                 Text("Last meeting", comment: "Settings → Meetings: row naming the meeting that failed")
                     .font(textSize.font(.body))
                 Text(verbatim: Self.lastMeetingLine(failure))
-                    .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
+                    .settingsExplanation()
             }
         }
     }

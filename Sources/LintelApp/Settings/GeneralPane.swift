@@ -38,6 +38,7 @@ struct GeneralPaneContent: View {
                 if hotkeys.spotlightHoldsCommandSpace {
                     SpotlightShortcutBanner()
                         .font(textSize.font(.callout))
+                        .settingsNote()
                 }
                 Toggle(isOn: launchBinding) {
                     Text("Open at login", comment: "Settings → General: launch at login switch")
@@ -48,25 +49,20 @@ struct GeneralPaneContent: View {
                             .foregroundStyle(LintelBrand.secondaryText)
                     }
                 }
-                .toggleStyle(.switch)
                 Toggle(isOn: $settings.showInDock) {
                     Text("Show icon in the Dock", comment: "Settings → General: Dock icon switch")
                         .font(textSize.font(.body))
                     Text("The Dock icon opens this window.", comment: "Settings → General: help under the Dock switch")
-                        .font(textSize.font(.callout))
-                        .foregroundStyle(LintelBrand.secondaryText)
+                        .settingsExplanation()
                 }
-                .toggleStyle(.switch)
-                Picker(selection: $settings.textSize) {
+                MenuPicker(selection: $settings.textSize) {
                     ForEach(TextSize.allCases) { size in
-                        Text(size.accessibilityName).tag(size)
+                        Text(size.accessibilityName).font(textSize.font(.body)).tag(size)
                     }
                 } label: {
                     Text("Text size", comment: "Settings label of the panel text size")
                         .font(textSize.font(.body))
                 }
-                .pickerStyle(.menu)
-                .lintelSecondaryTint()
             } header: {
                 Text("Basics", comment: "Settings pane section title: the main settings of a pane")
                     .settingsSectionHeader()

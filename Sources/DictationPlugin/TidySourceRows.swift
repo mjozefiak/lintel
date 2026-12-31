@@ -227,8 +227,7 @@ struct TidySourceRows: View {
             Text("Model", comment: "Dictation settings label of the formatting model")
                 .font(textSize.font(.body))
             if formatting.chosenProviderModel?.heavier == true {
-                TidySourceText.heavierModel(descriptor).font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
+                TidySourceText.heavierModel(descriptor).settingsExplanation()
             }
         }
         // The fixed sentence: what leaves the Mac and what does not. One element for VoiceOver, without Markdown.
@@ -238,15 +237,18 @@ struct TidySourceRows: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: TidySourceText.spokenDisclosure(descriptor)))
+            .settingsNote()
         Text(ClaudeProgramDisclosure.text)
             .font(textSize.font(.callout))
             .foregroundStyle(LintelBrand.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
+            .settingsNote()
         if let line = TidySourceText.fallbackLine(
             descriptor, level: formatting.choice, offered: offered, fallback: formatting.localFallback)
         {
             line.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
+                .settingsNote()
         }
         if let status = TidySourceText.status(formatting.providerCheck, descriptor) {
             LabeledContent {

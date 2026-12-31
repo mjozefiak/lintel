@@ -410,7 +410,7 @@ private final class Rig {
                 .erase(owner, alsoDeleteKeptCopies: way == .eraseWithCopies)
             #expect(message == nil)
         case .eraseNotes: try await notes.eraseNotesData()
-        case .historyOff: try dictation.historyModel.isEnabled = false
+        case .historyOff: try await dictation.historyModel.switchOff()
         case .pluginOff: await coordinator.host.setEnabled(false, for: owner)
         }
     }

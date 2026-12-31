@@ -2,7 +2,8 @@ import Foundation
 
 /// The seven days before a history that was already switched off deletes anything for the first time
 /// (`plugins.dictation.expiryHold`, `BACKWARD_COMPATIBILITY.md` section 3). Only the first start that knows the rule
-/// can begin it. Until it is over nothing is deleted by age, by the limit or from Recently deleted.
+/// can begin it. Until it is over nothing is deleted by age, by the limit or from Recently deleted. A history
+/// switched off through the question (`historyOffExplained`) does not wait: its user was told there.
 enum DictationHistoryHold: Equatable, Sendable {
     /// The history holds entries and the line above the panel's results was not shown yet: it comes once something
     /// would go within the seven days. No time runs.

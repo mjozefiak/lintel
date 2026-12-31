@@ -82,19 +82,17 @@ extension WindowsSettingsPane {
         case .points(let range):
             let shown = Self.number(value ?? fallback ?? option.defaultValue)
             LabeledContent {
-                HStack {
-                    Stepper(value: Binding(get: { shown }, set: { set(.int($0)) }), in: range) {
-                        Text("\(shown) pt", comment: "Window Management: a gap in points")
-                            .font(textSize.font(.body)).monospacedDigit()
-                    }
-                    .accessibilityLabel(Text(verbatim: option.title))
-                    .accessibilityValue(Text("\(shown) pt", comment: "Window Management: a gap in points"))
-                    if fallback != nil, value != nil {
-                        Button {
-                            set(nil)
-                        } label: {
-                            Text("Default", comment: "Window Management: returns a gap to the global value")
-                        }
+                Stepper(value: Binding(get: { shown }, set: { set(.int($0)) }), in: range) {
+                    Text("\(shown) pt", comment: "Window Management: a gap in points")
+                        .font(textSize.font(.body)).monospacedDigit()
+                }
+                .accessibilityLabel(Text(verbatim: option.title))
+                .accessibilityValue(Text("\(shown) pt", comment: "Window Management: a gap in points"))
+                if fallback != nil, value != nil {
+                    Button {
+                        set(nil)
+                    } label: {
+                        Text("Default", comment: "Window Management: returns a gap to the global value")
                     }
                 }
             } label: {

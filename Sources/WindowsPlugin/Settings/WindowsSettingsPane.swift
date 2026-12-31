@@ -48,7 +48,7 @@ struct WindowsSettingsPane: View {
     func label(_ title: Text, help: Text? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             title.font(textSize.font(.body))
-            if let help { help.font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText) }
+            if let help { help.settingsExplanation() }
         }
     }
 
@@ -131,7 +131,6 @@ struct WindowsSettingsPane: View {
         Toggle(isOn: Binding(get: { model.stripEnabled }, set: { model.setStripEnabled($0) })) {
             label(Text("Show menu bar strip", comment: "Window Management setting: the numbered boxes in the menu bar"))
         }
-        .toggleStyle(.switch)
         .accessibilityHint(
             Text(
                 "The strip reads which workspace is current. Open its menu with a right-click or Control-click to go to a workspace by name.",

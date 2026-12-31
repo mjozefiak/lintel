@@ -13,6 +13,7 @@ import Testing
         "inputDevice": "setInputDevice",
         "inputDeviceName": "setInputDevice",
         "restoreClipboard": "setRestoresClipboard",
+        "countsWords": "setCountsNow",
         "mode": "setMode",
         "cleanupLevel": "setCleanupLevel",
         "llmEndpoint": "setLLMEndpoint",
@@ -22,6 +23,7 @@ import Testing
         "provider": "setProvider",
         "providerModel": "setProvider",
         "historyEnabled": "setHistoryEnabled",
+        "historyOffExplained": "setHistoryOffExplained",
         "retentionDays": "setRetentionDays",
         "maximumEntries": "setMaximumEntries",
         "vocabularyEnabled": "setVocabularyEnabled",
@@ -42,6 +44,7 @@ import Testing
         "Sources/DictationPlugin/DictationSettingsModel.swift",
         "Sources/DictationPlugin/FormattingSettingsModel.swift",
         "Sources/DictationPlugin/HistorySettingsModel.swift",
+        "Sources/DictationPlugin/DictationNumbersRows.swift",
         "Sources/DictationPlugin/Vocabulary/VocabularyPanelModel.swift",
     ]
 
@@ -53,6 +56,7 @@ import Testing
             [
                 "Sources/DictationPlugin/DictationSettingsPane.swift",
                 "Sources/DictationPlugin/TidySourceRows.swift",
+                "Sources/DictationPlugin/DictationNumbersRows.swift",
                 "Sources/DictationPlugin/Vocabulary/VocabularySection.swift",
                 // The speech model's folder is chosen in the Models pane through the usage's `chooseFolder`.
                 "Sources/DictationPlugin/DictationPlugin.swift",
@@ -63,6 +67,7 @@ import Testing
                 "inputDevice": "$model.inputDevice",
                 "inputDeviceName": "$model.inputDevice",
                 "restoreClipboard": "$model.restoresClipboard",
+                "countsWords": "$model.countsWords",
                 "mode": "$formatting.choice",
                 "cleanupLevel": "$formatting.choice",
                 "llmEndpoint": "formatting.chooseEndpoint(",
@@ -72,6 +77,7 @@ import Testing
                 "provider": "formatting.source = .provider",
                 "providerModel": "formatting.chooseProviderModel(",
                 "historyEnabled": "$history.isEnabled",
+                "historyOffExplained": "history.keepOldEntries()",
                 "retentionDays": "$history.retentionDays",
                 "maximumEntries": "$history.maximumEntries",
                 "vocabularyEnabled": "$model.isEnabled",

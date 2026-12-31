@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import LintelKit
 import LintelSpeech
+import LintelTestWindows
 import LintelUI
 import SwiftUI
 import Testing
@@ -46,9 +47,12 @@ import Testing
 
     @Test func theMainWindowPaneUsesTheTemplateAndNoModelCards() throws {
         let rig = try SettingsRig()
-        let types = Self.typeNames(in: MeetingsPaneContent(model: rig.model, recorder: nil, isActive: false).body)
-        #expect(types.contains("SettingsPane"))
-        #expect(types.contains("ModelChoiceRow"))
+        let pane = Self.typeNames(in: MeetingsPaneContent(model: rig.model, recorder: nil, isActive: false).body)
+        // A `body` value holds the row views, not what they draw.
+        let speech = Self.typeNames(in: MeetingsSpeechModelRows(model: rig.model, openModels: { _ in }).body)
+        let types = pane.union(speech)
+        #expect(pane.contains("SettingsPane"))
+        #expect(speech.contains("ModelChoiceRow"))
         for legacy in [
             "MeetingsModelCard", "NotesOnThisMacRows", "MeetingsSuggestionsSection",
         ] {
@@ -58,11 +62,15 @@ import Testing
 
     @Test func theRowsFollowThePrototypeOrder() throws {
         let source = try Self.paneSource()
+        // The order in which the pane puts its row views together.
         let rows = [
-            "\"Basics\"", "\"Record meeting\"", "\"Write notes after each meeting\"", "\"Speech model\"",
-            "\"Keep meetings for\"", "\"Input device\"",
-            "\"Suggest recording when a meeting starts\"", "SystemAudioTestRow(", "\"Remind me to say I am recording\"",
-            "\"Clear Library…\"", "\"Delete Temporary Recordings…\"",
+            "MeetingsShortcutRow(recorder", "MeetingsWriteNotesRow(model", "\"Basics\"",
+            "MeetingsSpeechModelRows(model", "MeetingsLanguagesRow(model", "MeetingsRetentionRow(model",
+            "SpeakerNamesSection(model", "MeetingsInputDeviceRow(model",
+            "MeetingsSuggestRows(model", "MeetingsSuggestionAppsRows(model", "SystemAudioTestRow(",
+            "MeetingsDiagnosticsRow(model", "MeetingsReminderRow(model", "MeetingsClearLibraryRow(model",
+            "MeetingsTemporaryRecordingsRow(model", "MeetingsKeepRecordingsRow(model",
+            "MeetingsKeptRecordingsRows(model",
         ]
         var position = source.range(of: "struct MeetingsPaneContent")?.upperBound ?? source.startIndex
         for row in rows {
@@ -100,13 +108,13 @@ import Testing
 
     @Test func anInactiveMainWindowPaneReadsNothing() async throws {
         let rig = try SettingsRig()
-        let window = NSWindow(
+        let window = OffScreenWindow(
             contentRect: NSRect(x: -10_000, y: -10_000, width: 600, height: 800), styleMask: [.titled],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
             rootView: MeetingsSettingsPane(model: rig.model, recorder: nil, isActive: false))
-        window.orderFrontRegardless()
+        window.show()
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(100))
         #expect(rig.model.devices.isEmpty)
@@ -341,7 +349,7 @@ import Testing
         let rig = try SettingsRig()
         let settings = rig.harness.meetingsSettings
         func types() -> Set<String> {
-            Self.typeNames(in: MeetingsPaneContent(model: rig.model, recorder: nil, isActive: false).body)
+            Self.typeNames(in: MeetingsSpeechModelRows(model: rig.model, openModels: { _ in }).body)
         }
         await rig.model.speech.refresh()
         await rig.model.diarization.refresh()

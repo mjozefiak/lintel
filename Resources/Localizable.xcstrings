@@ -253,6 +253,24 @@
         }
       }
     },
+    "%@ of %@. You can keep working." : {
+      "comment" : "Settings → Meetings, actions: downloaded and total size of the actions model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of %@. You can keep working."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ z %@. Możesz dalej pracować."
+          }
+        }
+      }
+    },
     "%@ saved." : {
       "comment" : "VoiceOver announcement after editing a vocabulary term; the argument is the term",
       "extractionState" : "manual",
@@ -3128,6 +3146,42 @@
         }
       }
     },
+    "Actions are found by" : {
+      "comment" : "Settings → Meetings, actions: the row that says who finds actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions are found by"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akcje znajduje"
+          }
+        }
+      }
+    },
+    "Actions are paused" : {
+      "comment" : "Settings → Meetings, actions: the quiet bar after Not now",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions are paused"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akcje są wstrzymane"
+          }
+        }
+      }
+    },
     "actions.field.person" : {
       "comment" : "Actions: the person field of the user's own task, which is written into no description",
       "extractionState" : "manual",
@@ -5105,6 +5159,24 @@
         }
       }
     },
+    "Change…" : {
+      "comment" : "Button that changes a choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zmień…"
+          }
+        }
+      }
+    },
     "Changing the model of the same provider asks nothing and changes nothing about what is sent." : {
       "comment" : "Settings → Meetings, Details of the provider notice: one point",
       "extractionState" : "manual",
@@ -5375,6 +5447,24 @@
         }
       }
     },
+    "Choose how Lintel finds them." : {
+      "comment" : "Settings → Meetings, actions: under Actions are paused",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose how Lintel finds them."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz, jak Lintel ma je znajdować."
+          }
+        }
+      }
+    },
     "Choose Model" : {
       "comment" : "Settings → Meetings banner button: opens the model menu",
       "extractionState" : "manual",
@@ -5537,6 +5627,24 @@
         }
       }
     },
+    "Choose…" : {
+      "comment" : "Settings → Meetings, actions: opens the writer choice",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz…"
+          }
+        }
+      }
+    },
     "Chosen microphone unavailable – using the system input" : {
       "comment" : "HUD notice, one line: the chosen microphone is unplugged",
       "extractionState" : "manual",
@@ -5569,6 +5677,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wybrany mikrofon niedostępny – używam „%@”"
+          }
+        }
+      }
+    },
+    "Claude (also writes your notes)" : {
+      "comment" : "Settings → Meetings: Claude finds the actions because it writes the notes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude (also writes your notes)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude (pisze też Twoje notatki)"
+          }
+        }
+      }
+    },
+    "Claude (for actions only)" : {
+      "comment" : "Settings → Meetings, actions: Claude finds the actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude (for actions only)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude (tylko do akcji)"
           }
         }
       }
@@ -5861,6 +6005,42 @@
         }
       }
     },
+    "Clear Numbers" : {
+      "comment" : "Dictation settings confirmation button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Numbers"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyczyść liczby"
+          }
+        }
+      }
+    },
+    "Clear Numbers…" : {
+      "comment" : "Dictation settings button that deletes the dictation numbers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Numbers…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyczyść liczby…"
+          }
+        }
+      }
+    },
     "Clear search" : {
       "comment" : "Accessibility label of the search field's clear button",
       "extractionState" : "manual",
@@ -5911,6 +6091,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wyczyścić historię dyktowania?"
+          }
+        }
+      }
+    },
+    "Clear the dictation numbers?" : {
+      "comment" : "Dictation settings confirmation title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear the dictation numbers?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyczyścić liczby z dyktowania?"
           }
         }
       }
@@ -6814,6 +7012,24 @@
         }
       }
     },
+    "Count words and minutes" : {
+      "comment" : "Settings → Dictation: switch that counts dictated words per day",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Count words and minutes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licz słowa i minuty"
+          }
+        }
+      }
+    },
     "Couldn’t read some of your notes." : {
       "comment" : "Start: a source of notes did not answer",
       "extractionState" : "manual",
@@ -7156,6 +7372,24 @@
         }
       }
     },
+    "Delete Old Entries" : {
+      "comment" : "Turn-off-history question: the history goes off and every entry is deleted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete Old Entries"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuń stare wpisy"
+          }
+        }
+      }
+    },
     "Delete Older Meetings" : {
       "comment" : "Meetings settings confirmation button",
       "extractionState" : "manual",
@@ -7476,6 +7710,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Usunięto zachowane nagrania: %lld."
+          }
+        }
+      }
+    },
+    "Deleted entries can’t be restored." : {
+      "comment" : "Turn-off-history question: what deleting the old entries means",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted entries can’t be restored."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuniętych nie da się przywrócić."
           }
         }
       }
@@ -8377,6 +8629,24 @@
         }
       }
     },
+    "Download (%@)" : {
+      "comment" : "Button that downloads a model; its size",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download (%@)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobierz (%@)"
+          }
+        }
+      }
+    },
     "Download (≈ %@ from huggingface.co)" : {
       "comment" : "Button that downloads the speech model",
       "extractionState" : "manual",
@@ -8503,6 +8773,24 @@
         }
       }
     },
+    "Download the actions model?" : {
+      "comment" : "Settings → Meetings, actions: the writer choice title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download the actions model?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobrać model akcji?"
+          }
+        }
+      }
+    },
     "Downloaded" : {
       "comment" : "Dictation model status",
       "extractionState" : "manual",
@@ -8535,6 +8823,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pobieranie %@"
+          }
+        }
+      }
+    },
+    "Downloading the actions model… %lld%%" : {
+      "comment" : "Settings → Meetings, actions: the actions model download, percent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading the actions model… %lld%%"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobieram model akcji… %lld%%"
           }
         }
       }
@@ -9037,6 +9343,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wpisy są zaszyfrowane i zostają na tym Macu. Treści, które aplikacja oznaczy jako poufne, jak robi większość menedżerów haseł, nie są zapisywane."
+          }
+        }
+      }
+    },
+    "Entries you keep are removed %lld days after they were dictated." : {
+      "comment" : "Turn-off-history question: when the kept entries go",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Entries you keep are removed %lld day after they were dictated."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Entries you keep are removed %lld days after they were dictated."
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zostawione wpisy znikną po %lld dniu od podyktowania."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zostawione wpisy znikną po %lld dniach od podyktowania."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zostawione wpisy znikną po %lld dniach od podyktowania."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Zostawione wpisy znikną po %lld dnia od podyktowania."
+                }
+              }
+            }
           }
         }
       }
@@ -9689,6 +10049,24 @@
         }
       }
     },
+    "Find actions after each meeting" : {
+      "comment" : "Settings → Meetings, actions: the actions switch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find actions after each meeting"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znajduj akcje po każdym spotkaniu"
+          }
+        }
+      }
+    },
     "Find and open apps." : {
       "comment" : "Settings → Features: what Apps does",
       "extractionState" : "manual",
@@ -10085,6 +10463,24 @@
         }
       }
     },
+    "Forever" : {
+      "comment" : "Settings → Meetings, actions: done actions stay in the inbox",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forever"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bez limitu"
+          }
+        }
+      }
+    },
     "Forgets which results you open most." : {
       "comment" : "Settings → Advanced: explanation of Reset Ranking",
       "extractionState" : "manual",
@@ -10153,6 +10549,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Formatowanie"
+          }
+        }
+      }
+    },
+    "Found a server on this Mac · %lld models" : {
+      "comment" : "Settings → Meetings, actions: the server probe worked; how many models it has",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Found a server on this Mac · %lld model"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Found a server on this Mac · %lld models"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znaleziono serwer na tym Macu · modele: %lld"
           }
         }
       }
@@ -10837,6 +11263,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie można teraz odczytać historii. Nic nie zmieniono."
+          }
+        }
+      }
+    },
+    "History is off, but the old entries couldn’t be deleted." : {
+      "comment" : "Settings → Dictation: deleting after switching the history off failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History is off, but the old entries couldn’t be deleted."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Historia jest wyłączona, ale starych wpisów nie udało się usunąć."
           }
         }
       }
@@ -12179,6 +12623,42 @@
         }
       }
     },
+    "Keep done actions in the inbox for" : {
+      "comment" : "Settings → Meetings, actions: inbox retention",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep done actions in the inbox for"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trzymaj zrobione akcje w skrzynce przez"
+          }
+        }
+      }
+    },
+    "Keep Old Entries" : {
+      "comment" : "Turn-off-history question: the default button, the history goes off and the entries stay",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep Old Entries"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zostaw stare wpisy"
+          }
+        }
+      }
+    },
     "Keep Recording" : {
       "comment" : "HUD pill: the voice note's question, do not discard",
       "localizations" : {
@@ -12968,6 +13448,24 @@
         }
       }
     },
+    "Lintel finds actions with a larger model that runs on this Mac and works without internet. It needs %@. Or choose another way." : {
+      "comment" : "Settings → Meetings, actions: why the actions model is offered; its size",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel finds actions with a larger model that runs on this Mac and works without internet. It needs %@. Or choose another way."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel szuka akcji większym modelem, który działa na tym Macu i nie potrzebuje internetu. Zajmuje %@. Albo wybierz inny sposób."
+          }
+        }
+      }
+    },
     "Lintel Notes" : {
       "comment" : "Notes settings: suggested name of the folder Export All Notes makes",
       "extractionState" : "manual",
@@ -13324,6 +13822,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lintel wkleja przez schowek i sekundę później przywraca jego zawartość."
+          }
+        }
+      }
+    },
+    "Lintel prepares emails and events from what was agreed. Lintel carries out none of them until you approve it. Tasks stay in your notes. Needs notes." : {
+      "comment" : "Settings → Meetings: the same help with no app that takes tasks",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel prepares emails and events from what was agreed. Lintel carries out none of them until you approve it. Tasks stay in your notes. Needs notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel przygotowuje maile i wydarzenia z tego, co ustalono. Lintel nie wykona żadnego z nich, dopóki go nie zatwierdzisz. Zadania zostają w notatkach. Wymaga notatek."
+          }
+        }
+      }
+    },
+    "Lintel prepares emails, events and issues from what was agreed. Lintel carries out none of them until you approve it. Needs notes." : {
+      "comment" : "Settings → Meetings, actions: help under the actions switch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel prepares emails, events and issues from what was agreed. Lintel carries out none of them until you approve it. Needs notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel przygotowuje maile, wydarzenia i zgłoszenia z tego, co ustalono. Lintel nie wykona żadnego z nich, dopóki go nie zatwierdzisz. Wymaga notatek."
+          }
+        }
+      }
+    },
+    "Lintel reads the guests of the invite for this meeting to fill addresses on cards and to name speakers. It never reads your other events. macOS asks for calendar access when you turn this on." : {
+      "comment" : "Settings → Meetings, actions: help under the calendar switch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel reads the guests of the invite for this meeting to fill addresses on cards and to name speakers. It never reads your other events. macOS asks for calendar access when you turn this on."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel czyta gości zaproszenia do tego spotkania, żeby wypełniać adresy na kartach i nazywać mówców. Nigdy nie czyta innych wydarzeń. macOS poprosi o dostęp do kalendarza po włączeniu."
           }
         }
       }
@@ -14694,6 +15246,24 @@
         }
       }
     },
+    "My server · %@" : {
+      "comment" : "Settings → Meetings, actions: the user's server finds the actions; host and port",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My server · %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mój serwer · %@"
+          }
+        }
+      }
+    },
     "Name" : {
       "comment" : "Layout editor: the field that names the layout",
       "extractionState" : "manual",
@@ -15862,6 +16432,24 @@
         }
       }
     },
+    "Not chosen yet" : {
+      "comment" : "Settings → Meetings, actions: nobody finds the actions yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not chosen yet"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeszcze nie wybrano"
+          }
+        }
+      }
+    },
     "Not done" : {
       "comment" : "Accessibility: an open task in a note",
       "extractionState" : "manual",
@@ -15965,6 +16553,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Za mało wolnego miejsca. Model potrzebuje %@."
+          }
+        }
+      }
+    },
+    "Not enough free space. The actions model needs %@, and %@ is free." : {
+      "comment" : "Settings → Meetings: the disk is too full for the actions model; needed and free space",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough free space. The actions model needs %@, and %@ is free."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Za mało miejsca na dysku. Model akcji potrzebuje %1$@, a wolne jest tylko %2$@."
           }
         }
       }
@@ -16919,6 +17525,24 @@
         }
       }
     },
+    "Numbers" : {
+      "comment" : "Settings → Dictation: the row of Clear Numbers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numbers"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liczby"
+          }
+        }
+      }
+    },
     "Numbers about the last recordings: segments, silence and dropped audio. No text, names or titles." : {
       "comment" : "Meetings setting: what the diagnostics contain",
       "extractionState" : "manual",
@@ -16933,6 +17557,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Liczby o ostatnich nagraniach: segmenty, cisza i pominięty dźwięk. Bez tekstu, nazw i tytułów."
+          }
+        }
+      }
+    },
+    "Off by default: “Use my calendar for meetings”. Without it, addresses are typed on the card." : {
+      "comment" : "Settings → Meetings, actions: footer of the group",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off by default: “Use my calendar for meetings”. Without it, addresses are typed on the card."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Domyślnie wyłączone: „Używaj mojego kalendarza dla spotkań”. Bez tego adresy wpisuje się na karcie."
           }
         }
       }
@@ -18680,6 +19322,24 @@
     },
     "Ready" : {
       "comment" : "Settings banner level, spoken",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotowe"
+          }
+        }
+      }
+    },
+    "Ready (writer)" : {
+      "comment" : "Settings → Meetings, actions: the writer of actions can be used",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -21948,6 +22608,24 @@
         }
       }
     },
+    "Some points may not match what was said. Check the notes before you use them." : {
+      "comment" : "Settings → Meetings: last row of the notes card while a model on this Mac writes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some points may not match what was said. Check the notes before you use them."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Część punktów może nie zgadzać się z rozmową. Sprawdź notatki przed użyciem."
+          }
+        }
+      }
+    },
     "Some text could not be saved – you can finish it later" : {
       "comment" : "Meeting HUD notice when the library or the spool failed",
       "extractionState" : "manual",
@@ -22683,6 +23361,24 @@
         }
       }
     },
+    "Stop Using Claude" : {
+      "comment" : "Writer choice: takes back the choice of Claude",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Using Claude"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przestań używać Claude"
+          }
+        }
+      }
+    },
     "Stops in %lld s" : {
       "comment" : "HUD pill, VoiceOver: countdown before the recording limit",
       "extractionState" : "manual",
@@ -22733,6 +23429,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tylko na tym Macu."
+          }
+        }
+      }
+    },
+    "Stores only each day’s numbers on this Mac, no text. They stay when the history goes." : {
+      "comment" : "Settings → Dictation: help under Count words and minutes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stores only each day’s numbers on this Mac, no text. They stay when the history goes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisuje na tym Macu tylko liczby z każdego dnia, bez tekstu. Zostają, gdy historia znika."
           }
         }
       }
@@ -23723,6 +24437,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie udało się zapisać pliku .md. Sprawdź, czy folder pozwala na zapis."
+          }
+        }
+      }
+    },
+    "The actions model isn’t on this Mac" : {
+      "comment" : "Settings → Meetings: the writer choice title when the model cannot be downloaded here",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The actions model isn’t on this Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym Macu nie ma modelu akcji"
           }
         }
       }
@@ -24786,6 +25518,42 @@
         }
       }
     },
+    "The model is ready, but %@ still finds the actions. To change that, click “%@”." : {
+      "comment" : "Settings → Meetings: the downloaded actions model is here and another writer is still chosen; the writer's name, then the title of the button that chooses This Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model is ready, but %1$@ still finds the actions. To change that, click “%2$@”."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model jest gotowy, ale akcji nadal szuka %1$@. Żeby to zmienić, kliknij „%2$@”."
+          }
+        }
+      }
+    },
+    "The model on this Mac misses many tasks, and some points may not match what was said. Check the notes before you use them." : {
+      "comment" : "Settings → Meetings: last row of the notes card while a model on this Mac writes",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model on this Mac misses many tasks, and some points may not match what was said. Check the notes before you use them."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model na tym Macu pomija wiele zadań, a część punktów może nie zgadzać się z rozmową. Sprawdź notatki przed użyciem."
+          }
+        }
+      }
+    },
     "The model on this Mac misses some actions, and a card may have the wrong person or something that was called off. Check every card." : {
       "comment" : "Where the actions model on this Mac is chosen or downloaded, and under its name once chosen",
       "extractionState" : "manual",
@@ -24818,6 +25586,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model na tym Macu pomija część akcji."
+          }
+        }
+      }
+    },
+    "The model won’t download again by itself. You can download it again in Settings → Meetings." : {
+      "comment" : "Models pane: what removing the actions model means while another writer finds the actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model won’t download again by itself. You can download it again in Settings → Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model nie pobierze się sam. Pobierzesz go ponownie w Ustawieniach → Spotkania."
           }
         }
       }
@@ -25213,6 +25999,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Informacje są w pliku THIRD_PARTY_NOTICES.txt w pakiecie aplikacji i w repozytorium kodu."
+          }
+        }
+      }
+    },
+    "The numbers could not be cleared." : {
+      "comment" : "Dictation settings error when Clear Numbers fails",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The numbers could not be cleared."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się wyczyścić liczb."
           }
         }
       }
@@ -25809,6 +26613,60 @@
         }
       }
     },
+    "There are %lld entries." : {
+      "comment" : "Turn-off-history question: how many dictations the history holds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "There is %lld entry."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "There are %lld entries."
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "W historii jest %lld wpis."
+                }
+              },
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "W historii są %lld wpisy."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "W historii jest %lld wpisów."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "W historii jest %lld wpisu."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "There are no notes to export yet." : {
       "comment" : "Notes settings: Export All on a Mac where Notes has never stored anything",
       "extractionState" : "manual",
@@ -26006,6 +26864,24 @@
         }
       }
     },
+    "They stay in the meeting’s Actions tab. Waiting actions never leave the inbox." : {
+      "comment" : "Settings → Meetings, actions: help under the inbox retention",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They stay in the meeting’s Actions tab. Waiting actions never leave the inbox."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "W zakładce Akcje spotkania zostają zawsze. Czekające akcje nie znikają ze skrzynki."
+          }
+        }
+      }
+    },
     "Third-Party Notices" : {
       "comment" : "About window: section title",
       "extractionState" : "manual",
@@ -26145,6 +27021,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "To usunie wszystko, co funkcja zapisała na tym Macu. Tej operacji nie można cofnąć."
+          }
+        }
+      }
+    },
+    "This deletes the words and time counted for each day. Your dictation history stays. This can’t be undone." : {
+      "comment" : "Dictation settings: confirmation text of Clear Numbers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This deletes the words and time counted for each day. Your dictation history stays. This can’t be undone."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usuwa słowa i czas policzone dla każdego dnia. Historia dyktowania zostaje. Tego nie można cofnąć."
           }
         }
       }
@@ -26311,6 +27205,24 @@
         }
       }
     },
+    "This Mac can’t run the actions model" : {
+      "comment" : "Settings → Meetings, actions: the writer choice title on a Mac with too little memory",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac can’t run the actions model"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Mac nie uruchomi modelu akcji"
+          }
+        }
+      }
+    },
     "The actions model needs a Mac with at least %lld GB of memory." : {
       "comment" : "Settings → Meetings: why a small Mac cannot download the actions model",
       "extractionState" : "manual",
@@ -26325,6 +27237,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Model akcji wymaga Maca z co najmniej %lld GB pamięci."
+          }
+        }
+      }
+    },
+    "This Mac · %@" : {
+      "comment" : "Settings → Meetings, actions: the built-in model; its name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac · %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Mac · %@"
           }
         }
       }
@@ -26995,6 +27925,24 @@
         }
       }
     },
+    "Turn off dictation history?" : {
+      "comment" : "Settings → Dictation: question asked when the history is switched off and has entries",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn off dictation history?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wyłączyć historię dyktowania?"
+          }
+        }
+      }
+    },
     "Trying the microphone again…" : {
       "comment" : "Meeting HUD notice while the microphone is being started again after 'Try again'",
       "extractionState" : "manual",
@@ -27534,6 +28482,42 @@
         }
       }
     },
+    "Use Claude" : {
+      "comment" : "Settings → Meetings, actions: consents and chooses Claude",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Claude"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj Claude"
+          }
+        }
+      }
+    },
+    "Use Claude…" : {
+      "comment" : "Settings → Meetings, actions: opens Claude's consent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Claude…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj Claude…"
+          }
+        }
+      }
+    },
     "Use Downloaded Model" : {
       "comment" : "Button that stops using the chosen model folder",
       "extractionState" : "manual",
@@ -27584,6 +28568,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Użyj Lokalnie"
+          }
+        }
+      }
+    },
+    "Use my calendar for meetings" : {
+      "comment" : "Settings → Meetings, actions: the calendar switch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use my calendar for meetings"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Używaj mojego kalendarza dla spotkań"
+          }
+        }
+      }
+    },
+    "Use My Server…" : {
+      "comment" : "Settings → Meetings, actions: opens the server address",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use My Server…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj mojego serwera…"
+          }
+        }
+      }
+    },
+    "Use This Mac" : {
+      "comment" : "Writer choice: chooses the model on this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use This Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj tego Maca"
+          }
+        }
+      }
+    },
+    "Use This Server" : {
+      "comment" : "Settings → Meetings, actions: chooses the server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use This Server"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Użyj tego serwera"
           }
         }
       }
@@ -28790,6 +29846,24 @@
         }
       }
     },
+    "Without this model, Lintel won’t find new actions. You can download it again in Settings → Meetings." : {
+      "comment" : "Models pane: what removing the actions model means while it is the one that finds the actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Without this model, Lintel won’t find new actions. You can download it again in Settings → Meetings."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bez tego modelu Lintel nie znajdzie nowych akcji. Pobierzesz go ponownie w Ustawieniach → Spotkania."
+          }
+        }
+      }
+    },
     "Without variants only the capitalisation is fixed: “%@” → %@." : {
       "comment" : "Vocabulary form: hint when a term has no spoken variants; arguments are the lowercase and the written term",
       "extractionState" : "manual",
@@ -28858,6 +29932,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Działa najlepiej z zalecanym asystentem."
+          }
+        }
+      }
+    },
+    "Works only with a server on this Mac. The quality of the actions depends on the model you run, and Lintel can’t check it." : {
+      "comment" : "Settings → Meetings, actions: the limits of a user's own server",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works only with a server on this Mac. The quality of the actions depends on the model you run, and Lintel can’t check it."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Działa tylko z serwerem na tym Macu. Jakość akcji zależy od uruchomionego modelu, a Lintel nie może jej sprawdzić."
           }
         }
       }
@@ -31322,6 +32414,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Twój folder"
+          }
+        }
+      }
+    },
+    "“%@”" : {
+      "comment" : "Settings → Connected apps: the name of a tool as Zapier gives it, in quotation marks",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@”"
           }
         }
       }

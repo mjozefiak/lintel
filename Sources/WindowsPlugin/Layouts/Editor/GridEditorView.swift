@@ -12,6 +12,19 @@ struct GridEditorView: View {
     @State private var nameDraft = ""
     @FocusState private var nameFocused: Bool
     @FocusState private var canvasFocused: Bool
+    @FocusState private var focusedNumber: ZoneNumber?
+    /// The sidebar's column is taller than its place, so a line marks where it goes on.
+    @State private var columnScrolls = false
+
+    /// The four numbers of a zone.
+    private enum ZoneNumber {
+        case x, y, width, height
+    }
+
+    /// What the sidebar scrolls to when the keyboard goes there.
+    private enum SidebarAnchor {
+        case name, numbers
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -47,7 +60,58 @@ struct GridEditorView: View {
 
     // MARK: Sidebar
 
+    /// The footer and its messages are always whole. What is above them scrolls only when the window is too short for
+    /// it (the smallest window at a large text size with a message); otherwise it is laid out as if nothing scrolled.
     private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ScrollViewReader { scroller in
+                GeometryReader { viewport in
+                    ScrollView {
+                        FillOrScrollLayout(viewportHeight: viewport.size.height) { sidebarColumn }
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onScrollGeometryChange(for: Bool.self) {
+                        $0.contentSize.height > $0.containerSize.height + 0.5
+                    } action: { _, scrolls in
+                        columnScrolls = scrolls
+                    }
+                    // Over the column's foot, so it takes no room: without scrolling nothing moves.
+                    .overlay(alignment: .bottom) {
+                        if columnScrolls { LintelDivider().padding(.horizontal, 20) }
+                    }
+                }
+                // A field that has the keyboard is on screen, also after the column was scrolled away from it.
+                .onChange(of: nameFocused) { _, focused in if focused { scroller.scrollTo(SidebarAnchor.name) } }
+                .onChange(of: focusedNumber) { _, number in
+                    if number != nil { scroller.scrollTo(SidebarAnchor.numbers) }
+                }
+            }
+            Group {
+                if model.pluginIsOff {
+                    Text(
+                        "Window Management is off. Save or discard your changes to close this window.",
+                        comment: "Layout editor: the plugin was switched off while the editor had unsaved changes"
+                    )
+                    .font(textSize.font(.caption1))
+                    .foregroundStyle(LintelBrand.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if let error = model.saveError {
+                    Text(saveErrorText(error))
+                        .font(textSize.font(.caption1))
+                        .foregroundStyle(LintelBrand.statusError)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                footer
+            }
+            .padding(.horizontal, 20)
+        }
+        .padding(.bottom, 20)
+    }
+
+    /// Everything above the messages. Its texts keep their full height (`fixedSize`), so the least height the layout
+    /// asks for is the height with nothing cut and the zone list at its minimum.
+    private var sidebarColumn: some View {
         VStack(alignment: .leading, spacing: 14) {
             Group {
                 if model.isNew {
@@ -57,29 +121,19 @@ struct GridEditorView: View {
                 }
             }
             .font(textSize.font(.title3, weight: .semibold))
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-            nameField
+            nameField.id(SidebarAnchor.name)
             Text("Style: Grid", comment: "Layout editor: the style of the layout being edited")
                 .font(textSize.font(.callout))
                 .foregroundStyle(LintelBrand.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             spacingRow
             zonesSection
             toolRow
             Spacer(minLength: 0)
-            if model.pluginIsOff {
-                Text(
-                    "Window Management is off. Save or discard your changes to close this window.",
-                    comment: "Layout editor: the plugin was switched off while the editor had unsaved changes"
-                )
-                .font(textSize.font(.caption1))
-                .foregroundStyle(LintelBrand.secondaryText)
-            }
-            if let error = model.saveError {
-                Text(saveErrorText(error)).font(textSize.font(.caption1)).foregroundStyle(LintelBrand.statusError)
-            }
-            footer
         }
-        .padding(20)
+        .padding([.top, .horizontal], 20)
     }
 
     private func saveErrorText(_ error: GridEditorModel.SaveError) -> LocalizedStringResource {
@@ -104,11 +158,15 @@ struct GridEditorView: View {
             Text("Name", comment: "Layout editor: the field that names the layout")
                 .font(textSize.font(.caption1, weight: .semibold))
                 .foregroundStyle(LintelBrand.secondaryText)
-            TextField(text: $nameDraft) {
-                Text("Name", comment: "Layout editor: the field that names the layout")
-            }
-            .textFieldStyle(.roundedBorder)
+            // Not a plain `TextField`: that one cuts the bottoms of "p" and "g".
+            LintelLineField(
+                String(localized: "Name", comment: "Layout editor: the field that names the layout"), text: $nameDraft,
+                prompt: Text("Name", comment: "Layout editor: the field that names the layout")
+            )
+            .labelsHidden()
+            .textFieldStyle(.plain)
             .focused($nameFocused)
+            .lintelFieldFrame(focused: nameFocused, failed: !LayoutRules.isValidName(nameDraft))
             .onSubmit(commitName)
             .onChange(of: nameFocused) { _, focused in if !focused { commitName() } }
             .accessibilityLabel(Text("Layout name", comment: "Layout editor: the name field (spoken)"))
@@ -119,6 +177,7 @@ struct GridEditorView: View {
                 )
                 .font(textSize.font(.caption1))
                 .foregroundStyle(LintelBrand.statusError)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -128,14 +187,19 @@ struct GridEditorView: View {
             Text("Space around zones", comment: "Layout editor: the gap between zones and around them")
                 .font(textSize.font(.caption1, weight: .semibold))
                 .foregroundStyle(LintelBrand.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button {
                     model.setSpacing(model.layout.spacing - 1)
                 } label: {
                     Image(systemName: "minus")
                 }
+                .buttonStyle(
+                    LintelCircleButtonStyle(
+                        accessibilityLabel: Text(
+                            "Less space", comment: "Layout editor: decreases the space around zones"))
+                )
                 .disabled(model.layout.spacing <= 0)
-                .accessibilityLabel(Text("Less space", comment: "Layout editor: decreases the space around zones"))
                 Text("\(model.layout.spacing) pt", comment: "Layout editor: the space around zones in points")
                     .font(textSize.font(.body))
                     .monospacedDigit()
@@ -149,10 +213,13 @@ struct GridEditorView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
+                .buttonStyle(
+                    LintelCircleButtonStyle(
+                        accessibilityLabel: Text(
+                            "More space", comment: "Layout editor: increases the space around zones"))
+                )
                 .disabled(model.layout.spacing >= GridLayout.maximumSpacing)
-                .accessibilityLabel(Text("More space", comment: "Layout editor: increases the space around zones"))
             }
-            .controlSize(.small)
         }
     }
 
@@ -190,9 +257,15 @@ struct GridEditorView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .frame(minHeight: 110, maxHeight: 170)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LintelBrand.card))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(LintelBrand.hairline))
+            // The list scrolls, so it gives up the height the capsule buttons under it need in the smallest window at
+            // the largest text size.
+            .frame(minHeight: 76, maxHeight: 170)
+            .background(
+                RoundedRectangle(cornerRadius: LintelRadius.field, style: .continuous).fill(LintelBrand.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: LintelRadius.field, style: .continuous)
+                    .strokeBorder(LintelBrand.hairline))
             if let row = focusedRow { fields(for: row) }
         }
     }
@@ -206,45 +279,58 @@ struct GridEditorView: View {
     private func fields(for row: GridEditorModel.ZoneRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: row.spoken).font(textSize.font(.caption1)).foregroundStyle(LintelBrand.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 field(
-                    LocalizedStringResource("x", comment: "Layout editor: the left edge of a zone, in percent"),
+                    .x, LocalizedStringResource("x", comment: "Layout editor: the left edge of a zone, in percent"),
                     value: row.x
                 ) { model.setEdge(.left, ofZone: row.id, percent: $0) }
                 field(
-                    LocalizedStringResource("y", comment: "Layout editor: the top edge of a zone, in percent"),
+                    .y, LocalizedStringResource("y", comment: "Layout editor: the top edge of a zone, in percent"),
                     value: row.y
                 ) { model.setEdge(.top, ofZone: row.id, percent: $0) }
                 field(
+                    .width,
                     LocalizedStringResource("width", comment: "Layout editor: the width of a zone, in percent"),
                     value: row.width
                 ) { model.setEdge(.right, ofZone: row.id, percent: row.x + $0) }
                 field(
+                    .height,
                     LocalizedStringResource("height", comment: "Layout editor: the height of a zone, in percent"),
                     value: row.height
                 ) { model.setEdge(.bottom, ofZone: row.id, percent: row.y + $0) }
             }
+            .id(SidebarAnchor.numbers)
         }
     }
 
-    private func field(_ name: LocalizedStringResource, value: Int, set: @escaping (Int) -> Void) -> some View {
+    private func field(
+        _ number: ZoneNumber, _ name: LocalizedStringResource, value: Int, set: @escaping (Int) -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
+            // Never broken inside its word: a longer label takes room from the columns of "x" and "y".
             Text(name).font(textSize.font(.caption2)).foregroundStyle(LintelBrand.secondaryText)
+                .lineLimit(1)
+                .fixedSize()
             TextField(
                 value: Binding(get: { value }, set: { set($0) }), format: .number
             ) {
                 Text(name)
             }
-            .textFieldStyle(.roundedBorder)
+            .textFieldStyle(.plain)
+            .focused($focusedNumber, equals: number)
             .controlSize(.small)
             .multilineTextAlignment(.trailing)
+            .lintelFieldFrame(focused: focusedNumber == number, minHeight: 22)
             .accessibilityLabel(Text(name))
             .accessibilityValue(Text("\(value)%", comment: "Layout editor: a percentage (spoken)"))
         }
     }
 
+    /// One row while the four words fit the sidebar; with longer words or a larger text size a button moves to the
+    /// next line instead of breaking its word.
     private var toolRow: some View {
-        HStack(spacing: 8) {
+        WrapLayout(spacing: LintelSpacing.xs, lineSpacing: LintelSpacing.xs) {
             Button {
                 model.merge()
             } label: {
@@ -271,7 +357,8 @@ struct GridEditorView: View {
             .keyboardShortcut("z", modifiers: [.command, .shift])
             .disabled(!model.canRedo)
         }
-        .controlSize(.small)
+        .buttonStyle(LintelSecondaryButtonStyle())
+        .lintelCompactButtons()
     }
 
     private var footer: some View {
@@ -517,6 +604,25 @@ struct GridEditorView: View {
         .accessibilityAction(named: Text("Merge neighbours", comment: "Layout editor: removes a divider")) {
             model.removeDivider(divider)
         }
+    }
+}
+
+/// The content of a vertical scroll view: as tall as the viewport while it fits, so it is laid out as it would be
+/// without scrolling, and its least height when it does not fit, so that it scrolls instead of being squeezed.
+private struct FillOrScrollLayout: Layout {
+    let viewportHeight: CGFloat
+    /// What is added to the least height once it scrolls anyway, so the zone list (the one flexible part) shows
+    /// three whole rows at the largest text size.
+    private let extraWhenScrolling = LintelSpacing.s
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let least = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: 0)) ?? .zero
+        let height = least.height > viewportHeight ? least.height + extraWhenScrolling : viewportHeight
+        return CGSize(width: proposal.width ?? least.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

@@ -26,7 +26,8 @@ extension LayoutsWindowView {
                             } label: {
                                 Text("Identify", comment: "Layouts window: flashes a number on the display")
                             }
-                            .controlSize(.small)
+                            .buttonStyle(LintelSecondaryButtonStyle())
+                            .lintelCompactButtons()
                             .disabled(!model.isActive)
                             .accessibilityLabel(
                                 Text(
@@ -48,8 +49,11 @@ extension LayoutsWindowView {
                 }
             }
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(LintelBrand.card))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(LintelBrand.hairline))
+            .background(RoundedRectangle(cornerRadius: LintelRadius.card, style: .continuous).fill(LintelBrand.card))
+            .overlay(
+                RoundedRectangle(cornerRadius: LintelRadius.card, style: .continuous)
+                    .strokeBorder(LintelBrand.hairline)
+            )
             .focusable()
             .focusEffectDisabled()
             .onKeyPress(phases: .down) { press in
@@ -173,9 +177,11 @@ extension LayoutsWindowView {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(minWidth: 170, maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(LintelBrand.fill))
+            .background(
+                RoundedRectangle(cornerRadius: LintelRadius.field, style: .continuous).fill(LintelBrand.fill)
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: LintelRadius.field, style: .continuous)
                     .strokeBorder(isFocused ? LintelBrand.accent : Color.clear, lineWidth: 2))
         }
         .menuStyle(.button)

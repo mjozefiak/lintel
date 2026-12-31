@@ -2,7 +2,7 @@ import LintelKit
 import LintelUI
 import SwiftUI
 
-/// The Settings sidebar of the main window (prototype `.side`): inset rounded rows in the five groups of
+/// The Settings sidebar of the main window (prototype `.side`): inset capsule rows in the five groups of
 /// `SettingsSidebarModel`, no sidebar material and no glass in Settings. The selected row is tinted with
 /// `windowSelectionTint` and its label and icon are in `accentText`; other icons are `secondaryText`. The sidebar
 /// fill is `sidebarBackground` (prototype `--side`). Disabled plugins stay in
@@ -29,7 +29,6 @@ struct SettingsSidebar: View {
     static let rowPadding = EdgeInsets(top: 5, leading: 8, bottom: 5, trailing: 8)
     static let rowHeight: CGFloat = 29
     static let rowGap: CGFloat = 2
-    static let rowCornerRadius: CGFloat = 7
     /// A group label's inset (prototype `.sg`, padding 10 14 3).
     static let groupLabelInsets = EdgeInsets(top: 10, leading: 14, bottom: 3, trailing: 14)
     /// The gap that stands for the Models and Advanced groups, which have no label.
@@ -140,7 +139,7 @@ struct SettingsSidebar: View {
             .frame(maxWidth: .infinity, minHeight: (Self.rowHeight * textSize.scale).rounded(), alignment: .leading)
             .background(
                 isSelected ? LintelBrand.windowSelectionTint : Color.clear,
-                in: RoundedRectangle(cornerRadius: Self.rowCornerRadius)
+                in: LintelButtonMetrics.capsule
             )
             .contentShape(Rectangle())
         }

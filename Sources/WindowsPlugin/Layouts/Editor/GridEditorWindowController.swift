@@ -13,6 +13,9 @@ final class GridEditorWindowController: NSObject, NSWindowDelegate {
     /// The app's text size (`app.textSize` through `AppTextSize`), read while the view renders.
     var textSize: () -> TextSize = { AppTextSize.current() }
     var activatesApp = true
+    /// The editor's window and its preview over the screens; a test gives ones that show on none.
+    var makeWindow: @MainActor (NSViewController) -> NSWindow = { NSWindow(contentViewController: $0) }
+    var makePreview: @MainActor () -> ZoneOverlayPanels = { ZoneOverlayPanels() }
 
     var isOpen: Bool { window != nil }
 
@@ -26,14 +29,14 @@ final class GridEditorWindowController: NSObject, NSWindowDelegate {
             window.makeKeyAndOrderFront(nil)
             return
         }
-        let preview = ZoneOverlayPanels()
+        let preview = makePreview()
         let model = makeModel(preview) { [weak self] in self?.finish() }
         self.preview = preview
         self.model = model
         self.parent = parent
         let view = LintelTextSizeScope(size: textSize) { GridEditorView(model: model) }
         let controller = NSHostingController(rootView: view)
-        let window = NSWindow(contentViewController: controller)
+        let window = makeWindow(controller)
         window.styleMask = [.titled, .closable, .resizable]
         window.title = String(localized: "Layout Editor", comment: "Layout editor window title")
         window.setContentSize(NSSize(width: 960, height: 640))

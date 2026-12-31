@@ -50,7 +50,7 @@ import Testing
                     Text(verbatim: "Data").settingsSectionHeader()
                 }
             }
-            .formStyle(.grouped)
+            .formStyle(LintelFormStyle())
             .frame(width: 400, height: 300)
             #expect(try size(section).width > 0)
         }

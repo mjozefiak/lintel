@@ -271,7 +271,8 @@ private final class Rig {
         let identity = try #require(history.storeID)
         let model = HistorySettingsModel(settings: rig.settings, history: history)
 
-        model.isEnabled = false
+        // The switch asks first; "Keep Old Entries" is the way off.
+        model.keepOldEntries()
         #expect(history.storeBox.value == nil && history.storeID == nil)
         #expect(history.applyRetention() == 1)
         #expect(history.entryCount == 1)
@@ -310,15 +311,16 @@ private final class Rig {
         history.close()
 
         // SwiftUI reports no enabled state to a unit test, so the rows are read from their source: the Clear button
-        // follows `canClear` alone, and neither list is switched off with the history.
+        // follows `canClear`, "At most" only the history it does nothing for, and "Keep for" stays on.
         var root = URL(filePath: #filePath)
         for _ in 0..<3 { root.deleteLastPathComponent() }
         let pane = try String(
             contentsOf: root.appending(path: "Sources/DictationPlugin/DictationSettingsPane.swift"), encoding: .utf8)
-        let start = try #require(pane.range(of: "var historyRows: some View"))
-        let end = try #require(pane.range(of: "private func label(", range: start.upperBound..<pane.endIndex))
+        let start = try #require(pane.range(of: "struct DictationHistoryRows"))
+        let end = try #require(pane.range(of: "history.errorMessage", range: start.upperBound..<pane.endIndex))
         let rows = pane[start.upperBound..<end.lowerBound]
-        #expect(rows.components(separatedBy: ".disabled(").count == 2, "one condition in the History rows")
+        #expect(rows.components(separatedBy: ".disabled(").count == 3, "two conditions in the History rows")
+        #expect(rows.contains(".disabled(!history.limitApplies)"))
         #expect(rows.contains(".disabled(!history.canClear)"))
     }
 
@@ -348,6 +350,9 @@ private final class Rig {
         // Removed now, the rebuild of the index still waiting when the switch goes off.
         #expect(history.applyRetention() == 1)
         model.isEnabled = false
+        // Entries are left, so the switch asks first.
+        await model.question?.value
+        model.keepOldEntries()
         #expect(history.entryCount == 1)
         // The switched-off history rebuilds the index by itself after its first read.
         #expect(await pollUntil("rebuilt") { (try? rig.isClean()) == true })

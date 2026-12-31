@@ -55,7 +55,6 @@ extension LayoutsWindowView {
             HStack(spacing: 8) { primaryLibraryButtons }
             HStack(spacing: 8) { secondaryLibraryButtons }
         }
-        .controlSize(.small)
         .lineLimit(1)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -73,6 +72,7 @@ extension LayoutsWindowView {
         } label: {
             Text("Duplicate", comment: "Layouts window: makes an editable copy of the selected layout")
         }
+        .buttonStyle(LintelSecondaryButtonStyle())
         .disabled(!model.canEditLibrary)
     }
 
@@ -82,6 +82,7 @@ extension LayoutsWindowView {
         } label: {
             Text("Import", comment: "Layouts window: adds layouts from a file")
         }
+        .buttonStyle(LintelSecondaryButtonStyle())
         .disabled(!model.canEditLibrary)
         Menu {
             Button {

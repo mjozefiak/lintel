@@ -34,6 +34,10 @@ public struct SettingsPane<Basics: View, Advanced: View, Data: View>: View {
     }
 
     public var body: some View {
+        form.formStyle(LintelFormStyle()).lintelFormSurfaces()
+    }
+
+    private var form: some View {
         Form {
             basics
             if let advanced {
@@ -58,18 +62,11 @@ public struct SettingsPane<Basics: View, Advanced: View, Data: View>: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .lintelFormSurfaces()
     }
 }
 
-/// The prototype's neutrals on a grouped form: the pane's `windowBackground` shows through instead of the
-/// system's form fill, text is `ink` over `secondaryText` (prototype `--ink`, `--sec`: values, help lines), and the
-/// row separators, which the grouped style draws in the tertiary level, are the `hairline`.
-///
-/// Documented exception: macOS draws the grouped sections' own fill and ignores `listRowBackground`,
-/// `backgroundStyle` and the foreground levels for it, so the cards are that system fill over `windowBackground`
-/// (close to `--card` in the dark appearance, a warm off-white in the light one) and carry no border.
+/// The prototype's neutrals on a settings form: the window's `windowBackground` shows through instead of a form
+/// fill, and text is `ink` over `secondaryText` over `hairline` (prototype `--ink`, `--sec`: values, help lines).
 public struct LintelFormSurfaces: ViewModifier {
     public init() {}
 
@@ -81,7 +78,7 @@ public struct LintelFormSurfaces: ViewModifier {
 }
 
 extension View {
-    /// The warm neutral surfaces of a grouped settings form (`LintelFormSurfaces`).
+    /// The warm neutral surfaces of a settings form (`LintelFormSurfaces`).
     public func lintelFormSurfaces() -> some View { modifier(LintelFormSurfaces()) }
 }
 
@@ -105,14 +102,13 @@ extension SettingsPane where Advanced == EmptyView {
     }
 }
 
-/// The one-sentence footer under a setting: secondary colour, scaled text. Anything longer belongs in `.help` or
-/// a Learn more link; the source-scanning test `no-long-footer` rejects literals over `maxLength` characters.
+/// The one-sentence footer under a setting: an explanation (`settingsExplanation()`). As a row it is a note of the
+/// row above it (no hairline between them). Anything longer belongs in `.help` or a Learn more link; the source-scanning test `no-long-footer` rejects literals over `maxLength` characters.
 public struct SettingsFooter: View {
     /// Longest footer literal the scanning test accepts.
     public static let maxLength = 140
 
     private let text: LocalizedStringResource
-    @Environment(\.lintelTextSize) private var textSize
 
     public init(_ text: LocalizedStringResource) {
         self.text = text
@@ -120,14 +116,12 @@ public struct SettingsFooter: View {
 
     public var body: some View {
         Text(text)
-            .font(textSize.font(.callout))
-            .foregroundStyle(LintelBrand.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
+            .settingsExplanation()
+            .settingsNote()
     }
 }
 
-/// The look of a section header in a settings form (prototype `.sh`): the subheadline style, semibold, secondary
-/// colour.
+/// The title of a section in a settings form: 13 pt semibold in `ink`, and the one heading of its header.
 public struct SettingsSectionHeaderStyle: ViewModifier {
     @Environment(\.lintelTextSize) private var textSize
 
@@ -135,9 +129,10 @@ public struct SettingsSectionHeaderStyle: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .font(textSize.font(.subheadline, weight: .semibold))
-            .foregroundStyle(LintelBrand.secondaryText)
+            .font(textSize.lintelFont(.bodyStrong))
+            .foregroundStyle(LintelBrand.ink)
             .accessibilityAddTraits(.isHeader)
+            .containerValue(\.lintelSettingsSectionTitle, true)
     }
 }
 
@@ -167,9 +162,6 @@ public struct SettingsDisclosureSection<Content: View, Label: View, Footer: View
         self.footer = footer()
     }
 
-    /// The space under the collapsed line (prototype `.sh`, margin-top 18, less the form's own section gap).
-    static var collapsedGap: CGFloat { 10 }
-
     public var body: some View {
         Section {
             if isExpanded { content }
@@ -186,8 +178,6 @@ public struct SettingsDisclosureSection<Content: View, Label: View, Footer: View
                 }
                 .foregroundStyle(LintelBrand.secondaryText)
                 .contentShape(Rectangle())
-                // Collapsed, the line stands alone: keep the prototype's gap to the next section's header.
-                .padding(.bottom, isExpanded ? 0 : Self.collapsedGap)
             }
             .buttonStyle(.plain)
             .accessibilityValue(
@@ -199,6 +189,8 @@ public struct SettingsDisclosureSection<Content: View, Label: View, Footer: View
         } footer: {
             footer
         }
+        // Read by `LintelFormStyle`: the line stands nearer to the card above it.
+        .containerValue(\.lintelSettingsNearPrevious, true)
     }
 }
 

@@ -224,11 +224,16 @@ struct SettingsHost: View {
     let shellPane: (SettingsShellPane) -> AnyView
     /// Settings → Models (step 3.2).
     var modelsPane: (() -> AnyView)?
+    /// The card a route asked for in a plugin's pane.
+    var scrollTarget: SettingsScrollTarget?
     let selection: String
     let onSelect: (String) -> Void
     let onBack: (() -> Void)?
 
     @Environment(\.lintelTextSize) private var textSize
+    /// What the page under the banner is given: less than the window's side when a scroll bar is always shown. The
+    /// title and the banner take the same width, so their edges are the cards' edges.
+    @State private var pageWidth: CGFloat?
 
     /// From the window's top edge to the pane title (prototype `.pane`, padding 20, plus the 1.45 line height).
     static let topInset: CGFloat = 22
@@ -257,6 +262,9 @@ struct SettingsHost: View {
                     if let title = model.title(of: selection) {
                         Text(verbatim: title)
                             .font(textSize.paneTitleFont)
+                            // A long title at a large text size takes a second line instead of being cut.
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.bottom, Self.titleSpacing)
@@ -270,13 +278,22 @@ struct SettingsHost: View {
                 // The prototype's `--ink` for the title and the banner's title (the system label colour is a
                 // neutral grey, not the warm ink).
                 .foregroundStyle(LintelBrand.ink)
-                .settingsBannerColumn()
+                .settingsColumn()
+                // A maximum, not a fixed width: a fixed one would stop the window from getting narrower.
+                .frame(maxWidth: pageWidth ?? .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, Self.topInset)
                 ScrollView {
                     entry?.makeView()
                         .opacity(Self.bodyOpacity(isActive: entry?.isActive ?? true))
                         .disabled(!Self.bodyIsInteractive(isActive: entry?.isActive ?? true))
+                        .environment(\.lintelSettingsScrollTarget, scrollTarget)
                         .settingsColumn()
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.width
+                        } action: {
+                            pageWidth = $0
+                        }
                         .id(selection)
                 }
             }

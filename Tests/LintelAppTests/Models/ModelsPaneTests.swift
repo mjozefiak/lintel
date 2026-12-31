@@ -23,12 +23,16 @@ final class FakeInventory: ModelInventory {
         self.catalog = catalog
     }
 
+    /// How many states were read.
+    private(set) var reads = 0
+
     /// Runs after a state was read and before it is returned (a slow disk overtaken by a newer refresh).
     var afterStateRead: (String) async -> Void = { _ in }
 
     func state(of id: String) async -> InventoryState {
         let value = states[id] ?? .missing
         await afterStateRead(id)
+        reads += 1
         return value
     }
 
@@ -643,6 +647,9 @@ final class FakeRecorder {
         let files = [
             "Sources/LintelApp/Settings/Models/ModelRow.swift", "Sources/LintelApp/Settings/Models/ModelsPane.swift",
             "Sources/LintelUI/Components/PrimaryButtonStyle.swift",
+            "Sources/LintelUI/Components/SecondaryButtonStyles.swift",
+            "Sources/LintelUI/Components/CapsuleButton.swift",
+            "Sources/LintelUI/Components/PlainAndCircleButtonStyles.swift",
         ]
         for file in files {
             let text = try source(file)
@@ -919,8 +926,8 @@ final class FakeRecorder {
 
     @Test func bannerAndPaneShareOneColumn() throws {
         let text = try source("Host/SettingsHost.swift")
-        #expect(text.contains(".settingsBannerColumn()"))
-        #expect(text.contains(".settingsColumn()"))
+        // The banner and the pane each take the one column.
+        #expect(text.components(separatedBy: ".settingsColumn()").count == 3)
         #expect(!text.contains("columnWidth"))
         #expect(text.range(of: #"\.frame\((max)?[wW]idth:\s*\d"#, options: .regularExpression) == nil)
     }

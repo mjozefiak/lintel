@@ -47,12 +47,15 @@ struct NoKeychain: KeychainClient {
 @MainActor final class FakeEvents: EventPoster {
     var error: EventPosterError?
     private(set) var posts = 0
+    /// Told about every Command-V as it goes out: what is on the pasteboard then is what gets pasted.
+    var onPost: (() -> Void)?
 
     nonisolated init() {}
 
     func postPaste() throws(EventPosterError) {
         if let error { throw error }
         posts += 1
+        onPost?()
     }
 }
 

@@ -24,28 +24,28 @@ struct PermissionRow: View {
     }
 
     /// Prototype `set-permissions`: the name over "Needed for …", and on the right the state in
-    /// words (coloured by tone, "✓ Allowed" for an allowed row) next to the one button. No leading icon. The
-    /// explanation is the row's `.help`.
+    /// words (coloured by tone, "✓ Allowed" for an allowed row) next to the one button, both under the name where
+    /// the row is too narrow (`SettingsRowLayout`). No leading icon. The explanation is the row's `.help`.
     var body: some View {
         let permission = state.permission
-        return HStack(alignment: .center, spacing: 10) {
+        return SettingsRowLayout(textSize: textSize) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(permission.title)
                     .font(textSize.font(.body, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text(neededText)
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .settingsExplanation()
                 ForEach(accessories.indices, id: \.self) { accessories[$0] }
             }
-            Spacer(minLength: 12)
-            stateLabel
-            if let title = state.allowTitle {
-                Button(action: allow) { Text(title) }
-                    .buttonStyle(LintelPrimaryButtonStyle())
-            } else if state.tone != .ok {
-                openButton
+            .settingsRowLabel()
+            HStack(spacing: 10) {
+                stateLabel
+                if let title = state.allowTitle {
+                    Button(action: allow) { Text(title) }
+                        .buttonStyle(LintelPrimaryButtonStyle())
+                } else if state.tone != .ok {
+                    openButton
+                }
             }
         }
         .help(permission.explanation)

@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import LintelKit
+import LintelTestWindows
 import Testing
 
 @testable import WindowsPlugin
@@ -17,6 +18,7 @@ import Testing
         let plugin = WindowsPlugin(
             context: harness.context(windows: client, permissions: ScriptedPermissions(granted: true)),
             hud: RecordingHUD(), activationCenter: NotificationCenter())
+        plugin.layoutsWindow.makeWindow = OffScreenWindow.holding
         try await plugin.activate()
         return (plugin, client, harness)
     }
