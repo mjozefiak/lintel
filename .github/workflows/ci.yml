@@ -235,8 +235,9 @@ jobs:
       # languages come from the app bundle, the build the owner approves (it has the accent colour and the compiled
       # string catalog that `swift test` lacks); the language is a property of the process (`-AppleLanguages`). A
       # change of the renderer fingerprint (macOS build, Xcode) fails here on every open PR until the goldens are
-      # recorded again (gallery-goldens.yml). The two language passes render about 400 pictures now (the catalog grows
-      # with every screen), which takes close to 10 minutes. The app build comes on top: a few minutes from the cache,
+      # recorded again (gallery-goldens.yml). The two language passes run side by side, each a process that reads the
+      # goldens and draws on its own main thread; a picture takes about half a second (the catalog grows with every
+      # screen). The app build comes on top: a few minutes from the cache,
       # and up to the 12 minutes "Build" is allowed without one (a pull request that moves Xcode or a dependency starts
       # cold on every run, because only main saves). The limit holds both; a catalog that outgrows it needs sharding, a
       # decision of its own (spec Q, docs/perf.md).
@@ -254,10 +255,15 @@ jobs:
           CONFIGURATION=debug scripts/make-app.sh
           echo "make-app: $((SECONDS - started)) s"
           status=0
+          passes=()
           for language in en pl; do
             dist/Lintel-QA.app/Contents/MacOS/Lintel-QA --qa \
               --qa-gallery-compare Tests/MeetingsPluginTests/Gallery/Goldens --qa-gallery-language "$language" \
-              -AppleLanguages "($language)" -AppleLocale "$language" || status=1
+              -AppleLanguages "($language)" -AppleLocale "$language" &
+            passes+=("$!")
+          done
+          for pass in "${passes[@]}"; do
+            wait "$pass" || status=1
           done
           echo "gallery step: $((SECONDS - started)) s"
           exit "$status"

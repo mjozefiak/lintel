@@ -251,7 +251,12 @@ import Testing
     @Test func theGalleryComparesBothLanguagesAndItsFailureFailsTheJob() throws {
         let gallery = try step("gallery", named: "Gallery snapshots")
         #expect(gallery.contains("\n          for language in en pl; do\n"))
-        #expect(gallery.contains("-AppleLocale \"$language\" || status=1\n"))
+        // Side by side; each pass is waited for by its own number, so neither can fail unseen.
+        #expect(gallery.contains("-AppleLocale \"$language\" &\n            passes+=(\"$!\")\n          done\n"))
+        #expect(
+            gallery.contains(
+                "\n          for pass in \"${passes[@]}\"; do\n"
+                    + "            wait \"$pass\" || status=1\n          done\n"))
         #expect(gallery.hasSuffix("\n          exit \"$status\""))
         let report = try step("gallery", named: "Fail on gallery differences")
         #expect(
