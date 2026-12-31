@@ -53,11 +53,20 @@ private final class OffRig {
             occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
     }
 
-    func stop() async { await coordinator.host.stop() }
+    /// The Notes of each start, to close at the end: one test starts the app twice.
+    private var stopped: [NotesPlugin] = []
+
+    func stop() async {
+        if let notes = try? notes { stopped.append(notes) }
+        await coordinator.host.stop()
+    }
 
     func end() async {
         await stop()
+        // Closes the library this test opened, so that no work of its index runs while the process ends.
+        for notes in stopped { notes.library.close() }
         try? FileManager.default.removeItem(at: environment.dataRoot)
+        FileManager.default.createFile(atPath: environment.dataRoot.path(percentEncoded: false), contents: nil)
     }
 
     private func plugin<Plugin: LintelPlugin>(_ type: Plugin.Type) throws -> Plugin {

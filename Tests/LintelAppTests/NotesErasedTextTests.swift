@@ -160,9 +160,13 @@ private final class Rig {
     }
 
     func end() async {
+        let notes = try? notes
         await coordinator.host.stop()
+        // Closes the library this test opened, so that no work of its index runs while the process ends.
+        notes?.library.close()
         NSPasteboard(name: pasteboardName).releaseGlobally()
         try? FileManager.default.removeItem(at: environment.dataRoot)
+        FileManager.default.createFile(atPath: environment.dataRoot.path(percentEncoded: false), contents: nil)
     }
 
     private func plugin<Plugin: LintelPlugin>(_ type: Plugin.Type) throws -> Plugin {
