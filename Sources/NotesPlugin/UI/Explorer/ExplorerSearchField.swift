@@ -37,12 +37,11 @@ struct ExplorerSearchField: View {
                 .accessibilityHidden(true)
                 // A click on the glass puts the cursor in the field, as a system search field does.
                 .onTapGesture { focused = true }
-            TextField(
-                text: $model.searchText,
-                prompt: prompt
-            ) {
-                Text("Search notes", comment: "Accessibility label of the explorer's search field")
-            }
+            // A line field kept to one line: it is as tall as its own letters, whatever other fields are on screen.
+            LintelLineField(
+                String(localized: "Search notes", comment: "Accessibility label of the explorer's search field"),
+                text: $model.searchText, prompt: prompt, lines: 1
+            )
             .textFieldStyle(.plain)
             // The field's layout height is 15 × scale and the row is 18 × scale, so a centred field starts at
             // row top + 1.5 × scale: at 1x, whole-point rounding puts Medium exactly on a half point and XL 0.05 pt
