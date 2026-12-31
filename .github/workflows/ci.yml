@@ -139,6 +139,10 @@ jobs:
       # The limit of release.yml. 700 s was too tight on a slow runner: run 52717757280 was ended at 700 s, one second
       # after the last suite that had finished passed (about 12 min of tests, nothing hung).
       - name: Test
+        # swift-testing starts every test at once unless told otherwise, and a test's time limit runs while its body
+        # waits for the main thread. A few at a time keeps each one inside its limit on a runner with few cores.
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8
         timeout-minutes: 21
         run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build
 
@@ -347,6 +351,10 @@ jobs:
       # The filter is the union of what used to be seven steps, so the sanitizer build and the test bundle are made
       # once. CIWorkflowTests keeps the list.
       - name: Test under Thread Sanitizer
+        # As many tests at a time as in the "Test" step, for the same reason: under the sanitizer each one takes
+        # longer still.
+        env:
+          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8
         timeout-minutes: 28
         run: scripts/test-with-watchdog.sh --limit 1500 --name tsan -- swift test --sanitize=thread --scratch-path .build-tsan --filter "PluginHostTests|RecoveryOrderingTests|PluginServicesTests|NotesPluginTests|FilesPluginTests|SpeechEngineLeaseTests|RecordingClaimTests|LLMLeaseTests|LLMShutDownTests|ModelManagerRegistryTests|ModelManagerQueueTests|DictationSessionLeaseTests|WindowEngineTests|WindowEngineConcurrencyTests|EventFlowTests|EngineStopTests|StopBudgetTests|EchoAndJournalOrderTests|RecoveryTests|StartStopRaceTests|WaiterLeakTests|LayoutStrategyTests|ToyStrategyTests|TilingEngineTests|ZoneEngineTests|ZoneDragControllerTests|ZoneDragSignalTests|LintelProvidersTests|ProviderNotesMatrixTests|ProviderNotesGeneratorTests|ConnectorTransportTests|LoopbackRedirectListenerTests|OAuthPKCEClientTests|OAuthPKCEReachTests|ConnectorTokenSessionTests|ConnectorTokenSessionGapTests|ConnectorTokenSessionRaceTests|ConnectorTokenSessionSpentTests|OAuthTokenRefresherTests|ActionsServiceTests|ActionsJobTests|ActionsAuthorizationTests|ActionsTriggerTests|ActionsQueueTests|ActionsRandomEventsTests|MeetingActionSourceTests|ActionRunTests|LintelTestSupportTests|VoiceNotesPluginTests"
 

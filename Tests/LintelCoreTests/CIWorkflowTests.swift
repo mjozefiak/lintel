@@ -217,6 +217,17 @@ import Testing
         #expect(try job("changes").contains("          fetch-depth: 2\n"))
     }
 
+    /// swift-testing starts every test at once unless this variable says how many, and a test's time limit runs
+    /// while it waits for the main thread. It sets how many run at a time, never which ones.
+    @Test func theTestRunsStartOnlyAFewTestsAtATime() throws {
+        let width = "        env:\n          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8\n"
+        #expect(try step("test", named: "Test").contains(width))
+        #expect(try step("tsan", named: "Test under Thread Sanitizer").contains(width))
+        // Set for these two steps only and never a second time, where it could override the value.
+        let set = try workflow().components(separatedBy: "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH")
+        #expect(set.count == 3)
+    }
+
     /// Every command is checked to its end: `--filter`, `|| true` or anything else after it would turn the step into
     /// less than it says.
     @Test func thePlainTestsStillRunEverything() throws {
