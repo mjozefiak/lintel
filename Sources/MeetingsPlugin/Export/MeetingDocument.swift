@@ -165,7 +165,7 @@ extension MeetingsStore {
     /// try again. A spool folder without a row (a crash in between) is set aside by `OrphanSpoolSweep`.
     /// Returns false when the meeting does not exist.
     @discardableResult
-    func deleteMeeting(_ id: Int64, spool: any SpoolMaintenance) throws -> Bool {
+    func deleteMeeting(_ id: Int64, spool: any SpoolMaintenance, press: ActionPress) throws -> Bool {
         defer { pruneCaptureCounters() }
         return try write { db in
             guard

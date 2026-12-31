@@ -84,6 +84,10 @@ final class MeetingNoteSource: NoteSource {
     private let retentionDays: @Sendable () -> Int
     private let now: @Sendable () -> Date
     private let clock: any Clock<Duration>
+    /// What each "To ja" of Notes changed, for its undo. In memory only.
+    private let selfMarks = Mutex<[UUID: MeetingsStore.SelfMarkRecord]>([:])
+    /// The renames that can still be taken back, with the speaker each one named.
+    private let renameMarks = Mutex<[UUID: (MeetingsStore.SelfMarkRecord, Int64)]>([:])
 
     init(
         library: MeetingsLibrary, board: NotesBoard?, hub: NoteChangeHub,
@@ -242,14 +246,16 @@ final class MeetingNoteSource: NoteSource {
     /// Deletes the meeting with its audio. A meeting being recorded or processed is refused (`active`); one
     /// that is already gone is not an error.
     func delete(_ key: NoteKey) async throws {
-        let store = try openStore
+        // A decision about the meeting's actions, whether or not the delete succeeds: pressed before the first wait.
         let uuid = try uuid(of: key)
+        let press = library.actionGate.press(.meeting(uuid: uuid))
+        let store = try openStore
         guard let id = try store.meetingID(uuid: uuid) else { return }
         let protected = await MainActor.run { library.protectedMeetingIDs }
         if protected.contains(id) { throw MeetingNoteSourceError.active }
         let spool = library.spoolStorage
         do {
-            _ = try await Task.detached { try store.deleteMeeting(id, spool: spool) }.value
+            _ = try await Task.detached { try store.deleteMeeting(id, spool: spool, press: press) }.value
         } catch MeetingActionError.active {
             throw MeetingNoteSourceError.active
         }
@@ -336,11 +342,14 @@ extension MeetingNoteSource: NoteSourceTrash {
     /// one is `notFound`. Nothing of the audio, the spool or the notes overlays is touched.
     @discardableResult
     func trash(_ key: NoteKey) async throws -> Date {
-        let store = try openStore
         let uuid = try uuid(of: key)
+        let press = library.actionGate.press(.meeting(uuid: uuid))
+        let store = try openStore
         let protected = await MainActor.run { library.protectedMeetingIDs }
         let now = now()
-        let outcome = try await Task.detached { try store.trash(uuid: uuid, at: now, protected: protected) }.value
+        let outcome = try await Task.detached {
+            try store.trash(uuid: uuid, at: now, protected: protected, press: press)
+        }.value
         switch outcome {
         case .trashed(let stamp):
             await MainActor.run { library.refreshCount() }
@@ -356,9 +365,11 @@ extension MeetingNoteSource: NoteSourceTrash {
     }
 
     func trashAll(at deletedAt: Date) async throws -> TrashBatch {
+        let press = library.actionGate.press(.everyMeeting)
         let store = try openStore
         let protected = await MainActor.run { library.protectedMeetingIDs }
-        let result = try await Task.detached { try store.trashAll(at: deletedAt, protected: protected) }.value
+        let result = try await Task.detached { try store.trashAll(at: deletedAt, protected: protected, press: press) }
+            .value
         if result.moved > 0 {
             await MainActor.run { library.refreshCount() }
             changed()
@@ -374,11 +385,12 @@ extension MeetingNoteSource: NoteSourceTrash {
         // Another plugin's key has no meeting here: it is "no longer there", like a purged one.
         let uuids = keys.filter { $0.pluginID == pluginID && !$0.id.isEmpty }.map(\.id)
         let foreign = Set(keys.filter { $0.pluginID != pluginID || $0.id.isEmpty })
+        let press = library.actionGate.press(uuids.map { .meeting(uuid: $0) })
         var missing = Set<String>()
         var restored = 0
         for start in stride(from: 0, to: uuids.count, by: Self.trashChunk) {
             let chunk = Array(uuids[start..<min(start + Self.trashChunk, uuids.count)])
-            let result = try await Task.detached { try store.restoreReporting(uuids: chunk) }.value
+            let result = try await Task.detached { try store.restoreReporting(uuids: chunk, press: press) }.value
             missing.formUnion(result.missing)
             restored += result.restored
         }
@@ -392,8 +404,10 @@ extension MeetingNoteSource: NoteSourceTrash {
     }
 
     func restoreBatch(deletedAt: Date) async throws -> Int {
+        // Which meetings the batch holds is only known to the store: every one, to be on the safe side.
+        let press = library.actionGate.press(.everyMeeting)
         let store = try openStore
-        let restored = try await Task.detached { try store.restoreBatch(deletedAt: deletedAt) }.value
+        let restored = try await Task.detached { try store.restoreBatch(deletedAt: deletedAt, press: press) }.value
         if restored > 0 {
             await MainActor.run { library.refreshCount() }
             changed()
@@ -492,10 +506,65 @@ extension MeetingNoteSource: NoteSourceEditing {
         changed()
     }
 
+    func renameSpeakerUndoably(_ key: NoteKey, speakerID: String, to name: String) async throws
+        -> NoteRenameMark?
+    {
+        let (store, id) = try meeting(key)
+        let speaker = try self.speakerID(speakerID)
+        let record = try await Task.detached {
+            try MeetingEdits.renameSpeakerRecording(speaker, of: id, to: name, in: store)
+        }.value
+        guard let record else { return nil }
+        let mark = NoteRenameMark()
+        renameMarks.withLock { $0[mark.token] = (record, speaker) }
+        changed()
+        return mark
+    }
+
+    func undoRenameSpeaker(_ key: NoteKey, _ mark: NoteRenameMark) async throws {
+        let (store, id) = try meeting(key)
+        // One try, like "To ja".
+        guard let (record, speaker) = renameMarks.withLock({ $0.removeValue(forKey: mark.token) }) else {
+            throw MeetingNoteSourceError.notFound
+        }
+        try await Task.detached { try MeetingEdits.undoRename(record, speaker: speaker, of: id, in: store) }.value
+        changed()
+    }
+
+    func speakerHolding(_ key: NoteKey, name: String, besides speakerID: String) async throws -> String? {
+        let (store, id) = try meeting(key)
+        let speaker = try self.speakerID(speakerID)
+        return try await Task.detached {
+            guard let document = try store.loadDocument(id: id) else { throw MeetingNoteSourceError.notFound }
+            return MeetingEdits.speakerHolding(name, besides: speaker, in: document).map { String($0.id) }
+        }.value
+    }
+
     func markSelf(_ key: NoteKey, speakerID: String) async throws {
         let (store, id) = try meeting(key)
         let speaker = try self.speakerID(speakerID)
         try await Task.detached { try MeetingEdits.markSelf(speaker, of: id, in: store) }.value
+        changed()
+    }
+
+    func markSelfUndoably(_ key: NoteKey, speakerID: String) async throws -> NoteSelfMark? {
+        let (store, id) = try meeting(key)
+        let speaker = try self.speakerID(speakerID)
+        let record = try await Task.detached { try MeetingEdits.markSelfRecording(speaker, of: id, in: store) }.value
+        guard let record else { return nil }
+        let mark = NoteSelfMark()
+        selfMarks.withLock { $0[mark.token] = record }
+        changed()
+        return mark
+    }
+
+    func undoMarkSelf(_ key: NoteKey, _ mark: NoteSelfMark) async throws {
+        let (store, id) = try meeting(key)
+        // One try: a mark that was refused stays refused.
+        guard let record = selfMarks.withLock({ $0.removeValue(forKey: mark.token) }) else {
+            throw MeetingNoteSourceError.notFound
+        }
+        try await Task.detached { try MeetingEdits.undoMarkSelf(record, of: id, in: store) }.value
         changed()
     }
 

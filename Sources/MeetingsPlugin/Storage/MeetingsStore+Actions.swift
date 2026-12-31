@@ -22,6 +22,13 @@ extension MeetingsStore {
         }
     }
 
+    /// Who looked for the meeting's actions last (`ActionsWriter.mark`); `nil` when nobody did.
+    func actionsWriter(of meetingID: Int64) throws -> String? {
+        try read { db in
+            try String.fetchOne(db, sql: "SELECT actions_writer FROM meeting WHERE id = ?", arguments: [meetingID])
+        }
+    }
+
     /// `none` / `needsWriter` / `failed` → `running`, with what the job reads, in one transaction: the state of the
     /// meeting, the document and the claim belong together. `nil` when the meeting is gone, is not `ready`, is in
     /// Recently deleted (nothing of it is sent to detection), was detected already, or `fits` says no.
@@ -40,7 +47,7 @@ extension MeetingsStore {
                     sql: "UPDATE meeting SET actions_status = 'running' WHERE id = ?", arguments: [meetingID])
                 let claim = DetectionClaim(
                     meetingID: meetingID, uuid: state.uuid, previous: state.status, document: document,
-                    notes: state.notes)
+                    notes: state.notes, endedAt: state.endedAt)
                 detectionHolds.withLock { $0[meetingID] = .claimed(claim.id) }
                 return claim
             }
@@ -73,9 +80,14 @@ extension MeetingsStore {
                         """,
                     arguments: [status.rawValue, writer, promptVersion, claim.meetingID])
                 guard db.changesCount == 1 else { return nil }
+                // Noted on each card as it is stored: what is chosen in Settings later says nothing about it, and neither
+                // does who looks at the meeting later, so a writer Lintel cannot name is noted too.
+                let writtenBy = ActionCardWriter(mark: writer)?.rawValue ?? ActionCardWriter.unknown
                 let uuids = try actions.enumerated().map { ordinal, action in
-                    try Self.insertAction(
-                        action.content, evidence: action.evidence, taskRef: action.taskRef,
+                    var content = action.content
+                    content.flags.writtenBy = writtenBy
+                    return try Self.insertAction(
+                        content, evidence: action.evidence, taskRef: action.taskRef,
                         meetingID: claim.meetingID, ordinal: ordinal, at: date, in: db)
                 }
                 guard isWanted() else { throw Unwanted() }
@@ -241,15 +253,16 @@ extension MeetingsStore {
 
     /// The detected actions of live meetings that wait for the user, counting only rows this build can read. A
     /// manual card and a row a newer build wrote in a form this build cannot read never count. The rows are counted
-    /// as they are read and none is kept.
-    func waitingActionCount() throws -> Int {
+    /// as they are read and none is kept. With `meetingID`, those of that meeting alone: the one definition of
+    /// "waits for the user" for `ActionSource.waitingCount()` and the "Ready · N actions" pill.
+    func waitingActionCount(meetingID: Int64? = nil) throws -> Int {
         try read { db in
             let rows = try Row.fetchCursor(
                 db,
                 sql: """
-                    \(Self.selectActions) AND a.origin = 'detected'
-                        AND a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome')
-                    """
+                    \(Self.selectWaiting) \(meetingID == nil ? "" : "AND a.meeting_id = ?")
+                    """,
+                arguments: StatementArguments(meetingID.map { [$0] } ?? [])
             )
             var count = 0
             while let row = try rows.next() {
@@ -259,12 +272,54 @@ extension MeetingsStore {
         }
     }
 
+    /// The first card of the meeting, in card order, that waits for the user (`waitingActionCount`); `nil` without
+    /// one and for a meeting in Recently deleted.
+    func firstWaitingAction(meetingID: Int64) throws -> String? {
+        try read { db in
+            let rows = try Row.fetchCursor(
+                db, sql: "\(Self.selectWaiting) AND a.meeting_id = ? ORDER BY a.ordinal, a.id", arguments: [meetingID])
+            while let row = try rows.next() {
+                if let action = Self.action(from: row) { return action.uuid }
+            }
+            return nil
+        }
+    }
+
+    /// Whether a card that waits (`waitingActionCount`) was never on screen: its meeting's actions were not shown,
+    /// or not since the card was stored (`actions_seen_at`). The menu bar dot. `excluding` is the meeting the "Ready"
+    /// pill says it for right now.
+    func hasUnseenWaitingActions(excluding meetingID: Int64? = nil) throws -> Bool {
+        try read { db in
+            let rows = try Row.fetchCursor(
+                db,
+                sql: """
+                    \(Self.selectActions) AND a.origin = 'detected'
+                        AND a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome')
+                        AND (m.actions_seen_at IS NULL OR a.created_at > m.actions_seen_at)
+                        AND a.meeting_id IS NOT ?
+                    """,
+                arguments: [meetingID]
+            )
+            while let row = try rows.next() {
+                if Self.action(from: row) != nil { return true }
+            }
+            return false
+        }
+    }
+
     // MARK: Editing
 
     /// One change of a card with everything that follows from it, in one transaction: what `body` throws, or a commit
-    /// that fails, has changed nothing.
-    func changeAction<T>(_ uuid: String, _ body: (ActionCardChange) throws -> T) throws -> T {
+    /// that fails, has changed nothing. A change is a decision, so it takes the press of the gate (`ActionGate`), as
+    /// every write of a decision here and in `+Trash` does.
+    func changeAction<T>(_ uuid: String, press: ActionPress, _ body: (ActionCardChange) throws -> T) throws -> T {
         try writeActions { try body(ActionCardChange(uuid: uuid, db: $0)) }
+    }
+
+    /// The start of a click, in the transaction that reads the card: it can hold or start it, after `makeReady`, and write
+    /// nothing else.
+    func clickAction<T>(_ uuid: String, _ body: (ActionCardClick) throws -> T) throws -> T {
+        try writeActions { try body(ActionCardClick(uuid: uuid, db: $0)) }
     }
 
     /// The states a card can be changed in: from the approval on, what was approved stays.
@@ -273,7 +328,9 @@ extension MeetingsStore {
     /// The user's value for one of the card's fields. False for a field the card does not have, and for one whose value
     /// or type this build does not know: replacing it would lose what a newer build stored.
     @discardableResult
-    func editActionField(_ uuid: String, field: ActionFieldID, value: ActionValue) throws -> Bool {
+    func editActionField(
+        _ uuid: String, field: ActionFieldID, value: ActionValue, press: ActionPress
+    ) throws -> Bool {
         try writeActions { try Self.editActionField(uuid, field: field, value: value, in: $0) }
     }
 
@@ -281,19 +338,31 @@ extension MeetingsStore {
         _ uuid: String, field: ActionFieldID, value: ActionValue, in db: Database
     ) throws -> Bool {
         let entry = try ActionJSON.encode(ActionEdits.Value(id: field, value: value))
-        return try updateEdits(uuid, in: db) { action in
+        // A change of the guests takes back "no guests": whoever is added stands, and a list emptied again asks again.
+        let flags = field == ActionCardContent.guests ? nothingAskedOfGuests : nothingAskedBesides
+        // Read before the write: whom the change answers for is told from the list as the card showed it.
+        var voices: [String] = []
+        if let card = try action(uuid: uuid, in: db) {
+            voices = ActionRenamedVoices.answered(
+                by: value, in: field, of: card, speakers: try speakers(meetingID: card.meetingID, in: db)
+            ).filter { card.flags.confirmedVoices?.contains($0) != true }
+        }
+        let isEdited = try updateEdits(uuid, setting: flags, in: db) { action in
             guard action.fields.first(where: { $0.id == field })?.isKnown == true else { return nil }
             guard let index = action.edits.values.firstIndex(where: { $0.id == field }) else {
                 return ("'$.values[#]', json(?)", entry)
             }
             return ("'$.values[\(index)].value', json_extract(?, '$.value')", entry)
         }
+        guard isEdited else { return false }
+        for voice in voices { _ = try confirmText(uuid, key: voice, list: "$.confirmedVoices", in: db) }
+        return true
     }
 
     /// The account picked on the card. An id with a NUL is refused: SQLite's JSON would cut it there and keep
     /// another id than the one that was picked.
     @discardableResult
-    func chooseActionAccount(_ uuid: String, accountID: String) throws -> Bool {
+    func chooseActionAccount(_ uuid: String, accountID: String, press: ActionPress) throws -> Bool {
         try writeActions { try Self.chooseActionAccount(uuid, accountID: accountID, in: $0) }
     }
 
@@ -302,21 +371,22 @@ extension MeetingsStore {
         return try updateEdits(uuid, in: db) { _ in ("'$.account', ?", accountID) }
     }
 
-    /// The answer to "Who will do it?" (a speaker id or `self`), only for a card whose speaker is unsure.
+    /// The answer to "Who will do it?" (a speaker id or `self`), only for a card that asks it (`asksWhose`).
     @discardableResult
-    func chooseActionOwner(_ uuid: String, owner: String) throws -> Bool {
+    func chooseActionOwner(_ uuid: String, owner: String, press: ActionPress) throws -> Bool {
         try writeActions { try Self.chooseActionOwner(uuid, owner: owner, in: $0) }
     }
 
     fileprivate static func chooseActionOwner(_ uuid: String, owner: String, in db: Database) throws -> Bool {
         try transition(
-            uuid, from: editable, set: "chosen_owner = ?", [owner], and: "speaker_role = 'unsure'", in: db)
+            uuid, from: editable, set: "chosen_owner = ?, \(nothingAskedBesides)", [owner],
+            and: asksWhose, in: db)
     }
 
     /// `ready` / `needsYou` / `failed` → `ready` or `needsYou`, as the source finds the card's fields. An unknown
     /// outcome is never turned into either on its own, and a reported withdrawal keeps the card `needsYou`.
     @discardableResult
-    func setActionReadiness(_ uuid: String, _ readiness: ActionReadiness) throws -> Bool {
+    func setActionReadiness(_ uuid: String, _ readiness: ActionReadiness, press: ActionPress) throws -> Bool {
         try writeActions { try Self.setActionReadiness(uuid, readiness, in: $0) }
     }
 
@@ -328,11 +398,11 @@ extension MeetingsStore {
             [readiness.state.rawValue], in: db)
     }
 
-    /// The user looked at a card with a reported withdrawal and confirmed or changed it, so it no longer asks about it.
+    /// The user confirmed the promise of a card with a reported withdrawal, so it no longer asks about it.
     /// The only place that clears `flags.withdrawalReported`; the state stays until `setActionReadiness`. Its caller is
-    /// `MeetingActionSource.change` (an edit or an owner answer of the user) and `confirmReportedWithdrawal`.
+    /// `MeetingActionSource.confirmReportedWithdrawal`.
     @discardableResult
-    func answerReportedWithdrawal(_ uuid: String) throws -> Bool {
+    func answerReportedWithdrawal(_ uuid: String, press: ActionPress) throws -> Bool {
         try writeActions { try Self.answerReportedWithdrawal(uuid, in: $0) }
     }
 
@@ -350,6 +420,62 @@ extension MeetingsStore {
             [], and: asksForFile, in: db)
     }
 
+    /// The user says an event has nobody to invite, or takes that back, only for a card that asks it at all. Where the
+    /// card waits for a person, the first is that answer, as an edit of the guests is, and `asksBesides` goes with it;
+    /// on any other card nothing else changes. Its caller is `MeetingActionSource.answerNoGuests`.
+    fileprivate static func answerNoGuests(_ uuid: String, _ isNone: Bool, in db: Database) throws -> Bool {
+        try transition(
+            uuid, from: editable,
+            set: isNone
+                ? """
+                flags_json = json_set(
+                    CASE WHEN json_extract(flags_json, '$.personUnconfirmed')
+                    THEN json_set(flags_json, '$.asksBesides', json('false')) ELSE flags_json END,
+                    '$.noGuests', json('true'))
+                """
+                : "flags_json = json_remove(flags_json, '$.noGuests')",
+            [], and: "json_extract(flags_json, '$.asksForGuests')", in: db)
+    }
+
+    /// The user checked a card that Claude did not write. Its caller is `MeetingActionSource.confirmChecked`.
+    fileprivate static func confirmChecked(_ uuid: String, in db: Database) throws -> Bool {
+        try transition(
+            uuid, from: editable, set: "flags_json = json_set(flags_json, '$.writerChecked', json('true'))", [],
+            in: db)
+    }
+
+    /// The user checked a card made of mentions with different people. Its caller is
+    /// `MeetingActionSource.confirmMergedPeople`.
+    fileprivate static func confirmMergedPeople(_ uuid: String, in db: Database) throws -> Bool {
+        try transition(
+            uuid, from: editable, set: "flags_json = json_set(flags_json, '$.mergedPeopleChecked', json('true'))", [],
+            in: db)
+    }
+
+    /// The user looked for what a try that got no answer may have sent or made and it is not there. Its caller is
+    /// `MeetingActionSource.confirmNotSent`. A card left at that try's unknown outcome is then `ready`, and goes by the
+    /// ordinary approval; the warning of the try stays (`unconfirmedTry`).
+    fileprivate static func confirmNotSent(_ uuid: String, in db: Database) throws -> Bool {
+        let wasUnknown = "(state = 'unknownOutcome' OR failure = 'unknownOutcome')"
+        let answered = "CASE WHEN \(isWithdrawalReported) THEN 'needsYou' ELSE 'ready' END"
+        return try transition(
+            uuid, from: editable,
+            set: "state = CASE WHEN \(wasUnknown) THEN \(answered) ELSE state END, "
+                + "failure = CASE WHEN \(wasUnknown) THEN NULL ELSE failure END, "
+                + "flags_json = json_set(flags_json, '$.sentChecked', json('true'))", [], in: db)
+    }
+
+    /// The user said that a text with an old name in it is right. Its caller is `MeetingActionSource.edit`. With
+    /// `list`, the same entry of another confirmation: a voice of a people field (`ActionFlags.confirmedVoices`).
+    fileprivate static func confirmText(
+        _ uuid: String, key: String, list path: String = "$.confirmedTexts", in db: Database
+    ) throws -> Bool {
+        let list = "json(coalesce(json_extract(flags_json, '\(path)'), '[]'))"
+        return try transition(
+            uuid, from: editable,
+            set: "flags_json = json_insert(json_set(flags_json, '\(path)', \(list)), '\(path)[#]', ?)", [key], in: db)
+    }
+
     // MARK: Approving
 
     /// `ready` / `failed` / `unknownOutcome` → `holding`: approved, nothing has been sent yet. The failure of an
@@ -357,13 +483,43 @@ extension MeetingsStore {
     /// this hold, new for every approval, which `startHeldAction` asks for; `nil` when nothing changed.
     @discardableResult
     func holdAction(_ uuid: String, until: Date, at date: Date) throws -> UUID? {
+        try writeActions { try Self.holdAction(uuid, until: until, at: date, in: $0) }
+    }
+
+    fileprivate static func holdAction(_ uuid: String, until: Date, at date: Date, in db: Database) throws -> UUID? {
         let token = UUID()
         let held = try transition(
-            uuid, from: [.ready, .failed, .unknownOutcome],
-            set: "state = 'holding', hold_until = ?, hold_token = ?, decided_at = ?",
-            [until.timeIntervalSince1970, token.uuidString, date.timeIntervalSince1970])
+            uuid, from: startable,
+            set: "state = 'holding', hold_until = ?, hold_token = ?, decided_at = ?, \(sentSpeakers)",
+            [until.timeIntervalSince1970, token.uuidString, date.timeIntervalSince1970], in: db)
         return held ? token : nil
     }
+
+    /// What the card is approved with: the speakers' names and who the user is, kept in its flags (LIN-144). A card
+    /// that may already have gone keeps those of that try.
+    private static let sentSpeakers = """
+        flags_json = json_set(flags_json, '$.sent', json(CASE
+            WHEN (failure = 'unknownOutcome' OR state = 'unknownOutcome'
+                    OR json_extract(flags_json, '$.unconfirmedTry'))
+                AND json_extract(flags_json, '$.sent') IS NOT NULL THEN json_extract(flags_json, '$.sent')
+            ELSE json_object(
+                'names', json((SELECT json_group_object(CAST(id AS TEXT), label) FROM meeting_speaker
+                    WHERE meeting_speaker.meeting_id = meeting_action.meeting_id)),
+                'me', (SELECT id FROM meeting_speaker
+                    WHERE meeting_speaker.meeting_id = meeting_action.meeting_id AND is_self = 1 LIMIT 1))
+            END))
+        """
+
+    /// Nobody could say whose words these were, or they were the user's and somebody else is marked as the user now
+    /// (`MeetingActionMapping.roleNow`).
+    private static let asksWhose = """
+        (speaker_role = 'unsure' OR speaker_role = 'self' AND EXISTS (SELECT 1 FROM meeting_speaker
+            WHERE meeting_speaker.meeting_id = meeting_action.meeting_id AND is_self = 1
+                AND meeting_speaker.id <> meeting_action.speaker_id))
+        """
+
+    /// The states a call can start from.
+    private static let startable: [StoredActionState] = [.ready, .failed, .unknownOutcome]
 
     /// `holding` → `ready` (Undo, quit, trash); a retry of an unknown outcome goes back to `unknownOutcome`, because
     /// the first call may still have gone through.
@@ -377,13 +533,17 @@ extension MeetingsStore {
     /// consumes a hold. Both starts remember an unconfirmed earlier try (`unconfirmed`).
     @discardableResult
     func startAction(_ uuid: String, at date: Date) throws -> Bool {
+        try writeActions { try Self.startAction(uuid, at: date, in: $0) }
+    }
+
+    fileprivate static func startAction(_ uuid: String, at date: Date, in db: Database) throws -> Bool {
         try transition(
-            uuid, from: [.ready, .failed, .unknownOutcome],
+            uuid, from: startable,
             set: """
-                state = 'running', failure = \(Self.unconfirmed), receipt_json = NULL, hold_until = NULL,
-                started_at = ?, decided_at = ?
+                state = 'running', failure = \(unconfirmed), receipt_json = NULL, hold_until = NULL,
+                started_at = ?, decided_at = ?, \(sentSpeakers)
                 """,
-            [date.timeIntervalSince1970, date.timeIntervalSince1970])
+            [date.timeIntervalSince1970, date.timeIntervalSince1970], in: db)
     }
 
     /// `holding` → `running` when the hold ends, stored before the call is made. Only the hold that is still
@@ -403,23 +563,52 @@ extension MeetingsStore {
             [token.uuidString, date.timeIntervalSince1970])
     }
 
-    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook. `localEvent` is
-    /// passed for an event created in Calendar on this Mac with no guests, so its Undo may delete it later. A card
-    /// delivered by a webhook was not created here: both together are refused with `contradictoryReceipt`.
+    /// `running` → `done` with what the app answered; `webhookID` when the card went to a webhook.
     @discardableResult
-    func completeAction(
-        _ uuid: String, receipt: ActionReceipt, webhookID: String? = nil, localEvent: Bool = false
+    func completeAction(_ uuid: String, receipt: ActionReceipt, webhookID: String? = nil) throws -> Bool {
+        let stored = try ActionJSON.encode(
+            StoredActionReceipt(
+                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt, webhookID: webhookID,
+                invitationMissing: receipt.invitationMissing ? true : nil,
+                earlierContent: receipt.holdsEarlierContent ? true : nil, account: receipt.account,
+                guestsNamed: receipt.wroteDescriptionLine ? true : nil))
+        return try transition(
+            uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
+            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false)
+    }
+
+    /// The success of a call the row no longer shows as running: the library was closed while it was out, so recovery
+    /// named it unknown (and it may have been dismissed since). `startedAt` names the call, so no other one is answered.
+    /// `earlierTry`: a try before this one was never confirmed, and its warning stays. `webhookID` as in
+    /// `completeAction`: what a webhook made is not removed by the card's app.
+    @discardableResult
+    func completeLateAction(
+        _ uuid: String, receipt: ActionReceipt, startedAt: Date, earlierTry: Bool, webhookID: String? = nil
     ) throws -> Bool {
         let stored = try ActionJSON.encode(
             StoredActionReceipt(
-                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt,
-                webhookID: webhookID, localEvent: localEvent ? true : nil))
+                remoteID: receipt.remoteID, link: receipt.link, completedAt: receipt.completedAt, webhookID: webhookID,
+                invitationMissing: receipt.invitationMissing ? true : nil,
+                earlierContent: receipt.holdsEarlierContent ? true : nil, account: receipt.account,
+                guestsNamed: receipt.wroteDescriptionLine ? true : nil))
+        let failure: String? = earlierTry ? ActionFailure.unknownOutcome.storedCode : nil
+        let flag = earlierTry ? "true" : "false"
         return try transition(
-            uuid, from: [.running], set: "state = 'done', receipt_json = ?, done_at = ?",
-            [stored, receipt.completedAt.timeIntervalSince1970], liveOnly: false
-        ) {
-            guard webhookID == nil || !localEvent else { throw ActionStoreError.contradictoryReceipt }
-        }
+            uuid, from: [.unknownOutcome, .dismissed, .holding],
+            set: """
+                state = 'done', failure = ?, receipt_json = ?, done_at = ?, hold_until = NULL, hold_token = NULL,
+                flags_json = json_set(flags_json, '$.unconfirmedTry', json(?))
+                """,
+            [failure, stored, receipt.completedAt.timeIntervalSince1970, flag],
+            and: "failure = 'unknownOutcome' AND started_at = ?", [startedAt.timeIntervalSince1970], liveOnly: false)
+    }
+
+    /// The invitation draft a finished event was missing has opened.
+    @discardableResult
+    func actionInvitationOpened(_ uuid: String) throws -> Bool {
+        try transition(
+            uuid, from: [.done], set: "receipt_json = json_remove(receipt_json, '$.invitationMissing')", [],
+            liveOnly: false)
     }
 
     /// Stores what a running call reported before it ended (`ActionExecutionContext.reached`), so a quit in between
@@ -428,7 +617,7 @@ extension MeetingsStore {
     @discardableResult
     func recordActionCheckpoint(_ uuid: String, _ checkpoint: ActionCheckpoint) throws -> Bool {
         guard checkpoint == .enabledInZapier else { return false }
-        return try transition(uuid, from: [.running], set: Self.enabledInZapier, [], liveOnly: false)
+        return try transition(uuid, from: [.running], set: Self.flagging(["enabledInZapier"]), [], liveOnly: false)
     }
 
     /// `running` → `failed`, or `unknownOutcome` for that failure. What the call left behind is kept: Make's
@@ -439,7 +628,12 @@ extension MeetingsStore {
     {
         let state: StoredActionState = failure == .unknownOutcome ? .unknownOutcome : .failed
         let receipt = try trace.remoteID.map { try ActionJSON.encode(StoredActionReceipt(executionID: $0)) }
-        let flags = trace.enabledInZapier ? ", \(Self.enabledInZapier)" : ""
+        // One assignment of the column: SQLite would keep only the last of two.
+        var set: [String] = []
+        if trace.enabledInZapier { set.append("enabledInZapier") }
+        if failure == .unknownOutcome { set.append("unconfirmedTry") }
+        // What the user saw in the Sent folder was before this try.
+        let flags = set.isEmpty ? "" : ", \(Self.flagging(set, clearing: failure == .unknownOutcome))"
         return try transition(
             uuid, from: [.running], set: "state = ?, failure = ?, receipt_json = ?\(flags)",
             [state.rawValue, failure.storedCode, receipt], liveOnly: false)
@@ -464,7 +658,8 @@ extension MeetingsStore {
             try db.execute(
                 sql: """
                     UPDATE meeting_action
-                    SET state = 'done', failure = NULL, receipt_json = ?, decided_at = ?, done_at = ?
+                    SET state = 'done', failure = NULL, receipt_json = ?, decided_at = ?, done_at = ?,
+                        \(Self.sentSpeakers)
                     WHERE uuid = ? AND state IN (\(Self.marks(Self.editable.count)))
                         AND meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)
                     """,
@@ -473,33 +668,34 @@ extension MeetingsStore {
         }
     }
 
-    /// Undo of an event this app created locally with no invited guests, after its event was deleted from the
-    /// calendar: `done` → `ready`, or back to `unknownOutcome` when an earlier try is unconfirmed, because that call
-    /// may have left an event of its own. Only such an event (`StoredActionReceipt.localEvent`) can come back from `done`;
-    /// an event created elsewhere or sent to a webhook, one with guests, or any other kind is refused with
-    /// `ActionStoreError.notALocalEvent`.
+    /// Undo of a finished card, after the app removed what it had created (`ActionConnectors.revert`): `done` →
+    /// `ready`, or back to `unknownOutcome` when an earlier try is unconfirmed, because that call may have left a thing
+    /// of its own. Not so for a Jira issue: it was that try's own, or was made after the user's look, so nothing is
+    /// left to look for and the card is `ready` with that answered (`sentChecked`). Only a receipt that names what was
+    /// created comes back: a draft, a webhook delivery or an answer without an id is refused with
+    /// `ActionStoreError.notRevertible`.
     @discardableResult
-    func reopenEventAction(_ uuid: String) throws -> Bool {
+    func reopenRevertedAction(_ uuid: String, press: ActionPress) throws -> Bool {
         try writeActions { db in
             guard
                 let row = try Row.fetchOne(
-                    db, sql: "SELECT state, kind, receipt_json FROM meeting_action WHERE uuid = ?",
+                    db, sql: "SELECT state, connector, receipt_json FROM meeting_action WHERE uuid = ?",
                     arguments: [uuid])
             else { return false }
             let columns = ActionColumns(row: row)
             // A call from a screen that is older than the row changes nothing, and is no refusal.
             guard (try? columns.value("state")) == StoredActionState.done.rawValue else { return false }
             guard
-                let kind: String = try? columns.value("kind"), ActionKind(rawValue: kind) == .event,
                 let json: String = try? columns.value("receipt_json"),
-                let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json),
-                receipt.localEvent == true, receipt.webhookID == nil
-            else { throw ActionStoreError.notALocalEvent }
+                let receipt = ActionJSON.decode(StoredActionReceipt.self, from: json), receipt.revertibleID != nil
+            else { throw ActionStoreError.notRevertible }
+            let connector: String? = try? columns.value("connector")
+            let isIssueSettled = connector == "jira"
             try db.execute(
                 sql: """
                     UPDATE meeting_action
-                    SET \(Self.back(to: "'ready'")), receipt_json = NULL, started_at = NULL, decided_at = NULL,
-                        done_at = NULL
+                    SET \(isIssueSettled ? Self.settledIssue : Self.back(to: "'ready'")), receipt_json = NULL,
+                        started_at = NULL, decided_at = NULL, done_at = NULL
                     WHERE uuid = ? AND state = 'done'
                         AND meeting_id IN (SELECT id FROM meeting WHERE deleted_at IS NULL)
                     """,
@@ -511,17 +707,32 @@ extension MeetingsStore {
     // MARK: Dismissing
 
     @discardableResult
-    func dismissAction(_ uuid: String, at date: Date) throws -> Bool {
+    func dismissAction(_ uuid: String, at date: Date, press: ActionPress) throws -> Bool {
+        // What a card asked may show in no field (`MeetingActionMapping`): the row remembers that it asked. The
+        // right-hand sides read the row as it was before the `UPDATE`.
         try transition(
-            uuid, from: Self.editable, set: "state = 'dismissed', decided_at = ?", [date.timeIntervalSince1970])
+            uuid, from: Self.editable,
+            set: """
+                \(Self.patched("""
+                    CASE WHEN state = 'needsYou' THEN json_set(flags_json, '$.askedBeforeDismiss', json('true'))
+                    ELSE json_remove(flags_json, '$.askedBeforeDismiss') END
+                    """)),
+                state = 'dismissed', decided_at = ?
+                """,
+            [date.timeIntervalSince1970])
     }
 
     /// `dismissed` → `ready` or `needsYou`, or back to `unknownOutcome` when what became of a call is unconfirmed:
     /// dismissing a card settles nothing about it.
     @discardableResult
-    func restoreAction(_ uuid: String, as readiness: ActionReadiness) throws -> Bool {
-        try transition(
-            uuid, from: [.dismissed], set: "\(Self.back(to: Self.readiness)), decided_at = NULL",
+    func restoreAction(_ uuid: String, as readiness: ActionReadiness, press: ActionPress) throws -> Bool {
+        let asked =
+            "CASE WHEN json_extract(flags_json, '$.askedBeforeDismiss') THEN 'needsYou' "
+            + "ELSE \(Self.readiness) END"
+        return try transition(
+            uuid, from: [.dismissed],
+            set: "\(Self.back(to: asked)), decided_at = NULL, "
+                + Self.patched("json_remove(flags_json, '$.askedBeforeDismiss')"),
             [readiness.state.rawValue])
     }
 
@@ -540,7 +751,10 @@ extension MeetingsStore {
             let reopened = db.changesCount
             try db.execute(
                 sql: """
-                    UPDATE meeting_action SET state = 'unknownOutcome', failure = 'unknownOutcome'
+                    UPDATE meeting_action
+                    SET state = 'unknownOutcome', failure = 'unknownOutcome',
+                        \(Self.patched(
+                            "json_remove(json_set(flags_json, '$.unconfirmedTry', json('true')), '$.sentChecked')"))
                     WHERE state = 'running' AND \(others)
                     """,
                 arguments: arguments)
@@ -557,8 +771,27 @@ extension MeetingsStore {
 
     // MARK: Private
 
-    /// `flags.enabledInZapier = true`, the other flags kept.
-    private static let enabledInZapier = "flags_json = json_set(flags_json, '$.enabledInZapier', json('true'))"
+    /// The flags of these keys set to `true`, the other flags kept. The keys are written here, never made from data.
+    private static func flagging(_ keys: [String], clearing sentCheck: Bool = false) -> String {
+        let entries = keys.map { "'$.\($0)', json('true')" }.joined(separator: ", ")
+        let set = "json_set(flags_json, \(entries))"
+        return "flags_json = " + (sentCheck ? "json_remove(\(set), '$.sentChecked')" : set)
+    }
+
+    /// The assignment of `flags_json` to `flags`, SQL over the column as it was. A damaged column stays as it is, so it
+    /// never stops the statement; its card is not read anyway.
+    private static func patched(_ flags: String) -> String {
+        "flags_json = CASE WHEN json_valid(flags_json) THEN \(flags) ELSE flags_json END"
+    }
+
+    /// The user changed the card, so what the detection asked about beside a withdrawal is answered
+    /// (`ActionFlags.asksBesides`): a confirmation after it may make the card `ready`.
+    private static let nothingAskedBesides = "flags_json = json_set(flags_json, '$.asksBesides', json('false'))"
+    /// The same for a change of the guests, which also takes back the answer that there are none
+    /// (`ActionFlags.noGuests`).
+    private static let nothingAskedOfGuests = """
+        flags_json = json_remove(json_set(flags_json, '$.asksBesides', json('false')), '$.noGuests')
+        """
 
     private static let isWithdrawalReported = "json_extract(flags_json, '$.withdrawalReported')"
     /// `ActionFlags.asksForFile`.
@@ -580,6 +813,12 @@ extension MeetingsStore {
         failure = \(unconfirmed)
         """
     }
+
+    /// A Jira issue that Undo removed: `ready`, with the question about the earlier try answered.
+    private static let settledIssue = """
+        state = 'ready', failure = NULL,
+        \(patched("json_set(flags_json, '$.sentChecked', json('true'))"))
+        """
 
     private static let cancelledHold = """
         \(back(to: "'ready'")), hold_until = NULL, hold_token = NULL, decided_at = NULL
@@ -634,18 +873,19 @@ extension MeetingsStore {
         return db.changesCount == 1
     }
 
-    /// Changes one entry of the card's edits. `patch` names the entry as the path and value
+    /// Changes one entry of the card's edits, and with it `flags`, an assignment written here. `patch` names the entry as the path and value
     /// arguments of `json_set` (written here, never made from data) and the text bound to its `?`. The stored JSON is
     /// patched, never encoded again from what this build decoded, so a key or a value type a newer build stored next
     /// to the entry stays.
     private static func updateEdits(
-        _ uuid: String, in db: Database, _ patch: (StoredAction) -> (set: String, value: String)?
+        _ uuid: String, setting flags: String? = nil, in db: Database,
+        _ patch: (StoredAction) -> (set: String, value: String)?
     ) throws -> Bool {
         guard let action = try action(uuid: uuid, in: db), editable.contains(action.state), let patch = patch(action)
         else { return false }
         try db.execute(
             sql: "UPDATE meeting_action SET edited_json = json_set(coalesce(edited_json, ?), \(patch.set)) "
-                + "WHERE id = ?",
+                + (flags.map { ", \($0) " } ?? "") + "WHERE id = ?",
             arguments: [try ActionJSON.encode(ActionEdits()), patch.value, action.id])
         return db.changesCount == 1
     }
@@ -692,8 +932,14 @@ extension MeetingsStore {
     }
 
     /// Every read starts here: only live meetings. More conditions follow with `AND`.
+    /// The cards that wait for the user: detected ones of live meetings in a state that asks for a click.
+    private static var selectWaiting: String {
+        "\(selectActions) AND a.origin = 'detected' AND a.state IN ('ready', 'needsYou', 'failed', 'unknownOutcome')"
+    }
+
     private static let selectActions = """
         SELECT a.*, m.uuid AS meeting_uuid, m.started_at AS meeting_started_at, m.title AS meeting_title,
+            m.actions_writer AS meeting_actions_writer,
             s.label AS speaker_label, q.label AS quote_speaker_label, g.start_ms AS quote_start_ms,
             g.channel AS quote_channel, g.speaker_id AS quote_speaker_id
         FROM meeting_action a
@@ -746,6 +992,8 @@ extension MeetingsStore {
         let failure: String? = try columns.optional("failure")
         let role: String? = try columns.optional("speaker_role")
         let receipt: String? = try columns.optional("receipt_json")
+        // Unreadable is not Claude: the card asks, and is not left out.
+        let meetingWriter: String? = (try? columns.optional("meeting_actions_writer")) ?? nil
         return StoredAction(
             id: try columns.value("id"), uuid: try columns.value("uuid"),
             meetingID: try columns.value("meeting_id"), meetingUUID: try columns.value("meeting_uuid"),
@@ -770,7 +1018,47 @@ extension MeetingsStore {
             receipt: receipt.flatMap { ActionJSON.decode(StoredActionReceipt.self, from: $0) },
             holdUntil: try date("hold_until"), startedAt: try date("started_at"),
             decidedAt: try date("decided_at"), doneAt: try date("done_at"),
-            createdAt: Date(timeIntervalSince1970: try columns.value("created_at")))
+            createdAt: Date(timeIntervalSince1970: try columns.value("created_at")), meetingWriter: meetingWriter)
+    }
+}
+
+/// The card of one `MeetingsStore.clickAction`: a click reads it and holds or starts it, after `makeReady`. A click
+/// that says the card's one proposal is right writes that first (`confirm`).
+struct ActionCardClick {
+    fileprivate let uuid: String
+    fileprivate let db: Database
+
+    /// The card as the transaction sees it now, with the speakers of its meeting; `nil` when it is gone or in Recently
+    /// deleted, or when this build cannot read it.
+    func read() throws -> (action: StoredAction, speakers: [MeetingsStore.SpeakerRow])? {
+        try ActionCardChange(uuid: uuid, db: db).read()
+    }
+
+    /// `needsYou` → `ready`, and nothing from any other state. For a card that asks nothing while its row still says
+    /// so, which "To ja" leaves without writing and no call starts from.
+    func makeReady() throws -> Bool {
+        guard try read()?.action.state == .needsYou else { return false }
+        return try MeetingsStore.setActionReadiness(uuid, .ready, in: db)
+    }
+
+    /// The value the card showed as a proposal, said to be right by the click itself
+    /// (`ActionSource.approve(_:confirming:)`). False when the card can no longer be changed.
+    func confirm(_ field: ActionFieldID, _ value: ActionValue) throws -> Bool {
+        try MeetingsStore.editActionField(uuid, field: field, value: value, in: db)
+    }
+
+    /// The readiness of the card after `confirm`, as a change of a field stores it.
+    func setReadiness(_ readiness: ActionReadiness) throws -> Bool {
+        try MeetingsStore.setActionReadiness(uuid, readiness, in: db)
+    }
+
+    /// The click's own start, in the transaction that read the card: what the user approved is what is held or sent.
+    func hold(until: Date, at date: Date) throws -> UUID? {
+        try MeetingsStore.holdAction(uuid, until: until, at: date, in: db)
+    }
+
+    func start(at date: Date) throws -> Bool {
+        try MeetingsStore.startAction(uuid, at: date, in: db)
     }
 }
 
@@ -807,6 +1095,31 @@ struct ActionCardChange {
     /// `setReadiness`. False when the card has no flag, or is no longer in a state the user can change it in.
     func answerReportedWithdrawal() throws -> Bool {
         try MeetingsStore.answerReportedWithdrawal(uuid, in: db)
+    }
+
+    /// False when the card is no longer in a state the user can change it in.
+    func confirmText(_ key: String) throws -> Bool {
+        try MeetingsStore.confirmText(uuid, key: key, in: db)
+    }
+
+    /// False when the card never asks for guests, or is no longer in a state the user can change it in.
+    func answerNoGuests(_ isNone: Bool) throws -> Bool {
+        try MeetingsStore.answerNoGuests(uuid, isNone, in: db)
+    }
+
+    /// False when the card is no longer in a state the user can change it in.
+    func confirmChecked() throws -> Bool {
+        try MeetingsStore.confirmChecked(uuid, in: db)
+    }
+
+    /// False when the card is no longer in a state the user can change it in.
+    func confirmNotSent() throws -> Bool {
+        try MeetingsStore.confirmNotSent(uuid, in: db)
+    }
+
+    /// The answer to the question whether these are two things. False as for `confirmNotSent`.
+    func confirmMergedPeople() throws -> Bool {
+        try MeetingsStore.confirmMergedPeople(uuid, in: db)
     }
 
     /// False when the card does not ask about a file, or is no longer in a state the user can change it in.

@@ -36,20 +36,23 @@ import Testing
         func release() { gate.signal() }
     }
 
-    enum Withdrawal: CaseIterable { case theSwitch, anotherModel, modelNotAnnounced, noProvider, theLibraryCloses }
+    enum Withdrawal: CaseIterable { case theSwitch, noProvider, theLibraryCloses }
 
     /// The result waits for the database when the user changes their mind: the last look belongs to the write.
     @Test(arguments: Withdrawal.allCases)
     func aJobCanBeStoppedUntilItsResultIsWritten(_ withdrawal: Withdrawal) async throws {
         let release = LintelTestSupport.Latch()
         let concluding = LintelTestSupport.Latch()
+        // The service asks the time at its start too; from here on only the write of a result does.
+        let started = Mutex(false)
         let rig = try ActionsRig(.held(by: release)) {
             $0.now = {
-                concluding.open()
+                if started.withLock({ $0 }) { concluding.open() }
                 return Date(timeIntervalSince1970: 1_800_000_000)
             }
         }
         await rig.service.start()
+        started.withLock { $0 = true }
         let id = try await rig.meeting()
         rig.notesStored(id)
         await rig.detector.started.wait(atLeast: 1)
@@ -60,10 +63,6 @@ import Testing
         #expect(await concluding.wait())
         switch withdrawal {
         case .theSwitch: rig.harness.settings.setValue(.bool(false), forKey: Self.switchKey)
-        case .anotherModel:
-            rig.harness.settings.setValue(.string("opus"), forKey: Self.modelKey)
-            rig.service.selectionChanged()
-        case .modelNotAnnounced: rig.harness.settings.setValue(.string("opus"), forKey: Self.modelKey)
         case .noProvider:
             rig.settings.clearNotesProvider()
             rig.service.selectionChanged()
@@ -89,6 +88,8 @@ import Testing
         let release = LintelTestSupport.Latch()
         let detected = DispatchSemaphore(value: 0)
         let left = Mutex(count)
+        // The service asks the time at its start too; the results are counted only once every job has started.
+        let counting = Mutex(false)
         let held = Mutex<[HeldDatabase]>([])
         let probe = Mutex<Bool?>(nil)
         var rigs: [(rig: ActionsRig, id: Int64)] = []
@@ -100,10 +101,12 @@ import Testing
             }
             let rig = try ActionsRig(detector) {
                 $0.now = {
-                    if left.withLock({ value -> Int in
-                        value -= 1
-                        return value
-                    }) == 0 {
+                    if counting.withLock({ $0 }),
+                        left.withLock({ value -> Int in
+                            value -= 1
+                            return value
+                        }) == 0
+                    {
                         // Every other job has gone to its database: a task queued after them must still run.
                         let ran = DispatchSemaphore(value: 0)
                         Task.detached(priority: Task.currentPriority) { ran.signal() }
@@ -125,10 +128,13 @@ import Testing
             held.withLock { $0.append(database) }
         }
         // Every detection ends while the main thread waits here, so no job reaches its result before all of them can.
+        counting.withLock { $0 = true }
         release.open()
         for _ in 0..<count { #expect(Self.blockingWait(detected, seconds: 30)) }
         for entry in rigs {
             await entry.rig.settle()
+            // A job that never came to its result has let no database go: the test then fails here, and never hangs.
+            for database in held.withLock({ $0 }) { database.release() }
             #expect(try entry.rig.status(entry.id) == .ok)
         }
         #expect(probe.withLock { $0 } == true, "a task ran while the results waited for the database")
@@ -432,8 +438,9 @@ import Testing
         #expect(try rig.status(failed) == .ok)
     }
 
-    /// The meeting waits with a job for the earlier model when its notes are written with the new one.
-    @Test func theNewestWriterOfAQueuedMeetingWins() async throws {
+    /// The meeting waits in the queue when its notes are written with another model: the job runs once, on the model of
+    /// the actions.
+    @Test func aQueuedMeetingKeepsTheModelOfTheActionsWhateverWritesItsNotes() async throws {
         let release = LintelTestSupport.Latch()
         let rig = try ActionsRig(.held(by: release))
         await rig.service.start()
@@ -451,7 +458,8 @@ import Testing
         let writer = try rig.store.read {
             try String.fetchOne($0, sql: "SELECT actions_writer FROM meeting WHERE id = ?", arguments: [id])
         }
-        #expect(writer == "cli:claude-code/opus")
+        #expect(writer == ActionsFixtureSet.actionsMark)
+        #expect(rig.detector.meetings == [busy, id])
     }
 
     // MARK: The authorization

@@ -16,7 +16,8 @@ struct ActionNames: Sendable, Equatable {
     }
 
     private let words: [Word]
-    private let isEnglish: Bool
+    /// The meeting is in English, or these words are.
+    let isEnglish: Bool
     /// A mail or a message: "z Olą" and "with Ola" is company, unless the verb shares. An event is with its guests.
     private let isSent: Bool
     private let isEvent: Bool
@@ -283,5 +284,27 @@ struct ActionNames: Sendable, Equatable {
     /// "Ola" and "Ola Nowak", "Tomek" and "Tomkowi".
     static func areSame(_ first: [String], _ second: [String]) -> Bool {
         ActionText.couldName(first, second) || ActionText.couldName(second, first)
+    }
+
+    /// One has the man's first name of a listed pair and the other the woman's.
+    static func areOfAPair(_ first: [String], _ second: [String]) -> Bool {
+        first.contains { one in
+            second.contains { ActionSiblingNames.isWoman($0, of: one) || ActionSiblingNames.isWoman(one, of: $0) }
+        }
+    }
+
+    /// `areSame`, except where one of `lists` tells the two apart: two names that stand side by side on a list are two
+    /// people, however alike they look ("Daniel", "Daniela").
+    static func areSame(_ first: [String], _ second: [String], apart lists: [[Set<String>]]) -> Bool {
+        guard areSame(first, second), !areOfAPair(first, second) else { return false }
+        let (one, other) = (Set(first), Set(second))
+        guard one != other else { return true }
+        // "Tomek" and "Tomek Lis" as two entries of one list are two people.
+        if lists.contains(where: { $0.contains(one) && $0.contains(other) }) { return false }
+        if one.isSubset(of: other) || other.isSubset(of: one) { return true }
+        return !lists.contains { list in
+            list.contains { one.isSubset(of: $0) && !other.isSubset(of: $0) }
+                && list.contains { other.isSubset(of: $0) && !one.isSubset(of: $0) }
+        }
     }
 }

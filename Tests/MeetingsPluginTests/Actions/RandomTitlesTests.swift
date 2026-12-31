@@ -21,12 +21,17 @@ import Testing
         var random = RandomMeeting.Numbers(seed: seed)
         var missed: [Link: Int] = [:]
         var first: String?
-        var ready = 0
+        var controls = 0
+        var lostControls = 0
         for index in 0..<Self.count {
             let meeting = Meeting(&random)
             let cards = try meeting.cards()
-            for card in cards where card.content.readiness == .ready {
-                ready += 1
+            if meeting.isEveryWithdrawalSaid {
+                controls += 1
+                let isKept = cards.contains { $0.evidence.quote == meeting.control && $0.content.readiness == .ready }
+                if !isKept { lostControls += 1 }
+            }
+            for card in cards where card.content.readiness == .ready && card.evidence.quote != meeting.control {
                 let action = try #require(meeting.actions.first { card.evidence.quote.contains($0.mark) })
                 guard meeting.isWithdrawn(action) else { continue }
                 missed[meeting.link, default: 0] += 1
@@ -34,8 +39,9 @@ import Testing
             }
         }
         #expect(missed.isEmpty, "\(missed) \(first ?? "")")
-        // Those with the title of another card are still ready: not everything asks.
-        #expect(ready > Self.count / 20, "\(ready)")
+        // Not everything asks: the promise of something else, of another kind and said last, stays ready whenever the
+        // words of every withdrawal are in the transcript. These answers prove no promise, so most other cards ask.
+        #expect(lostControls == 0 && controls > Self.count / 4, "\(lostControls) of \(controls)")
     }
 
     /// What every title of a meeting has beside its words.
@@ -78,6 +84,9 @@ import Testing
         private(set) var lines: [String] = []
         private(set) var actions: [Action] = []
         private(set) var withdrawals: [(thing: String, title: String, json: [String: Any])] = []
+        private(set) var isEveryWithdrawalSaid = true
+        /// The last promise of every meeting, about something no withdrawal is about.
+        var control: String { isEnglish ? "I'll pay the invoice for Tomek" : "Opłacę fakturę Tomkowi" }
 
         init(_ random: inout RandomMeeting.Numbers) {
             kind = random.one(of: ["mail", "mail", "event", "task", "message"])
@@ -97,6 +106,7 @@ import Testing
                 let title = title(of: thing, &random)
                 if step == "P" { promise(thing, title, &random) } else { takeBack(thing, title, &random) }
             }
+            say(control)
         }
 
         /// The withdrawals have its title, or one that no action has: then every card of the kind asks.
@@ -113,7 +123,16 @@ import Testing
             }
             let document = PipelineFixtures.document(lines.map { (PipelineFixtures.marta, $0) }, speakers: speakers)
             return try PipelineFixtures.pipeline(document)
-                .detect([PipelineFixtures.answer(actions.map(\.json), withdrawals: withdrawals.map(\.json))]).actions
+                .detect([PipelineFixtures.answer(actions.map(\.json) + [other], withdrawals: withdrawals.map(\.json))])
+                .actions
+        }
+
+        private var other: [String: Any] {
+            kind == "task"
+                ? PipelineFixtures.action(
+                    "mail", "google", control, title: isEnglish ? "Invoice" : "Faktura", ["to": ["Tomek"]])
+                : PipelineFixtures.action(
+                    "task", "jira", control, title: isEnglish ? "Invoice" : "Faktura", ["assignee": "Marta"])
         }
 
         // MARK: Sentences
@@ -159,7 +178,8 @@ import Testing
 
         private mutating func promise(_ thing: String, _ title: String, _ random: inout Numbers) {
             let people = people(&random)
-            let mark = "numer " + ["jeden", "dwa", "trzy", "cztery"][actions.count]
+            // A word of its own each: a word every quote had would join every card to every withdrawal (LIN-54).
+            let mark = ["akacja", "brzoza", "cedr", "daglezja"][actions.count]
             let quote = (isEnglish ? "I'll " : "") + "\(verb) \(thing) \(mark)" + whom(people, &random)
             var json: [String: Any] = ["quote": quote]
             var line = quote
@@ -189,8 +209,9 @@ import Testing
                 random.isTrue(50)
                 ? (isEnglish ? "I won't " : "nie ") + "\(verb) \(thing)" + whom(people, &random)
                 : "\(thing) " + (isEnglish ? "is off" : "odpada")
-            var json = PipelineFixtures.withdrawal(
-                kind, title, random.isTrue(75) ? words : "tego nikt nie powiedział")
+            let isSaid = random.isTrue(75)
+            if !isSaid { isEveryWithdrawalSaid = false }
+            var json = PipelineFixtures.withdrawal(kind, title, isSaid ? words : "tego nikt nie powiedział")
             if random.isTrue(80) { json["to"] = random.one(of: [people, people, [], [random.one(of: Self.names)]]) }
             withdrawals.append((thing, title, json))
             say(words)

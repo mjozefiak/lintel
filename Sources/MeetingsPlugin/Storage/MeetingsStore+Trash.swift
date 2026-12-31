@@ -40,7 +40,9 @@ extension MeetingsStore {
     /// move's batch stamp): on a clash the stamp is moved on by 1 µs. A held action of the meeting is not sent:
     /// its hold is cancelled in the same transaction (`trashAll` does the same), unless a newer Lintel migrated the
     /// database — then no action row is written at all.
-    func trash(uuid: String, at now: Date, protected: Set<Int64> = []) throws -> TrashOutcome {
+    func trash(
+        uuid: String, at now: Date, protected: Set<Int64> = [], press: ActionPress
+    ) throws -> TrashOutcome {
         try write { db in
             guard
                 let row = try Row.fetchOne(
@@ -81,7 +83,7 @@ extension MeetingsStore {
 
     /// Moves every live meeting that is not busy to Recently deleted, all stamped `at` (rounded to the
     /// microsecond: the stamp is the batch). One transaction.
-    func trashAll(at: Date, protected: Set<Int64> = []) throws -> TrashAllResult {
+    func trashAll(at: Date, protected: Set<Int64> = [], press: ActionPress) throws -> TrashAllResult {
         let value = TrashStamp.column(micros: TrashStamp.micros(at))
         return try write { db in
             let rows = try Row.fetchAll(db, sql: "SELECT id, status FROM meeting WHERE deleted_at IS NULL")
@@ -115,13 +117,13 @@ extension MeetingsStore {
     /// Puts these meetings back (a live one is left alone) and returns the `uuid`s that no longer exist. Takes
     /// any number of ids; the caller's chunking (500) only bounds a transaction.
     @discardableResult
-    func restore(uuids: [String]) throws -> Set<String> {
-        try restoreReporting(uuids: uuids).missing
+    func restore(uuids: [String], press: ActionPress) throws -> Set<String> {
+        try restoreReporting(uuids: uuids, press: press).missing
     }
 
     /// `restore(uuids:)` that also says how many rows it actually put back, so a source announces a change only
     /// when something changed.
-    func restoreReporting(uuids: [String]) throws -> RestoreResult {
+    func restoreReporting(uuids: [String], press: ActionPress) throws -> RestoreResult {
         guard !uuids.isEmpty else { return RestoreResult() }
         return try write { db in
             var result = RestoreResult()
@@ -144,7 +146,7 @@ extension MeetingsStore {
 
     /// Puts back every meeting whose stamp is exactly this batch's (to the microsecond) and that still exists.
     /// Returns how many came back; a row deleted earlier or later is never touched.
-    func restoreBatch(deletedAt: Date) throws -> Int {
+    func restoreBatch(deletedAt: Date, press: ActionPress) throws -> Int {
         let micros = TrashStamp.micros(deletedAt)
         return try write { db in
             try db.execute(

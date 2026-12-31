@@ -11,6 +11,9 @@ import LintelKit
 ///   (`Parsed.answerWasCut`, `ActionsAnswer.completeActions`); the unfinished one is left out whole;
 /// - `"withdrawals"` lists the promises that were taken back. It may be missing, and a wrong entry costs only itself:
 ///   the actions are read without it. The parser believes none of them, `ActionGuard.withdrawal` decides;
+/// - every entry there is, also a refused one, is kept as a `Report`: which cards ask goes by it, so no reported
+///   withdrawal is lost. So is an entry or its words standing where the list should, and a list the token limit cut
+///   or never let start leaves one report that nothing can be read of;
 /// - an action with a type or a target the prompt did not list is rejected, and so is one without its quote or
 ///   speaker (a detected card always has both, `ActionItem`);
 /// - every string is one line, except `text`, which keeps its line breaks with at most one empty line in a row;
@@ -33,6 +36,8 @@ enum ActionsParser {
         var maxDepth = 32
         var maxActions = 40
         var maxWithdrawals = 40
+        /// The lines of one promise (`promise`). Past it the promise is not proven, so more cards ask.
+        var maxPromiseLines = 20
         var maxQuoteLength = 500
         var maxTitleLength = 200
         var maxTextLength = 2_000
@@ -92,6 +97,19 @@ enum ActionsParser {
         var to: [String] = []
     }
 
+    /// What one entry of `"withdrawals"` says for the question which cards ask (`ActionMerger`), also of an entry the
+    /// format refused. Nothing here is believed.
+    struct Report: Equatable, Sendable {
+        /// The words that took the promise back; `nil` when nobody can read them.
+        var quote: String?
+        /// The words of every line of the promise (`promise`); empty when the answer gives no list that can be read.
+        var promise: [String] = []
+        /// The titles of the actions it names (`title` and `about`), folded as `givenTitle` is.
+        var titles: Set<String> = []
+        /// The entry as the format took it.
+        var withdrawal: Withdrawal?
+    }
+
     struct Parsed: Equatable, Sendable {
         var proposals: [Proposal]
         var withdrawals: [Withdrawal] = []
@@ -101,6 +119,8 @@ enum ActionsParser {
         var cut = 0
         /// Withdrawals the format refused, or past `Limits.maxWithdrawals`.
         var rejectedWithdrawals = 0
+        /// One per entry, at most `Limits.maxWithdrawals` and then one that nothing can be read of.
+        var reports: [Report] = []
         /// The token limit ended the answer before its object closed, so actions may be missing.
         var answerWasCut = false
     }
@@ -120,7 +140,10 @@ enum ActionsParser {
         guard raw.utf8.count <= limits.maxAnswerLength else { throw .malformed }
         var data = ActionsAnswer.object(in: raw, maxDepth: limits.maxDepth)
         let answerWasCut = data == nil && stoppedByTokenLimit
-        if answerWasCut { data = ActionsAnswer.completeActions(in: raw, maxDepth: limits.maxDepth) }
+        var lostWithdrawals = false
+        if answerWasCut, let completed = ActionsAnswer.completed(in: raw, maxDepth: limits.maxDepth) {
+            (data, lostWithdrawals) = (completed.json, !completed.hasAllWithdrawals)
+        }
         guard let data else { throw .malformed }
         guard let root = try? ActionsValue(json: data),
             case .object(let object) = root, case .array(let actions)? = object["actions"]
@@ -142,15 +165,27 @@ enum ActionsParser {
         }
         if case .array(let withdrawals)? = object["withdrawals"] {
             for value in withdrawals {
+                var taken: Withdrawal?
                 if parsed.withdrawals.count < limits.maxWithdrawals,
                     let withdrawal = withdrawal(from: value, known: known, limits: limits)
                 {
                     parsed.withdrawals.append(withdrawal)
+                    taken = withdrawal
                 } else {
                     parsed.rejectedWithdrawals += 1
                 }
+                if parsed.reports.count < limits.maxWithdrawals {
+                    parsed.reports.append(report(from: value, taken: taken, limits: limits))
+                } else if parsed.reports.count == limits.maxWithdrawals {
+                    parsed.reports.append(Report())
+                }
             }
+        } else if isEntry(object["withdrawals"]) {
+            // One entry without its list, or its words alone: it takes nothing back, and it is not lost.
+            parsed.reports.append(report(from: object["withdrawals"], taken: nil, limits: limits))
         }
+        // The cut may have taken a withdrawal nobody will ever read: every card of the answer asks.
+        if lostWithdrawals { parsed.reports.append(Report()) }
         return parsed
     }
 
@@ -168,6 +203,37 @@ enum ActionsParser {
         guard !people.isUnreadable else { return nil }
         return Withdrawal(
             kind: kind, title: title, givenTitle: givenTitle(object["title"]), quote: quote, to: people.names)
+    }
+
+    /// An object, or text that says something: what may stand where the list of withdrawals should.
+    private static func isEntry(_ value: ActionsValue?) -> Bool {
+        switch value {
+        case .object: true
+        case .string(let text): !text.allSatisfy(\.isWhitespace)
+        default: false
+        }
+    }
+
+    private static func report(from value: ActionsValue?, taken: Withdrawal?, limits: Limits) -> Report {
+        guard case .object(let object)? = value else {
+            // A bare string can only be the words themselves.
+            return Report(quote: nonEmpty(value, limit: limits.maxQuoteLength))
+        }
+        let titles =
+            [givenTitle(object["title"]), ActionText.title(taken?.title ?? "")] + list(object["about"]).map(givenTitle)
+        let lines = list(object["promise"])
+        let promise = lines.compactMap { nonEmpty($0, limit: limits.maxQuoteLength) }
+        return Report(
+            quote: nonEmpty(object["quote"], limit: limits.maxQuoteLength),
+            // All of them or none: a line nobody can read may be the last one, after the withdrawal.
+            promise: promise.count == lines.count && lines.count <= limits.maxPromiseLines ? promise : [],
+            titles: Set(titles.filter { !$0.isEmpty }), withdrawal: taken)
+    }
+
+    /// The entries of a list, or one value as a list of one.
+    private static func list(_ value: ActionsValue?) -> [ActionsValue] {
+        if case .array(let values)? = value { return values }
+        return value.map { [$0] } ?? []
     }
 
     // MARK: One action

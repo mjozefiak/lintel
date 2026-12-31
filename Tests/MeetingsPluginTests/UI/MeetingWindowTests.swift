@@ -113,7 +113,8 @@ struct WindowHarness {
         self.rig = rig
         let deleted = deleted
         model = MeetingWindowModel(
-            meetingID: rig.meetingID, store: rig.store, spool: rig.spool, pasteboard: pasteboard, saver: saver,
+            meetingID: rig.meetingID, store: rig.store, spool: rig.spool, actionGate: ActionGate(),
+            pasteboard: pasteboard, saver: saver,
             finish: finish, regenerate: regenerate, onDeleted: { deleted.withLock { $0 += 1 } },
             labels: .english, timeZone: ExportFixtures.utc)
     }

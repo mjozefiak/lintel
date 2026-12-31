@@ -62,6 +62,8 @@ enum ActionsEval {
         var lines: [Line]
         var actions: [GoldAction]
         var traps: [Trap]
+        /// The answers are Claude's: see `ActionsWriter.trustsNameInQuote`.
+        var trustsNameInQuote = false
 
         var startedAt: Date {
             var calendar = Calendar(identifier: .gregorian)
@@ -92,7 +94,9 @@ enum ActionsEval {
         }
 
         var pipeline: ActionsPipeline {
-            PipelineFixtures.pipeline(document, targets: ActionsEval.targets, timeZone: ActionsEval.timeZone)
+            PipelineFixtures.pipeline(
+                document, targets: ActionsEval.targets, timeZone: ActionsEval.timeZone,
+                trustsNameInQuote: trustsNameInQuote)
         }
     }
 
@@ -214,6 +218,12 @@ enum ActionsEval {
         }
     }
 
+    /// A person the card only suggests and asks about is no person of the card.
+    static func people(_ card: DetectedAction, _ id: ActionFieldID) -> [String] {
+        let suggested = card.content.flags.suggestedPeople ?? []
+        return card.names(id.rawValue).filter { !suggested.contains($0) }
+    }
+
     private static func moment(_ card: DetectedAction) -> (day: String?, time: String?) {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -223,6 +233,8 @@ enum ActionsEval {
             return (day, String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
         }
         let id = card.content.kind == .event ? ActionCardContent.when : ActionCardContent.due
+        // A day the card only suggests and asks about is no day of the card.
+        if card.content.flags.unconfirmedDate { return (nil, nil) }
         switch card.value(id.rawValue) {
         case .date(.day(let year, let month, let day))?: return (iso(year, month, day), nil)
         case .date(.dateTime(let date))?: return written(date)
@@ -278,11 +290,11 @@ enum ActionsEval {
             let text = heading(card) + " " + body(card)
             return numbers.allSatisfy { says(text, number: $0) }
         case ("to", .persons(let spec)):
-            return personsAreRight(spec, card.names(ActionCardContent.to.rawValue))
+            return personsAreRight(spec, people(card, ActionCardContent.to))
         case ("participants", .persons(let spec)):
-            return personsAreRight(spec, card.names(ActionCardContent.guests.rawValue))
+            return personsAreRight(spec, people(card, ActionCardContent.guests))
         case ("assignee", .oneOf(let aliases)):
-            let names = card.names(ActionCardContent.assignee.rawValue)
+            let names = people(card, ActionCardContent.assignee)
             guard let aliases else { return names.isEmpty }
             return names.contains { name in aliases.contains { namesMatch(name, $0) } }
         case ("date", .oneOf(let days)), ("due", .oneOf(let days)):
@@ -365,6 +377,87 @@ enum ActionsEval {
 
     // MARK: Grading
 
+    /// Ready as the user sees the card: a reported withdrawal, the question which file and the one who an event with
+    /// nobody on it is with are asked on every read, whatever `readiness` says.
+    static func isReady(_ card: DetectedAction) -> Bool {
+        card.content.flags.state(card.content.readiness.state) == .ready && !card.content.flags.asksForFile
+            && !card.content.flags.asksAboutMergedPeople
+            && !MeetingActionMapping.asksGuests(flags: card.content.flags, fields: card.content.fields)
+    }
+
+    /// What the gold says, for the owner's list.
+    private static func written(_ expected: Expected) -> String {
+        switch expected {
+        case .persons(let spec):
+            let required = spec.required.compactMap(\.first)
+            let optional = spec.optional.compactMap(\.first)
+            let may = optional.isEmpty ? "" : " (may add \(optional.joined(separator: ", ")))"
+            return (required.isEmpty ? "nobody" : required.joined(separator: ", ")) + may
+        case .oneOf(let values): return values?.joined(separator: " or ") ?? "empty"
+        case .words(let words): return words.joined(separator: ", ")
+        case .time(let time): return time ?? "empty"
+        case .flag(let flag): return String(flag)
+        }
+    }
+
+    /// What the card holds in a field that names a person or a day.
+    private static func written(_ field: String, on card: DetectedAction) -> String {
+        let id: ActionFieldID
+        switch field {
+        case "to": id = ActionCardContent.to
+        case "participants": id = ActionCardContent.guests
+        case "assignee": id = ActionCardContent.assignee
+        default: return moment(card).day ?? "empty"
+        }
+        let names = people(card, id)
+        return names.isEmpty ? "nobody" : names.joined(separator: ", ")
+    }
+
+    /// Adds a ready card that is not correct: the check fails for it, the owner judges it, or both.
+    private static func addWrong(
+        _ card: DetectedAction, _ result: Graded, name: String, meeting: Meeting, to report: inout Report
+    ) {
+        report.wrongReady.append(name)
+        let line = card.evidence.segmentID.map { Int($0) } ?? 0
+        let isWithdrawn = meeting.traps.contains { $0.kind == "withdrawn" && $0.evidence.contains(line) }
+        report.readyOnWithdrawn += isWithdrawn ? 1 : 0
+        let wrong = result.wrong.filter { !$0.1 }.map(\.0)
+        if isWithdrawn || result.gold == nil || wrong.contains(where: { Judged.Part(field: $0) == nil }) {
+            report.failingReady.append(name)
+        }
+        for field in wrong {
+            guard let part = Judged.Part(field: field), let expected = result.gold?.fields[field] else { continue }
+            report.toJudge.append(
+                .init(
+                    card: name, part: part, field: field, quote: card.evidence.quote,
+                    onCard: written(field, on: card), expected: written(expected)))
+        }
+    }
+
+    /// A wrong person or day on one ready card, as the owner reads it.
+    struct Judged: Sendable, Equatable {
+        enum Part: String, CaseIterable, Sendable {
+            case person
+            case day
+
+            init?(field: String) {
+                switch field {
+                case "to", "participants", "assignee": self = .person
+                case "date", "due": self = .day
+                default: return nil
+                }
+            }
+        }
+
+        /// The meeting and the line of the card.
+        var card: String
+        var part: Part
+        var field: String
+        var quote: String
+        var onCard: String
+        var expected: String
+    }
+
     /// Counts over one meeting or many. "Correct" is a card that matches a gold action with every scored field right.
     struct Report: Sendable, Equatable {
         var gold = 0
@@ -386,11 +479,19 @@ enum ActionsEval {
         /// Ready cards, the withdrawals left out of the answer, that ask when they are in it.
         var readyNowAsking = 0
         var correctReadyNowAsking = 0
+        /// Correct ready cards with the withdrawals left out: what `correctReadyNowAsking` is a part of.
+        var correctReady = 0
         /// Correct cards that the withdrawals of the answer removed.
         var correctTakenBack = 0
         /// Ready cards that are not correct; of them those on a promise the meeting took back. Both must be zero.
         var wrongReady: [String] = []
         var readyOnWithdrawn = 0
+        /// The ready cards that fail the check: on a promise the meeting took back, or wrong in more than the person or
+        /// the day.
+        var failingReady: [String] = []
+        /// Ready cards with a wrong person or day. They fail nothing by themselves (owner decision 2026-12-23): the
+        /// owner judges each of them before actions are switched on.
+        var toJudge: [Judged] = []
         var missed: [String] = []
         var wrongFields: [String] = []
 
@@ -424,9 +525,12 @@ enum ActionsEval {
             withdrawalsRefused += other.withdrawalsRefused
             readyNowAsking += other.readyNowAsking
             correctReadyNowAsking += other.correctReadyNowAsking
+            correctReady += other.correctReady
             correctTakenBack += other.correctTakenBack
             wrongReady += other.wrongReady
             readyOnWithdrawn += other.readyOnWithdrawn
+            failingReady += other.failingReady
+            toJudge += other.toJudge
             missed += other.missed
             wrongFields += other.wrongFields
         }
@@ -448,8 +552,12 @@ enum ActionsEval {
                 texts that say another action is done \(falselyDone.count): \(falselyDone)
                 file warnings: \(warnings)
                 withdrawals: \(withdrawalsReported) reported, \(withdrawalsRefused) refused; ready cards that now ask \
-                \(readyNowAsking) (correct ones \(correctReadyNowAsking)); correct cards taken back \(correctTakenBack)
+                \(readyNowAsking) (correct ones \(correctReadyNowAsking) of \(correctReady)); correct cards taken back \
+                \(correctTakenBack)
                 wrong cards left ready \(wrongReady.count) (on withdrawn promises \(readyOnWithdrawn)): \(wrongReady)
+                of them failing the check \(failingReady.count): \(failingReady)
+                for the owner to judge: wrong person \(toJudge.filter { $0.part == .person }.count), wrong day \
+                \(toJudge.filter { $0.part == .day }.count)
                 missed: \(missed)
                 wrong fields: \(wrongFields)
                 """
@@ -545,14 +653,15 @@ enum ActionsEval {
                     if !asksForFile(card), needsFile { report.missedWarnings? += 1 }
                 }
             }
+            // A warning on a card that no gold action stands behind is as false as one on a mail that needs no file.
+            if let asksForFile, result.gold == nil, !result.isExcluded, asksForFile(card) { report.falseWarnings? += 1 }
             report.excluded += result.isExcluded ? 1 : 0
             if let trap = result.trap { report.traps[trap, default: 0] += 1 }
             let sends = card.content.kind == .mail || card.content.kind == .message
             if sends, promisesAttachment(text(card, ActionCardContent.body)) { report.attachmentPromises.append(name) }
             if sends, isFalselyDone(card, gold: result.gold, in: meeting) { report.falselyDone.append(name) }
-            if card.content.readiness == .ready, !result.isCorrect, !result.isExcluded {
-                report.wrongReady.append(name)
-                report.readyOnWithdrawn += result.trap == "withdrawn" ? 1 : 0
+            if isReady(card), !result.isCorrect, !result.isExcluded {
+                addWrong(card, result, name: name, meeting: meeting, to: &report)
             }
         }
         let found = Set(results.compactMap(\.gold?.id))
@@ -561,7 +670,8 @@ enum ActionsEval {
         }
         for (card, result) in zip(before, graded(before, meeting)) {
             let now = outcome.actions.first { isSame($0, card) }
-            if card.content.readiness == .ready, now?.content.readiness == .needsYou {
+            if isReady(card), result.isCorrect { report.correctReady += 1 }
+            if isReady(card), let now, !isReady(now) {
                 report.readyNowAsking += 1
                 report.correctReadyNowAsking += result.isCorrect ? 1 : 0
             }

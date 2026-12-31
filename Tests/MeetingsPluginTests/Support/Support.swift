@@ -178,7 +178,12 @@ struct MeetingsHarness {
 
     init(
         settings initial: [String: SettingValue] = [:],
-        speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings()
+        speechLanguages: any SpeechLanguageSettings = FixedSpeechLanguageSettings(),
+        connectors: any ActionConnectors = NoConnectors(),
+        releasedFeatures: Set<String> = [],
+        openNote: @escaping @MainActor @Sendable (NoteKey) -> Bool = { _ in false },
+        setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
+        openRoute: @escaping @MainActor @Sendable (WorkspaceRoute) -> Bool = { _ in false }
     ) throws {
         // Every plugin a test builds gets the quiet system: no HUD on the screen, no tone, no Core Audio, no
         // microphone prompt and no real recording (step 6.3c-fix-c).
@@ -201,7 +206,12 @@ struct MeetingsHarness {
             clock: ContinuousClock(),
             resultsChanged: { changes.update { $0 += 1 } },
             modelsDirectory: directory.url.appending(path: "Models", directoryHint: .isDirectory),
-            speechLanguages: speechLanguages
+            openNote: openNote,
+            speechLanguages: speechLanguages,
+            connectors: connectors,
+            setMenuBarAttention: setMenuBarAttention,
+            releasedFeatures: releasedFeatures,
+            openRoute: openRoute
         )
     }
 

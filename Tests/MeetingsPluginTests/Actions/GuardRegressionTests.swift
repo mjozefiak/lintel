@@ -63,13 +63,18 @@ import Testing
     /// `g018` to `g020` are read right since every card beside a withdrawal asks, which took the questions from 398 to 426
     /// of the first 562 cases and the known mistakes from 23 to 1.
     /// `h001` to `h008`: a text that says a file is attached or an action done asks, and names the file it needs.
-    private static let frozen = (cases: 573, asks: 429, lost: 17)
+    /// LIN-54: a task the writer names nobody for asks, so one card no longer names its person. A day the writer gives
+    /// and nobody said (`t015`) asks too.
+    /// LIN-124: a day of the model other than the words' one asks, where the words' day used to replace it (`t002`,
+    /// `t010`).
+    /// Both cards of `a199` ask since that rule too: the second mail names another person and a day, and neither says it
+    /// is a second thing (lead, 2026-12-29).
+    // 434 since 2026-12-29: `t008`, one demo moved to another day and hour, asks by the one rule of its title.
+    // 437 since 2026-12-30: a card with two in its field asks (`a169`, `a170`, `a171`).
+    private static let frozen = (cases: 573, asks: 437, lost: 18)
 
     /// The only cases that may be `known`.
-    private static let allowed: Set<String> = [
-        // The card asks, and the answer gives the day and hour of the promise that was taken back.
-        "t009"
-    ]
+    private static let allowed: Set<String> = []
 
     static let corpus: Corpus = (try? load()) ?? Corpus()
 
@@ -200,7 +205,7 @@ import Testing
         // The card carries why it asks, and is not ready as long as it does.
         for (index, action) in outcome.actions.enumerated() {
             let isReported = action.content.flags.withdrawalReported
-            #expect(isReported == (outcome.questions[index] == .withdrawalReported))
+            #expect(isReported == (outcome.questions[index] != nil || action.content.flags.conditional))
             #expect(!isReported || action.content.readiness == .needsYou)
         }
         return outcome.actions.map(card)
@@ -209,7 +214,9 @@ import Testing
     static func card(_ action: DetectedAction) -> Card {
         Card(
             people: Set(["to", "guests", "assignee"].flatMap(action.names)),
-            isReady: action.content.readiness == .ready, when: when(action.value("when") ?? action.due))
+            isReady: action.content.readiness == .ready && !action.content.flags.asksAboutMergedPeople,
+            // A day the card only suggests and asks about is no day of the card.
+            when: action.content.flags.unconfirmedDate ? "" : when(action.value("when") ?? action.due))
     }
 
     private static func when(_ value: ActionValue?) -> String {

@@ -11,7 +11,8 @@ private func windowModel(
     openNotesModel: @escaping @MainActor () -> Void = {}
 ) -> MeetingWindowModel {
     MeetingWindowModel(
-        meetingID: rig.meetingID, store: rig.store, spool: rig.spool, pasteboard: RecordingPasteboard(),
+        meetingID: rig.meetingID, store: rig.store, spool: rig.spool, actionGate: ActionGate(),
+        pasteboard: RecordingPasteboard(),
         saver: FakeFileSaver(), regenerate: regenerate, labels: .english, timeZone: ExportFixtures.utc, notes: board,
         openNotesModel: openNotesModel, pollInterval: .milliseconds(1), sleep: { _ in await Task.yield() })
 }

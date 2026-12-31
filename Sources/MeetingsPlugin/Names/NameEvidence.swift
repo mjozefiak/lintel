@@ -79,6 +79,9 @@ struct NameEvidence: Equatable, Sendable {
     var strength: Double
     /// The model's own answer, `transcript` only.
     var confidence: NameEvidenceConfidence?
+    /// An `introduction` whose words say the speaker is that person (`SelfIntroduction`). Only such a one names a
+    /// voice without asking. Not stored: a resolution reads it from the pass that has just answered.
+    var introducesItself = false
 }
 
 /// What the notes model said about one name before the guard checked it: the output line of

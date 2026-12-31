@@ -163,8 +163,25 @@ enum ActionTestFixtures {
     }
 }
 
-/// Compares this thread's CPU time for a shape of `size` and of twice the size, so neither the speed nor the
-/// load of the machine sets the limit: linear work costs about 2 times as much, quadratic work about 4 times.
+private typealias ThreadSelfCounts = @convention(c) (Int32, UnsafeMutableRawPointer, Int) -> Int32
+
+/// The system's count of what this thread has done (`thread_selfcounts`, in no public header).
+private let threadSelfCounts = unsafeBitCast(
+    dlsym(UnsafeMutableRawPointer(bitPattern: -2), "thread_selfcounts"), to: ThreadSelfCounts?.self)
+
+/// How much this thread has worked: the instructions it retired. The same work takes more than twice the CPU time
+/// on an efficiency core, where a loaded Mac may put one size and not the other; the count of instructions is the
+/// same on every core. Where the system counts none (some virtual machines), the thread's CPU time.
+private func threadWork() -> UInt64 {
+    var counts: (instructions: UInt64, cycles: UInt64) = (0, 0)
+    if threadSelfCounts?(1, &counts, MemoryLayout.size(ofValue: counts)) == 0, counts.instructions > 0 {
+        return counts.instructions
+    }
+    return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+}
+
+/// Compares this thread's work for a shape of `size` and of twice the size, so neither the speed nor the load of
+/// the machine sets the limit: linear work costs about 2 times as much, quadratic work about 4 times.
 /// The least of several runs counts, taken in turns, and no more are taken once the two are close enough.
 func expectLinearTime(
     _ shape: String, _ size: Int, sourceLocation: SourceLocation = #_sourceLocation,
@@ -174,13 +191,13 @@ func expectLinearTime(
     var least = [UInt64.max, UInt64.max]
     for round in 1...30 {
         for (index, run) in runs.enumerated() {
-            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            let start = threadWork()
             try run()
-            least[index] = min(least[index], clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+            least[index] = min(least[index], threadWork() - start)
         }
         if round >= 3, least[1] * 10 < 32 * least[0] { break }
     }
     let ratio = Double(least[1]) / Double(least[0])
     #expect(
-        ratio < 3.2, "\(shape): twice the size took \(ratio) times the CPU time", sourceLocation: sourceLocation)
+        ratio < 3.2, "\(shape): twice the size took \(ratio) times the work", sourceLocation: sourceLocation)
 }

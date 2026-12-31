@@ -70,8 +70,10 @@ import Testing
             "Sources/LintelApp/About/AboutWindowController.swift": [
                 "https://lintelapp.com", "https://github.com/mjozefiak/lintel",
             ],
-            "Sources/MeetingsPlugin/Notes/ProviderChoiceModel.swift": [
-                "https://github.com/mjozefiak/lintel/releases", "https://code.claude.com/docs/en/setup",
+            // The two next steps for a Claude Code that cannot be used (notes and actions): its setup page and the
+            // releases of Lintel.
+            "Sources/LintelUI/Components/ActionsAssistantProblemView.swift": [
+                "https://code.claude.com/docs/en/setup", "https://github.com/mjozefiak/lintel/releases",
             ],
             // Not opened as a page: the update feed that a QA run points the updater at (row "list of updates" of the
             // page), and the sample link of the QA clipboard seed.

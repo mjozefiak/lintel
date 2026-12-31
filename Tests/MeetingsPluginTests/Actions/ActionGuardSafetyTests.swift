@@ -444,7 +444,7 @@ import Testing
         // A link of another speaker is in no title, also when it is in the quote (V5).
         #expect(kept.title == "Wyślę umowę na anna@… i jan@…, plik z")
         #expect(!ActionContacts.isPresent(in: kept.title))
-        #expect(result.report.droppedTitleNumber == 0)
+        #expect(result.report.quotedTitleNumber == 0)
     }
 
     /// The quote as a title is cut to the title's cap between two words, and never through an address.

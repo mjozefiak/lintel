@@ -13,22 +13,34 @@ struct ActionsServerClient: Sendable {
     var listTimeout: TimeInterval = 10
     var maxTokens = 6000
 
-    /// The one model the server offers for chat. There is no setting that names a model, so a server with several
-    /// (or none) has no writer: one of them is never picked silently. An embedding model is not one that answers.
-    func model(at base: URL) async throws(ActionsDetectionFailure) -> String {
-        var request = URLRequest(url: base.appending(path: "v1/models"))
-        request.httpMethod = "GET"
-        request.timeoutInterval = listTimeout
-        let data = try await send(request)
-        struct Listing: Decodable {
-            struct Model: Decodable { let id: String }
-            let data: [Model]
-        }
-        guard let listing = try? JSONDecoder().decode(Listing.self, from: data) else { throw .writerFailed }
-        let models = listing.data.map(\.id).filter { !$0.isEmpty && !$0.lowercased().contains("embed") }
-        guard models.count == 1 else { throw .writerMissing }
-        return models[0]
+    /// The models the server offers for chat, each with where it runs (`EndpointProbe`, the one check of the app). An
+    /// embedding model is not one that answers.
+    func offers(at base: URL) async throws(ActionsDetectionFailure) -> [ActionsServerOffer] {
+        let endpoint = await probe.probe(name: "", base: base)
+        guard !Task.isCancelled else { throw .cancelled }
+        guard let endpoint else { throw .serverSilent }
+        return endpoint.models.filter { !$0.isEmpty && !$0.lowercased().contains("embed") }
+            .map { ActionsServerOffer(name: $0, locality: endpoint.locality(of: $0)) }
     }
+
+    /// The model a job asks (`ActionsServerOffer.pick`); with none the meeting waits for the user's choice.
+    func model(at base: URL, chosen: ActionsServerModel?) async throws(ActionsDetectionFailure) -> String {
+        let offers = try await offers(at: base)
+        guard let offer = ActionsServerOffer.pick(from: offers, chosen: chosen) else { throw .writerMissing }
+        return offer.name
+    }
+
+    /// Asked directly before the transcript is sent: the server may have moved the model since it listed it.
+    func confirm(
+        _ model: String, at base: URL, chosen: ActionsServerModel?
+    ) async throws(ActionsDetectionFailure) {
+        let locality = await probe.locality(of: model, at: base)
+        guard !Task.isCancelled else { throw .cancelled }
+        guard let locality else { throw .serverSilent }
+        guard ActionsServerOffer.mayAsk(locality, chosen: chosen) else { throw .writerMissing }
+    }
+
+    private var probe: EndpointProbe { EndpointProbe(transport: transport, timeout: listTimeout) }
 
     func answer(
         at base: URL, model: String, messages: [ChatMessage]

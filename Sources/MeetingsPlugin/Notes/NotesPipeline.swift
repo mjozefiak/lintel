@@ -14,6 +14,8 @@ struct NotesModel: Sendable {
     let keepWarm: @Sendable () -> Duration
     /// Asked directly before every lease and every call of the model; `false` ends the job as a cancellation.
     var mayStart: @Sendable () -> Bool = { true }
+    /// Dictation takes the model away also for another model file (`LLMLease`, `givesWay`).
+    var givesWay = false
 
     init(
         lease: LLMLease, runtime: any LLMRuntime, modelURL: URL,
@@ -766,7 +768,7 @@ final class NotesLease: Sendable {
             do {
                 let handle = try await model.lease.acquire(
                     key: model.key, runtime: model.runtime, modelURL: model.modelURL, priority: .background,
-                    keepWarm: model.keepWarm)
+                    givesWay: model.givesWay, keepWarm: model.keepWarm)
                 current.withLock { $0 = handle }
                 return handle
             } catch let error as ModelLeaseError where error == .busy {

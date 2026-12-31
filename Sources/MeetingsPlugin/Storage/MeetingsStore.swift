@@ -557,14 +557,16 @@ extension MeetingsStore {
     }
 
     /// `setStatus(.processing)` that suspends instead of holding its thread while another write is under way.
-    func markProcessing(_ id: Int64) async throws {
+    /// `endedAt`, when the recording was told to end, is written with it, so that a meeting whose processing is
+    /// cut off keeps it.
+    func markProcessing(_ id: Int64, endedAt: Date? = nil) async throws {
         guard !isClosed else { throw MeetingsStoreError.closed }
         onAdmitted.withLock { $0 }?()
         do {
             try await database.write { db in
                 try db.execute(
-                    sql: "UPDATE meeting SET status = ? WHERE id = ?",
-                    arguments: [MeetingStatus.processing.rawValue, id])
+                    sql: "UPDATE meeting SET status = ?, ended_at = COALESCE(?, ended_at) WHERE id = ?",
+                    arguments: [MeetingStatus.processing.rawValue, endedAt?.timeIntervalSince1970, id])
             }
         } catch {
             throw contentFree(error)
@@ -627,22 +629,25 @@ extension MeetingsStore {
     /// cleared; a resolution never overwrites it). The notes of the meeting become `stale` when there are notes or
     /// they are being written for the first time (`running`, no text yet); the job then stores its text as `stale`.
     func renameSpeaker(_ id: Int64, label: String) throws {
-        try write { db in
-            try db.execute(
-                sql: """
-                    UPDATE meeting_speaker
-                    SET label = ?, name_source = 'user', name_status = 'confirmed', suggested_name = NULL
-                    WHERE id = ?
-                    """,
-                arguments: [label, id])
-            try db.execute(
-                sql: """
-                    UPDATE meeting SET notes_status = 'stale'
-                    WHERE (notes_markdown IS NOT NULL OR notes_status = 'running')
-                        AND id = (SELECT meeting_id FROM meeting_speaker WHERE id = ?)
-                    """,
-                arguments: [id])
-        }
+        try write { try Self.renameSpeaker(id, label: label, in: $0) }
+    }
+
+    /// `renameSpeaker` inside the caller's transaction.
+    static func renameSpeaker(_ id: Int64, label: String, in db: Database) throws {
+        try db.execute(
+            sql: """
+                UPDATE meeting_speaker
+                SET label = ?, name_source = 'user', name_status = 'confirmed', suggested_name = NULL
+                WHERE id = ?
+                """,
+            arguments: [label, id])
+        try db.execute(
+            sql: """
+                UPDATE meeting SET notes_status = 'stale'
+                WHERE (notes_markdown IS NOT NULL OR notes_status = 'running')
+                    AND id = (SELECT meeting_id FROM meeting_speaker WHERE id = ?)
+                """,
+            arguments: [id])
     }
 
     /// The owner's name changed (`plugins.meetings.selfName`): the notes of every meeting that shows it become
@@ -670,7 +675,7 @@ extension MeetingsStore {
         pruneCaptureCounters()
     }
 
-    func deleteAll() throws {
+    func deleteAll(press: ActionPress) throws {
         try write { db in try deleteRows(try Int64.fetchAll(db, sql: "SELECT id FROM meeting"), in: db) }
         pruneCaptureCounters(dropDiscarded: true)
     }

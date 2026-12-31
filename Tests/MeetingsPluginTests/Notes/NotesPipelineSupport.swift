@@ -202,6 +202,8 @@ final class NotesStepper: Sendable {
     }
 
     private let state = Mutex(State())
+    /// Rung whenever a sleep starts or ends waiting.
+    let changed = ChangeBell()
 
     var pending: Int { state.withLock { $0.pending.count } }
 
@@ -217,6 +219,7 @@ final class NotesStepper: Sendable {
                     state.pending.append(Pending(id: id, continuation: continuation))
                     return false
                 }
+                changed.ring()
                 if cancelled { continuation.resume(throwing: CancellationError()) }
             }
         } onCancel: {
@@ -224,6 +227,7 @@ final class NotesStepper: Sendable {
                 guard let index = state.pending.firstIndex(where: { $0.id == id }) else { return nil }
                 return state.pending.remove(at: index)
             }
+            changed.ring()
             entry?.continuation.resume(throwing: CancellationError())
         }
     }
@@ -234,15 +238,7 @@ final class NotesStepper: Sendable {
             defer { state.pending = [] }
             return state.pending
         }
+        changed.ring()
         for entry in entries { entry.continuation.resume() }
     }
-}
-
-/// Yields to the other tasks until `condition` holds (bounded; records an issue when it never does).
-func expectSpin(sourceLocation: SourceLocation = #_sourceLocation, _ condition: @Sendable () async -> Bool) async {
-    for _ in 0..<200_000 {
-        if await condition() { return }
-        await Task.yield()
-    }
-    Issue.record("The condition was not met", sourceLocation: sourceLocation)
 }

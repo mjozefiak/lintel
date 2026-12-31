@@ -20,11 +20,11 @@ import Testing
     private func evidence(
         _ name: String, source: NameSource = .transcript, kind: NameEvidenceKind? = .introduction,
         confidence: NameEvidenceConfidence? = .high, speaker: String = "Mówca 1", segment: Int? = nil,
-        strength: Double = 1
+        strength: Double = 1, introducesItself: Bool = true
     ) -> NameEvidence {
         NameEvidence(
             source: source, name: name, speaker: speaker, kind: kind, segment: segment, startMs: nil, endMs: nil,
-            strength: strength, confidence: confidence)
+            strength: strength, confidence: confidence, introducesItself: introducesItself)
     }
 
     private func resolve(
@@ -40,6 +40,20 @@ import Testing
 
     private func result(_ id: Int, _ results: [SpeakerNameResolution]) -> SpeakerNameResolution? {
         results.first { $0.cluster == id }
+    }
+
+    // MARK: An introduction without the words
+
+    @Test func anIntroductionThatDoesNotSayItIsTheSpeakerOnlyAsks() {
+        let bare = evidence("Marek", introducesItself: false)
+        let alone = result(1, resolve([cluster(1)], evidence: [bare]))
+        #expect(alone?.status == .suggested)
+        #expect(alone?.suggestedName == "Marek")
+        #expect(alone?.evidence == [bare])
+        // Beside an announcement it stays a question; beside the same name said with the words it applies.
+        let announced = evidence("Marek", kind: .announced, introducesItself: false)
+        #expect(result(1, resolve([cluster(1)], evidence: [bare, announced]))?.status == .suggested)
+        #expect(result(1, resolve([cluster(1)], evidence: [bare, evidence("Marek")]))?.status == .applied)
     }
 
     // MARK: Priority of the sources
@@ -118,15 +132,19 @@ import Testing
     }
 
     @Test func anAnnouncementNamesTheNextSpeakerEvenWithASharedLabel() {
-        // Two people kept apart under one label: the segment after the quote decides which one is meant.
-        let known = ["Zofia"]
+        // Two people kept apart under one label: the segment after the quote decides which one is meant. The
+        // announcement alone names nobody, so a vocative stands beside it.
         let results = resolve(
             [cluster(1, label: "Mówca 1"), cluster(2, label: "Mówca 2"), cluster(3, label: "Mówca 2")],
-            evidence: [evidence("Zofia", kind: .announced, speaker: "Mówca 2", segment: 1)],
-            known: known, segments: [0: 2, 1: 1, 2: 3])
-        #expect(result(3, results)?.name == "Zofia")
-        #expect(result(2, results)?.name == nil)
-        #expect(result(1, results)?.name == nil)
+            evidence: [
+                evidence("Zofia", kind: .announced, speaker: "Mówca 2", segment: 1),
+                evidence("Zofia", kind: .addressed, speaker: "Mówca 2", segment: 1),
+            ],
+            segments: [0: 2, 1: 1, 2: 3])
+        #expect(result(3, results)?.suggestedName == "Zofia")
+        #expect(result(3, results)?.evidence.count == 2)
+        #expect(result(2, results)?.suggestedName == nil)
+        #expect(result(1, results)?.suggestedName == nil)
     }
 
     @Test func aVocativeWithoutAnAnswerIsDropped() {
@@ -311,22 +329,34 @@ import Testing
         #expect(result(2, results)?.name == "Ewa")
     }
 
-    @Test func anAnnouncementOnTheKnownListIsApplied() {
-        let results = resolve([cluster(1)], evidence: [evidence("Marek", kind: .announced)], known: ["Marek"])
-        #expect(result(1, results)?.name == "Marek")
-        #expect(result(1, results)?.status == .applied)
+    @Test(arguments: [[], ["Marek"], ["Anna"]])
+    func anAnnouncementAloneNamesNobody(known: [String]) {
+        let results = resolve([cluster(1)], evidence: [evidence("Marek", kind: .announced)], known: known)
+        #expect(result(1, results)?.name == nil)
+        #expect(result(1, results)?.suggestedName == nil)
+        #expect(result(1, results)?.evidence.isEmpty == true)
     }
 
-    @Test func anAnnouncementOutsideTheKnownListIsSuggested() {
-        let results = resolve([cluster(1)], evidence: [evidence("Marek", kind: .announced)], known: ["Anna"])
+    @Test func anAnnouncementNeverAppliesANameAVocativeOnlySuggests() {
+        let results = resolve(
+            [cluster(1)],
+            evidence: [
+                evidence("Marek", kind: .addressed, confidence: .low, strength: 0.4),
+                evidence("Marek", kind: .announced),
+            ],
+            known: ["Marek"])
         #expect(result(1, results)?.name == nil)
         #expect(result(1, results)?.suggestedName == "Marek")
+        #expect(result(1, results)?.evidence.count == 2)
     }
 
-    @Test func anAnnouncementWithoutAListIsSuggested() {
-        let results = resolve([cluster(1)], evidence: [evidence("Marek", kind: .announced)])
-        #expect(result(1, results)?.name == nil)
-        #expect(result(1, results)?.suggestedName == "Marek")
+    @Test func anAnnouncementNeverBringsAnotherName() {
+        // The vocative is the weaker of the two, so a name of the announcement's own would win.
+        let results = resolve(
+            [cluster(1)],
+            evidence: [evidence("Anna", kind: .addressed, strength: 0.4), evidence("Marek", kind: .announced)])
+        #expect(result(1, results)?.suggestedName == "Anna")
+        #expect(result(1, results)?.evidence.map(\.name) == ["Anna"])
     }
 
     @Test func aVocativeIsSuggested() {
@@ -350,9 +380,9 @@ import Testing
         // keeps half of its strength, so the listed name wins even though "Anna" comes first alphabetically.
         let results = resolve(
             [cluster(1)],
-            evidence: [evidence("Anna"), evidence("Marek", kind: .announced)],
+            evidence: [evidence("Anna"), evidence("Marek", kind: .addressed)],
             known: ["Marek"])
-        #expect(result(1, results)?.name == "Marek")
+        #expect(result(1, results)?.suggestedName == "Marek")
     }
 
     // MARK: The owner

@@ -40,7 +40,8 @@ import Testing
     // MARK: 1. When
 
     /// The calendar connector (`LintelConnectors.ActionDraft.calendarEvent()`, PR #408) takes `when` only as a time
-    /// range and refuses a day or a start alone, so only a start with an end is ready.
+    /// range and refuses a day or a start alone, so only a start with an end is ready. A start with no length said gets
+    /// Lintel's half hour (`ActionCardContent.suggestedMinutes`).
     @Test func onlyAStartWithAnEndIsReady() throws {
         let line = "Umówię nas z Tomkiem w piątek o 10 na pół godziny."
         func card(_ more: [String: Any]) throws -> DetectedAction {
@@ -54,10 +55,10 @@ import Testing
         let day = try card(["date": "2026-12-11", "date_phrase": "w piątek"])
         let nothing = try card([:])
         #expect(range.content.fields[1].type == .timeRange)
-        #expect(start.content.fields[1].type == .dateTime)
+        #expect(start.content.fields[1].type == .timeRange)
         #expect(day.content.fields[1].type == .date)
         #expect(nothing.value("when") == .empty)
-        for (card, isReady) in [(range, true), (start, false), (day, false), (nothing, false)] {
+        for (card, isReady) in [(range, true), (start, true), (day, false), (nothing, false)] {
             let isAccepted =
                 if case .timeRange(let when)? = card.value("when") { when.start <= when.end } else { false }
             #expect(isAccepted == isReady)
@@ -278,7 +279,8 @@ import Testing
 
     @Test func aGuestAnAssigneeAndALengthInAnotherShape() throws {
         let events: [(Int64?, String)] = [
-            (marta, "Umówię demo z Tomkiem w piątek o 10 na godzinę."), (marta, "Albo umówię demo z Olą na 30 minut."),
+            (marta, "Umówię demo z Tomkiem w piątek o 10 na godzinę."),
+            (marta, "Jednak umówię demo z Olą na 30 minut."),
         ]
         func demo(_ later: [String: Any]) throws -> DetectedAction {
             let first = event(
@@ -287,7 +289,8 @@ import Testing
             return try #require(
                 try detect(events, [first, event("umówię demo z Olą na 30 minut", "Demo", later)]).actions.first)
         }
-        #expect(try demo(["participants": "Ola"]).names("guests") == ["Ola"])
+        // Tomek first and Ola later: nobody is in both, so no guest is in the field (decision of 2026-12-29).
+        #expect(try demo(["participants": "Ola"]).names("guests") == [])
         #expect(try demo(["participants": ["name": "Ola"]]).names("guests") == [])
         #expect(try demo([:]).names("guests") == ["Tomek"])
         #expect(try demo([:]).content.fields[1].type == .timeRange)
@@ -297,7 +300,7 @@ import Testing
         }
 
         let tickets: [(Int64?, String)] = [
-            (marta, "Przypiszę eksport Tomkowi."), (marta, "Albo przypiszę eksport Oli."),
+            (marta, "Przypiszę eksport Tomkowi."), (marta, "Jednak przypiszę eksport Oli."),
         ]
         func assignee(_ later: Any) throws -> [String] {
             try detect(
@@ -309,9 +312,11 @@ import Testing
                 ]
             ).actions.first?.names("assignee") ?? []
         }
-        #expect(try assignee("Ola") == ["Ola"])
+        // The same for the person of a task (decision of 2026-12-29).
+        #expect(try assignee("Ola") == [])
         #expect(try assignee(["Ola"]) != ["Tomek"])
-        #expect(try assignee(NSNull()) == ["Tomek"])
+        // The model names nobody: the card asks, also where the later words do name somebody.
+        #expect(try assignee(NSNull()) == [])
     }
 
     // MARK: 5. Length
@@ -425,9 +430,11 @@ import Testing
                 withdrawal("mail", "Oferta", "Kasi oferty jednak nie wyślę", to: ["Kasia"]),
             ])
         let counts = outcome.counts
-        #expect(outcome.actions.map { $0.names("to") } == [["Tomek"]])
+        // The title with a number nobody said keeps its card, which asks about it.
+        #expect(outcome.actions.map { $0.names("to") } == [["Tomek"], []])
+        #expect(outcome.actions.filter { $0.content.flags.titleFromQuote == true }.count == 1)
         #expect(counts.unreadActions == 1 && counts.cutActions == 0 && counts.withoutCard == 0)
-        #expect(counts.report.droppedQuote == 1 && counts.report.droppedTitleNumber == 1)
+        #expect(counts.report.droppedQuote == 1 && counts.report.quotedTitleNumber == 1)
         #expect(counts.report.droppedPromiser == 1 && counts.othersDropped == 1)
         #expect(counts.merged == 1 && counts.takenBack == 1)
         #expect(counts.withdrawals == 2 && counts.refusedWithdrawals == 0 && counts.idleWithdrawals == 1)
@@ -499,8 +506,9 @@ import Testing
                 ]
             ).actions.map { $0.names("to") }
         }
-        #expect(try lists(["Tomek", "Ola"], ["Tomek"]) == [["Tomek", "Ola"]])
-        #expect(try lists(["Ola"], ["Tomek", "Ola"]) == [["Tomek", "Ola"]])
+        // One card with who is on both lists (decision of 2026-12-29).
+        #expect(try lists(["Tomek", "Ola"], ["Tomek"]) == [["Tomek"]])
+        #expect(try lists(["Ola"], ["Tomek", "Ola"]) == [["Ola"]])
         #expect(try lists(["Tomek"], ["Ola"]) == [["Tomek"], ["Ola"]])
         // Said twice, the second time for one of them: two promises.
         let twice = try detect(
@@ -863,7 +871,7 @@ extension ActionsReviewTests {
         ]
         let first = mail(
             "Wyślę ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"], "text": "Cześć Tomku i Olu."])
-        let second = mail("Ofertę wyślę im obojgu", "Oferta")
+        let second = mail("Ofertę wyślę im obojgu", "Oferta", ["text": ""])
         let third = mail("Ofertę wyślę w piątek", "Oferta", ["text": "Oferta dla Oli i Tomka."])
         let back = withdrawal("mail", "Oferta", "Oli jednak oferty nie wyślę", to: ["Ola"])
         for actions in [[first, second], [first, second, third], [first, third]] {
@@ -1220,7 +1228,8 @@ extension ActionsReviewTests {
     @Test(arguments: severalNames)
     func theModelsListDoesNotNarrowTheNames(_ line: String, _ to: [String], _ expected: [String]) throws {
         let others = "Kuba dzwonił."
-        let lines = Self.offers.map(\.1) + [others, line]
+        // Kuba's call comes after the withdrawal, so that only its title and people say whether it asks.
+        let lines = Self.offers.map(\.1) + [line, others]
         let offers = Self.offers.map { mail(String($0.1.dropLast()), "Oferta", ["to": [$0.0]]) }
         let kuba = mail("Kuba dzwonił", "Telefon", ["to": ["Kuba"]])
         let back = withdrawal("mail", "Oferta", String(line.dropLast()), to: to)
@@ -1682,7 +1691,8 @@ extension ActionsReviewTests {
         _ lines: [String], _ actions: [[String: Any]], _ withdrawals: [[String: Any]], _ field: String
     ) throws -> [String] {
         try detect(lines.map { (marta, $0) }, actions, withdrawals).actions.map {
-            $0.names(field).joined(separator: "+") + ($0.content.readiness == .ready ? " ready" : " asks")
+            let isReady = $0.content.readiness == .ready && !$0.content.flags.asksAboutMergedPeople
+            return $0.names(field).joined(separator: "+") + (isReady ? " ready" : " asks")
         }
     }
 
@@ -1955,7 +1965,7 @@ extension ActionsReviewTests {
             #expect(reported == outcome.questions.keys.sorted())
             return Dictionary(uniqueKeysWithValues: outcome.questions.map { (outcome.actions[$0].content.title, $1) })
         }
-        let lines = ["Wyślę notatkę Oli.", "Wyślę ofertę Tomkowi.", "Nie wyślę oferty Tomkowi."]
+        let lines = ["Wyślę ofertę Tomkowi.", "Nie wyślę oferty Tomkowi.", "Wyślę notatkę Oli."]
         let back = withdrawal("mail", "Oferta", "Nie wyślę oferty Tomkowi", to: ["Tomek"])
         #expect(
             try questions(lines + ["Rozmawiałam z Olą, wyślę ofertę."], [note, offer], [back])
@@ -2232,10 +2242,14 @@ extension ActionsReviewTests {
                 back: "Po rozmowie z Hanią nie wyślę oferty Tomkowi", to: ["Tomek", "Hania"]) == ["Tomek+Ola asks"])
     }
 
-    /// Words of another title are no withdrawal of this card, as long as some card has that title. When none has, nobody
-    /// can say which card is meant and every one of the kind asks. Another kind is never meant.
+    /// Words said before every promise of a meeting: a withdrawal that quotes them asks only by kind and title.
+    private static let saidBefore = "Tamto odpada"
+
+    /// Words of another title are no withdrawal of a card said after them, as long as some card has that title. When
+    /// none has, nobody can say which card is meant and every one of the kind asks. A card of another kind said after
+    /// them is not meant. Said before them, any card may be the one, and it asks.
     @Test func aWithdrawalOfSomethingElseLeavesTheCardReady() throws {
-        let lines = ["Wyślę raport Oli.", "Wyślę ofertę Tomkowi.", "Nie wyślę raportu Oli."]
+        let lines = ["Wyślę raport Oli.", "Nie wyślę raportu Oli.", "Wyślę ofertę Tomkowi."]
         let (report, offer) = (
             mail("Wyślę raport Oli", "Raport", ["to": ["Ola"]]),
             mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]])
@@ -2246,6 +2260,10 @@ extension ActionsReviewTests {
         #expect(try left([report, offer]) == ["Tomek ready"])
         #expect(try left([offer]) == ["Tomek asks"])
         #expect(try left([offer], kind: "task") == ["Tomek ready"])
+        #expect(
+            try cards(
+                ["Wyślę ofertę Tomkowi.", "Wyślę raport Oli.", "Nie wyślę raportu Oli."], [report, offer],
+                [withdrawal("mail", "Raport", "Nie wyślę raportu Oli")], "to") == ["Tomek asks"])
     }
 
     /// The guard need not believe it: these words are no withdrawal it knows, or nobody said them.
@@ -2351,14 +2369,14 @@ extension ActionsReviewTests {
 
     /// Each of several withdrawals counts, for the card with its title.
     @Test func everyReportedWithdrawalMakesItsCardAsk() throws {
-        let lines = ["Wyślę ofertę Oli.", "Wyślę raport Tomkowi.", "Wyślę notatkę Oli."]
+        let lines = [Self.saidBefore + ".", "Wyślę ofertę Oli.", "Wyślę raport Tomkowi.", "Wyślę notatkę Oli."]
         let actions = [
             mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]]),
             mail("Wyślę raport Tomkowi", "Raport", ["to": ["Tomek"]]),
             mail("Wyślę notatkę Oli", "Notatka", ["to": ["Ola"]]),
         ]
         func back(_ titles: String...) throws -> [String] {
-            try cards(lines, actions, titles.map { withdrawal("mail", $0, "tego nikt nie powiedział") }, "to")
+            try cards(lines, actions, titles.map { withdrawal("mail", $0, Self.saidBefore) }, "to")
         }
         #expect(try back() == ["Ola ready", "Tomek ready", "Ola ready"])
         #expect(try back("Oferta") == ["Ola asks", "Tomek ready", "Ola ready"])
@@ -2389,10 +2407,14 @@ extension ActionsReviewTests {
     @Test func theTitleOnTheCardCountsAndEveryTitleGivenForIt() throws {
         func left(_ titles: [String], _ back: String) throws -> [String] {
             try cards(
-                ["Umowa jest na firma.pl.", "Wyślę umowę Tomkowi.", "Wyślę tę umowę Tomkowi.", "Wyślę umowę Oli."],
-                zip(["Wyślę umowę Tomkowi", "Wyślę tę umowę Tomkowi", "Wyślę umowę Oli"], titles).map {
+                [
+                    Self.saidBefore + ".", "Umowa jest na firma.pl.", "Wyślę umowę Tomkowi.", "Wyślę tę umowę Tomkowi.",
+                    "Wyślę to Oli.",
+                ],
+                // Ola's words name no subject, so only the title can join her card to a withdrawal.
+                zip(["Wyślę umowę Tomkowi", "Wyślę tę umowę Tomkowi", "Wyślę to Oli"], titles).map {
                     mail($0, $1, ["to": [$0.hasSuffix("Oli") ? "Ola" : "Tomek"]])
-                }, [withdrawal("mail", back, "tego nikt nie powiedział")], "to")
+                }, [withdrawal("mail", back, Self.saidBefore)], "to")
         }
         #expect(
             try left(["Umowa obca.example", "Umowa obca.example", "Oferta"], "Umowa") == ["Tomek asks", "Ola ready"])
@@ -2493,12 +2515,13 @@ extension ActionsReviewTests {
 
     /// One answer per window of a long meeting: the withdrawals of every one count, not only those of the last.
     @Test func theWithdrawalsOfEveryAnswerCount() throws {
-        let pipeline = Fixture.pipeline([(marta, "Wyślę ofertę Oli."), (marta, "Wyślę raport Tomkowi.")])
+        let pipeline = Fixture.pipeline(
+            [Self.saidBefore + ".", "Wyślę ofertę Oli.", "Wyślę raport Tomkowi."].map { (marta, $0) })
         let offer = [mail("Wyślę ofertę Oli", "Oferta", ["to": ["Ola"]])]
         let report = [mail("Wyślę raport Tomkowi", "Raport", ["to": ["Tomek"]])]
         func asks(_ first: [String], _ second: [String]) throws -> [Bool] {
             func back(_ titles: [String]) -> [[String: Any]] {
-                titles.map { withdrawal("mail", $0, "tego nikt nie powiedział") }
+                titles.map { withdrawal("mail", $0, Self.saidBefore) }
             }
             return try pipeline.detect([
                 Fixture.answer(offer, withdrawals: back(first)), Fixture.answer(report, withdrawals: back(second)),
@@ -2516,11 +2539,11 @@ extension ActionsReviewTests {
     func aTitleWrittenInAnotherWayIsTheSameTitle(_ title: String) throws {
         #expect(
             try cards(
-                ["Wyślę żółty raport Oli.", "Wyślę ofertę Tomkowi."],
+                [Self.saidBefore + ".", "Wyślę żółty raport Oli.", "Wyślę ofertę Tomkowi."],
                 [
                     mail("Wyślę żółty raport Oli", "Żółty raport", ["to": ["Ola"]]),
                     mail("Wyślę ofertę Tomkowi", "Oferta", ["to": ["Tomek"]]),
-                ], [withdrawal("mail", title, "tego nikt nie powiedział")], "to") == ["Ola asks", "Tomek ready"])
+                ], [withdrawal("mail", title, Self.saidBefore)], "to") == ["Ola asks", "Tomek ready"])
     }
 
     /// Somebody in another clause of the sentence leaves open whose promise was taken back, so the card stays and asks.
@@ -2602,7 +2625,7 @@ extension ActionsReviewTests {
             try read(
                 [first.line, "Nie umówię warsztatu z Tomkiem i Olą.", again.line], [first.action, again.action],
                 [withdrawal("event", "Warsztat", "Nie umówię warsztatu z Tomkiem i Olą", to: ["Tomek"])])
-                == [Card(people: ["Tomek", "Ola"], isReady: false, when: "2026-12-14 12:00")])
+                == [Card(people: ["Tomek", "Ola"], isReady: false, when: "2026-12-14 12:00-12:30")])
     }
 
     /// Nor is the text of the mail that was taken back.
@@ -2617,7 +2640,7 @@ extension ActionsReviewTests {
                     mail(
                         "Wyślę ofertę Tomkowi i Oli z rabatem", "Oferta",
                         ["to": ["Tomek", "Ola"], "text": "W ofercie jest rabat."]),
-                    mail("Wyślę nową ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"]]),
+                    mail("Wyślę nową ofertę Tomkowi i Oli", "Oferta", ["to": ["Tomek", "Ola"], "text": ""]),
                 ], back
             ).actions.map { $0.value("body") }
         }
@@ -2638,6 +2661,10 @@ extension ActionsReviewTests {
                 ],
                 [tomek.action, ola.action, event("Założę nowy warsztat", "Warsztat")],
                 [withdrawal("event", "Warsztat", "nie umówię warsztatu", to: ["Tomek"])])
-                == [Card(people: ["Ola"], isReady: false, when: "")])
+                // The one with Tomek is another matter (2026-12-28): it used to go without a trace.
+                == [
+                    Card(people: ["Tomek"], isReady: false, when: "2026-12-11 10:00-11:00"),
+                    Card(people: ["Ola"], isReady: false, when: ""),
+                ])
     }
 }

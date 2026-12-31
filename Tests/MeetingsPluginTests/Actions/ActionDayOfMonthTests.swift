@@ -95,8 +95,12 @@ import Testing
 
     // MARK: Through the guard
 
-    private func date(_ line: String, quote: String, phrase: String, model: ActionDay, on day: ActionDay)
+    private func date(_ line: String, quote: String, phrase: String, model: ActionDay?, on day: ActionDay)
         -> ActionDay?
+    { proposal(line, quote: quote, phrase: phrase, model: model, on: day)?.date }
+
+    private func proposal(_ line: String, quote: String, phrase: String, model: ActionDay?, on day: ActionDay)
+        -> ActionGuard.Proposal?
     {
         let meeting = ActionGuard.Meeting(
             date: day,
@@ -105,21 +109,22 @@ import Testing
         return ActionGuard(meeting: meeting).check([
             ActionGuard.Proposal(
                 kind: .event, quote: quote, speaker: "Freya", title: "Trip", date: model, datePhrase: phrase)
-        ]).kept.first?.proposal.date
+        ]).kept.first?.proposal
     }
 
     @Test func theCardNeverShowsTheWeekdayOfAnotherWeek() {
         let english = "The tide is right on Thursday the twenty-eighth. I'll book the trip in the group calendar."
         for phrase in ["Thursday the twenty-eighth", "the twenty-eighth", "Thursday"] {
-            let found = date(
+            let found = proposal(
                 english, quote: "I'll book the trip", phrase: phrase, model: day(2027, 1, 21), on: meetingDay)
-            #expect(found == day(2027, 1, 28), "\(phrase)")
+            // The words read the 28th and the model gave the 21st: the card asks and has neither.
+            #expect(found?.date == nil && found?.unconfirmedDate == nil, "\(phrase)")
+            #expect(found?.disputedDays == [day(2027, 1, 28), day(2027, 1, 21)], "\(phrase)")
         }
         let polish = "W takim razie rada będzie w czwartek siedemnastego, o wpół do czwartej."
         for phrase in ["w czwartek siedemnastego", "w czwartek", "siedemnastego"] {
             let found = date(
-                polish, quote: "rada będzie w czwartek", phrase: phrase, model: day(2026, 12, 10),
-                on: day(2026, 12, 9))
+                polish, quote: "rada będzie w czwartek", phrase: phrase, model: nil, on: day(2026, 12, 9))
             #expect(found == day(2026, 12, 17), "\(phrase)")
         }
     }
@@ -130,16 +135,15 @@ import Testing
         "I'll book the trip for Thursday, that is the twenty-eighth.",
     ])
     func aDayNamedAgainIsReadWithItsWeekday(_ line: String) {
-        let found = date(
-            line, quote: "I'll book the trip", phrase: "Thursday", model: day(2027, 1, 21), on: meetingDay)
+        let found = date(line, quote: "I'll book the trip", phrase: "Thursday", model: nil, on: meetingDay)
         #expect(found == day(2027, 1, 28))
     }
 
     @Test(arguments: ["czyli dwudziestego ósmego", "to jest dwudziestego ósmego", "to znaczy 28-go"])
     func aPolishDayNamedAgainIsReadWithItsWeekday(_ rest: String) {
         let found = date(
-            "Umówię wyjazd na czwartek, \(rest).", quote: "Umówię wyjazd", phrase: "na czwartek",
-            model: day(2027, 1, 21), on: meetingDay)
+            "Umówię wyjazd na czwartek, \(rest).", quote: "Umówię wyjazd", phrase: "na czwartek", model: nil,
+            on: meetingDay)
         #expect(found == day(2027, 1, 28))
     }
 

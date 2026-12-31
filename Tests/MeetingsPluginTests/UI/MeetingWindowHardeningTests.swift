@@ -96,7 +96,8 @@ import Testing
         let failing = FailingSpool(existing: ["meeting-uuid"])
         let pasteboard = RecordingPasteboard()
         let model = MeetingWindowModel(
-            meetingID: rig.meetingID, store: rig.store, spool: failing, pasteboard: pasteboard,
+            meetingID: rig.meetingID, store: rig.store, spool: failing, actionGate: ActionGate(),
+            pasteboard: pasteboard,
             saver: FakeFileSaver(), labels: .english, timeZone: ExportFixtures.utc)
         await model.load()
         await model.confirmDelete()

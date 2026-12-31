@@ -41,7 +41,7 @@ extension MeetingsPlugin {
         let notesModel = settings.builtInLLMModel
         let notes = notes
         let llmManager = ui.llmManager
-        return [
+        return actionsModelUsage + [
             speechModel,
             ModelUsage(
                 packageID: diarization.id, kind: .diarization,
@@ -64,6 +64,33 @@ extension MeetingsPlugin {
                     else { return false }
                     return await LLMLease.shared.isInUse(modelID: file.path)
                 }),
+        ]
+    }
+
+    /// The model that finds actions on this Mac, which makes its row of the Models pane (to remove it). Only once the
+    /// actions are released and only on a Mac with its memory.
+    private var actionsModelUsage: [ModelUsage] {
+        let settings = settings
+        guard actions.isReleased, settings.canRunActionsModel else { return [] }
+        let model = settings.actionsModel
+        let choice = settings.actionsWriterChoice
+        let actions = actions
+        let llmManager = ui.llmManager
+        return [
+            ModelUsage(
+                packageID: model.id, kind: .llm,
+                role: LocalizedStringResource(
+                    "Meeting actions", comment: "Models pane: what Meetings uses the actions model for"),
+                isRequired: false,
+                // Only where it was chosen: a downloaded file finds nothing by itself.
+                isSelected: settings.actionsEnabled && choice == .thisMac,
+                isInUse: {
+                    if await actions.isBusy { return true }
+                    guard let folder = await llmManager.location(of: model.package).folder,
+                        let file = model.fileURL(in: folder)
+                    else { return false }
+                    return await LLMLease.shared.isInUse(modelID: file.path)
+                })
         ]
     }
 }

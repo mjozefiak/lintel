@@ -38,7 +38,8 @@ final class MeetingSpeakersQA {
             return false
         }
         let model = MeetingWindowModel(
-            meetingID: seeded.meetingID, store: store, spool: NoSpoolMaintenance(), pasteboard: pasteboard)
+            meetingID: seeded.meetingID, store: store, spool: NoSpoolMaintenance(), actionGate: library.actionGate,
+            pasteboard: pasteboard)
         // The state is set before the window opens: the window's own load starts a newer generation, and a load
         // that loses to it returns without a document.
         await model.load()

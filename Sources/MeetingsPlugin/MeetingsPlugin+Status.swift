@@ -41,7 +41,8 @@ extension MeetingsPlugin {
             location: model.speech.location, microphone: model.microphone, library: library.status,
             modelTitle: switchesToWhisper ? ModelCatalog.whisperLargeV3Turbo.title : chosen.title,
             packageID: chosen.id, deniedPermissions: denied, usesWhisperInstead: switchesToWhisper,
-            missingWhisperLanguage: route.missingWhisperLanguage, localNotesLine: notesOn && model.provider.isLocal,
+            missingWhisperLanguage: route.missingWhisperLanguage,
+            localNotes: notesOn && model.provider.isLocal ? model.provider.actionsReach : nil,
             allowMicrophone: { await model.requestMicrophoneAccess() },
             retryLibrary: {
                 await library.openInBackground()
@@ -56,7 +57,8 @@ extension MeetingsPlugin {
         let banner = ProviderStatusBanner.status(
             ProviderBannerInput(
                 providerName: chosen.displayName, recipient: chosen.recipient, modelName: provider.displayName,
-                check: model.provider.check, failure: model.provider.failure, jobRunning: model.provider.jobRunning),
+                check: model.provider.check, failure: model.provider.failure, jobRunning: model.provider.jobRunning,
+                actionsSend: model.provider.actionsReach.sends),
             actions: model.provider.bannerActions)
         if banner.level == .attention || banner.level == .error { return banner }
         return base.level == .ok || settings.qaProviderScenario != nil ? banner : base
@@ -79,6 +81,8 @@ extension MeetingsPlugin {
     ///   - missingWhisperLanguage: a language in play that needs Whisper while Whisper is not installed and the
     ///     standard model is chosen. One more thing to do; its detail and "Get It in Models" show once nothing
     ///     before it is left.
+    ///   - localNotes: notes are written on this Mac, and where the actions take such a meeting; `nil` without such
+    ///     notes. Ready then says what is true of that.
     static func settingsStatus(
         location: ModelLocation,
         microphone: MicrophoneAccess,
@@ -90,7 +94,7 @@ extension MeetingsPlugin {
         missingWhisperLanguage: String? = nil,
         // The language Lintel's interface is shown in, as the Languages sheet names languages, not the Mac's region.
         locale: Locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en"),
-        localNotesLine: Bool = false,
+        localNotes: ActionsReach? = nil,
         allowMicrophone: @escaping @MainActor @Sendable () async -> Void,
         retryLibrary: @escaping @MainActor @Sendable () async -> Void
     ) -> SettingsStatus? {
@@ -160,13 +164,11 @@ extension MeetingsPlugin {
                             comment: "Settings banner button: opens the Models pane on the missing model"),
                         destination: .models(packageID: ModelCatalog.whisperLargeV3Turbo.id))
                 ])
-        case (false, false) where localNotesLine:
+        case (false, false) where localNotes != nil:
             return SettingsStatus(
                 level: .ok,
                 title: LocalizedStringResource("Ready", comment: "Settings banner level, spoken"),
-                detail: LocalizedStringResource(
-                    "Notes are written on this Mac. Nothing is sent anywhere.",
-                    comment: "Settings → Meetings banner detail when notes are written by the built-in model"))
+                detail: localNotesDetail(localNotes ?? .off))
         case (false, false):
             return SettingsStatus(
                 level: .ok,
@@ -174,6 +176,25 @@ extension MeetingsPlugin {
                 detail: LocalizedStringResource(
                     "Speech model: \(modelTitle).",
                     comment: "Settings → Meetings banner detail when recording is ready: the speech model's name"))
+        }
+    }
+
+    /// What stays on the Mac when the notes are written here. "Nothing is sent" only while there are no actions: an
+    /// approved action can go to another app, and Claude finds them without any click.
+    private static func localNotesDetail(_ actions: ActionsReach) -> LocalizedStringResource {
+        switch actions {
+        case .off:
+            LocalizedStringResource(
+                "Notes are written on this Mac. Nothing is sent anywhere.",
+                comment: "Settings → Meetings banner detail when notes are written by the built-in model")
+        case .claude:
+            LocalizedStringResource(
+                "Notes are written on this Mac. Claude finds actions: the meeting’s text goes to Anthropic.",
+                comment: "Settings → Meetings banner detail: built-in notes, and Claude finds the actions")
+        case .noWriterOutside, .server:
+            LocalizedStringResource(
+                "Notes are written on this Mac.",
+                comment: "Settings → Meetings banner detail: built-in notes, with actions on and not found by Claude")
         }
     }
 

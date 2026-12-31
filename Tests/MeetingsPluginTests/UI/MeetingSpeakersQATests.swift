@@ -13,7 +13,8 @@ import Testing
         let store = try MeetingsStore.open(in: directory.url.appending(path: "meetings"), keys: testKeys())
         let seeded = try await Task.detached { try MeetingSpeakersQA.seed(store, state: state, now: Date()) }.value
         let model = MeetingWindowModel(
-            meetingID: seeded.meetingID, store: store, spool: NoSpoolMaintenance(), pasteboard: RecordingPasteboard())
+            meetingID: seeded.meetingID, store: store, spool: NoSpoolMaintenance(), actionGate: ActionGate(),
+            pasteboard: RecordingPasteboard())
         await model.load()
         let rows = model.speakerList.rows
         #expect(rows.count == 4)

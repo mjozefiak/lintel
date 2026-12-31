@@ -1,6 +1,7 @@
 import Foundation
 import LintelAudio
 import LintelKit
+import LintelProviders
 import LintelSpeech
 import LintelUI
 import SwiftUI
@@ -76,6 +77,8 @@ public final class MeetingsPlugin: LintelPlugin {
     /// Where app activations are posted (tests use their own centre).
     var appActivationCenter: NotificationCenter = .default
     private var activationObserver: AppActivationObserver?
+    /// While the plugin is active and actions are released: sleep voids what waits to be sent.
+    private var sleepObserver: ActionsSleepObserver?
     /// Listens to the shared "Languages I speak" while active: a change may switch the engine of the next
     /// recording, so the banner and `modelUsage` are read again.
     private var languageChanges: Task<Void, Never>?
@@ -90,14 +93,16 @@ public final class MeetingsPlugin: LintelPlugin {
     /// `authorizer` replaces the system's microphone permission in the settings and the banner (tests); `nil`
     /// takes the one of `system`. `system` holds everything that reaches the screen, the speakers, the
     /// microphone or Core Audio (tests pass fakes). `adjustActionsDependencies` changes the actions dependencies
-    /// before the service is built (tests turn the release gate on); `nil` in the app.
+    /// before the service is built (tests turn the release gate on); `nil` in the app. `physicalMemory` stands
+    /// in for the Mac's memory (tests).
     init(
         context: PluginContext, authorizer: (any MicrophoneAuthorizer)?, system: MeetingsSystem = .standard,
         adjustActionsDependencies: ((inout ActionsService.Dependencies) -> Void)? = nil,
-        adjustNotesDependencies: ((inout NotesService.Dependencies) -> Void)? = nil
+        adjustNotesDependencies: ((inout NotesService.Dependencies) -> Void)? = nil,
+        physicalMemory: UInt64 = ProcessInfo.processInfo.physicalMemory
     ) {
         self.context = context
-        let settings = MeetingsSettings(context.settings)
+        let settings = MeetingsSettings(context.settings, physicalMemory: physicalMemory)
         self.settings = settings
         #if DEBUG
         // A `--qa` run's microphone permission, self-test and tracks are never the real ones (`QAAudio`).
@@ -138,12 +143,25 @@ public final class MeetingsPlugin: LintelPlugin {
         let connectors = context.connectors
         var actionsDependencies = ActionsService.Dependencies(
             library: library, settings: settings, changed: changed, logger: context.logger)
-        actionsDependencies.detector = ActionsDetector(
-            ActionsDetector.Dependencies(
-                targets: { await connectors.targets() }, runner: providerRunner, modelFile: llmFile))
+        var detectorDependencies = ActionsDetector.Dependencies(
+            targets: { await connectors.targets() }, runner: providerRunner, modelFile: llmFile)
+        detectorDependencies.askedAgain = { [logger = context.logger] in
+            logger.notice("Actions: unusableAnswer, asking once more")
+        }
+        actionsDependencies.detector = ActionsDetector(detectorDependencies)
         actionsDependencies.modelFile = llmFile
+        // The one look at Claude's program for the actions: the queue, their tab and their settings card.
+        actionsDependencies.looksAtProgram { lane in
+            await ProviderCheck.report(of: .claudeCode, runner: providerRunner, settings: settings, lane: lane)
+        }
+        let assistantProblem = actionsDependencies.assistantProblem
         actionsDependencies.boardChanged = { actionChanges.notify() }
+        // The gate of the release, or the app's try-out switch (`--qa-actions` in a DEBUG build).
+        actionsDependencies.isReleased =
+            ActionsReleaseGate.enabled || context.releasedFeatures.contains(Self.actionsFeature)
         adjustActionsDependencies?(&actionsDependencies)
+        // Also where the dependencies were given settings of their own.
+        actionsDependencies.settings.shareActionCounts(of: settings)
         let actions = ActionsService(actionsDependencies)
         self.actions = actions
         // With the gate off there is never a job, so a change of the library has nothing to tell the service.
@@ -200,14 +218,74 @@ public final class MeetingsPlugin: LintelPlugin {
             regenerate: { [weak notes] id in notes?.regenerate(id) },
             openNotesModel: { [openModels = context.openModels] in openModels(settings.builtInLLMModel.id) },
             changed: changed, retentionDays: { settings.retentionDays })
+        // The choice was made on the tab: the banner and the sentences about what leaves are read again.
+        let choiceMade: @MainActor @Sendable () -> Void = { [providerRelay] in
+            providerRelay.target?.actionsChanged()
+            resultsChanged()
+        }
         actionSource = MeetingActionSource(
             library: library, settings: settings, connectors: context.connectors, board: actions.board,
-            hub: actionChanges, retry: { [weak actions] id in await actions?.retry(id) ?? false }, changed: changed)
+            hub: actionChanges, retry: { [weak actions] id in await actions?.retry(id) ?? false },
+            offer: { [weak actions] id in await actions?.searchOffer(id) },
+            ask: { [weak actions] id, assistant in
+                try await actions?.findActions(id, with: assistant) ?? false
+            },
+            question: { [weak actions] id in await actions?.consentOffer(id) },
+            allow: { [weak actions] id, assistant, click in
+                guard try await actions?.allowActions(id, with: assistant, click: click) == true else { return false }
+                choiceMade()
+                return true
+            },
+            choice: ActionsChoiceHooks(
+                offer: { [weak actions] id in await actions?.choiceOffer(id) },
+                choose: { [weak actions] id, assistant, click in
+                    guard try await actions?.chooseAssistant(id, assistant, click: click) == true else { return false }
+                    choiceMade()
+                    return true
+                },
+                click: { [clicks = settings.actionsClicks] in clicks.add() },
+                decline: { [weak actions] in
+                    await actions?.declineChoice()
+                    choiceMade()
+                },
+                declineAtOnce: { [weak actions] in
+                    guard let told = actions?.declineChoiceAtOnce() else { return nil }
+                    return Task {
+                        await told.value
+                        choiceMade()
+                    }
+                },
+                only: { [weak actions] in actions?.onlyAssistant }),
+            notice: ActionsNoticeHooks(
+                read: { [weak actions] in actions?.searchNotice },
+                shown: { [weak actions] in
+                    await actions?.searchNoticeWasShown()
+                    // The sentences about what leaves name the actions from now on.
+                    choiceMade()
+                },
+                dismiss: { [weak actions] in actions?.dismissSearchNotice() },
+                wait: { [weak actions] id in await actions?.searchWait(id) }),
+            first: ActionsFirstSearchHooks(
+                offer: { [weak actions] id in await actions?.firstSearch(id) },
+                ask: { [weak actions] id, assistant in
+                    try await actions?.findFirstActions(id, with: assistant) ?? false
+                }),
+            searchesNew: { [weak actions] in await actions?.searchesNewMeetings() ?? false },
+            changed: changed,
+            pasteboard: context.pasteboard,
+            runs: ActionRuns(
+                library: library, connectors: context.connectors, clock: context.clock, changed: changed,
+                logger: context.logger))
         ui = MeetingsUI(
             context: context, settings: settings, library: library, activity: activity,
             authorizer: authorizer ?? system.microphoneAuthorizer(), makeSelfTest: system.makeSelfTest, notes: notes,
             providerRunner: providerRunner, changed: changed)
         providerRelay.target = ui.model.provider
+        ui.model.provider.readActionsReach = { [weak actions] in actions?.reach ?? .off }
+        ui.model.provider.readNotesChoiceActions = { [weak actions] in
+            actions?.notesChoiceActions ?? NotesChoiceActions()
+        }
+        ui.model.provider.recordChoice = { [weak actions] in actions?.recordNotesProviderChoice() }
         // The banner reads the speech model's place and the microphone; a change makes the shell read it again.
         ui.model.onStatusChange = { resultsChanged() }
         let relay = relay
@@ -252,6 +330,14 @@ public final class MeetingsPlugin: LintelPlugin {
             }
         }
         #endif
+        await actionSource.start()
+        sleepObserver?.stop()
+        sleepObserver = nil
+        if actions.isReleased {
+            sleepObserver = ActionsSleepObserver(center: system.makeSleepCenter()) { [actionSource] in
+                actionSource.willSleep()
+            }
+        }
         if !isStopping { await actions.start() }
         if !isStopping { await notes.start() }
         let detector = makeDetector()
@@ -297,6 +383,8 @@ public final class MeetingsPlugin: LintelPlugin {
         }
     }
 
+    public func prepareForQuit() { actionSource.prepareForQuit() }
+
     public func stopCapture() async {
         // Before the first wait: the meeting this ends may be ready at once.
         isStopping = true
@@ -324,6 +412,8 @@ public final class MeetingsPlugin: LintelPlugin {
             noteChanges.finishAll()
             actionChanges.finishAll()
         }
+        // Before the first wait: nothing clicked so far is sent once Meetings is being switched off.
+        actionSource.switchOff()
         #if DEBUG
         qaSpeakers?.close()
         qaSpeakers = nil
@@ -334,6 +424,8 @@ public final class MeetingsPlugin: LintelPlugin {
         defer { liveRecorderAdapter.detach() }
         activationObserver?.stop()
         activationObserver = nil
+        sleepObserver?.stop()
+        sleepObserver = nil
         languageChanges?.cancel()
         languageChanges = nil
         stopDetector()
@@ -341,8 +433,10 @@ public final class MeetingsPlugin: LintelPlugin {
         stopAcceptingJobs()
         // Switched off: the microphone and the system audio stop before the jobs below are waited for.
         await controller?.stopCapture(within: Self.captureStopLimit)
-        // A running job is cancelled and puts its status back before the library can close. The actions go first:
-        // notes stored while the notes job stops must not queue another one.
+        // Held actions go back first, with nothing sent. A running job is cancelled and puts its status back before the
+        // library can close. The actions go before the notes: notes stored while the notes job stops must not queue
+        // another one.
+        await actionSource.shutDown()
         await actions.shutDown()
         await notes.shutDown()
         guard let controller else {
@@ -372,6 +466,7 @@ public final class MeetingsPlugin: LintelPlugin {
     /// "Erase Data": removes the library's Keychain item and the plugin's folder (`meetings.sqlite`, its
     /// archives and the spool). Models live in the shared `Models/` folder and stay.
     public func eraseData() async throws {
+        library.actionGate.press(.everyMeeting)
         libraryActions.closeWindows()
         // Erase Data also forgets the provider choice and the hand-picked CLI (spec: "Cykl życia wyboru"), and the
         // writer of the actions: a new meeting sends nothing before a new choice.
@@ -379,6 +474,9 @@ public final class MeetingsPlugin: LintelPlugin {
         settings.setNotesProviderBinary(nil)
         settings.clearActionsWriter()
         try await library.eraseAfterOpens()
+        // After the cards: while they are there, what was made for them stays written down, so no retry of one makes
+        // it a second time.
+        try await context.connectors.eraseCreatedRecords()
     }
 
     // MARK: Contributions
@@ -400,7 +498,11 @@ public final class MeetingsPlugin: LintelPlugin {
 
     public var noteSources: [any NoteSource] { [noteSource] }
 
-    /// None while `ActionsReleaseGate` is off, so nothing reads or changes an action either.
+    /// The name in `PluginContext.releasedFeatures` that opens the actions before their release.
+    static let actionsFeature = "meetingactions"
+
+    /// None while `ActionsReleaseGate` is off and the app has not opened them, so nothing reads or changes an action
+    /// either.
     public var actionSources: [any ActionSource] { actions.isReleased ? [actionSource] : [] }
 
     /// The Notes window's Record button drives the same recording as the shortcut. Only while the plugin is

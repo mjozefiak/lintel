@@ -6,6 +6,10 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Changed
+
+- Meetings: notes written by Claude list more of a long conversation: up to 40 next steps and 25 decisions, growing with how much was said. A short conversation keeps 15 and 10. Notes already saved stay as they are.
+
 ## [0.1.0-beta.4] - 2026-12-30
 
 ### Changed

@@ -50,12 +50,12 @@ enum PipelineFixtures {
 
     static func pipeline(
         _ document: MeetingDocument, targets: [ActionTarget] = targets, guests: [ActionGuard.Guest] = [],
-        selfName: String? = nil, timeZone: TimeZone = warsaw
+        selfName: String? = nil, timeZone: TimeZone = warsaw, trustsNameInQuote: Bool = false
     ) -> ActionsPipeline {
         ActionsPipeline(
             .init(
                 document: document, selfName: selfName, targets: targets.map(\.promptTarget), timeZone: timeZone,
-                guests: guests))
+                guests: guests, trustsNameInQuote: trustsNameInQuote))
     }
 
     /// One action as a writer answers it. What is not given is left out, as the prompt asks.
@@ -71,9 +71,13 @@ enum PipelineFixtures {
         ["type": type, "title": title, "quote": quote]
     }
 
-    /// The answer as text; the keys are sorted, so the actions come first.
+    /// The answer as text; the keys are sorted, so the actions come first. A mail given no `text` gets one: a writer
+    /// writes it, and a mail without one asks whatever else the case is about (`ActionMailTextTests`).
     static func answer(_ actions: [[String: Any]], withdrawals: [[String: Any]] = []) -> ActionsPipeline.Answer {
-        let object = ["actions": actions, "withdrawals": withdrawals]
+        let written = actions.map { action in
+            action["type"] as? String == "mail" ? ["text": "Treść."].merging(action) { $1 } : action
+        }
+        let object = ["actions": written, "withdrawals": withdrawals]
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data()
         return .init(text: String(decoding: data, as: UTF8.self))
     }

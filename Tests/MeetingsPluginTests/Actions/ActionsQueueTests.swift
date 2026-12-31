@@ -482,11 +482,10 @@ import Testing
             providerModel: "claude-sonnet-5-5", droppedCount: 0, generatedAt: Date(timeIntervalSince1970: 2))
     }
 
-    // MARK: A retry with another model (Codex C4, spec: Detection, Writer)
+    // MARK: A retry and a model of the notes (spec: Detection, Writer)
 
-    /// The retry runs on the model chosen now for the notes: a change of model does not take the retry away, and the
-    /// meeting says which model looked.
-    @Test func aRetryRunsOnTheModelChosenNow() async throws {
+    /// A change of the notes' model does not take the retry away, and the retry runs on the model of the actions.
+    @Test func aRetryRunsOnTheModelOfTheActions() async throws {
         let rig = try ActionsRig()
         await rig.service.start()
         let id = try await rig.meeting()
@@ -496,7 +495,7 @@ import Testing
         #expect(await rig.service.retry(id))
         await rig.settle()
         #expect(try rig.status(id) == .ok)
-        #expect(try writerMark(rig, id) == "cli:claude-code/opus")
+        #expect(try writerMark(rig, id) == ActionsFixtureSet.actionsMark)
     }
 
     /// A change of provider is a refusal: notes the built-in model wrote, or no provider chosen any more.
@@ -512,9 +511,8 @@ import Testing
         #expect(try rig.status(id) == .failed)
     }
 
-    /// A running job never ends on another model than the one it began with: when the model changes it is stopped, and
-    /// nothing is stored for the new one.
-    @Test func aRunningJobNeverEndsOnAnotherModel() async throws {
+    /// The model of the notes is not the job's model: a change of it neither stops a running job nor moves it.
+    @Test func aChangeOfTheNotesModelLeavesARunningJobAlone() async throws {
         let release = LintelTestSupport.Latch()
         let rig = try ActionsRig(.held(by: release))
         await rig.service.start()
@@ -523,10 +521,11 @@ import Testing
         await rig.detector.started.wait(atLeast: 1)
         rig.harness.settings.setValue(.string("opus"), forKey: "plugins.meetings.notesProviderModel")
         rig.service.selectionChanged()
+        release.open()
         await rig.settle()
-        #expect(try rig.status(id) == ActionsStatus.none)
-        #expect(try rig.actions(id).isEmpty)
-        #expect(try writerMark(rig, id) == nil)
+        #expect(try rig.status(id) == .ok)
+        #expect(try writerMark(rig, id) == ActionsFixtureSet.actionsMark)
+        #expect(rig.detector.started.count == 1)
     }
 
     /// The writer the row names is the one that ran.
@@ -536,7 +535,7 @@ import Testing
         let id = try await rig.meeting()
         rig.notesStored(id)
         await rig.settle()
-        #expect(try writerMark(rig, id) == "cli:claude-code/sonnet")
+        #expect(try writerMark(rig, id) == ActionsFixtureSet.actionsMark)
     }
 
     private func writerMark(_ rig: ActionsRig, _ id: Int64) throws -> String? {

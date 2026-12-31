@@ -3,6 +3,7 @@ import LintelAudio
 import LintelKit
 import LintelSpeech
 import LintelTestSupport
+import LintelUI
 import Testing
 
 @testable import LintelProviders
@@ -23,7 +24,7 @@ import Testing
         #expect(try rig.actions(id).map(\.title) == ["Send the Zielony offer"])
         #expect(try rig.service.board.status(of: rig.uuid(id)) == .ready(count: 1))
         let writer = try rig.store.read { try String.fetchOne($0, sql: "SELECT actions_writer FROM meeting") }
-        #expect(writer == "cli:claude-code/sonnet")
+        #expect(writer == ActionsFixtureSet.actionsMark)
     }
 
     /// A rig's library and its service are released when the rig goes: the library's close hook holds the service
@@ -143,7 +144,7 @@ import Testing
         #expect(rig.detector.mostAtOnce == 1)
     }
 
-    enum Stop: CaseIterable { case trash, delete, theSwitch, anotherModel, noProvider, shutDown, close }
+    enum Stop: CaseIterable { case trash, delete, theSwitch, noProvider, shutDown, close }
 
     private func stop(_ stop: Stop, _ id: Int64, in rig: ActionsRig) async throws {
         switch stop {
@@ -155,9 +156,6 @@ import Testing
             rig.service.libraryChanged()
         case .theSwitch:
             rig.harness.settings.setValue(.bool(false), forKey: "plugins.meetings.actionsEnabled")
-        case .anotherModel:
-            rig.harness.settings.setValue(.string("opus"), forKey: "plugins.meetings.notesProviderModel")
-            rig.service.selectionChanged()
         case .noProvider:
             rig.settings.clearNotesProvider()
             rig.service.selectionChanged()
@@ -718,7 +716,7 @@ import Testing
         }
     }
 
-    @Test func aChosenProviderGetsOneRequestWithTheChosenModel() async throws {
+    @Test func aChosenProviderGetsOneRequestWithTheModelOfTheActions() async throws {
         let process = CountingProviderProcess(answer: "{}")
         let rig = try ActionsRig(detector(process))
         await rig.service.start()
@@ -726,7 +724,7 @@ import Testing
         rig.notesStored(id)
         await rig.settle()
         #expect(process.contentRuns == 1)
-        #expect(process.specs.first?.arguments.contains("sonnet") == true)
+        #expect(process.specs.first?.arguments.contains(ActionsFixtureSet.actionsSelection.model) == true)
         #expect(try rig.status(id) == .ok)
     }
 
@@ -832,7 +830,13 @@ import Testing
             (.isolationProblem(["x"]), .writerUnavailable), (.unsupportedProvider, .writerUnavailable),
             (.invalidModel, .writerUnavailable), (.invalidRequest, .writerUnavailable),
             (.notInstalled, .writerUnavailable), (.timedOut, .timedOut), (.cancelled, .cancelled),
-            (.outputTooLarge, .writerFailed), (.failed(.rateLimited), .writerFailed), (.launchFailed, .writerFailed),
+            (.outputTooLarge, .writerFailed), (.launchFailed, .writerFailed),
+            (.failed(.rateLimited), .writerLimitReached),
+            (.failed(.modelNotAvailable), .writerModelNotAvailable),
+            // A spend limit does not renew by itself: no sentence may promise that it will.
+            (.failed(.spendLimited), .writerFailed), (.failed(.other), .writerFailed),
+            (.failed(.network), .writerFailed), (.failed(.notSignedIn), .writerFailed),
+            (.failed(.incompatibleVersion), .writerFailed),
         ]
         for (error, failure) in expected { #expect(ActionsProviderCall.failure(of: error) == failure) }
         #expect(ActionsProviderCall.failure(of: CancellationError()) == .cancelled)
@@ -873,8 +877,11 @@ import Testing
         let notes = try NotesServiceRig(
             settings: settings, providerRunner: runner,
             adjust: { dependencies, library in
-                let service = ActionsService(
-                    .init(library: library, settings: dependencies.settings, detector: detector, isReleased: released))
+                var deps = ActionsService.Dependencies(
+                    library: library, settings: dependencies.settings, detector: detector, isReleased: released)
+                // As `ActionsRig`: the queue as it runs where the choice of Claude covers the actions.
+                deps.notesConsent = .everyChoiceCoversActions
+                let service = ActionsService(deps)
                 actions = service
                 dependencies.notesStored = { id, origin in
                     origins.update { $0.append(origin) }
@@ -925,6 +932,22 @@ import Testing
         let id = try await start(joined)
         await joined.settle()
         #expect(joined.process.contentRuns == 2)
+        #expect(try joined.notes.store.actionsStatus(of: id) == .ok)
+    }
+
+    /// The notes go to the model the user chose, the request for actions after them to the measured one (LIN-124).
+    @Test(arguments: ["sonnet", "opus", "fable"])
+    func theNotesKeepTheirModelAndTheActionsTakeTheirOwn(notesModel: String) async throws {
+        var settings = ProviderFixtures.chosen
+        settings["plugins.meetings.notesProviderModel"] = .string(notesModel)
+        let joined = try joined(released: true, settings: settings)
+        let id = try await start(joined)
+        await joined.settle()
+        let models = joined.process.specs.compactMap { spec in
+            spec.arguments.firstIndex(of: "--model").map { spec.arguments[$0 + 1] }
+        }
+        #expect(models == [notesModel, ActionsFixtureSet.actionsSelection.model])
+        #expect(joined.notes.settings.notesProviderSelection?.model == notesModel)
         #expect(try joined.notes.store.actionsStatus(of: id) == .ok)
     }
 
@@ -1202,11 +1225,25 @@ import Testing
         #expect(actions.lowerBound < notes.lowerBound)
     }
 
-    private func plugin(_ process: CountingProviderProcess) throws -> (MeetingsPlugin, MeetingsHarness) {
-        let harness = try MeetingsHarness(settings: ProviderFixtures.chosen)
+    private func plugin(_ process: CountingProviderProcess, releasedFeatures: Set<String> = []) throws
+        -> (MeetingsPlugin, MeetingsHarness)
+    {
+        let harness = try MeetingsHarness(settings: ProviderFixtures.chosen, releasedFeatures: releasedFeatures)
         var system = MeetingsSystem.quiet
         system.makeProviderRunner = { _, _ in ProviderFixtures.runner(process, gate: ProviderGate()) }
         return (MeetingsPlugin(context: harness.context, authorizer: nil, system: system), harness)
+    }
+
+    /// The try-out feature (`--qa-actions` in a DEBUG app) is the only way past the shut gate, and only this one.
+    @Test func theTryOutFeatureOpensTheActionsAndNoOtherDoes() async throws {
+        for (features, isOpen) in [(["meetingactions"], true), (["voicenotes"], false), ([], false)] {
+            let (plugin, _) = try plugin(CountingProviderProcess(), releasedFeatures: Set(features))
+            try await plugin.activate()
+            #expect(plugin.actions.isReleased == isOpen, "\(features)")
+            #expect(plugin.actionSources.count == (isOpen ? 1 : 0), "\(features)")
+            await plugin.deactivate()
+        }
+        #expect(!ActionsReleaseGate.enabled)
     }
 
     /// The app's own wiring, with Claude chosen.
@@ -1237,6 +1274,9 @@ import Testing
         let facade = try String(contentsOf: TestPaths.meetingsSource(named: "MeetingsPlugin.swift"), encoding: .utf8)
         #expect(facade.contains("ActionsService.Dependencies(") && facade.contains("ActionsDetector("))
         #expect(!facade.contains("isReleased:"))
+        // It opens past the gate for the try-out feature alone.
+        let opens = "ActionsReleaseGate.enabled || context.releasedFeatures.contains(Self.actionsFeature)"
+        #expect(facade.components(separatedBy: "isReleased =").count == 2 && facade.contains(opens))
         #expect(!ActionsReleaseGate.enabled)
     }
 
@@ -1253,10 +1293,16 @@ import Testing
         for name in [
             "MeetingActionSource.swift", "MeetingActionMapping.swift", "ActionsAuthorization.swift",
             "ActionsDetecting.swift", "MeetingsStore+Detection.swift", "ActionsDetector.swift",
-            "ActionsServerClient.swift", "ActionsWriterResolver.swift", "ActionTextClaims.swift",
+            "ActionsServerClient.swift", "ActionsServerModels.swift", "ActionsWriterResolver.swift",
+            "ActionTextClaims.swift",
         ] {
             let text = try String(contentsOf: TestPaths.meetingsSource(named: name), encoding: .utf8)
             #expect(!text.contains("logger") && !text.contains("print(") && !text.contains("Logger("), "\(name)")
         }
+        // The holds and calls log fixed sentences only.
+        let runs = try String(contentsOf: TestPaths.meetingsSource(named: "ActionRuns.swift"), encoding: .utf8)
+        let lines = runs.split(separator: "\n").filter { $0.contains("logger.") }
+        #expect(!lines.isEmpty && lines.allSatisfy { !$0.contains("\\(") && !$0.contains("privacy:") })
+        #expect(!runs.contains("print("))
     }
 }

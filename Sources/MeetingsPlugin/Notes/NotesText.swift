@@ -338,4 +338,21 @@ enum NotesText {
         }
         return head
     }
+
+    /// The edit distance, or `limit + 1` as soon as it is certain to exceed `limit`.
+    static func editDistance(_ a: [Character], _ b: [Character], limit: Int) -> Int {
+        if abs(a.count - b.count) > limit { return limit + 1 }
+        var previous = Array(0...b.count)
+        for i in 1...max(a.count, 1) where i <= a.count {
+            var row = [i] + Array(repeating: 0, count: b.count)
+            var best = row[0]
+            for j in 1...max(b.count, 1) where j <= b.count {
+                row[j] = min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+                best = min(best, row[j])
+            }
+            if best > limit { return limit + 1 }
+            previous = row
+        }
+        return previous[b.count]
+    }
 }

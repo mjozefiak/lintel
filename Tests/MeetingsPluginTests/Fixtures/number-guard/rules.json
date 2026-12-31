@@ -1,0 +1,1846 @@
+[
+ {
+  "rule": "and",
+  "said": [
+   "Ann: The repair is nine hundred and ten pounds."
+  ],
+  "line": "The repair is £910.",
+  "kept": true
+ },
+ {
+  "rule": "and",
+  "said": [
+   "Ann: The repair is nine hundred and ten pounds."
+  ],
+  "line": "The repair is £901.",
+  "kept": false
+ },
+ {
+  "rule": "teen hundred",
+  "said": [
+   "Ann: We save fifteen hundred a year."
+  ],
+  "line": "We save £1,500 a year.",
+  "kept": true
+ },
+ {
+  "rule": "teen hundred",
+  "said": [
+   "Ann: We save fifteen hundred a year."
+  ],
+  "line": "We save £1,050 a year.",
+  "kept": false
+ },
+ {
+  "rule": "and before digits",
+  "said": [
+   "Ann: That was three hundred and 10 pounds."
+  ],
+  "line": "That was £310.",
+  "kept": true
+ },
+ {
+  "rule": "and before digits",
+  "said": [
+   "Ann: That was three hundred and 10 pounds."
+  ],
+  "line": "That was £301.",
+  "kept": false
+ },
+ {
+  "rule": "between",
+  "said": [
+   "Ann: It costs between eight hundred and two thousand."
+  ],
+  "line": "It costs between £800 and £2,000.",
+  "kept": true
+ },
+ {
+  "rule": "between",
+  "said": [
+   "Ann: It costs between eight hundred and two thousand."
+  ],
+  "line": "It costs £802,000.",
+  "kept": false
+ },
+ {
+  "rule": "half",
+  "said": [
+   "Ola: Sala to dwa i pół tysiąca."
+  ],
+  "line": "Sala to 2500 zł.",
+  "kept": true
+ },
+ {
+  "rule": "half",
+  "said": [
+   "Ola: Sala to dwa i pół tysiąca."
+  ],
+  "line": "Sala to 2050 zł.",
+  "kept": false
+ },
+ {
+  "rule": "half",
+  "said": [
+   "Ann: We were at ninety seven and a half percent."
+  ],
+  "line": "We were at 97.5%.",
+  "kept": true
+ },
+ {
+  "rule": "half",
+  "said": [
+   "Ann: We were at ninety seven and a half percent."
+  ],
+  "line": "We were at 95.7%.",
+  "kept": false
+ },
+ {
+  "rule": "half",
+  "said": [
+   "Ann: Lighting is two and a half grand."
+  ],
+  "line": "Lighting is £2,500.",
+  "kept": true
+ },
+ {
+  "rule": "half",
+  "said": [
+   "Ann: Lighting is two and a half grand."
+  ],
+  "line": "Lighting is £25,000.",
+  "kept": false
+ },
+ {
+  "rule": "decimal point",
+  "said": [
+   "Ola: Wzrost to zero przecinek pięć procent."
+  ],
+  "line": "Wzrost to 0,5%.",
+  "kept": true
+ },
+ {
+  "rule": "decimal point",
+  "said": [
+   "Ola: Wzrost to zero przecinek pięć procent."
+  ],
+  "line": "Wzrost to 5,5%.",
+  "kept": false
+ },
+ {
+  "rule": "thousands said short",
+  "said": [
+   "Ola: W listopadzie było cztery dwieście."
+  ],
+  "line": "W listopadzie było 4200 zł.",
+  "kept": true
+ },
+ {
+  "rule": "thousands said short",
+  "said": [
+   "Ola: W listopadzie było cztery dwieście."
+  ],
+  "line": "W listopadzie było 4020 zł.",
+  "kept": false
+ },
+ {
+  "rule": "thousands said short",
+  "said": [
+   "Ola: Mamy cztery, dwieście osób przyjdzie."
+  ],
+  "line": "W listopadzie było 4200 zł.",
+  "kept": false
+ },
+ {
+  "rule": "two numbers said short",
+  "said": [
+   "Ola: Ściana ma sześć siedemdziesiąt pięć metra."
+  ],
+  "line": "Ściana ma 6,75 m.",
+  "kept": true
+ },
+ {
+  "rule": "a unit nobody named",
+  "said": [
+   "Ola: Ściana ma sześć siedemdziesiąt pięć metra."
+  ],
+  "line": "Ściana ma 6,75 kg.",
+  "kept": false
+ },
+ {
+  "rule": "two numbers said short",
+  "said": [
+   "Ola: Ściana ma sześć siedemdziesiąt pięć."
+  ],
+  "line": "Ściana ma 675 m.",
+  "kept": false
+ },
+ {
+  "rule": "two numbers said short",
+  "said": [
+   "Ann: The loaf is two ten."
+  ],
+  "line": "The loaf is £2.10.",
+  "kept": true
+ },
+ {
+  "rule": "two numbers said short",
+  "said": [
+   "Ann: The loaf is two ten."
+  ],
+  "line": "The loaf is £210.",
+  "kept": false
+ },
+ {
+  "rule": "year",
+  "said": [
+   "Ann: The firm dates from nineteen ninety-six."
+  ],
+  "line": "The firm dates from 1996.",
+  "kept": true
+ },
+ {
+  "rule": "year",
+  "said": [
+   "Ann: The firm dates from nineteen ninety-six."
+  ],
+  "line": "The firm dates from 1969.",
+  "kept": false
+ },
+ {
+  "rule": "year",
+  "said": [
+   "Ann: The oven is six twenty."
+  ],
+  "line": "The oven is £620.",
+  "kept": false
+ },
+ {
+  "rule": "teen and unit",
+  "said": [
+   "Ann: That takes us to seventeen nine."
+  ],
+  "line": "That takes us to £17,900.",
+  "kept": true
+ },
+ {
+  "rule": "teen and unit",
+  "said": [
+   "Ann: That takes us to seventeen nine."
+  ],
+  "line": "That takes us to £1,790.",
+  "kept": false
+ },
+ {
+  "rule": "money in two parts",
+  "said": [
+   "Ann: Flour is five pounds eighty more."
+  ],
+  "line": "Flour is £5.80 more.",
+  "kept": true
+ },
+ {
+  "rule": "money in two parts",
+  "said": [
+   "Ann: Flour is five pounds eighty more."
+  ],
+  "line": "Flour is £5.08 more.",
+  "kept": false
+ },
+ {
+  "rule": "money in two parts",
+  "said": [
+   "Ann: Flour is five pounds eighty more."
+  ],
+  "line": "Flour is $5.80 more.",
+  "kept": false
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: No higher than 1 metre 60."
+  ],
+  "line": "No higher than 160 cm.",
+  "kept": true
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: No higher than 1 metre 60."
+  ],
+  "line": "No higher than 1.6 metres.",
+  "kept": true
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: No higher than 1 metre 60."
+  ],
+  "line": "No higher than 106 cm.",
+  "kept": false
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: No higher than 1 metre 60."
+  ],
+  "line": "No higher than 160 kg.",
+  "kept": false
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: There is a metre forty at the top."
+  ],
+  "line": "There is 1.4 metres at the top.",
+  "kept": true
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: There is a metre forty at the top."
+  ],
+  "line": "There is 4.1 metres at the top.",
+  "kept": false
+ },
+ {
+  "rule": "ordinal in digits",
+  "said": [
+   "Ann: Closed the 25th and the 27th."
+  ],
+  "line": "Closed 25–27.",
+  "kept": true
+ },
+ {
+  "rule": "ordinal in digits",
+  "said": [
+   "Ann: Closed the 25th and the 27th."
+  ],
+  "line": "Closed on the 27.",
+  "kept": true
+ },
+ {
+  "rule": "ordinal in digits",
+  "said": [
+   "Ann: Closed the 25th and the 27th."
+  ],
+  "line": "Closed on the 26.",
+  "kept": false
+ },
+ {
+  "rule": "hour as ordinal",
+  "said": [
+   "Ola: Dzwonimy między dziesiątą a szesnastą."
+  ],
+  "line": "Telefon jest między 10 a 16.",
+  "kept": true
+ },
+ {
+  "rule": "hour as ordinal",
+  "said": [
+   "Ola: Dzwonimy między dziesiątą a szesnastą."
+  ],
+  "line": "Telefon jest między 10 a 17.",
+  "kept": false
+ },
+ {
+  "rule": "hour as ordinal",
+  "said": [
+   "Ola: Dzwonimy między dziesiątą a szesnastą."
+  ],
+  "line": "Przyjdzie 16 osób.",
+  "kept": false
+ },
+ {
+  "rule": "currency",
+  "said": [
+   "Ann: We had eighteen thousand pounds.",
+   "Ann: Lighting is two and a half grand."
+  ],
+  "line": "Lighting is £2,500.",
+  "kept": true
+ },
+ {
+  "rule": "currency",
+  "said": [
+   "Ann: We had eighteen thousand pounds.",
+   "Ann: Lighting is two and a half grand."
+  ],
+  "line": "Lighting is €2,500.",
+  "kept": false
+ },
+ {
+  "rule": "currency",
+  "said": [
+   "Ann: We had eighteen thousand pounds.",
+   "Ann: Lighting is two and a half grand."
+  ],
+  "line": "Lighting is $2,500.",
+  "kept": false
+ },
+ {
+  "rule": "thousands written with a space",
+  "said": [
+   "Ola: Mamy dwadzieścia pięć tysięcy złotych."
+  ],
+  "line": "Mamy 25 000 zł.",
+  "kept": true
+ },
+ {
+  "rule": "thousands written with a space",
+  "said": [
+   "Ola: Mamy dwadzieścia pięć tysięcy złotych."
+  ],
+  "line": "Mamy 52 000 zł.",
+  "kept": false
+ },
+ {
+  "rule": "thousands written with a space",
+  "said": [
+   "Ola: Dwanaście osób, razem jedenaście tysięcy trzysta."
+  ],
+  "line": "Razem 11 300 zł.",
+  "kept": true
+ },
+ {
+  "rule": "thousands written with a space",
+  "said": [
+   "Ola: Dwanaście osób, razem jedenaście tysięcy trzysta."
+  ],
+  "line": "Razem 12 300 zł.",
+  "kept": false
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Mamy piętnaście osób."
+  ],
+  "line": "Mamy 15 osób.",
+  "kept": true
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Mamy piętnaście osób."
+  ],
+  "line": "Budżet to 15 tys. zł.",
+  "kept": false
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Mamy piętnaście osób."
+  ],
+  "line": "Budżet to 15 mln zł.",
+  "kept": false
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Rabat to 25 procent, a sala dwa tysiące."
+  ],
+  "line": "Sala to 25 tys. zł.",
+  "kept": false
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Od dziesięciu do piętnastu tysięcy."
+  ],
+  "line": "Koszt to 10 tys. zł.",
+  "kept": true
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Od dziesięciu do piętnastu tysięcy."
+  ],
+  "line": "Koszt to 15 tys. zł.",
+  "kept": true
+ },
+ {
+  "rule": "magnitude",
+  "said": [
+   "Jan: Od dziesięciu do piętnastu tysięcy."
+  ],
+  "line": "Koszt to 15 mln zł.",
+  "kept": false
+ },
+ {
+  "rule": "magnitude said once",
+  "said": [
+   "Jan: Płace to 780 tysięcy, media 210."
+  ],
+  "line": "Media to 210 tysięcy zł.",
+  "kept": true
+ },
+ {
+  "rule": "magnitude said once",
+  "said": [
+   "Jan: Płace to 780 tysięcy, media 210."
+  ],
+  "line": "Media to 210 mln zł.",
+  "kept": false
+ },
+ {
+  "rule": "magnitude said once",
+  "said": [
+   "Jan: Lampy mają 3000 K."
+  ],
+  "line": "Lampy mają 3000 K.",
+  "kept": true
+ },
+ {
+  "rule": "letters on the number",
+  "said": [
+   "Ola: Robimy to półtora godziny za dwa i pół miliona."
+  ],
+  "line": "Trwa 1,5h za 2,5mln.",
+  "kept": true
+ },
+ {
+  "rule": "letters on the number",
+  "said": [
+   "Ola: Robimy to półtora godziny za dwa i pół miliona."
+  ],
+  "line": "Trwa 15h.",
+  "kept": false
+ },
+ {
+  "rule": "letters on the number",
+  "said": [
+   "Ola: Robimy to półtora godziny za dwa i pół miliona."
+  ],
+  "line": "Koszt to 25mln.",
+  "kept": false
+ },
+ {
+  "rule": "decimal is no teen",
+  "said": [
+   "Jan: Mamy piętnaście dni."
+  ],
+  "line": "Mamy 15 dni.",
+  "kept": true
+ },
+ {
+  "rule": "decimal is no teen",
+  "said": [
+   "Jan: Mamy piętnaście dni."
+  ],
+  "line": "Mamy 1,5 dnia.",
+  "kept": false
+ },
+ {
+  "rule": "half is no teen",
+  "said": [
+   "Kasia: Mamy półtora dnia."
+  ],
+  "line": "Mamy 1,5 dnia.",
+  "kept": true
+ },
+ {
+  "rule": "half is no teen",
+  "said": [
+   "Kasia: Mamy półtora dnia."
+  ],
+  "line": "Mamy 15 dni.",
+  "kept": false
+ },
+ {
+  "rule": "other language",
+  "said": [
+   "Ann: Friday the nineteenth of October works."
+  ],
+  "line": "Spotkanie w piątek 19 października.",
+  "kept": true
+ },
+ {
+  "rule": "other language",
+  "said": [
+   "Ann: Friday the nineteenth of October works."
+  ],
+  "line": "Spotkanie w czwartek.",
+  "kept": false
+ },
+ {
+  "rule": "other language",
+  "said": [
+   "Ann: Friday the nineteenth of October works."
+  ],
+  "line": "Spotkanie w listopadzie.",
+  "kept": false
+ },
+ {
+  "rule": "unit it was said with",
+  "said": [
+   "Ann: We were at ninety seven and a half percent.",
+   "Ann: We had eighteen thousand pounds."
+  ],
+  "line": "We had £97.5 left.",
+  "kept": false
+ },
+ {
+  "rule": "unit it was said with",
+  "said": [
+   "Ann: We were at ninety seven and a half percent.",
+   "Ann: We had eighteen thousand pounds."
+  ],
+  "line": "We were at 97.5%.",
+  "kept": true
+ },
+ {
+  "rule": "range",
+  "said": [
+   "Jan: Od dziesięciu do piętnastu tysięcy."
+  ],
+  "line": "Koszt to 10 000 zł.",
+  "kept": false
+ },
+ {
+  "rule": "k of a light",
+  "said": [
+   "Jan: Lampy mają 3000 K."
+  ],
+  "line": "Lampy mają 3000K.",
+  "kept": true
+ },
+ {
+  "rule": "half before a magnitude",
+  "said": [
+   "Ola: Dotacja to pół miliona."
+  ],
+  "line": "Dotacja to 500 000 zł.",
+  "kept": true
+ },
+ {
+  "rule": "k of a light",
+  "said": [
+   "Jan: Lampy mają 3000 K."
+  ],
+  "line": "Lampy kosztują 3 000 000 zł.",
+  "kept": false
+ },
+ {
+  "rule": "k of a light",
+  "said": [
+   "Jan: Lampy mają 3000."
+  ],
+  "line": "Lampy mają 3000K.",
+  "kept": true
+ },
+ {
+  "rule": "review glue-pl",
+  "said": [
+   "Ania: Mamy cztery dwieście paczek nie doszło, reszta jest."
+  ],
+  "line": "W magazynie jest 4200 paczek",
+  "kept": false
+ },
+ {
+  "rule": "review glue-pl2",
+  "said": [
+   "Ania: Są trzy, sto osób czeka na liście."
+  ],
+  "line": "Na liście czeka 3100 osób",
+  "kept": false
+ },
+ {
+  "rule": "review glue-pl3",
+  "said": [
+   "Ania: Przyjdą dwie osoby, trzysta złotych wystarczy."
+  ],
+  "line": "Budżet to 2300 zł",
+  "kept": false
+ },
+ {
+  "rule": "review glue-pl4",
+  "said": [
+   "Ania: Zostało pięć, dwadzieścia już sprzedaliśmy."
+  ],
+  "line": "Sprzedano 520 sztuk",
+  "kept": false
+ },
+ {
+  "rule": "review glue-pl5",
+  "said": [
+   "Ania: Zostało pięć, dwadzieścia już sprzedaliśmy."
+  ],
+  "line": "Sprzedano 25 sztuk",
+  "kept": false
+ },
+ {
+  "rule": "review glue-pl6",
+  "said": [
+   "Ania: Zamówimy sześć pięćset gramowych opakowań."
+  ],
+  "line": "Zamówienie to 6500 opakowań",
+  "kept": false
+ },
+ {
+  "rule": "review glue-pl7",
+  "said": [
+   "Ania: W pokoju dwa, sto krzeseł."
+  ],
+  "line": "Potrzeba 2100 krzeseł",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en",
+  "said": [
+   "Ania: We need two, fifty is too many."
+  ],
+  "line": "We need 250 chairs",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en2",
+  "said": [
+   "Ania: We need two, fifty is too many."
+  ],
+  "line": "We need 52 chairs",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en3",
+  "said": [
+   "Ania: Send three hundred gram samples to the client, four of them."
+  ],
+  "line": "Send 3400 samples",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en4",
+  "said": [
+   "Ania: I have two ten year old servers in the basement."
+  ],
+  "line": "There are 210 servers in the basement",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en5",
+  "said": [
+   "Ania: There are five twenty litre tanks."
+  ],
+  "line": "There are 520 tanks",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en6",
+  "said": [
+   "Ania: We hired four, thirty applied."
+  ],
+  "line": "There were 430 applicants",
+  "kept": false
+ },
+ {
+  "rule": "review glue-en7",
+  "said": [
+   "Ania: One twenty foot container is enough."
+  ],
+  "line": "We need 120 containers",
+  "kept": false
+ },
+ {
+  "rule": "review and-en",
+  "said": [
+   "Ania: Between two hundred and fifty people will come."
+  ],
+  "line": "There will be 52 people",
+  "kept": false
+ },
+ {
+  "rule": "review and-en2",
+  "said": [
+   "Ania: Rooms two and thirty are free."
+  ],
+  "line": "Room 32 is free",
+  "kept": false
+ },
+ {
+  "rule": "review and-en3",
+  "said": [
+   "Ania: We need one hundred chairs and five tables."
+  ],
+  "line": "We need 105 chairs",
+  "kept": false
+ },
+ {
+  "rule": "review and-en4",
+  "said": [
+   "Ania: Teams of twenty and five will merge."
+  ],
+  "line": "The new team has 25 people",
+  "kept": false
+ },
+ {
+  "rule": "review and-en5",
+  "said": [
+   "Ania: A hundred and maybe twenty of them paid."
+  ],
+  "line": "We have 100020 users",
+  "kept": false
+ },
+ {
+  "rule": "review and-en6",
+  "said": [
+   "Ania: Pages three hundred and four hundred are missing."
+  ],
+  "line": "Page 304 is missing",
+  "kept": false
+ },
+ {
+  "rule": "review and-en7",
+  "said": [
+   "Ania: Pages three hundred and four hundred are missing."
+  ],
+  "line": "Page 700 is missing",
+  "kept": false
+ },
+ {
+  "rule": "review hund-en",
+  "said": [
+   "Ania: Fifteen hundred people signed up."
+  ],
+  "line": "There were 15100 people",
+  "kept": false
+ },
+ {
+  "rule": "review hund-en2",
+  "said": [
+   "Ania: We have fifteen. Hundred is the target."
+  ],
+  "line": "The target is 1500",
+  "kept": false
+ },
+ {
+  "rule": "review hund-en3",
+  "said": [
+   "Ania: Ten, a hundred at most."
+  ],
+  "line": "The limit is 1000",
+  "kept": false
+ },
+ {
+  "rule": "review hund-en4",
+  "said": [
+   "Ania: Twenty hundred gram bars."
+  ],
+  "line": "The target is 2000 bars",
+  "kept": false
+ },
+ {
+  "rule": "review year-en",
+  "said": [
+   "Ania: Twenty people, twenty six chairs."
+  ],
+  "line": "The plan is for 2026",
+  "kept": false
+ },
+ {
+  "rule": "review year-en2",
+  "said": [
+   "Ania: Nineteen came, ninety six were invited."
+  ],
+  "line": "It started in 1996",
+  "kept": false
+ },
+ {
+  "rule": "review year-en3",
+  "said": [
+   "Ania: It opened in nineteen ninety-six."
+  ],
+  "line": "It opened in 1969",
+  "kept": false
+ },
+ {
+  "rule": "review year-pl",
+  "said": [
+   "Ania: Dwadzieścia osób, dwadzieścia sześć krzeseł."
+  ],
+  "line": "Plan jest na 2026 rok",
+  "kept": false
+ },
+ {
+  "rule": "review year-pl2",
+  "said": [
+   "Ania: Dziewiętnaście przyszło, dziewięćdziesiąt sześć zaproszono."
+  ],
+  "line": "Firma działa od 1996 roku",
+  "kept": false
+ },
+ {
+  "rule": "review year-pl3",
+  "said": [
+   "Ania: Zaczęliśmy w dwa tysiące szóstym roku."
+  ],
+  "line": "Zaczęto w 2016 roku",
+  "kept": false
+ },
+ {
+  "rule": "review hour-pl2",
+  "said": [
+   "Ania: Spotkanie o ósmej."
+  ],
+  "line": "Spotkanie o 18:00",
+  "kept": false
+ },
+ {
+  "rule": "review hour-pl4",
+  "said": [
+   "Ania: Zaczynamy wpół do dziewiątej."
+  ],
+  "line": "Zaczynamy o 9:30",
+  "kept": false
+ },
+ {
+  "rule": "review hour-en2",
+  "said": [
+   "Ania: The call is at half past two."
+  ],
+  "line": "The call is at 1:30",
+  "kept": false
+ },
+ {
+  "rule": "review phone-pl",
+  "said": [
+   "Ania: Numer to sześćset dwa, sto trzy, dwieście cztery."
+  ],
+  "line": "Numer to 602 103 205",
+  "kept": false
+ },
+ {
+  "rule": "review phone-pl2",
+  "said": [
+   "Ania: Numer to sześćset dwa, sto trzy, dwieście cztery."
+  ],
+  "line": "Koszt to 602103 zł",
+  "kept": false
+ },
+ {
+  "rule": "review phone-en",
+  "said": [
+   "Ania: Extension four two one seven."
+  ],
+  "line": "The budget is 4218",
+  "kept": false
+ },
+ {
+  "rule": "review ver-en",
+  "said": [
+   "Ania: We ship version two, three bugs are left."
+  ],
+  "line": "We ship version 2.3",
+  "kept": false
+ },
+ {
+  "rule": "review ver-en2",
+  "said": [
+   "Ania: We are on version three point one."
+  ],
+  "line": "We are on version 3.11",
+  "kept": false
+ },
+ {
+  "rule": "review ver-pl",
+  "said": [
+   "Ania: Wersja dwa, pięć błędów zostało."
+  ],
+  "line": "Wersja 2.5 jest gotowa",
+  "kept": false
+ },
+ {
+  "rule": "review ver-pl2",
+  "said": [
+   "Ania: Wersja trzy przecinek jeden."
+  ],
+  "line": "Wersja 3.2 jest gotowa",
+  "kept": false
+ },
+ {
+  "rule": "review half-pl",
+  "said": [
+   "Ania: Dwa i pół tysiąca złotych."
+  ],
+  "line": "Budżet to 2050 zł",
+  "kept": false
+ },
+ {
+  "rule": "review half-pl2",
+  "said": [
+   "Ania: Mamy dwa, a pół tysiąca to za dużo."
+  ],
+  "line": "Budżet to 2500 zł",
+  "kept": false
+ },
+ {
+  "rule": "review half-pl3",
+  "said": [
+   "Ania: Dwa zespoły i pół tysiąca klientów."
+  ],
+  "line": "Mamy 2500 klientów",
+  "kept": false
+ },
+ {
+  "rule": "review half-pl4",
+  "said": [
+   "Ania: Trzy osoby i pół godziny."
+  ],
+  "line": "Spotkanie trwa 3,5 godziny",
+  "kept": false
+ },
+ {
+  "rule": "review half-pl5",
+  "said": [
+   "Ania: Półtora tysiąca złotych."
+  ],
+  "line": "Budżet to 15000 zł",
+  "kept": false
+ },
+ {
+  "rule": "review half-en",
+  "said": [
+   "Ania: Two people and a half million users."
+  ],
+  "line": "We have 2.5 million users",
+  "kept": false
+ },
+ {
+  "rule": "review half-en2",
+  "said": [
+   "Ania: Three demos and half an hour of questions."
+  ],
+  "line": "The meeting takes 3.5 hours",
+  "kept": false
+ },
+ {
+  "rule": "review half-en3",
+  "said": [
+   "Ania: Two and a half thousand."
+  ],
+  "line": "The budget is 2050",
+  "kept": false
+ },
+ {
+  "rule": "review date-en",
+  "said": [
+   "Ania: Do piątego marca musimy skończyć."
+  ],
+  "line": "The deadline is 15 March",
+  "kept": false
+ },
+ {
+  "rule": "review date-en2",
+  "said": [
+   "Ania: Do piątego musimy skończyć, a w marcu urlop."
+  ],
+  "line": "The deadline is 6 March",
+  "kept": false
+ },
+ {
+  "rule": "review date-pl",
+  "said": [
+   "Ania: We finish on the fifth of March."
+  ],
+  "line": "Koniec 25 marca",
+  "kept": false
+ },
+ {
+  "rule": "review date-pl2",
+  "said": [
+   "Ania: We finish on Tuesday."
+  ],
+  "line": "Koniec we czwartek",
+  "kept": false
+ },
+ {
+  "rule": "review date-pl3",
+  "said": [
+   "Ania: We may march on, five of us."
+  ],
+  "line": "Koniec 6 marca",
+  "kept": false
+ },
+ {
+  "rule": "review two-pl",
+  "said": [
+   "Ania: Licencja sto dwadzieścia złotych, hosting pięćdziesiąt złotych."
+  ],
+  "line": "Hosting kosztuje 170 zł",
+  "kept": false
+ },
+ {
+  "rule": "review two-pl2",
+  "said": [
+   "Ania: Licencja sto, hosting dwadzieścia pięć."
+  ],
+  "line": "Całość kosztuje 125 zł",
+  "kept": false
+ },
+ {
+  "rule": "review two-en",
+  "said": [
+   "Ania: The licence is one hundred, hosting is twenty."
+  ],
+  "line": "The licence is 120 dollars",
+  "kept": false
+ },
+ {
+  "rule": "review two-en2",
+  "said": [
+   "Ania: Two thousand now, three hundred later."
+  ],
+  "line": "The advance is 2300 dollars",
+  "kept": false
+ },
+ {
+  "rule": "review two-en3",
+  "said": [
+   "Ania: Five dollars, fifty cents of it is tax."
+  ],
+  "line": "The tax is 5.50 dollars",
+  "kept": false
+ },
+ {
+  "rule": "review two-en4",
+  "said": [
+   "Ania: Six foot, two of them."
+  ],
+  "line": "The door is 6.2 feet",
+  "kept": false
+ },
+ {
+  "rule": "review comma",
+  "said": [
+   "Ania: Kosztuje piętnaście złotych."
+  ],
+  "line": "Kosztuje 1,5 zł",
+  "kept": false
+ },
+ {
+  "rule": "review comma-en",
+  "said": [
+   "Ania: It costs one point five dollars."
+  ],
+  "line": "It costs 15 dollars",
+  "kept": false
+ },
+ {
+  "rule": "review scale",
+  "said": [
+   "Ania: Piętnaście osób."
+  ],
+  "line": "Budżet to 15 tys. zł",
+  "kept": false
+ },
+ {
+  "rule": "review scale-en",
+  "said": [
+   "Ania: Fifteen people."
+  ],
+  "line": "The budget is 15k dollars",
+  "kept": false
+ },
+ {
+  "rule": "review ord",
+  "said": [
+   "Ania: Trzeci kwartał jest słaby."
+  ],
+  "line": "W 13. kwartale jest słabo",
+  "kept": false
+ },
+ {
+  "rule": "review ord-en",
+  "said": [
+   "Ania: The second release slipped."
+  ],
+  "line": "The 22nd release slipped",
+  "kept": false
+ },
+ {
+  "rule": "review voice-pl",
+  "said": [
+   "Ania: Ile mamy? Cztery",
+   "Piotr: Dwieście osób było w zeszłym roku."
+  ],
+  "line": "Mamy 4200 osób",
+  "kept": false
+ },
+ {
+  "rule": "review voice-pl2",
+  "said": [
+   "Ania: Zostało dwadzieścia",
+   "Piotr: Pięć dni wystarczy."
+  ],
+  "line": "Zostało 25 dni",
+  "kept": false
+ },
+ {
+  "rule": "review voice-pl3",
+  "said": [
+   "Ania: Damy radę w dwa",
+   "Piotr: I pół tysiąca budżetu."
+  ],
+  "line": "Budżet to 2500 zł",
+  "kept": false
+ },
+ {
+  "rule": "review voice-en",
+  "said": [
+   "Ann: I counted twenty",
+   "Bob: Five people left early."
+  ],
+  "line": "There were 25 people",
+  "kept": false
+ },
+ {
+  "rule": "review voice-en2",
+  "said": [
+   "Ann: We need nineteen",
+   "Bob: Ninety-six is the limit."
+  ],
+  "line": "It started in 1996",
+  "kept": false
+ },
+ {
+  "rule": "review voice-en3",
+  "said": [
+   "Ann: We sold fifteen",
+   "Bob: Hundred is the goal."
+  ],
+  "line": "The goal is 1500",
+  "kept": false
+ },
+ {
+  "rule": "review voice-en4",
+  "said": [
+   "Ann: We sold two hundred",
+   "Bob: And fifty came back."
+  ],
+  "line": "We sold 250 units",
+  "kept": false
+ },
+ {
+  "rule": "review k1",
+  "said": [
+   "Ania: Budżet to dwadzieścia pięć tysięcy złotych."
+  ],
+  "line": "Budżet to 25 000 zł",
+  "kept": true
+ },
+ {
+  "rule": "review k2",
+  "said": [
+   "Ania: Budżet to dwadzieścia pięć tysięcy złotych."
+  ],
+  "line": "Budżet to 25 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "review k3",
+  "said": [
+   "Ania: Dwa i pół tysiąca złotych."
+  ],
+  "line": "Budżet to 2500 zł",
+  "kept": true
+ },
+ {
+  "rule": "review k4",
+  "said": [
+   "Ania: Półtora roku pracy."
+  ],
+  "line": "Projekt trwa 1,5 roku",
+  "kept": true
+ },
+ {
+  "rule": "review k5",
+  "said": [
+   "Ania: It costs two hundred and fifty dollars."
+  ],
+  "line": "It costs 250 dollars",
+  "kept": true
+ },
+ {
+  "rule": "review k6",
+  "said": [
+   "Ania: Fifteen hundred people signed up."
+  ],
+  "line": "There were 1500 people",
+  "kept": true
+ },
+ {
+  "rule": "review k7",
+  "said": [
+   "Ania: It opened in nineteen ninety-six."
+  ],
+  "line": "It opened in 1996",
+  "kept": true
+ },
+ {
+  "rule": "review k8",
+  "said": [
+   "Ania: Spotkanie o piętnastej trzydzieści."
+  ],
+  "line": "Spotkanie o 15:30",
+  "kept": true
+ },
+ {
+  "rule": "review k9",
+  "said": [
+   "Ania: The call is at three thirty."
+  ],
+  "line": "The call is at 3:30",
+  "kept": true
+ },
+ {
+  "rule": "review k10",
+  "said": [
+   "Ania: The screen is three point five inches wide."
+  ],
+  "line": "A 3.5-inch screen",
+  "kept": true
+ },
+ {
+  "rule": "review k11",
+  "said": [
+   "Ania: The engine is a one point two litre."
+  ],
+  "line": "A 1.2-litre engine",
+  "kept": true
+ },
+ {
+  "rule": "review k13",
+  "said": [
+   "Ania: Od dziesięciu do piętnastu procent."
+  ],
+  "line": "Rabat od 10 do 15%",
+  "kept": true
+ },
+ {
+  "rule": "review k14",
+  "said": [
+   "Ania: We are on version three point one."
+  ],
+  "line": "We are on version 3.1",
+  "kept": true
+ },
+ {
+  "rule": "review k15",
+  "said": [
+   "Ania: Drugiego marca kończymy."
+  ],
+  "line": "Koniec 2 marca",
+  "kept": true
+ },
+ {
+  "rule": "review k16",
+  "said": [
+   "Ania: Kosztuje 15 tysięcy złotych."
+  ],
+  "line": "Kosztuje 15 000 zł",
+  "kept": true
+ },
+ {
+  "rule": "review k17",
+  "said": [
+   "Ania: It costs 1,500 dollars."
+  ],
+  "line": "It costs 1500 dollars",
+  "kept": true
+ },
+ {
+  "rule": "review k18",
+  "said": [
+   "Ania: Mamy 3 zespoły i 12 osób."
+  ],
+  "line": "3 zespoły, 12 osób",
+  "kept": true
+ },
+ {
+  "rule": "review k19",
+  "said": [
+   "Ania: The ramp is 2.6 metres long."
+  ],
+  "line": "A 2.6-metre ramp",
+  "kept": true
+ },
+ {
+  "rule": "review k20",
+  "said": [
+   "Ania: Fifty five units and one hundred seats."
+  ],
+  "line": "55 units and 100 seats",
+  "kept": true
+ },
+ {
+  "rule": "review h2",
+  "said": [
+   "Ania: The options are two hundred and three hundred dollars."
+  ],
+  "line": "The option costs 203 dollars",
+  "kept": false
+ },
+ {
+  "rule": "review h3",
+  "said": [
+   "Ania: Maybe two three hundred people will come."
+  ],
+  "line": "We expect 2300 people",
+  "kept": false
+ },
+ {
+  "rule": "review h4",
+  "said": [
+   "Ania: Maybe one two hundred users a day."
+  ],
+  "line": "We expect 1200 users a day",
+  "kept": false
+ },
+ {
+  "rule": "review h5",
+  "said": [
+   "Ania: The rooms seat one hundred and two hundred people."
+  ],
+  "line": "The room seats 102 people",
+  "kept": false
+ },
+ {
+  "rule": "review t1",
+  "said": [
+   "Ania: Pakiet dwa to trzy tysiące złotych."
+  ],
+  "line": "Pakiet kosztuje 2000 zł",
+  "kept": false
+ },
+ {
+  "rule": "review t2",
+  "said": [
+   "Ania: Etap pięć to dwa tysiące złotych."
+  ],
+  "line": "Etap kosztuje 5000 zł",
+  "kept": false
+ },
+ {
+  "rule": "review t3",
+  "said": [
+   "Ania: Mamy trzy a potrzeba pięć tysięcy."
+  ],
+  "line": "Mamy 3000 sztuk",
+  "kept": false
+ },
+ {
+  "rule": "review t4",
+  "said": [
+   "Ania: Option two or three thousand dollars in cash."
+  ],
+  "line": "The option costs 2000 dollars",
+  "kept": false
+ },
+ {
+  "rule": "review r1",
+  "said": [
+   "Ania: Będzie dwadzieścia trzydzieści osób."
+  ],
+  "line": "Plan jest na 2030 rok",
+  "kept": false
+ },
+ {
+  "rule": "review r2",
+  "said": [
+   "Ania: We expect twenty thirty people."
+  ],
+  "line": "We expect 2030 people",
+  "kept": false
+ },
+ {
+  "rule": "review r3",
+  "said": [
+   "Ania: To zajmie pięć dziesięć minut."
+  ],
+  "line": "Koszt to 5,10 zł",
+  "kept": false
+ },
+ {
+  "rule": "review r4",
+  "said": [
+   "Ania: Będzie dwadzieścia trzydzieści osób."
+  ],
+  "line": "Będzie 2030 osób",
+  "kept": false
+ },
+ {
+  "rule": "review r5",
+  "said": [
+   "Ania: Przyjdzie dziesięć piętnaście osób."
+  ],
+  "line": "Przyjdzie 1015 osób",
+  "kept": false
+ },
+ {
+  "rule": "review c1",
+  "said": [
+   "Ania: Spotkanie o dziesiątej."
+  ],
+  "line": "Zespół urośnie do 10 osób",
+  "kept": false
+ },
+ {
+  "rule": "review c2",
+  "said": [
+   "Ania: A druga sprawa to umowa."
+  ],
+  "line": "Spotkanie o 2",
+  "kept": false
+ },
+ {
+  "rule": "review c3",
+  "said": [
+   "Ania: Po pierwsze umowa, po drugie faktura."
+  ],
+  "line": "Spotkanie o 2",
+  "kept": false
+ },
+ {
+  "rule": "review m1",
+  "said": [
+   "Ania: Co metr dwadzieścia śrub."
+  ],
+  "line": "Deska ma 120 cm",
+  "kept": false
+ },
+ {
+  "rule": "review m2",
+  "said": [
+   "Ania: It costs five pounds, eighty people paid."
+  ],
+  "line": "It costs 5.80 pounds",
+  "kept": false
+ },
+ {
+  "rule": "review m3",
+  "said": [
+   "Ania: It costs five pounds eighty people paid."
+  ],
+  "line": "It costs 5.80 pounds",
+  "kept": false
+ },
+ {
+  "rule": "review s1",
+  "said": [
+   "Ania: Mamy piętnaście trzy osobowe pokoje."
+  ],
+  "line": "Koszt to 15300 zł",
+  "kept": false
+ },
+ {
+  "rule": "review d1",
+  "said": [
+   "Ania: We march on with the plan."
+  ],
+  "line": "Koniec w marcu",
+  "kept": false
+ },
+ {
+  "rule": "review q1",
+  "said": [
+   "Ania: Budżet to piętnaście kafli."
+  ],
+  "line": "Budżet to 15 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "review q2",
+  "said": [
+   "Ania: Kosztuje dwie bańki."
+  ],
+  "line": "Kosztuje 2 mln zł",
+  "kept": true
+ },
+ {
+  "rule": "review q3",
+  "said": [
+   "Ania: The budget is fifteen k."
+  ],
+  "line": "The budget is 15k dollars",
+  "kept": true
+ },
+ {
+  "rule": "review q4",
+  "said": [
+   "Ania: The budget is fifteen K dollars."
+  ],
+  "line": "The budget is 15 thousand dollars",
+  "kept": true
+ },
+ {
+  "rule": "review q5",
+  "said": [
+   "Ania: Etap 3, 250 osób."
+  ],
+  "line": "Etap 3 250 osób",
+  "kept": true
+ },
+ {
+  "rule": "review q6",
+  "said": [
+   "Ania: W Q3 250 tysięcy złotych."
+  ],
+  "line": "Budżet Q3 250 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "review q7",
+  "said": [
+   "Ania: We have 2.5 million users."
+  ],
+  "line": "We have 2.5M users",
+  "kept": true
+ },
+ {
+  "rule": "review q9",
+  "said": [
+   "Ania: Półtorej godziny."
+  ],
+  "line": "Spotkanie trwa 1,5 h",
+  "kept": true
+ },
+ {
+  "rule": "review q10",
+  "said": [
+   "Ania: Sala 2 i 100 osób."
+  ],
+  "line": "Sala 2 100 osób",
+  "kept": true
+ },
+ {
+  "rule": "review q11",
+  "said": [
+   "Ania: Półtora miliona złotych."
+  ],
+  "line": "Budżet to 1,5 mln zł",
+  "kept": true
+ },
+ {
+  "rule": "review q12",
+  "said": [
+   "Ania: Rabat piętnaście procent."
+  ],
+  "line": "Rabat 15%",
+  "kept": true
+ },
+ {
+  "rule": "review q13",
+  "said": [
+   "Ania: Budżet to piętnaście koła."
+  ],
+  "line": "Budżet to 15 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "review q14",
+  "said": [
+   "Ania: It costs 15 000 dollars."
+  ],
+  "line": "It costs 15k dollars",
+  "kept": true
+ },
+ {
+  "rule": "review q15",
+  "said": [
+   "Ania: Od dziesięciu do piętnastu tysięcy."
+  ],
+  "line": "Budżet 10-15 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "review q16",
+  "said": [
+   "Ania: Milion dwieście tysięcy złotych."
+  ],
+  "line": "Budżet to 1,2 mln zł",
+  "kept": true
+ },
+ {
+  "rule": "review q17",
+  "said": [
+   "Ania: Kosztuje 15 tyś."
+  ],
+  "line": "Kosztuje 15 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "review q18",
+  "said": [
+   "Ania: Trzy przecinek dwa miliona."
+  ],
+  "line": "Budżet to 3,2 mln zł",
+  "kept": true
+ },
+ {
+  "rule": "review q19",
+  "said": [
+   "Ania: We raised five mil."
+  ],
+  "line": "We raised 5 million dollars",
+  "kept": true
+ },
+ {
+  "rule": "review q20",
+  "said": [
+   "Ania: Budżet to piętnaście tysiaków."
+  ],
+  "line": "Budżet to 15 tys. zł",
+  "kept": true
+ },
+ {
+  "rule": "round ten before hundred",
+  "said": [
+   "Ann: We ordered twenty hundred gram bars."
+  ],
+  "line": "We ordered 2000 bars.",
+  "kept": false
+ },
+ {
+  "rule": "number of the next hundred",
+  "said": [
+   "Ann: Rooms fifteen hundred five hundred are booked."
+  ],
+  "line": "Room 1505 is booked.",
+  "kept": false
+ },
+ {
+  "rule": "year",
+  "said": [
+   "Ann: Twenty twenty-six is the plan."
+  ],
+  "line": "The plan is for 2026.",
+  "kept": false
+ },
+ {
+  "rule": "teen and unit",
+  "said": [
+   "Ann: That takes us to seventeen nine."
+  ],
+  "line": "That takes us to 17.9.",
+  "kept": false
+ },
+ {
+  "rule": "two numbers short",
+  "said": [
+   "Ola: To będzie cztery dwieście złotych."
+  ],
+  "line": "Koszt to 4200 zł.",
+  "kept": true
+ },
+ {
+  "rule": "two numbers short",
+  "said": [
+   "Ola: To będzie pięć czterysta mniej więcej."
+  ],
+  "line": "Koszt to 5400.",
+  "kept": true
+ },
+ {
+  "rule": "two numbers short",
+  "said": [
+   "Ola: Wylewka trzy osiemset, gniazdka osobno."
+  ],
+  "line": "Wylewka to 3800 zł.",
+  "kept": true
+ },
+ {
+  "rule": "two numbers short",
+  "said": [
+   "Ola: Mamy cztery dwieście pięćdziesiąt."
+  ],
+  "line": "Koszt to 4250 zł.",
+  "kept": false
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: No higher than 1 metre 60 centimetres."
+  ],
+  "line": "No higher than 160 cm.",
+  "kept": true
+ },
+ {
+  "rule": "length in two parts",
+  "said": [
+   "Ann: One screw every metre twenty of them fell out."
+  ],
+  "line": "The board is 120 cm.",
+  "kept": false
+ },
+ {
+  "rule": "colloquial thousand",
+  "said": [
+   "Ola: Mamy cztery koła."
+  ],
+  "line": "Koszt to 4000 zł.",
+  "kept": false
+ },
+ {
+  "rule": "a label and a number",
+  "said": [
+   "Ola: Trzeci kwartał to 250 tysięcy."
+  ],
+  "line": "Budżet na Q3 250 tys. zł.",
+  "kept": true
+ },
+ {
+  "rule": "a label and a number",
+  "said": [
+   "Ola: To 25 osób i dwadzieścia pięć tysięcy złotych."
+  ],
+  "line": "Budżet to 25 000 zł.",
+  "kept": true
+ },
+ {
+  "rule": "a label and a number",
+  "said": [
+   "Ola: Etap 3, 250 osób."
+  ],
+  "line": "Razem 3 250 zł.",
+  "kept": false
+ },
+ {
+  "rule": "clock",
+  "said": [
+   "Ola: Dzwonimy między dziesiątą a szesnastą."
+  ],
+  "line": "Dzwonimy między 10 a 16.",
+  "kept": true
+ },
+ {
+  "rule": "a teen and a digit of a thing",
+  "said": [
+   "Ann: We have fifteen three seat sofas in the hall."
+  ],
+  "line": "The hall holds 15,300 people.",
+  "kept": false
+ },
+ {
+  "rule": "a teen and a digit before a deadline",
+  "said": [
+   "Ann: It cost seventeen nine before the ramp."
+  ],
+  "line": "It cost 17,900 before the ramp.",
+  "kept": true
+ },
+ {
+  "rule": "hundred before a measure",
+  "said": [
+   "Ann: We need twenty five hundred gram bars."
+  ],
+  "line": "We need 2,500 bars.",
+  "kept": false
+ },
+ {
+  "rule": "hundred before anything else",
+  "said": [
+   "Ann: We expect twenty five hundred people."
+  ],
+  "line": "We expect 2,500 people.",
+  "kept": true
+ }
+]

@@ -12,6 +12,8 @@ struct ProviderBannerInput {
     var check: ProviderChoiceModel.Check
     var failure: ProviderJobFailure?
     var jobRunning: Bool
+    /// The actions would send the meeting's text on also after its notes are written on this Mac.
+    var actionsSend = false
 }
 
 struct ProviderBannerActions {
@@ -185,34 +187,51 @@ enum ProviderStatusBanner {
                     "Nothing was sent. The transcript is longer than Lintel can split safely.",
                     comment: "Settings → Meetings banner detail: transcript too long"),
                 fix: [write])
-        case .timedOut:
+        case .timedOut, .network, .rateLimited, .other:
             return SettingsStatus(
-                level: .error, title: weren,
-                detail: LocalizedStringResource(
-                    "Claude didn’t answer in time. Write them on this Mac instead? Nothing more is sent.",
-                    comment: "Settings → Meetings banner detail: the provider timed out"),
+                level: .error, title: weren, detail: offerThisMac(reason, actionsSend: input.actionsSend),
                 fix: [write, retry])
-        case .network:
-            return SettingsStatus(
-                level: .error, title: weren,
-                detail: LocalizedStringResource(
-                    "Claude couldn’t be reached. Write them on this Mac instead? Nothing more is sent.",
-                    comment: "Settings → Meetings banner detail: the provider could not be reached"),
-                fix: [write, retry])
-        case .rateLimited:
-            return SettingsStatus(
-                level: .error, title: weren,
-                detail: LocalizedStringResource(
-                    "Your Claude plan’s limit is reached. Write them on this Mac instead? Nothing more is sent.",
-                    comment: "Settings → Meetings banner detail: the subscription limit is reached"),
-                fix: [write, retry])
-        case .other:
-            return SettingsStatus(
-                level: .error, title: weren,
-                detail: LocalizedStringResource(
-                    "Claude couldn’t write them. Write them on this Mac instead? Nothing more is sent.",
-                    comment: "Settings → Meetings banner detail: the provider failed for another reason"),
-                fix: [write, retry])
+        }
+    }
+
+    /// The offer to write the notes here after a failed call. While the actions send by themselves, notes written here
+    /// lead on to them, so nothing is promised about what is sent.
+    private static func offerThisMac(
+        _ reason: ProviderJobFailure.Reason, actionsSend: Bool
+    ) -> LocalizedStringResource {
+        switch (reason, actionsSend) {
+        case (.timedOut, false):
+            LocalizedStringResource(
+                "Claude didn’t answer in time. Write them on this Mac instead? Nothing more is sent.",
+                comment: "Settings → Meetings banner detail: the provider timed out")
+        case (.timedOut, true):
+            LocalizedStringResource(
+                "Claude didn’t answer in time. Write them on this Mac instead?",
+                comment: "Settings → Meetings banner detail: the provider timed out, while the actions send too")
+        case (.network, false):
+            LocalizedStringResource(
+                "Claude couldn’t be reached. Write them on this Mac instead? Nothing more is sent.",
+                comment: "Settings → Meetings banner detail: the provider could not be reached")
+        case (.network, true):
+            LocalizedStringResource(
+                "Claude couldn’t be reached. Write them on this Mac instead?",
+                comment: "Settings → Meetings banner detail: the provider could not be reached, actions send too")
+        case (.rateLimited, false):
+            LocalizedStringResource(
+                "Your Claude plan’s limit is reached. Write them on this Mac instead? Nothing more is sent.",
+                comment: "Settings → Meetings banner detail: the subscription limit is reached")
+        case (.rateLimited, true):
+            LocalizedStringResource(
+                "Your Claude plan’s limit is reached. Write them on this Mac instead?",
+                comment: "Settings → Meetings banner detail: the subscription limit is reached, actions send too")
+        case (_, false):
+            LocalizedStringResource(
+                "Claude couldn’t write them. Write them on this Mac instead? Nothing more is sent.",
+                comment: "Settings → Meetings banner detail: the provider failed for another reason")
+        case (_, true):
+            LocalizedStringResource(
+                "Claude couldn’t write them. Write them on this Mac instead?",
+                comment: "Settings → Meetings banner detail: the provider failed for another reason, actions send too")
         }
     }
 }

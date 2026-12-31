@@ -150,8 +150,12 @@ struct ChoiceMenuList: View {
                 items: [
                     ChoiceMenuItem(
                         id: "local", title: localName,
-                        subtitle: String(
-                            localized: "Built-in models. Nothing leaves this Mac.", comment: "Provider menu: Local"),
+                        // With the actions on, the choice for the notes alone does not say what leaves.
+                        subtitle: provider.actionsReach == .off
+                            ? String(
+                                localized: "Built-in models. Nothing leaves this Mac.",
+                                comment: "Provider menu: Local")
+                            : String(localized: "Built-in models.", comment: "Provider menu: Local, with actions on"),
                         symbol: "desktopcomputer")
                 ]),
             ChoiceMenuGroup(
@@ -231,7 +235,7 @@ struct NotesWrittenBySections: View {
                 Text("Notes are written by", comment: "Settings → Meetings: provider menu label")
                     .settingsSectionHeader()
             } footer: {
-                if provider.isLocal {
+                if provider.isLocal, provider.actionsReach == .off {
                     SettingsFooter(
                         LocalizedStringResource(
                             "Nothing leaves this Mac.",
@@ -243,10 +247,16 @@ struct NotesWrittenBySections: View {
                     NotesWrittenByNotices(provider: provider)
                 } footer: {
                     if !provider.isLocal {
+                        // Actions with a choice of their own go on after "Use Local".
                         SettingsFooter(
-                            LocalizedStringResource(
-                                "Switch back to Local here at any time: no question asked. It stops further sending; it can’t recall what was sent.",
-                                comment: "Settings → Meetings: caption under the notice about an external provider"))
+                            provider.actionsReach.sends
+                                ? LocalizedStringResource(
+                                    "Switch back to Local here at any time: no question asked. It can’t recall what was sent.",
+                                    comment: "Settings → Meetings: under the provider notice, actions send too"
+                                )
+                                : LocalizedStringResource(
+                                    "Switch back to Local here at any time: no question asked. It stops further sending; it can’t recall what was sent.",
+                                    comment: "Settings → Meetings: under the provider notice"))
                     }
                 }
             }
@@ -453,7 +463,12 @@ struct NotesWrittenByRows: View {
                 }
                 .disabled(provider.testState == .running || provider.status != .ready)
             }
-            .font(textSize.font(.callout))
+            Button {
+                provider.testProvider()
+            } label: {
+                Text("Test", comment: "Settings → Meetings: button that tries the provider")
+            }
+            .disabled(provider.testState == .running || provider.status != .ready)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Try it", comment: "Settings → Meetings: try the provider").font(textSize.font(.body))
@@ -564,7 +579,8 @@ struct NotesWrittenByNotices: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "cloud").foregroundStyle(LintelBrand.accentText).accessibilityHidden(true)
-                Text(noticeText).font(textSize.font(.body)).fixedSize(horizontal: false, vertical: true)
+                Text(LocalizedStringKey(noticeSentence)).font(textSize.font(.body)).fixedSize(
+                    horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Button {
                     provider.detailsExpanded.toggle()
@@ -578,24 +594,45 @@ struct NotesWrittenByNotices: View {
                         ? Text("Expanded", comment: "Disclosure state, spoken")
                         : Text("Collapsed", comment: "Disclosure state, spoken"))
             }
-            if provider.detailsExpanded { ProviderDetailsList() }
+            if provider.detailsExpanded {
+                ProviderDetailsList(
+                    actionsSend: provider.actionsReach.sends, actions: provider.notesChoiceActions,
+                    sendsNameExcerpts: provider.sendsNameExcerpts)
+            }
         }
     }
 
-    private var noticeText: LocalizedStringKey {
+    /// The sentence under the choice, as drawn (its markdown included): what a test reads.
+    var noticeSentence: String {
         // The company is named in bold; the sentence about the consent stays (owner decision D13).
         let recipient = provider.chosen?.recipient ?? ""
-        return LocalizedStringKey(
-            String(
+        return provider.notesChoiceActions.noticeNamesActions
+            ? String(
+                localized: "providerChoice.dataLeavesComputerWithActions",
+                defaultValue:
+                    "Meeting transcripts and speaker names leave this Mac and go to **\(recipient)** to write notes. The transcript goes there once more to find actions. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent.",
+                comment: "Settings → Meetings: the short notice when the choice covers the actions too")
+            : String(
                 localized: "providerChoice.dataLeavesComputer",
                 defaultValue:
-                    "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **\(recipient)**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent.",
-                comment: "Settings → Meetings: the short notice next to an external provider"))
+                    "Meeting transcripts and speaker names leave this Mac and go to **\(recipient)**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent.",
+                comment: "Settings → Meetings: the short notice next to an external provider")
     }
 }
 
 /// "Details", expanded in place (screen B): what leaves, what does not, when, and what to know.
 struct ProviderDetailsList: View {
+    /// The actions would still send after a switch back to Local.
+    var actionsSend = false
+    var actions = NotesChoiceActions()
+    var sendsSecondQuestion = ActionsSecondQuestion.isEnabled
+    /// "From the conversation" is on: a request of its own names the speakers before the notes.
+    var sendsNameExcerpts = true
+
+    /// What the actions send, the same points as their own consent (`ActionsClaudeConsent`); the Claude program has
+    /// its line above.
+    static let actionItems = ActionsClaudeConsent.Item.allCases.filter { $0 != .claudeProgram }
+
     @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
@@ -605,14 +642,27 @@ struct ProviderDetailsList: View {
             bullet(
                 "The **whole transcript**, in one go (a very long meeting in several large parts).")
             bullet("**Speaker names**, including names you gave and your own.")
+            if sendsNameExcerpts {
+                bullet("Short excerpts of the transcript may go first, separately, to recognise speaker names.")
+            }
             bullet("**Timestamps** of each segment ([mm:ss]).")
-            bullet(
-                "Your **whole dictation vocabulary** of approved terms: correct spelling only, not the forms as heard, not unapproved suggestions. Only while Dictation is on."
-            )
             programBullet
+            if actions.saysNotesOnly {
+                bullet("This choice covers notes only. Finding actions has its own consent.")
+            }
+            if actions.listsWhatActionsSend {
+                heading("While finding actions is on")
+                ForEach(Self.actionItems, id: \.self) { item in resourceBullet(item.text) }
+                let more = ActionsClaudeConsent.secondQuestionPoints(isEnabled: sendsSecondQuestion)
+                ForEach(more.indices, id: \.self) { index in resourceBullet(more[index]) }
+                bullet("The transcript is sent there separately, after each meeting.")
+                bullet("Clicking “Find Actions” or “Try Again” also sends the transcript there.")
+                bullet("If the answer can’t be read, the same text is sent again, at most once.")
+                bullet("Writing the notes again can send the transcript once more, to find actions.")
+            }
             heading("Not sent")
             plain(
-                "Audio, meeting titles, the app a meeting came from, your own notes, the meetings vocabulary, dictated text."
+                "Audio, meeting titles, the app a meeting came from, your own notes, the dictation and meetings vocabulary, dictated text."
             )
             heading("When it happens")
             bullet(
@@ -627,7 +677,10 @@ struct ProviderDetailsList: View {
                 "It goes through **your Claude account**, under the provider’s terms and your plan; Anthropic may keep the text."
             )
             bullet("It uses your subscription’s limit.")
-            bullet("**What was sent can’t be taken back.** Switching back to Local stops further sending only.")
+            bullet(
+                actionsSend
+                    ? "**What was sent can’t be taken back.**"
+                    : "**What was sent can’t be taken back.** Switching back to Local stops further sending only.")
             bullet("No marker does not mean nothing was sent (a failed run may have sent the transcript).")
             bullet("**Lintel doesn’t tell meeting participants.** Informing them is up to you.")
         }
@@ -648,10 +701,12 @@ struct ProviderDetailsList: View {
         .font(textSize.font(.callout))
     }
 
-    private var programBullet: some View {
+    private var programBullet: some View { resourceBullet(ClaudeProgramDisclosure.text) }
+
+    private func resourceBullet(_ text: LocalizedStringResource) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(verbatim: "•").accessibilityHidden(true)
-            Text(ClaudeProgramDisclosure.text).fixedSize(horizontal: false, vertical: true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
         .font(textSize.font(.callout))
     }

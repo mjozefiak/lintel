@@ -21,6 +21,17 @@ import LintelSpeech
 ///   that a file is attached nor that an action is done (`ActionTextClaim` catches what it writes anyway). With
 ///   `asksForFile` a mail or a message also names the file the user promised (`ActionAttachment`).
 ///
+///
+/// Since `actions4` (LIN-54) a withdrawal also says which promise it takes back: `promise`, the words of every line of
+/// it, and `about`, the titles of its actions. They are claims too: `ActionGuard.reach(quote:promise:)` checks them and
+/// `ActionMerger` decides which cards ask.
+///
+/// With `ownPromisesAreTasks` and a task tracker listed the model is also told which other promise of the user is a
+/// task, without naming a tool (the owner's rule of 2026-12-28, question 123), and that the assignee of a task they
+/// take on is their own label. It is on by the owner's decision of 2026-12-29, taken before the measurement met its
+/// bar, and it is still being checked. Nothing but this text keeps one promise from giving a mail and a task:
+/// `ActionMerger` joins cards of one kind only.
+///
 /// The text is behaviour the user sees, so a change bumps `version` and adds a new golden file under
 /// `Tests/MeetingsPluginTests/Fixtures/`. The whole prompt is English; the model is told to write the card's text
 /// in the language of the meeting. Transcript, speaker labels and task lines are untrusted data: the transcript and
@@ -29,9 +40,16 @@ enum ActionsPrompt {
     /// Which of the two variants the app sends. LIN-54 measures both and this line takes the better one.
     static let asksForFile = true
 
+    /// On by the owner's decision of 2026-12-29, before the measurement met its bar. Only with a tracker listed does it
+    /// change the text; the version follows the constant alone, as for `asksForFile`. `-own3` is the text of the owner's
+    /// rule after its first trial; `-own` and `-own2` were earlier ones.
+    static let ownPromisesAreTasks = true
+
     static var version: String { version(asksForFile: asksForFile) }
 
-    static func version(asksForFile: Bool) -> String { asksForFile ? "actions3-file" : "actions3" }
+    static func version(asksForFile: Bool, ownPromisesAreTasks: Bool = ownPromisesAreTasks) -> String {
+        (asksForFile ? "actions4-file" : "actions4") + (ownPromisesAreTasks ? "-own3" : "")
+    }
 
     /// The kinds this prompt can offer. `record` is absent on purpose: logging the meeting is the fixed
     /// "Save to <CRM>…" button, never a model proposal (R2). `tool` and the suggestions card arrive in Phase 5/6.
@@ -71,11 +89,15 @@ enum ActionsPrompt {
 
     // MARK: Messages
 
-    static func messages(_ meeting: Meeting, asksForFile: Bool = asksForFile) -> [ChatMessage] {
+    static func messages(
+        _ meeting: Meeting, asksForFile: Bool = asksForFile, ownPromisesAreTasks: Bool = ownPromisesAreTasks
+    ) -> [ChatMessage] {
         return [
             ChatMessage(
                 role: "system",
-                content: systemText(trackers: trackers(meeting.targets), asksForFile: asksForFile)),
+                content: systemText(
+                    trackers: trackers(meeting.targets), asksForFile: asksForFile,
+                    ownPromisesAreTasks: ownPromisesAreTasks)),
             ChatMessage(role: "user", content: userText(meeting)),
         ]
     }
@@ -108,7 +130,7 @@ enum ActionsPrompt {
     /// The apps that are task trackers (owner's decision). A CRM takes tasks too and is not one, and neither a
     /// target nor its kinds tell the two apart, so a new tracker is added here.
     private static let trackerIDs: Set<ConnectorID> = Set(
-        ["jira", "jira.dc", "mcp.linear", "mcp.asana"].map { ConnectorID(rawValue: $0) })
+        ["jira", "jira.dc", "linear", "mcp.linear", "mcp.asana"].map { ConnectorID(rawValue: $0) })
 
     static func isTracker(_ id: ConnectorID) -> Bool {
         trackerIDs.contains(id)
@@ -281,7 +303,7 @@ enum ActionsPrompt {
     private static let connectorIDs = Set(
         [
             "microsoft", "google", "calendar.mac", "mail.draft", "jira", "jira.dc", "slack", "hubspot",
-            "salesforce",
+            "salesforce", "linear",
         ] + mcpCatalogueNames.map { "mcp.\($0)" })
 
     // MARK: System
@@ -292,7 +314,9 @@ enum ActionsPrompt {
     /// `trackers`: the listed task trackers. Only with one is another speaker's own promise of a ticket proposed,
     /// as that person's task in a tracker (spec, edge cases); the guard of step 1.3 sets the role `other` and the
     /// assignee.
-    static func systemText(trackers: [ConnectorID], asksForFile: Bool = asksForFile) -> String {
+    static func systemText(
+        trackers: [ConnectorID], asksForFile: Bool = asksForFile, ownPromisesAreTasks: Bool = ownPromisesAreTasks
+    ) -> String {
         // Each ends the line before it, so without it the text has no empty line in its place.
         let fileField =
             asksForFile
@@ -320,6 +344,53 @@ enum ActionsPrompt {
             and label, and "promised_by" and "assignee" are that same label. Their promise to send something, to \
             write to somebody or to arrange a meeting is still never an action. Check the other people's lines for such promises too.
             """
+        let ownPromises =
+            ownPromisesAreTasks && tracksTasks
+            ? """
+
+            - A task is also the user's promise of concrete work for later that somebody could ask about a week later \
+            ("done yet?"), even when no tool is named. All four must hold, and when in doubt it is not a task:
+              1. It is the user's promise: "I'll do it", "I'll check", or "sure" / "jasne" to a request (the request \
+            then says what the work is). "We'll ..." counts when it is clear the user does it, alone or with others. So \
+            does a promise under a condition ("once they sign, I'll set up their account") and seeing to it that others \
+            finish something ("przypilnuję, żeby dział IT dokończył migrację"): such a task is for the one who sees to \
+            it, so its "assignee" is the user's label, not the others or one of them. "Maybe", "someday", "chętnie \
+            pomogę" and an idea nobody took on are not promises.
+              2. One can tell when it is done, with or without a deadline: something gets made, fixed, ordered, \
+            checked or reviewed, or a phone call gets made ("Zamówię roll-upy na konferencję"). Care with no end \
+            ("będę śledzić temat") is not a task.
+              3. It is left for after the meeting and is not a trifle. Not a task: what is done during the meeting; a \
+            few minutes' work right after it or at once, even when it makes or fixes something ("zaraz po spotkaniu \
+            zmienię nazwę folderu"); sending somebody on a short errand right away ("I'll send the intern out for \
+            stamps now"), which is not seeing to others' work; or a small favour nobody would ask about a week later, \
+            also one with a day named ("jutro pożyczę Ci ładowarkę"). Bigger work started at once is still a task.
+              4. It is not a mail, a message or arranging a meeting: those stay what they are, with no task beside \
+            them. A phone call is none of these. Preparing or checking something and then sending it, or its result, \
+            is only the mail or message ("I'll draft the summary and e-mail it over"). Looking something over only to \
+            decide whether to send it is no task either, also when the sending is just a "maybe". A bare "dam znać" or \
+            "I'll let you know" is a message, not a task. A bare "odezwę się do nich" or "I'll come back to you on \
+            that" is no task: with no work and no call named, do not make a phone call of it. In "I'll look into the \
+            timeouts and let you know" the work is the task, and telling the result adds no mail and no message.
+              One piece of work is one task: a step or a part of it, noting down its result and asking for what it \
+            needs on the way add no second task ("przejrzę ankiety i spiszę z nich uwagi" is one task). Two separate \
+            jobs are still two tasks.
+              Whatever points 2 and 3 say, it is a task when the user says outright that they will file or create a \
+            ticket or a task ("zrobię z tego zadanie", "I'll make that a ticket"), unless they are doing it right \
+            then, in the conversation. This holds also for a ticket or a task that somebody else will carry out \
+            ("zrobię z tego ticket dla Igora", "I'll put in a ticket for Nina"): filing it is the user's promise, and \
+            its "assignee" is the one it is for.
+              This is not about other people's promises: the rules for them do not change.
+            """ : ""
+        let ownAssignee =
+            ownPromisesAreTasks && tracksTasks
+            ? """
+             When the quote is the user's own line and in it the user takes the task on themselves, give the user's \
+            label, copied exactly as above the transcript. Never give it because of somebody else's line or when it is \
+            not clear who will do the task: then null (another person's own ticket keeps that person's label, as \
+            above). Whoever hands a task to another person is not its assignee, and filing or writing down a task is not \
+            taking it on: when the user's line or a line near it gives the task to somebody else, give that person's \
+            name, or null when no name was said.
+            """ : ""
         return """
             You read the transcript of a meeting recorded by the user of Lintel, a Mac app. List the follow-up \
             actions that Lintel could prepare FOR THE USER in one of the targets listed in the user message.
@@ -365,7 +436,7 @@ enum ActionsPrompt {
             the meeting; [] if none named. Names only: never an e-mail address, even when one was said.
             - "participants": (event) a JSON list with the name of each person to invite other than the user, as named in \
             the meeting; [] if none named.
-            - "assignee": (task) the name of the one person the task is for, as a string, only if said; else null.
+            - "assignee": (task) the name of the one person the task is for, as a string, only if said; else null.\(ownAssignee)
             - "date": (event) the day of the event, YYYY-MM-DD. "due": (mail, task) the deadline, YYYY-MM-DD. Take the \
             day from the calendar above the transcript. null when the meeting gave no day. Never guess a day.
             - "date_phrase": the exact words of the transcript that give that day (for example "w przyszły wtorek"), \
@@ -385,7 +456,7 @@ enum ActionsPrompt {
             action because its day, its hour or its condition is not known yet; leave those fields null.
             - The user does not have to name the tool. "zgłoszę to jako błąd", "I'll report it as a bug", "zakładam \
             zadanie" mean a task when a task target is listed; "umówię nas", "wpiszę spotkanie", "zaproszę", "put it \
-            on the calendar" mean an event; "wyślę", "napiszę do", "prześlę", "I'll send" mean a mail.
+            on the calendar" mean an event; "wyślę", "napiszę do", "prześlę", "I'll send" mean a mail.\(ownPromises)
             - One action per task. When the user later changes the day, the hour or the person of the same task, give \
             ONE action with the final details, and quote the line with the final detail.
             - For a weekday ("w piątek", "on Monday") take the first such day AFTER the meeting day from the calendar; \
@@ -412,6 +483,13 @@ enum ActionsPrompt {
             the quote names them; [] when it names nobody. Not somebody who will do it instead ("Ola will send it").
             - "type": the type of the action it takes back.
             - "title": the title of that action, written exactly as in "actions" when it is listed there.
+            - "promise": a JSON list with one item for EVERY earlier transcript line in which the same person made, \
+            repeated, confirmed or changed that promise: the part of that line that says so, copied character for \
+            character. Look through the whole meeting before the withdrawal, not only the lines near it. [] when you \
+            cannot find such a line.
+            - "about": a JSON list with the exact "title" of every listed action that comes from the same promise, also \
+            when that action quotes another line or was promised again later. [] only when you are certain that no \
+            listed action is about it.
 
             Answer with ONE JSON object {"actions": [...], "withdrawals": [...]}, the actions first, and nothing else. \
             With no actions and no withdrawals answer {"actions": [], "withdrawals": []}.
@@ -451,7 +529,8 @@ enum ActionsPrompt {
             "target": "jira", "quote": "Then I'll report it as a bug and give it to Raj", "speaker": "Lea", \
             "promised_by": "Lea", "title": "Export crashes", "text": "The export crashed again this morning.", "assignee": "Raj", "due": null, \
             "date_phrase": null, "time_phrase": null, "people_phrase": "Raj", "condition": null, "task": null}], \
-            "withdrawals": [{"quote": "Then forget the survey", "to": [], "type": "mail", "title": "Survey"}]}
+            "withdrawals": [{"quote": "Then forget the survey", "to": [], "type": "mail", "title": "Survey", \
+            "promise": ["And I'll send Tom the survey"], "about": []}]}
             """
     }
 }

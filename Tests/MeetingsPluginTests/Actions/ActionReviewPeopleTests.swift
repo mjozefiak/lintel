@@ -34,10 +34,11 @@ import Testing
 
     struct Assigned: Sendable, CustomTestStringConvertible {
         var line: String
-        var kept: String
+        /// `nil`: nobody is on the card.
+        var kept: String?
         var testDescription: String { line }
 
-        init(_ line: String, _ kept: String) {
+        init(_ line: String, _ kept: String?) {
             self.line = line
             self.kept = kept
         }
@@ -47,25 +48,26 @@ import Testing
         meeting([line]).check([proposal(line, title: "Ticket", assignee: "Tomek")]).kept.first?.proposal.assignee?.name
     }
 
-    /// Finding 8 and the rows that were right: no assignment is read from a question.
+    /// Finding 8 and the rows that were right: no assignment is read from a question. The writer names Tomek; where the
+    /// words do not bear that out, the card asks.
     @Test(arguments: [
-        Assigned("Nie wiem czy Tomek założy ticket.", "Natalia"),
-        Assigned("Nie wiem, czy Tomek założy ticket.", "Natalia"),
-        Assigned("Kolega Tomek założy ticket czy ja?", "Natalia"),
-        Assigned("Tomek założy ticket, czy ja?", "Natalia"),
-        Assigned("I don't know if Tomek will file the ticket.", "Natalia"),
-        Assigned("Not sure whether Tomek will file the ticket.", "Natalia"),
+        Assigned("Nie wiem czy Tomek założy ticket.", nil),
+        Assigned("Nie wiem, czy Tomek założy ticket.", nil),
+        Assigned("Kolega Tomek założy ticket czy ja?", nil),
+        Assigned("Tomek założy ticket, czy ja?", nil),
+        Assigned("I don't know if Tomek will file the ticket.", nil),
+        Assigned("Not sure whether Tomek will file the ticket.", nil),
         Assigned("Tomek założy ticket.", "Tomek"),
-        Assigned("Powiem Tomkowi, żeby założył ticket.", "Natalia"),
-        Assigned("Założę ticket dla Tomka.", "Natalia"),
-        Assigned("Tomek nie założy ticketu, zrobię to sama.", "Natalia"),
-        Assigned("Tomek załatwi ten ticket.", "Natalia"),
-        Assigned("I'll ask Tomek to file the ticket.", "Natalia"),
-        Assigned("Tomek will never file it, I'll do it.", "Natalia"),
-        Assigned("Tomek would file it, but he has no time.", "Natalia"),
-        Assigned("Jak Tomek nie założy, to ja założę.", "Natalia"),
+        Assigned("Powiem Tomkowi, żeby założył ticket.", nil),
+        Assigned("Założę ticket dla Tomka.", "Tomek"),
+        Assigned("Tomek nie założy ticketu, zrobię to sama.", nil),
+        Assigned("Tomek załatwi ten ticket.", nil),
+        Assigned("I'll ask Tomek to file the ticket.", nil),
+        Assigned("Tomek will never file it, I'll do it.", nil),
+        Assigned("Tomek would file it, but he has no time.", nil),
+        Assigned("Jak Tomek nie założy, to ja założę.", nil),
         // A condition of its own line, which the review calls debatable.
-        Assigned("If Tomek will file the bug, fine.", "Natalia"),
+        Assigned("If Tomek will file the bug, fine.", nil),
     ])
     func whoDoesIt(_ assigned: Assigned) {
         #expect(assignee(assigned.line) == assigned.kept)
@@ -139,9 +141,10 @@ import Testing
     /// Beside a reported withdrawal only the people come from an older mention, and the question is about them.
     @Test func noLinkOrConditionComesFromAPromiseThatWasTakenBack() throws {
         let first = "Wyślę raport https://example.com/r, jeśli prawnik się zgodzi."
-        var old = proposal(first, title: "Raport")
+        var old = proposal(first, title: "Raport", assignee: "Natalia")
         (old.links, old.condition) = (["https://example.com/r"], "jeśli prawnik się zgodzi")
-        let kept = meeting([first, "Wyślę raport."]).check([old, proposal("Wyślę raport.", title: "Raport")]).kept
+        let later = proposal("Wyślę raport.", title: "Raport", assignee: "Natalia")
+        let kept = meeting([first, "Wyślę raport."]).check([old, later]).kept
         func merged(_ reported: [ActionMerger.Reported]) throws -> ActionGuard.Guarded {
             let actions = ActionMerger.outcome(of: kept, withdrawing: [], reported: reported).actions
             #expect(actions.count == 1)
@@ -153,6 +156,28 @@ import Testing
         let asks = try merged([.init(.task, "raport")])
         #expect(asks.proposal.links.isEmpty && asks.proposal.condition == nil && asks.isConditional)
         #expect(asks.proposal.unreadable == [.assignee] && asks.proposal.question == .withdrawalReported)
+        // With nobody on such a card, whose task it is is stored as a question of its own, or a change of another
+        // field would leave a ready card with nobody on it.
+        var card = asks
+        card.proposal.target = ConnectorID(rawValue: "google")
+        #expect(try !#require(ActionCardContent.content(of: card, timeZone: .gmt)).flags.ownerUnknown)
+        card.proposal.assignee = nil
+        #expect(try #require(ActionCardContent.content(of: card, timeZone: .gmt)).flags.ownerUnknown)
+        // The withdrawal is all this card asks about.
+        #expect(!plain.asksBesides && !asks.asksBesides)
+    }
+
+    /// What the guard already asked about is remembered beside a reported withdrawal.
+    @Test func anOtherQuestionIsRememberedBesideAReportedWithdrawal() throws {
+        var kept = meeting(["Wyślę raport."]).check([proposal("Wyślę raport.", title: "Raport")]).kept
+        try #require(kept.count == 1)
+        kept[0].proposal.unreadable = [.date]
+        kept[0].proposal.target = ConnectorID(rawValue: "google")
+        let actions = ActionMerger.outcome(of: kept, withdrawing: [], reported: [.init(.task, "raport")]).actions
+        #expect(actions.map(\.asksBesides) == [true])
+        // And it reaches what is stored for the card.
+        let stored = try actions.map { try #require(ActionCardContent.content(of: $0, timeZone: .gmt)) }
+        #expect(stored.map(\.flags.asksBesides) == [true])
     }
 
     @Test func theQuestionIsAboutThePeopleOfItsKind() {

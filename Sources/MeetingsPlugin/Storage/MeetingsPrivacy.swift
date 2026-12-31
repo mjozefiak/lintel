@@ -6,7 +6,7 @@ extension MeetingsStore {
     /// Deletes every meeting that is not being recorded or processed and returns their `uuid`s (their spool
     /// folders). A running session keeps its row and its audio, and so does a meeting in `protected` (being
     /// finished: it is `processing` while its audio is replayed).
-    func deleteFinishedMeetings(excluding protected: Set<Int64> = []) throws -> [String] {
+    func deleteFinishedMeetings(excluding protected: Set<Int64> = [], press: ActionPress) throws -> [String] {
         // Clear Library: the counters of quiet meetings that were discarded go too.
         defer { pruneCaptureCounters(dropDiscarded: true) }
         return try write { db in
@@ -67,7 +67,8 @@ struct MeetingsPrivacyActions {
     @MainActor
     func clearLibrary() throws -> PrivacyReport {
         guard let store = library.store else { return PrivacyReport(removed: 0) }
-        let deleted = try store.deleteFinishedMeetings(excluding: library.protectedMeetingIDs)
+        let press = library.actionGate.press(.everyMeeting)
+        let deleted = try store.deleteFinishedMeetings(excluding: library.protectedMeetingIDs, press: press)
         defer {
             library.refreshCount()
             changed()

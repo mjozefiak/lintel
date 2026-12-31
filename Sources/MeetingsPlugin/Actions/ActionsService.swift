@@ -2,6 +2,7 @@ import Foundation
 import LintelKit
 import LintelProviders
 import LintelSpeech
+import LintelUI
 import Synchronization
 import os
 
@@ -9,11 +10,39 @@ import os
 /// while a view is drawn. Written by `ActionsService`; a meeting that is not in it was never looked at.
 final class ActionsBoard: Sendable {
     private let state = Mutex<[String: ActionDetectionStatus]>([:])
+    /// Why the last run of a meeting could not use its assistant; in memory only, until its next status.
+    private let problems = Mutex<[String: ActionAssistantProblem]>([:])
+
+    /// Meetings whose first search an earlier run left without an end, until their next status.
+    private let interrupted = Mutex<Set<String>>([])
 
     func status(of uuid: String) -> ActionDetectionStatus { state.withLock { $0[uuid] ?? .none } }
 
     func set(_ status: ActionDetectionStatus, for uuid: String) {
         state.withLock { $0[uuid] = status }
+        problems.withLock { $0[uuid] = nil }
+        interrupted.withLock { _ = $0.remove(uuid) }
+    }
+
+    func isInterrupted(_ uuid: String) -> Bool {
+        interrupted.withLock { $0.contains(uuid) } && status(of: uuid) == .none
+    }
+
+    func setInterrupted(_ uuids: Set<String>) { interrupted.withLock { $0 = uuids } }
+
+    func problem(of uuid: String) -> ActionAssistantProblem? { problems.withLock { $0[uuid] } }
+
+    /// After `set`, which forgets the one of an earlier run.
+    func setProblem(_ problem: ActionAssistantProblem, for uuid: String) {
+        problems.withLock { $0[uuid] = problem }
+    }
+
+    /// Another writer or model was chosen, so no reason of the earlier one holds. Says whether there was any.
+    func forgetProblems() -> Bool {
+        problems.withLock { problems in
+            defer { problems = [:] }
+            return !problems.isEmpty
+        }
     }
 
     /// What the database says at the start; a status the service has set since stays, `none` too.
@@ -21,7 +50,11 @@ final class ActionsBoard: Sendable {
         state.withLock { $0.merge(stored) { current, _ in current } }
     }
 
-    func removeAll() { state.withLock { $0 = [:] } }
+    func removeAll() {
+        state.withLock { $0 = [:] }
+        problems.withLock { $0 = [:] }
+        interrupted.withLock { $0 = [] }
+    }
 
     /// "Not now" was answered (I7) since the entries that wait for a writer were set.
     func setWriterAsked(_ asked: Bool) {
@@ -38,6 +71,7 @@ final class ActionsBoard: Sendable {
 
     func remove(_ uuids: Set<String>) {
         state.withLock { for uuid in uuids { $0[uuid] = nil } }
+        problems.withLock { for uuid in uuids { $0[uuid] = nil } }
     }
 }
 
@@ -58,6 +92,11 @@ final class ActionsBoard: Sendable {
 ///   is cancelled (the plugin goes off, the app quits, the meeting is deleted, the writer or the switch changes), also
 ///   while its result waits for the database, puts the earlier status back and stores no action; so does one whose
 ///   notes are not the ones it read any more.
+/// - Once a choice for actions was made or taken back, Claude and the user's server take by themselves only meetings
+///   that ended after the last such change (`holdsBack`), also Claude named by the notes alone: an earlier one stays
+///   at `needsWriter` until the user asks for it on its Actions tab (`findActions`), also after a restart. The model
+///   on this Mac takes every one that waits in this start, whatever its age; an older one waits for its click
+///   (`firstSearch`).
 /// - The queue is in memory: a restart forgets it, and a detection a crash left `running` is settled by
 ///   `ActionsRecovery`.
 ///
@@ -72,9 +111,24 @@ final class ActionsService {
         var detector: (any ActionsDetecting)?
         /// The GGUF file of a downloaded model, or `nil`. Never downloads.
         var modelFile: @Sendable (LLMModel) async -> URL? = { _ in nil }
+        /// Why Claude's program cannot be used (`ProviderCheck`, the look the notes have), `nil` when it can. Asked
+        /// before a choice of Claude is stored and before a search that goes to it; nothing of a meeting goes with it.
+        var assistantProblem: @Sendable (ProviderLane) async -> ActionAssistantProblem? = { _ in nil }
+        /// The program's version was read and is older than the model of the actions needs: nothing is sent to it.
+        var isTooOldForModel: @Sendable (ProviderLane) async -> Bool = { _ in false }
+
+        /// Both answers about Claude's program from the one look at it (`ProviderCheck.report`).
+        mutating func looksAtProgram(_ report: @escaping @Sendable (ProviderLane) async -> ProviderStatusReport) {
+            assistantProblem = { ProviderCheck.actionsProblem(of: await report($0)) }
+            isTooOldForModel = { ProviderCheck.isTooOldForActions(await report($0)) }
+        }
         /// How often the file of the model and the choice are looked for while a meeting waits for a writer.
         var modelWatchInterval: Duration = .seconds(15)
         var isReleased = ActionsReleaseGate.enabled
+        /// `ActionsBacklog.sendsLastDay`; a test sets it to check both answers.
+        var sendsLastDay = ActionsBacklog.sendsLastDay
+        /// `ClaudeNotesConsent.current`; a test sets it to check every answer.
+        var notesConsent = ClaudeNotesConsent.current
         var now: @Sendable () -> Date = { Date() }
         var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
         /// How long `shutDown` waits for a job that does not stop.
@@ -83,12 +137,16 @@ final class ActionsService {
         /// The board changed without a job: a meeting came back from Recently deleted, or one went. Not `changed`, which
         /// also tells the service that the library changed.
         var boardChanged: @Sendable () -> Void = {}
+        /// A run of this start stored at least one action for the meeting.
+        var actionsStored: @MainActor (Int64) -> Void = { _ in }
         /// Where a test holds a job; never set in the app.
         var pause: @Sendable (Pause) async -> Void = { _ in }
         /// Where a test holds a start or a look after it read the statuses and before it fills the board; never set in
         /// the app.
         var statusesReadPause: @Sendable () async -> Void = {}
         var logger = Logger(subsystem: "com.lintelapp", category: "meetings")
+        /// `ActionsWriterPolicy.isMacModelReleased`; a test sets it to hold both.
+        var isMacModelReleased = ActionsWriterPolicy.isMacModelReleased
     }
 
     enum Pause: Sendable { case claimFailed }
@@ -101,6 +159,8 @@ final class ActionsService {
         /// The status the meeting must still have when the job starts: `failed` for a retry the user asked for. A job
         /// expecting `none` also takes a meeting that waits for a writer.
         var expected = ActionsStatus.none
+        /// The user asked for this meeting on its tab, while the settings named this writer: it is not held back.
+        var isAsked = false
         /// Set by `enqueue`, later for a later job; see `drop`.
         var number = 0
     }
@@ -111,6 +171,9 @@ final class ActionsService {
         var failed: ActionsWriterResolver.Choice?
         /// Like `Job.number`.
         var number: Int
+        /// The number of the job that found no writer, else its own; 0 for a wait that began while the notes were
+        /// off. One no newer than the last switching off of the notes goes to no provider by itself.
+        var asOf: Int
     }
 
     let board = ActionsBoard()
@@ -118,6 +181,8 @@ final class ActionsService {
     private let starts = JobStartGate()
     private let deps: Dependencies
     private var queue: [Job] = []
+    /// Numbered like a job, when the notes were last found switched off; 0 while they never were.
+    private var notesOffNumber = 0
     private var current: Job?
     private var worker: Task<Void, Never>?
     private var jobTask: Task<Void, Never>?
@@ -157,8 +222,12 @@ final class ActionsService {
     }
 
     var isReleased: Bool { deps.isReleased }
+    /// The card of Settings and the tab offer the model by the same switch the writer is named by.
+    var isMacModelReleased: Bool { deps.isMacModelReleased }
     private var resolver: ActionsWriterResolver {
-        ActionsWriterResolver(settings: deps.settings, isReleased: deps.isReleased, modelFile: deps.modelFile)
+        ActionsWriterResolver(
+            settings: deps.settings, isReleased: deps.isReleased, modelFile: deps.modelFile,
+            notesConsent: deps.notesConsent, isMacModelReleased: deps.isMacModelReleased)
     }
     var waitingMeetings: [Int64] { waiting.keys.sorted() }
     var isBusy: Bool { current != nil || !queue.isEmpty }
@@ -174,6 +243,8 @@ final class ActionsService {
     func start() async {
         accepting = true
         starts.open()
+        // Before anything waits: a meeting that ended before the first start with the actions never goes by itself.
+        if deps.isReleased { deps.settings.startNotesActions() }
         guard deps.isReleased, let store = deps.library.store else { return }
         let epoch = epoch
         let stored = await ActionsIO.statuses(in: store, asked: deps.settings.actionsWriterAsked)
@@ -181,7 +252,16 @@ final class ActionsService {
         // The library closed (or opened again) while the read ran: what the old store said belongs to no open one.
         guard epoch == self.epoch, deps.library.store === store else { return }
         board.fill(stored)
+        board.setInterrupted(Set(deps.settings.actionsSearching))
+        // The meetings that waited for a writer when the service last ended: they run once one is named.
+        let left = await ActionsIO.waitingForWriter(
+            in: store, endedSince: deps.now().addingTimeInterval(-Self.restoredAge))
+        guard epoch == self.epoch, deps.library.store === store else { return }
+        for id in left where waiting[id] == nil { wait(for: id) }
     }
+
+    /// How long after its end a meeting that waits for a writer is taken up again after a restart (spec, "Trigger").
+    static let restoredAge: TimeInterval = 24 * 60 * 60
 
     /// Nothing is queued or started from now on; what runs ends in `shutDown()`.
     func stopAccepting() {
@@ -198,6 +278,8 @@ final class ActionsService {
     func shutDown() async {
         accepting = false
         epoch += 1
+        // First searches that wait for their turn end here without one.
+        let unstarted = (queue + Array(behindLateJob.values)).filter { $0.expected == .none }.map(\.meetingID)
         queue = []
         again = nil
         behindLateJob = [:]
@@ -218,6 +300,13 @@ final class ActionsService {
         jobTask = nil
         current = nil
         board.removeAll()
+        if let store = deps.library.store {
+            for id in unstarted {
+                if let state = await ActionsIO.state(id, in: store), state.status == .none {
+                    deps.settings.setActionsSearching(state.uuid, true)
+                }
+            }
+        }
     }
 
     /// The library closes or is erased: the jobs end, later ones are accepted again.
@@ -243,7 +332,8 @@ final class ActionsService {
             enqueue(Job(meetingID: meetingID, notes: .local, choice: resolver.choice(for: .local)))
         case .provider(let selection):
             guard selection.provider == .claudeCode else { return }
-            enqueue(Job(meetingID: meetingID, notes: .claude, choice: .init(claude: selection)))
+            // The notes' model says nothing about the actions: a choice for them, else Claude on their own model.
+            enqueue(Job(meetingID: meetingID, notes: .claude, choice: resolver.choice(for: .claude)))
         }
     }
 
@@ -251,34 +341,401 @@ final class ActionsService {
     /// were written by somebody else than the writer chosen now, or a condition of every job is missing. With no
     /// writer for it the job ends at once and the meeting says `needsWriter`.
     func retry(_ meetingID: Int64) async -> Bool {
+        // A search that was interrupted never failed: the meeting is where it was before it.
+        var expected = ActionsStatus.failed
+        if let store = deps.library.store, let state = await ActionsIO.state(meetingID, in: store),
+            state.status == .none, board.isInterrupted(state.uuid)
+        {
+            expected = .none
+        }
+        return await ask(meetingID, expected: expected) != nil
+    }
+
+    /// Whether the next meeting that ends is looked at by itself (`ActionSource.findsActionsOfNewMeetings`): the job
+    /// its notes of now would queue, the writer the policy gives it and the hold by age. It reads only.
+    func searchesNewMeetings() async -> Bool {
+        guard deps.settings.notesEnabled,
+            let notes = ActionsWriterResolver.notes(
+                provider: deps.settings.notesProviderSelection?.provider.rawValue)
+        else { return false }
+        let job = Job(meetingID: 0, notes: notes, choice: resolver.choice(for: notes))
+        guard mayRun(job), await resolver.writer(for: notes) != nil else { return false }
+        // Asked again: the look for the model suspended. A meeting that ends later than every choice stands for the
+        // next one.
+        return mayRun(job) && !holdsBack(endedAt: .greatestFiniteMagnitude, choice: job.choice)
+    }
+
+    /// Who would look for the actions of a meeting that waits, if the user asked for it now: Claude or the user's
+    /// server, when chosen. `nil` for every other meeting.
+    func searchOffer(_ meetingID: Int64) async -> ActionAssistant? {
+        guard deps.isReleased, let store = deps.library.store,
+            let state = await ActionsIO.state(meetingID, in: store),
+            state.status == .needsWriter, let notes = ActionsWriterResolver.notes(provider: state.notesProvider)
+        else { return nil }
+        var job = Job(meetingID: meetingID, notes: notes, choice: resolver.choice(for: notes), expected: .needsWriter)
+        // What a click would queue: the switch of the notes does not hold that back.
+        job.isAsked = true
+        guard let assistant = Self.assistant(job.choice), mayRun(job),
+            ActionsIO.fits(state, expected: job.expected, notes: notes), await resolver.writer(for: notes) != nil
+        else { return nil }
+        return assistant
+    }
+
+    /// The user's click on a meeting's tab: looks for its actions with the assistant the button named. `false` when
+    /// that one is not chosen any more or the meeting does not wait. Throws `ActionAssistantProblem`, and queues
+    /// nothing, when it is Claude and its program cannot be used.
+    func findActions(_ meetingID: Int64, with assistant: ActionAssistant) async throws -> Bool {
+        if assistant == .anthropic {
+            guard await searchOffer(meetingID) == assistant else { return false }
+            let problem = await deps.assistantProblem(.followUp)
+            try Task.checkCancellation()
+            if let problem { throw problem }
+        }
+        return await ask(meetingID, expected: .needsWriter, only: assistant) != nil
+    }
+
+    /// The search a meeting's tab offers where none starts by itself: of a meeting that was never looked at (`none`),
+    /// and of one that waits while the model on this Mac is chosen, which takes by itself only those that wait in this
+    /// start (after a restart, the ones that ended in the last 24 h). The same conditions as any job, a transcript to
+    /// read and somebody chosen who can look. While a search of it is queued or runs nothing is offered; the user's
+    /// own one is answered as under way, and for the model on this Mac any. It reads only: nothing is sent or stored.
+    func firstSearch(_ meetingID: Int64) async -> ActionFirstSearch? {
+        guard deps.isReleased, let store = deps.library.store,
+            let state = await ActionsIO.state(meetingID, in: store), state.hasTranscript,
+            let notes = ActionsWriterResolver.notes(provider: state.notesProvider),
+            ActionsIO.fits(state, expected: .none, notes: notes)
+        else { return nil }
+        let waitsForThisMac = state.status == .needsWriter && resolver.choice(for: notes).writer == .thisMac
+        guard state.status == .none || waitsForThisMac else { return nil }
+        let hasWriter = await resolver.writer(for: notes) != nil
+        // Looked at after the last wait: notes stored meanwhile have queued their job by now.
+        if let job = job(of: meetingID) {
+            guard job.isAsked || waitsForThisMac, mayRun(job) else { return nil }
+            return ActionFirstSearch(assistant: Self.assistant(job.choice), isUnderWay: true)
+        }
+        var next = Job(meetingID: meetingID, notes: notes, choice: resolver.choice(for: notes))
+        next.isAsked = true
+        // A job an earlier start left behind may still read this meeting.
+        guard hasWriter, !running.contains(meetingID), mayRun(next) else { return nil }
+        return ActionFirstSearch(assistant: Self.assistant(next.choice))
+    }
+
+    /// The user's click on that offer: looks once, with the one the tab offered (`nil`: the model on this Mac). `false`
+    /// when that is not offered any more. Throws like `findActions`.
+    func findFirstActions(_ meetingID: Int64, with assistant: ActionAssistant?) async throws -> Bool {
+        let offered = ActionFirstSearch(assistant: assistant)
+        guard await firstSearch(meetingID) == offered else { return false }
+        if assistant == .anthropic {
+            let problem = await deps.assistantProblem(.followUp)
+            try Task.checkCancellation()
+            if let problem { throw problem }
+        }
+        return await ask(meetingID, expected: .none, first: offered) != nil
+    }
+
+    /// Claude, when it wrote a waiting meeting's notes and only the user's yes is missing for it to find actions: the
+    /// choice for the notes does not cover them (`ClaudeNotesConsent`), no choice for actions was made and "Not now"
+    /// was not answered. `nil` for every other meeting.
+    func consentOffer(_ meetingID: Int64) async -> ActionAssistant? {
+        guard deps.isReleased, deps.detector != nil, let store = deps.library.store,
+            let state = await ActionsIO.state(meetingID, in: store),
+            state.status == .needsWriter, ActionsWriterResolver.notes(provider: state.notesProvider) == .claude,
+            ActionsIO.fits(state, expected: .needsWriter, notes: .claude), asksForNotesConsent
+        else { return nil }
+        return .anthropic
+    }
+
+    /// The question is asked only where the choice for the notes covers the notes alone; where the choice of the model
+    /// is the consent, `searchNotice` tells instead.
+    private var asksForNotesConsent: Bool {
+        let settings = deps.settings
+        return deps.notesConsent == .notesOnly && accepting && settings.actionsEnabled
+            && settings.actionsWriterChoice == .none && !settings.actionsWriterAsked
+            && settings.notesProviderSelection?.provider == .claudeCode
+    }
+
+    // MARK: The information about Claude and the actions
+
+    /// Claude, while the user is to be told that it finds actions too, and then until they close that: it was chosen
+    /// for the notes without words that name the actions (an earlier build, or the actions switched off at the
+    /// choice). `nil` otherwise. Until the information was on screen nothing of a meeting goes to it for the actions.
+    var searchNotice: ActionAssistant? {
+        let settings = deps.settings
+        // With the notes off no transcript goes by itself, so the information would not be true.
+        guard accepting, deps.isReleased, deps.detector != nil, deps.notesConsent == .newChoicesCoverActions,
+            settings.actionsEnabled, settings.notesEnabled, settings.namesClaudeByNotesAlone
+        else { return nil }
+        return switch settings.actionsNotice {
+        case .dismissed: nil
+        case .shown: .anthropic
+        // A choice that already covers the actions was made under words that named them.
+        case nil: settings.notesChoiceCoversActions(deps.notesConsent) ? nil : .anthropic
+        }
+    }
+
+    /// The information is on screen, in a window that is shown: from now on the choice for the notes covers the
+    /// actions. Only a meeting that ends after this moment goes by itself (`waited: 0`, 2026-12-28); one that waited
+    /// and ended before it, however shortly, stays for "Find Actions".
+    func searchNoticeWasShown() async {
+        guard searchNotice != nil, deps.settings.actionsNotice == nil else { return }
+        deps.settings.recordActionsNoticeShown(waited: 0)
+        await writerChanged()
+    }
+
+    func dismissSearchNotice() {
+        guard searchNotice != nil, deps.settings.actionsNotice != nil else { return }
+        deps.settings.dismissActionsNotice()
+        deps.boardChanged()
+    }
+
+    /// The user's yes on that question: it is the choice of Claude for actions, for this meeting and every later one
+    /// (earlier ones go on waiting for their own click). `false`, and nothing is stored, when the question is not the
+    /// meeting's any more. Throws `ActionAssistantProblem`, and stores nothing, when Claude cannot be used. So `false`
+    /// and a throw always mean "nothing changed", which the screen may say.
+    func allowActions(_ meetingID: Int64, with assistant: ActionAssistant, click: Int? = nil) async throws -> Bool {
+        try await choose(meetingID, assistant, click: click) { await self.consentOffer($0) }
+    }
+
+    /// Claude, on a waiting meeting's tab, while nothing was chosen for the actions: the user may choose it there, under
+    /// the list of what is sent. `nil` where the question of the notes (`consentOffer`) is asked instead, after "Not
+    /// now", while a writer could take the meeting and for every other meeting. Also `nil` while Claude is the chosen
+    /// writer of the notes and that choice is the consent: there is no separate choice to make then.
+    func choiceOffer(_ meetingID: Int64) async -> ActionAssistant? {
+        let isNotesChoice =
+            deps.notesConsent == .newChoicesCoverActions
+            && deps.settings.notesProviderSelection?.provider == .claudeCode
+        guard deps.isReleased, deps.detector != nil, asksForChoice, !isNotesChoice, let store = deps.library.store,
+            let state = await ActionsIO.state(meetingID, in: store), state.status == .needsWriter,
+            let notes = ActionsWriterResolver.notes(provider: state.notesProvider),
+            ActionsIO.fits(state, expected: .needsWriter, notes: notes),
+            await consentOffer(meetingID) == nil, await resolver.writer(for: notes) == nil, asksForChoice
+        else { return nil }
+        return .anthropic
+    }
+
+    /// The user's choice of Claude there. Like `allowActions`.
+    func chooseAssistant(_ meetingID: Int64, _ assistant: ActionAssistant, click: Int? = nil) async throws -> Bool {
+        try await choose(meetingID, assistant, click: click) { await self.choiceOffer($0) }
+    }
+
+    /// Set while Claude is the only assistant the choice can name: the model on this Mac is not released, or this Mac
+    /// has not the memory it needs.
+    var onlyAssistant: ActionOnlyAssistant? {
+        let settings = deps.settings
+        guard !deps.isMacModelReleased || !settings.canRunActionsModel else { return nil }
+        return ActionOnlyAssistant(
+            notesOnThisMac: settings.notesEnabled && settings.notesProviderSelection == nil,
+            memoryNeeded: deps.isMacModelReleased ? settings.actionsModel.minimumMemoryBytes >> 30 : nil)
+    }
+
+    /// "Not now" on that choice (I7), the card's own rule: also from a tab drawn before a later choice.
+    func declineChoice() async {
+        await declineChoiceAtOnce().value
+    }
+
+    /// The same for the click itself: stored before this returns, so nothing gets ahead of it. The returned task ends
+    /// when the jobs and the screens have heard of it.
+    func declineChoiceAtOnce() -> Task<Void, Never> {
+        deps.settings.declineActions()
+        return Task { await writerChanged() }
+    }
+
+    private var asksForChoice: Bool {
+        let settings = deps.settings
+        return accepting && settings.actionsEnabled && settings.actionsWriterChoice == .none
+            && !settings.actionsWriterAsked
+    }
+
+    /// Stores the choice of Claude and looks for the meeting's actions, when `offer` still asks and Claude's program
+    /// can be used. Both are asked before anything is stored, and the offer again after the look at the program: Back,
+    /// another choice or the plugin going off meanwhile store nothing. Once the choice is stored the answer is `true`,
+    /// also when this meeting's search cannot be queued (its notes changed just now): the meeting then waits, and its
+    /// tab offers the search.
+    private func choose(
+        _ meetingID: Int64, _ assistant: ActionAssistant, click taken: Int?,
+        offer: (Int64) async -> ActionAssistant?
+    ) async throws -> Bool {
+        // `taken` is the number of the click where the caller waited before it came here; else this call is the click.
+        let click = taken ?? deps.settings.actionsClicks.add()
+        guard assistant == .anthropic, await offer(meetingID) == assistant else { return false }
+        let problem = await deps.assistantProblem(.followUp)
+        try Task.checkCancellation()
+        if let problem { throw problem }
+        guard await offer(meetingID) == assistant else { return false }
+        try Task.checkCancellation()
+        guard deps.settings.setActionsWriterChoice(.claude, of: click) else { return false }
+        await writerChanged()
+        _ = await ask(meetingID, expected: .needsWriter, only: assistant)
+        return true
+    }
+
+    /// Queues the job the user asked for on one meeting. `first` is the offer of a meeting nobody searched: its job is
+    /// queued only while the settings name that one and no other job of the meeting waits or runs.
+    private func ask(
+        _ meetingID: Int64, expected: ActionsStatus, only: ActionAssistant? = nil, first: ActionFirstSearch? = nil
+    ) async -> Job? {
         guard let store = deps.library.store, let state = await ActionsIO.state(meetingID, in: store),
             let notes = ActionsWriterResolver.notes(provider: state.notesProvider)
-        else { return false }
-        let job = Job(meetingID: meetingID, notes: notes, choice: resolver.choice(for: notes), expected: .failed)
-        guard mayRun(job), ActionsIO.fits(state, expected: job.expected, notes: notes) else { return false }
-        return enqueue(job)
+        else { return nil }
+        // A click that names an assistant is no consent: with no writer now there is nothing to click for.
+        if only != nil || first != nil, await resolver.writer(for: notes) == nil { return nil }
+        var job = Job(meetingID: meetingID, notes: notes, choice: resolver.choice(for: notes), expected: expected)
+        job.isAsked = true
+        if let first {
+            guard Self.assistant(job.choice) == first.assistant, self.job(of: meetingID) == nil else { return nil }
+        }
+        guard only == nil || Self.assistant(job.choice) == only, mayRun(job),
+            ActionsIO.fits(state, expected: job.expected, notes: notes), enqueue(job)
+        else { return nil }
+        return job
     }
 
-    /// The provider choice changed: a running job for the earlier one is stopped (its process gets SIGTERM). Notes
-    /// written on this Mac have their writer in the settings of the actions, so their jobs take the new one.
+    /// What Settings → Meetings may say about notes written on this Mac: the choice a job for them is queued with.
+    var reach: ActionsReach {
+        guard deps.isReleased, deps.settings.actionsEnabled else { return .off }
+        return switch Self.assistant(resolver.choice(for: .local)) {
+        case .anthropic: .claude
+        case .server: .server
+        case nil: .noWriterOutside
+        }
+    }
+
+    /// What the notes provider's notice and its list say about the actions.
+    var notesChoiceActions: NotesChoiceActions {
+        guard deps.isReleased, deps.settings.actionsEnabled else { return NotesChoiceActions() }
+        let covers = deps.settings.notesChoiceCoversActions(deps.notesConsent)
+        let writer = deps.settings.actionsWriterChoice
+        // An earlier choice that is still to be told of the actions covers them once it was.
+        let willCover = deps.notesConsent == .newChoicesCoverActions && !deps.settings.actionsWriterAsked
+        let findsByClaude = writer == .claude || writer == .none && (covers || willCover)
+        // Claude chosen for the actions looks whatever the choice for the notes covers, so the notice always names them.
+        return NotesChoiceActions(
+            saysNotesOnly: deps.notesConsent == .notesOnly, listsWhatActionsSend: findsByClaude,
+            noticeNamesActions: findsByClaude && (writer == .claude || covers))
+    }
+
+    /// A provider chosen now is the consent for actions too: only where new choices cover both and the notice shown
+    /// with the choice says so, which it does not while another writer of the actions is chosen. Never after "Not now".
+    var newChoiceCoversActions: Bool {
+        let writer = deps.settings.actionsWriterChoice
+        return deps.notesConsent == .newChoicesCoverActions && deps.isReleased && deps.settings.actionsEnabled
+            && !deps.settings.actionsWriterAsked && (writer == .none || writer == .claude)
+    }
+
+    /// A provider is about to be chosen for the notes, under the notice of this build.
+    func recordNotesProviderChoice() {
+        deps.settings.recordNotesProviderChoice(
+            coversActions: newChoiceCoversActions, actionsReleased: deps.isReleased)
+    }
+
+    /// Why a waiting meeting, or one nobody searched, was not looked at by itself, where its age is the reason: the
+    /// tab of the meeting says so beside the click that looks for its actions.
+    func searchWait(_ meetingID: Int64) async -> ActionSearchWait? {
+        guard deps.isReleased, let store = deps.library.store,
+            let state = await ActionsIO.state(meetingID, in: store),
+            state.status == .needsWriter || state.status == .none,
+            let notes = ActionsWriterResolver.notes(provider: state.notesProvider)
+        else { return nil }
+        let choice = resolver.choice(for: notes)
+        // Said only of the choice for the notes: a choice made for actions keeps its own words.
+        guard choice.writer == .none, deps.notesConsent == .newChoicesCoverActions else { return nil }
+        return ageHold(endedAt: state.endedAt, choice: choice)
+    }
+
+    /// Where the words would leave Lintel to with these settings; `nil` for the model on this Mac.
+    private nonisolated static func assistant(_ choice: ActionsWriterResolver.Choice) -> ActionAssistant? {
+        switch choice.writer {
+        case .claude: .anthropic
+        case .server: .server
+        case .thisMac: nil
+        // Without a choice the settings name a model only for notes by Claude.
+        case .none: choice.claude == nil ? nil : .anthropic
+        }
+    }
+
+    /// Whether a meeting that ended then waits for the user's click instead of going by itself where `choice` leads
+    /// out of Lintel.
+    private func holdsBack(endedAt: Double, choice: ActionsWriterResolver.Choice) -> Bool {
+        ageHold(endedAt: endedAt, choice: choice) != nil
+    }
+
+    /// Why the age of a meeting holds it back, `nil` when it does not. A choice for actions of unknown time holds every
+    /// meeting. Claude named by the choice for the notes alone (`ClaudeNotesConsent.newChoicesCoverActions`) takes
+    /// nothing that ended before that choice, before the first start with the actions, or before the user was told
+    /// (`searchNoticeWasShown`); with no such moment stored it takes nothing.
+    private func ageHold(endedAt: Double, choice: ActionsWriterResolver.Choice) -> ActionSearchWait? {
+        guard Self.assistant(choice) != nil else { return nil }
+        if choice.writer == .none, deps.notesConsent == .newChoicesCoverActions {
+            if let chosenAt = deps.settings.notesProviderChosenAt, endedAt <= chosenAt.timeIntervalSince1970 {
+                return .olderThanChoice
+            }
+            if endedAt <= deps.settings.notesActionsSince?.timeIntervalSince1970 ?? .infinity {
+                return .olderThanAutomaticSearch
+            }
+        }
+        guard let chosenAt = deps.settings.actionsWriterChosenAt?.timeIntervalSince1970 else {
+            return choice.writer != .none ? .olderThanAutomaticSearch : nil
+        }
+        // The last day goes only with a choice made under the consent that says so, never with a removal.
+        let takesLastDay = deps.sendsLastDay && choice.writer != .none
+        let isEarlier = takesLastDay ? endedAt < chosenAt - Self.restoredAge : endedAt <= chosenAt
+        return isEarlier ? .olderThanChoice : nil
+    }
+
+    /// The provider choice changed: a running job for the earlier one is stopped (its process gets SIGTERM). A job
+    /// whose writer the settings of the actions name (notes written on this Mac, or a choice for actions) takes the
+    /// new one.
+    ///
+    /// A tab that still says why the earlier choice failed says only that the search failed.
     func selectionChanged() {
-        renewLocalJobs()
+        renewJobs()
+        dropWhatTheNotesSwitchStops()
         if let current, !mayRun(current) { jobTask?.cancel() }
+        _ = board.forgetProblems()
+        // Also with nothing on the board: who looks at the next meeting may be another now.
+        deps.boardChanged()
     }
 
-    /// A job of notes written on this Mac that waits takes the writer the user chose meanwhile, and the running one is
-    /// queued again with it, so a change of the writer loses no meeting.
-    private func renewLocalJobs() {
+    /// With the notes off the jobs that would go to a provider by themselves are dropped, not held: switching the
+    /// notes on again sends none of them.
+    private func dropWhatTheNotesSwitchStops() {
+        let settings = deps.settings
+        guard !settings.notesEnabled else { return }
+        notesOffNumber = nextNumber()
+        queue.removeAll { Self.isStoppedByNotes($0, settings: settings) }
+        if let next = again, Self.isStoppedByNotes(next, settings: settings) { again = nil }
+        behindLateJob = behindLateJob.filter { !Self.isStoppedByNotes($0.value, settings: settings) }
+    }
+
+    /// A job that waits takes the writer the user chose for actions meanwhile, and the running one is queued again
+    /// with it, so a change of the writer loses no meeting.
+    private func renewJobs() {
         let resolver = resolver
+        let hasChoice = resolver.settings.actionsWriterChoice != .none
+        func follows(_ job: Job) -> Bool { job.notes == .local || hasChoice || job.choice.writer != .none }
         func renewed(_ job: Job) -> Job {
             var job = job
-            if job.notes == .local { job.choice = resolver.choice(for: .local) }
+            if follows(job) {
+                let choice = resolver.choice(for: job.notes)
+                // The click was for the writer of that moment, not for another one.
+                if choice != job.choice { job.isAsked = false }
+                job.choice = choice
+            }
             return job
         }
         queue = queue.map(renewed)
         again = again.map(renewed)
         behindLateJob = behindLateJob.mapValues(renewed)
-        if let current, current.notes == .local, !mayRun(current) { enqueue(renewed(current)) }
+        if let current, follows(current), !mayRun(current) { enqueue(renewed(current)) }
+        // After "Not now" the choice for the notes names Claude no more, which the job's settings do not show: a search
+        // that runs by that choice stops, and its meeting waits like the others.
+        if let current, current.notes == .claude, current.choice.writer == .none,
+            !resolver.settings.notesChoiceCoversActions(resolver.notesConsent), mayRun(current)
+        {
+            jobTask?.cancel()
+            // A later job of this meeting that waits keeps its own settings.
+            if again == nil { enqueue(current) }
+        }
     }
 
     /// The user chose a writer for actions, or answered "Not now" (I7): a running job of the earlier choice is stopped,
@@ -293,9 +750,11 @@ final class ActionsService {
 
     // MARK: Waiting for a writer
 
-    private func wait(for meetingID: Int64, failed: ActionsWriterResolver.Choice? = nil) {
+    private func wait(for meetingID: Int64, failed: ActionsWriterResolver.Choice? = nil, asOf: Int? = nil) {
         guard accepting else { return }
-        waiting[meetingID] = Waiting(failed: failed, number: nextNumber())
+        let number = nextNumber()
+        waiting[meetingID] = Waiting(
+            failed: failed, number: number, asOf: deps.settings.notesEnabled ? asOf ?? number : 0)
         watchForWriter()
     }
 
@@ -342,8 +801,17 @@ final class ActionsService {
                 waiting[id] = nil
                 continue
             }
+            // A meeting that waited while the notes were off goes to no provider by itself, also once they are on
+            // again: its tab has the click. It goes on waiting for the model on this Mac.
+            if let entry = waiting[id], entry.asOf <= notesOffNumber,
+                Self.assistant(resolver.choice(for: notes)) != nil
+            {
+                continue
+            }
             // Notes being written again, or stale: their result queues the meeting by itself.
-            guard state.hasCurrentNotes else { continue }
+            guard state.hasCurrentNotes,
+                !holdsBack(endedAt: state.endedAt, choice: resolver.choice(for: notes))
+            else { continue }
             let decision = await resolver.decision(for: notes)
             guard epoch == self.epoch, deps.library.store === store else { return }
             if decision == .noProcess { waiting[id] = nil }
@@ -424,6 +892,12 @@ final class ActionsService {
         }
     }
 
+    /// The job of this meeting that waits for its turn, is parked behind a late one or runs.
+    private func job(of meetingID: Int64) -> Job? {
+        if current?.meetingID == meetingID { return again ?? current }
+        return queue.first { $0.meetingID == meetingID } ?? behindLateJob[meetingID]
+    }
+
     private func nextNumber() -> Int {
         lastNumber += 1
         return lastNumber
@@ -434,11 +908,19 @@ final class ActionsService {
         accepting && deps.isReleased && deps.detector != nil && Self.isWanted(job, resolver: resolver)
     }
 
-    /// The switch is on, the settings name the writer they named when the job was queued, and for notes by Claude
-    /// that choice, which is the consent, is still there.
+    /// With the notes off nothing of a meeting goes to a provider by itself, as with the notes (`NotesService`): only
+    /// for a search the user asked for. The model on this Mac is not held by that switch.
+    private nonisolated static func isStoppedByNotes(_ job: Job, settings: MeetingsSettings) -> Bool {
+        !settings.notesEnabled && !job.isAsked && assistant(job.choice) != nil
+    }
+
+    /// The switch is on, the settings name the writer they named when the job was queued, the switch of the notes does
+    /// not stop it, and for notes by Claude without a choice for actions that choice of Claude, which is the consent,
+    /// is still there.
     private nonisolated static func isWanted(_ job: Job, resolver: ActionsWriterResolver) -> Bool {
         resolver.isReleased && resolver.settings.actionsEnabled && resolver.choice(for: job.notes) == job.choice
-            && (job.notes == .local || job.choice.claude?.provider == .claudeCode)
+            && !isStoppedByNotes(job, settings: resolver.settings)
+            && (job.notes == .local || job.choice.writer != .none || job.choice.claude?.provider == .claudeCode)
     }
 
     /// One job per meeting: a newer one takes the place of the one that waits.
@@ -468,6 +950,7 @@ final class ActionsService {
     private static func job(_ job: Job, after earlier: Job) -> Job {
         var job = job
         if earlier.expected == .failed { job.expected = .failed }
+        if earlier.choice == job.choice { job.isAsked = job.isAsked || earlier.isAsked }
         return job
     }
 
@@ -534,55 +1017,98 @@ final class ActionsService {
         let decision = await resolver.decision(for: job.notes)
         // The look for the model suspended: what stops a job is asked again.
         guard !Task.isCancelled, epoch == self.epoch, mayRun(job), decision != .noProcess else { return }
-        let writer = resolver.writer(for: decision, notes: job.notes)
         guard let claim = await ActionsIO.claim(id, expected: job.expected, notes: job.notes, in: store) else {
             await deps.pause(.claimFailed)
             return
         }
+        // The one place that keeps an earlier meeting from going by itself, directly before anything of it can.
+        let isHeld = !job.isAsked && holdsBack(endedAt: claim.endedAt, choice: job.choice)
+        let writer = isHeld ? nil : resolver.writer(for: decision, notes: job.notes)
         let isWanted: @Sendable () -> Bool = { Self.isWanted(job, resolver: resolver) }
         guard let writer else {
             let end = await ActionsIO.waitForWriter(claim, in: store, isWanted: isWanted)
             log(end)
             show(shown(end.status), of: claim, in: store)
-            if epoch == self.epoch, end.status == .needsWriter(asked: false) { wait(for: id) }
+            if epoch == self.epoch, end.status == .needsWriter(asked: false) { wait(for: id, asOf: job.number) }
             return
         }
         waiting[id] = nil
+        // A first search that Lintel closes under would leave no trace: it is remembered until it ends.
+        if claim.previous == .none || claim.previous == .needsWriter {
+            deps.settings.setActionsSearching(claim.uuid, true)
+        }
         show(.finding, of: claim, in: store)
         deps.changed()
 
         let settings = deps.settings
         let isReleased = deps.isReleased
         let notes = job.notes
+        // A search that goes to Claude looks at its program first, the way the notes do.
+        var problem: ActionAssistantProblem?
+        var isTooOld = false
+        if case .provider = writer, !Task.isCancelled, mayRun(job) {
+            problem = await deps.assistantProblem(.background)
+            // Also said of a version nobody can read, which runs as before: only a read one is too old.
+            if problem == .outdated { isTooOld = await deps.isTooOldForModel(.background) }
+        }
         let outcome: Result<ActionsDetection, ActionsDetectionFailure>
         if Task.isCancelled || !mayRun(job) {
             outcome = .failure(.cancelled)
+        } else if problem == .notInstalled || problem == .notSignedIn || isTooOld {
+            // Nothing of the meeting goes to a program that cannot answer.
+            outcome = .failure(.writerUnavailable)
         } else {
             outcome = await ActionsIO.detect(
                 with: detector, ActionsMaterial(document: claim.document, selfName: settings.selfName),
                 authorization: ActionsAuthorization(
-                    writer: writer, isOn: { isReleased && settings.actionsEnabled },
+                    writer: writer,
+                    isOn: {
+                        isReleased && settings.actionsEnabled && !Self.isStoppedByNotes(job, settings: settings)
+                    },
                     currentWriter: { await resolver.writer(for: notes) },
                     isMeetingLive: { await ActionsIO.isLive(id, in: store) },
-                    mayStart: { [starts] in starts.isOpen }))
+                    mayStart: { [starts] in starts.isOpen },
+                    hasSameNotes: { await ActionsIO.notes(of: id, in: store) == claim.notes }))
         }
         // Whether the result is still wanted is asked at the write, not here: it may wait for the database.
         let end = await ActionsIO.conclude(
             outcome, of: claim, writer: writer, at: deps.now(), in: store, isWanted: isWanted)
         log(end)
         show(shown(end.status), of: claim, in: store)
+        // It ended here. A search that the shutdown or the closing of the library cut off did not.
+        if epoch == self.epoch, deps.library.store === store { deps.settings.setActionsSearching(claim.uuid, false) }
+        if end.status == .failed, accepting, deps.library.store === store, case .failure(let failure) = outcome,
+            let reason = Self.reason(of: failure, programProblem: problem)
+        {
+            board.setProblem(reason, for: claim.uuid)
+        }
+        if epoch == self.epoch, accepting, case .stored(let count, _) = end.outcome, count > 0 {
+            deps.actionsStored(id)
+        }
         // Also a waiting meeting whose job was stopped. A model that went away may come back; settings a writer could
         // not work with are not tried again by themselves.
         if epoch == self.epoch, end.status == .needsWriter(asked: false) {
             if case .needsWriter = end.outcome, case .server = writer {
-                wait(for: id, failed: job.choice)
+                wait(for: id, failed: job.choice, asOf: job.number)
             } else {
-                wait(for: id)
+                wait(for: id, asOf: job.number)
             }
         }
         // A job an earlier start left behind: nobody else announces its end.
         if epoch == self.epoch { lastEnd = (id, claim.notes, hasResult: end.hasResult) }
         if epoch != self.epoch, accepting { deps.changed() }
+    }
+
+    /// What the tab says about a failed run: the writer's own reason, or else what the look at its program found.
+    private static func reason(
+        of failure: ActionsDetectionFailure, programProblem: ActionAssistantProblem?
+    ) -> ActionAssistantProblem? {
+        switch failure {
+        case .writerLimitReached: .limitReached
+        case .writerModelNotAvailable: .modelNotAvailable
+        case .writerUnavailable, .writerFailed: programProblem
+        case .nothingToAsk, .cancelled, .notAuthorized, .writerMissing, .serverSilent, .timedOut, .unusableAnswer: nil
+        }
     }
 
     /// `needsWriter` says whether "Not now" was answered (I7).
@@ -619,7 +1145,7 @@ final class ActionsService {
 
 /// The blocking parts of a job, off the main actor and off the cooperative pool: every call of the store waits on a
 /// thread of Dispatch (`database`).
-private enum ActionsIO {
+enum ActionsIO {
     struct End: Sendable {
         enum Outcome: Sendable {
             case stored(Int, isPartial: Bool)
@@ -673,6 +1199,11 @@ private enum ActionsIO {
         case .empty: .empty
         case .failed: .failed
         }
+    }
+
+    /// Empty also when the library cannot say.
+    @concurrent static func waitingForWriter(in store: MeetingsStore, endedSince: Date) async -> [Int64] {
+        await database { (try? store.meetingsWaitingForWriter(endedSince: endedSince)) ?? [] }
     }
 
     /// `nil` when the library cannot say.

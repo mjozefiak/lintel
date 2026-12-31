@@ -2395,6 +2395,24 @@
         }
       }
     },
+    "**What was sent can’t be taken back.**" : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**What was sent can’t be taken back.**"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "**Wysłanego nie da się cofnąć.**"
+          }
+        }
+      }
+    },
     "**What was sent can’t be taken back.** Switching back to Local stops further sending only." : {
       "comment" : "Settings → Meetings, Details of the provider notice: one point",
       "extractionState" : "manual",
@@ -2859,6 +2877,275 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akcje"
+          }
+        }
+      }
+    },
+    "actions.card.accountChanged" : {
+      "comment" : "Actions: a card whose account changed since it was shown or approved",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The account changed. Check the card and approve it again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konto się zmieniło. Sprawdź kartę i zatwierdź ją ponownie."
+          }
+        }
+      }
+    },
+    "actions.done.calendarMac" : {
+      "comment" : "Actions: the result line of an event added to the calendar of this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to your default calendar"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodano do domyślnego kalendarza"
+          }
+        }
+      }
+    },
+    "actions.done.draft" : {
+      "comment" : "Actions: the result line of an email handed to the mail app",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opened as a draft"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwarto jako szkic"
+          }
+        }
+      }
+    },
+    "actions.done.earlierContent" : {
+      "comment" : "Actions: the finished card took what an earlier try made; %@ is the app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An earlier try had already made this in %@, so your later changes may not be there."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To powstało w aplikacji %@ już przy wcześniejszej próbie, więc późniejszych zmian może tam nie być."
+          }
+        }
+      }
+    },
+    "actions.done.event" : {
+      "comment" : "Actions: the result line of an event; %@ is the calendar app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodano do: %@"
+          }
+        }
+      }
+    },
+    "actions.done.invitationMissing" : {
+      "comment" : "Actions: the result line of an event that was added while its invitation draft was not",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added to Calendar, but the invitation draft didn’t open"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dodano do Kalendarza, ale szkic zaproszenia się nie otworzył"
+          }
+        }
+      }
+    },
+    "actions.done.mail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent through %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysłano przez %@"
+          }
+        }
+      }
+    },
+    "actions.done.openApp" : {
+      "comment" : "Actions: the link of a finished action; %@ is the app's name",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz w: %@"
+          }
+        }
+      }
+    },
+    "actions.done.openCalendar" : {
+      "comment" : "Actions: the link of a finished event",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Calendar"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz w Kalendarzu"
+          }
+        }
+      }
+    },
+    "actions.done.openDraft" : {
+      "comment" : "Actions: the button that opens the invitation draft that did not open",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Draft"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otwórz szkic"
+          }
+        }
+      }
+    },
+    "actions.field.person" : {
+      "comment" : "Actions: the person field of the user's own task, which is written into no description",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba"
+          }
+        }
+      }
+    },
+    "actions.field.personWithoutYou" : {
+      "comment" : "Actions: the person field of a task for the user and others; only the others are written into the description",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Person (in the description, without you)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Osoba (w opisie, bez Ciebie)"
+          }
+        }
+      }
+    },
+    "actions.guests.and" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ and %2$@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ i %2$@"
+          }
+        }
+      }
+    },
+    "actions.guests.many" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goście: %@"
+          }
+        }
+      }
+    },
+    "actions.guests.one" : {
+      "comment" : "Post-meeting actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guest: %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gość: %@"
           }
         }
       }
@@ -4212,20 +4499,20 @@
         }
       }
     },
-    "Audio, meeting titles, the app a meeting came from, your own notes, the meetings vocabulary, dictated text." : {
+    "Audio, meeting titles, the app a meeting came from, your own notes, the dictation and meetings vocabulary, dictated text." : {
       "comment" : "Settings → Meetings, Details of the provider notice: what is not sent",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Audio, meeting titles, the app a meeting came from, your own notes, the meetings vocabulary, dictated text."
+            "value" : "Audio, meeting titles, the app a meeting came from, your own notes, the dictation and meetings vocabulary, dictated text."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nagrań, tytułów spotkań, aplikacji źródłowej spotkania, Twoich własnych notatek, słownika spotkań ani treści dyktowań."
+            "value" : "Nagrań, tytułów spotkań, aplikacji źródłowej spotkania, Twoich własnych notatek, słowników dyktowania i spotkań ani treści dyktowań."
           }
         }
       }
@@ -4442,6 +4729,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Modele wbudowane"
+          }
+        }
+      }
+    },
+    "Built-in models." : {
+      "comment" : "Provider menu: Local, with actions on",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in models."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wbudowane modele."
           }
         }
       }
@@ -4914,6 +5219,24 @@
         }
       }
     },
+    "Choose how Lintel finds actions. Your notes are still written on this Mac." : {
+      "comment" : "Settings → Meetings, actions: the writer choice on a Mac with too little memory",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose how Lintel finds actions. Your notes are still written on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wybierz, jak Lintel ma szukać akcji. Notatki nadal powstają na tym Macu."
+          }
+        }
+      }
+    },
     "Choose Model" : {
       "comment" : "Settings → Meetings banner button: opens the model menu",
       "extractionState" : "manual",
@@ -5112,6 +5435,24 @@
         }
       }
     },
+    "Claude couldn’t be reached. Write them on this Mac instead?" : {
+      "comment" : "Settings → Meetings banner detail: the provider could not be reached, while the actions send too",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude couldn’t be reached. Write them on this Mac instead?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie udało się połączyć z Claude. Napisać je na tym Macu?"
+          }
+        }
+      }
+    },
     "Claude couldn’t be reached. Write them on this Mac instead? Nothing more is sent." : {
       "comment" : "Settings → Meetings banner detail: the provider could not be reached",
       "extractionState" : "manual",
@@ -5126,6 +5467,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie udało się połączyć z Claude. Napisać je na tym Macu? Nic więcej nie zostanie wysłane."
+          }
+        }
+      }
+    },
+    "Claude couldn’t write them. Write them on this Mac instead?" : {
+      "comment" : "Settings → Meetings banner detail: the provider failed for another reason, while the actions send too",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude couldn’t write them. Write them on this Mac instead?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude nie napisał notatek. Napisać je na tym Macu?"
           }
         }
       }
@@ -5148,6 +5507,24 @@
         }
       }
     },
+    "Claude didn’t answer in time. Write them on this Mac instead?" : {
+      "comment" : "Settings → Meetings banner detail: the provider timed out, while the actions send too",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude didn’t answer in time. Write them on this Mac instead?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude nie odpowiedział na czas. Napisać je na tym Macu?"
+          }
+        }
+      }
+    },
     "Claude didn’t answer in time. Write them on this Mac instead? Nothing more is sent." : {
       "comment" : "Settings → Meetings banner detail: the provider timed out",
       "extractionState" : "manual",
@@ -5161,7 +5538,79 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Claude nie odpowiedział w czasie. Napisać je na tym Macu? Nic więcej nie zostanie wysłane."
+            "value" : "Claude nie odpowiedział na czas. Napisać je na tym Macu? Nic więcej nie zostanie wysłane."
+          }
+        }
+      }
+    },
+    "Claude says your plan doesn’t include the model Lintel uses." : {
+      "comment" : "Actions: Claude refused the model, so the search failed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude says your plan doesn’t include the model Lintel uses."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude mówi, że Twój plan nie ma modelu, którego używa Lintel."
+          }
+        }
+      }
+    },
+    "Claude starts looking only after you agree. You see what is sent first." : {
+      "comment" : "Writer choice: under Only Claude can find actions, with notes written by Claude",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude starts looking only after you agree. You see what is sent first."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude zacznie ich szukać dopiero po Twojej zgodzie. Najpierw zobaczysz, co zostanie wysłane."
+          }
+        }
+      }
+    },
+    "Claude starts looking only after you agree. You see what is sent first. Your notes are still written on this Mac." : {
+      "comment" : "Writer choice: under Only Claude can find actions, with notes written on this Mac",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude starts looking only after you agree. You see what is sent first. Your notes are still written on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude zacznie ich szukać dopiero po Twojej zgodzie. Najpierw zobaczysz, co zostanie wysłane. Notatki nadal powstają na tym Macu."
+          }
+        }
+      }
+    },
+    "Claude writes your notes, so it will look for actions in new meetings too. It starts once the “New” message appears on Start or above the notes list. The transcript of each new meeting then goes to Anthropic once more. If you don’t want this, click “Not now”." : {
+      "comment" : "Writer choice: Claude writes the notes and the information about actions was not shown yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude writes your notes, so it will look for actions in new meetings too. It starts once the “New” message appears on Start or above the notes list. The transcript of each new meeting then goes to Anthropic once more. If you don’t want this, click “Not now”."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki pisze Claude, więc w nowych spotkaniach poszuka też akcji. Zacznie, gdy na Starcie albo nad listą notatek pojawi się pasek „Nowość”. Transkrypt każdego nowego spotkania trafi wtedy do Anthropic jeszcze raz. Jeśli tego nie chcesz, kliknij „Nie teraz”."
           }
         }
       }
@@ -5342,6 +5791,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kliknij strefę, aby ją podzielić, ⇧-klik dzieli w drugą stronę, ⌘-klik zaznacza ją do scalenia. Przeciągnij separator, aby go przesunąć. Tab przechodzi między strefami i separatorami · S dzieli · strzałki przesuwają separator o 1% · Delete na separatorze scala sąsiednie strefy."
+          }
+        }
+      }
+    },
+    "Clicking “Find Actions” or “Try Again” also sends the transcript there." : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clicking “Find Actions” or “Try Again” also sends the transcript there."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kliknięcie „Znajdź akcje” albo „Spróbuj ponownie” też wysyła tam transkrypt."
           }
         }
       }
@@ -12224,6 +12691,23 @@
         }
       }
     },
+    "Lintel uses the Claude Code installed on your Mac." : {
+      "comment" : "Actions: Claude Code is missing",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel uses the Claude Code installed on your Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lintel korzysta z Claude Code zainstalowanego na Twoim Macu."
+          }
+        }
+      }
+    },
     "Lintel was copied to Applications but could not be opened. Open it from the Applications folder." : {
       "comment" : "Move to Applications error: the copy could not be opened",
       "extractionState" : "manual",
@@ -12688,6 +13172,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Biblioteka spotkań"
+          }
+        }
+      }
+    },
+    "Meeting actions" : {
+      "comment" : "Models pane: what Meetings uses the actions model for",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting actions"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akcje ze spotkań"
           }
         }
       }
@@ -15032,6 +15534,42 @@
         }
       }
     },
+    "Notes are written on this Mac." : {
+      "comment" : "Settings → Meetings banner detail: built-in notes, with actions on and not found by Claude",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes are written on this Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki powstają na tym Macu."
+          }
+        }
+      }
+    },
+    "Notes are written on this Mac. Claude finds actions: the meeting’s text goes to Anthropic." : {
+      "comment" : "Settings → Meetings banner detail: built-in notes, and Claude finds the actions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes are written on this Mac. Claude finds actions: the meeting’s text goes to Anthropic."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notatki powstają na tym Macu. Akcje znajduje Claude: tekst spotkania trafia do Anthropic."
+          }
+        }
+      }
+    },
     "Notes are written on this Mac. Nothing is sent anywhere." : {
       "comment" : "Settings → Meetings banner detail when notes are written by the built-in model",
       "extractionState" : "manual",
@@ -15711,6 +16249,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dozwolone są tylko adresy na tym Macu: localhost, 127.x.x.x lub [::1]."
+          }
+        }
+      }
+    },
+    "Only Claude can find actions" : {
+      "comment" : "Writer choice: title while Claude is the only one to choose",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only Claude can find actions"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Akcje znajduje tylko Claude"
+          }
+        }
+      }
+    },
+    "Only Claude can find them, once you choose it for actions." : {
+      "comment" : "Settings → Meetings: under Actions are paused, while Claude is the only one to choose",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only Claude can find them, once you choose it for actions."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Znajdzie je tylko Claude, gdy wybierzesz go do akcji."
           }
         }
       }
@@ -17079,6 +17653,24 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "providerChoice.dataLeavesComputerWithActions" : {
+      "comment" : "Settings → Meetings: the short notice when the choice covers the actions too",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meeting transcripts and speaker names leave this Mac and go to **%@** to write notes. The transcript goes there once more to find actions. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypty spotkań i imiona mówców opuszczają tego Maca i trafiają do **%@**, żeby napisać notatki. Transkrypt idzie tam jeszcze raz, żeby znaleźć akcje. Program, który je wysyła, dodaje dane Twojego konta i systemu (patrz Szczegóły). Wybór tego dostawcy oznacza Twoją zgodę."
           }
         }
       }
@@ -19135,6 +19727,23 @@
         }
       }
     },
+    "Run this command in Terminal, then try again." : {
+      "comment" : "Actions: how to sign in to Claude Code",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run this command in Terminal, then try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uruchom to polecenie w Terminalu i spróbuj ponownie."
+          }
+        }
+      }
+    },
     "Running" : {
       "comment" : "Badge on a suggested app that is running",
       "extractionState" : "manual",
@@ -19689,6 +20298,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shift"
+          }
+        }
+      }
+    },
+    "Short excerpts of the transcript may go first, separately, to recognise speaker names." : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Short excerpts of the transcript may go first, separately, to recognise speaker names."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Krótkie fragmenty transkryptu mogą iść wcześniej, osobno, żeby rozpoznać imiona mówców."
           }
         }
       }
@@ -21222,6 +21849,24 @@
         }
       }
     },
+    "Switch back to Local here at any time: no question asked. It can’t recall what was sent." : {
+      "comment" : "Settings → Meetings: caption under the notice about an external provider, while the actions send too",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch back to Local here at any time: no question asked. It can’t recall what was sent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wrócić do Lokalnie możesz tu w każdej chwili, bez pytania. Nie cofnie to tego, co już poszło."
+          }
+        }
+      }
+    },
     "Switch back to Local here at any time: no question asked. It stops further sending; it can’t recall what was sent." : {
       "comment" : "Settings → Meetings: caption under the notice about an external provider",
       "extractionState" : "manual",
@@ -22626,6 +23271,24 @@
         }
       }
     },
+    "The language of the meeting" : {
+      "comment" : "Claude consent, list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The language of the meeting"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Język spotkania"
+          }
+        }
+      }
+    },
     "The launcher is off" : {
       "comment" : "Settings → General banner: no plugin searches",
       "extractionState" : "manual",
@@ -22752,6 +23415,24 @@
         }
       }
     },
+    "The meeting date and a list of the next 20 days (dates only, nothing from your calendar)" : {
+      "comment" : "Claude consent, list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The meeting date and a list of the next 20 days (dates only, nothing from your calendar)"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data spotkania i lista kolejnych 20 dni (same daty, nic z Twojego kalendarza)"
+          }
+        }
+      }
+    },
     "The meeting could not be saved" : {
       "comment" : "Meeting HUD when nothing of the meeting could be kept",
       "extractionState" : "manual",
@@ -22856,6 +23537,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Biblioteka spotkań jest niedostępna, bo nie można odczytać pęku kluczy. Nic nie zostało usunięte."
+          }
+        }
+      }
+    },
+    "The meeting transcript, speaker names and the tasks from your notes go to Anthropic to find actions. Choosing this is your consent." : {
+      "comment" : "Writer choice: what choosing Claude sends",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The meeting transcript, speaker names and the tasks from your notes go to Anthropic to find actions. Choosing this is your consent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypt spotkania, imiona mówców i zadania z notatek trafiają do Anthropic, żeby znaleźć akcje. Wybór tej opcji oznacza Twoją zgodę."
           }
         }
       }
@@ -22986,6 +23685,42 @@
         }
       }
     },
+    "The model on this Mac misses some actions, and a card may have the wrong person or something that was called off. Check every card." : {
+      "comment" : "Where the actions model on this Mac is chosen or downloaded, and under its name once chosen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model on this Mac misses some actions, and a card may have the wrong person or something that was called off. Check every card."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model na tym Macu pomija część akcji, a na karcie może być inna osoba albo coś, co odwołano w rozmowie. Sprawdź każdą kartę."
+          }
+        }
+      }
+    },
+    "The model on this Mac misses some actions." : {
+      "comment" : "Actions tab: under no actions, when the model on this Mac looked",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The model on this Mac misses some actions."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model na tym Macu pomija część akcji."
+          }
+        }
+      }
+    },
     "The model you chose does not fit this Mac, so %@ is used." : {
       "comment" : "Meetings settings: the stored notes model is replaced by the default one",
       "extractionState" : "manual",
@@ -23018,6 +23753,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Imię jest za długie (najwyżej 60 znaków)."
+          }
+        }
+      }
+    },
+    "The names of your apps (the connected ones, plus your mail app and Calendar on this Mac) and what Lintel can do in them" : {
+      "comment" : "Claude consent, list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The names of your apps (the connected ones, plus your mail app and Calendar on this Mac) and what Lintel can do in them"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nazwy Twoich aplikacji (połączonych oraz programu pocztowego i Kalendarza na tym Macu) i to, co Lintel może w nich zrobić"
           }
         }
       }
@@ -23778,6 +24531,24 @@
         }
       }
     },
+    "The transcript: everything said, with the time and the speaker’s name" : {
+      "comment" : "Claude consent, list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript: everything said, with the time and the speaker’s name"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypt: wszystkie wypowiedzi z czasem i imieniem mówcy"
+          }
+        }
+      }
+    },
     "The vocabulary file couldn’t be read. It is left as it is and can’t be changed here." : {
       "comment" : "Vocabulary section: notice when the file exists but cannot be read",
       "extractionState" : "manual",
@@ -24048,6 +24819,24 @@
         }
       }
     },
+    "These stay on this Mac: the audio, the meeting’s title and the rest of your notes." : {
+      "comment" : "Claude consent, under the list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These stay on this Mac: the audio, the meeting’s title and the rest of your notes."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Na tym Macu zostają: dźwięk, tytuł spotkania i reszta notatek."
+          }
+        }
+      }
+    },
     "Third-Party Notices" : {
       "comment" : "About window: section title",
       "extractionState" : "manual",
@@ -24062,6 +24851,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Informacje o oprogramowaniu firm trzecich"
+          }
+        }
+      }
+    },
+    "This choice covers notes only. Finding actions has its own consent." : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This choice covers notes only. Finding actions has its own consent."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten wybór dotyczy tylko notatek. Szukanie akcji ma osobną zgodę."
           }
         }
       }
@@ -24098,6 +24905,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ta wersja Claude Code jest za stara"
+          }
+        }
+      }
+    },
+    "This also covers meetings from the last 24 hours that are waiting for this choice." : {
+      "comment" : "Writer choice: earlier meetings the choice of Claude also sends",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This also covers meetings from the last 24 hours that are waiting for this choice."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dotyczy to też spotkań z ostatnich 24 godzin, które czekają na ten wybór."
           }
         }
       }
@@ -24296,6 +25120,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tego układu nie można zapisać. Sprawdź nazwę i strefy."
+          }
+        }
+      }
+    },
+    "This Mac (writer)" : {
+      "comment" : "Connected apps: the built-in model named in the footer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ten Mac"
+          }
+        }
+      }
+    },
+    "The actions model needs a Mac with at least %lld GB of memory." : {
+      "comment" : "Settings → Meetings: why a small Mac cannot download the actions model",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The actions model needs a Mac with at least %lld GB of memory."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model akcji wymaga Maca z co najmniej %lld GB pamięci."
           }
         }
       }
@@ -25308,6 +26168,24 @@
         }
       }
     },
+    "Up to 20 tasks from this meeting’s notes" : {
+      "comment" : "Claude consent, list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to 20 tasks from this meeting’s notes"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zadania z notatek tego spotkania, najwyżej 20"
+          }
+        }
+      }
+    },
     "Update Available: %@…" : {
       "comment" : "Menu bar menu item shown when a newer version was found; opens the update window",
       "extractionState" : "manual",
@@ -25340,6 +26218,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zaktualizuj Claude Code"
+          }
+        }
+      }
+    },
+    "Update it, then try again." : {
+      "comment" : "Actions: Claude Code is too old",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update it, then try again."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaktualizuj ją i spróbuj ponownie."
           }
         }
       }
@@ -26172,6 +27067,24 @@
         }
       }
     },
+    "What exactly is sent" : {
+      "comment" : "Claude consent: opens the full list",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What exactly is sent"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Co dokładnie jest wysyłane"
+          }
+        }
+      }
+    },
     "What leaves this Mac, for every meeting" : {
       "comment" : "Settings → Meetings, Details of the provider notice: section heading",
       "extractionState" : "manual",
@@ -26244,6 +27157,23 @@
         }
       }
     },
+    "When something is called off in the meeting, the transcript may go to Claude once more for each promise taken back, at most 4 times. This way Lintel asks less often whether an action still stands." : {
+      "comment" : "Claude consent, list of what is sent",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When something is called off in the meeting, the transcript may go to Claude once more for each promise taken back, at most 4 times. This way Lintel asks less often whether an action still stands."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy w rozmowie coś odwołano, transkrypt może pójść do Claude jeszcze raz, osobno dla każdej odwołanej obietnicy, najwyżej 4 razy. Dzięki temu Lintel rzadziej pyta, czy akcja jest nadal aktualna."
+          }
+        }
+      }
+    },
     "Where each layout is used" : {
       "comment" : "Layouts window: the heading above the assignment matrix",
       "extractionState" : "manual",
@@ -26258,6 +27188,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gdzie używany jest każdy układ"
+          }
+        }
+      }
+    },
+    "Which name in the transcript is yours" : {
+      "comment" : "Claude consent, list of what is sent",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which name in the transcript is yours"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Które imię w transkrypcie jest Twoje"
+          }
+        }
+      }
+    },
+    "While finding actions is on" : {
+      "comment" : "Settings → Meetings, Details of the provider notice: section heading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While finding actions is on"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy szukanie akcji jest włączone"
+          }
+        }
+      }
+    },
+    "The transcript is sent there separately, after each meeting." : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The transcript is sent there separately, after each meeting."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypt idzie tam osobno, po każdym spotkaniu."
+          }
+        }
+      }
+    },
+    "If the answer can’t be read, the same text is sent again, at most once." : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If the answer can’t be read, the same text is sent again, at most once."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gdy odpowiedzi nie da się odczytać, ten sam tekst idzie ponownie, najwyżej raz."
           }
         }
       }
@@ -27000,6 +28002,24 @@
         }
       }
     },
+    "Writing the notes again can send the transcript once more, to find actions." : {
+      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing the notes again can send the transcript once more, to find actions."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponowne napisanie notatek może wysłać transkrypt jeszcze raz, żeby znaleźć akcje."
+          }
+        }
+      }
+    },
     "Writing the notes failed. The notes below are from an earlier run." : {
       "comment" : "Meeting library preview: notice above older notes after a failed run",
       "extractionState" : "manual",
@@ -27216,20 +28236,38 @@
         }
       }
     },
-    "Your **whole dictation vocabulary** of approved terms: correct spelling only, not the forms as heard, not unapproved suggestions. Only while Dictation is on." : {
-      "comment" : "Settings → Meetings, Details of the provider notice: one point",
+    "Your Claude plan’s limit is reached. Try again when it resets." : {
+      "comment" : "Actions: the limit of the user's Claude plan is reached, so the search failed",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your **whole dictation vocabulary** of approved terms: correct spelling only, not the forms as heard, not unapproved suggestions. Only while Dictation is on."
+            "value" : "Your Claude plan’s limit is reached. Try again when it resets."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cały Twój **słownik Dyktowania** zatwierdzonych terminów: sama poprawna pisownia, bez usłyszanych form i niezatwierdzonych propozycji. Tylko gdy Dyktowanie jest włączone."
+            "value" : "Limit Twojego planu Claude się skończył. Spróbuj ponownie, gdy się odnowi."
+          }
+        }
+      }
+    },
+    "Your Claude plan’s limit is reached. Write them on this Mac instead?" : {
+      "comment" : "Settings → Meetings banner detail: the subscription limit is reached, while the actions send too",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Claude plan’s limit is reached. Write them on this Mac instead?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limit Twojego planu Claude jest wyczerpany. Napisać je na tym Macu?"
           }
         }
       }
@@ -27302,6 +28340,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ostatniej zmiany nie udało się zapisać. Tekst został zachowany i zapisze się ponownie."
+          }
+        }
+      }
+    },
+    "Your meeting’s transcript goes to Anthropic" : {
+      "comment" : "Settings → Meetings, actions: what choosing Claude sends, title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your meeting’s transcript goes to Anthropic"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkrypt spotkania trafia do Anthropic"
           }
         }
       }
@@ -28357,13 +29413,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meeting transcripts, speaker names and your approved dictionary terms leave this Mac and go to **%@**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent."
+            "value" : "Meeting transcripts and speaker names leave this Mac and go to **%@**. The program that sends them adds details of your account and system (see Details). Choosing this provider is your consent."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transkrypty spotkań, imiona mówców i zatwierdzone terminy ze słownika opuszczają tego Maca i trafiają do **%@**. Program, który je wysyła, dodaje dane Twojego konta i systemu (patrz Szczegóły). Wybór tego dostawcy oznacza Twoją zgodę."
+            "value" : "Transkrypty spotkań i imiona mówców opuszczają tego Maca i trafiają do **%@**. Program, który je wysyła, dodaje dane Twojego konta i systemu (patrz Szczegóły). Wybór tego dostawcy oznacza Twoją zgodę."
           }
         }
       }
@@ -28741,7 +29797,7 @@
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Napisz notatki od nowa” wysyła transkrypt **jeszcze raz**, także spotkań nagranych, zanim wybrałeś tego dostawcę."
+            "value" : "„Napisz notatki od nowa” wysyła transkrypt **jeszcze raz**, także spotkań sprzed wyboru tego dostawcy."
           }
         }
       }

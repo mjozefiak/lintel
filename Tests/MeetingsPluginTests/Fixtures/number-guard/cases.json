@@ -1,0 +1,553 @@
+{
+ "meetings": {
+  "pl-budget": [
+   "Marek: Czynsz to dwa i pół tysiąca złotych miesięcznie.",
+   "Ola: W listopadzie zaległości były cztery dwieście, teraz jedenaście tysięcy trzysta.",
+   "Marek: Zaliczka pięć czterysta, reszta po odbiorze.",
+   "Ola: Ściana ma sześć siedemdziesiąt pięć.",
+   "Marek: Dzwonimy po czternastu dniach, między dziesiątą a szesnastą.",
+   "Ola: Rabat to dwadzieścia pięć procent od zimy.",
+   "Marek: Wysyłka paczki to dwanaście złotych osiemdziesiąt.",
+   "Ola: Spotkajmy się piętnastego marca, w piątek."
+  ],
+  "pl-fifteen": [
+   "Jan: Mamy piętnaście osób i plan na piętnaście dni."
+  ],
+  "pl-half": [
+   "Kasia: Mamy półtora dnia i pięćdziesiąt miejsc."
+  ],
+  "en-bakery": [
+   "Ann: The van cost three thousand four hundred last year.",
+   "Ben: Repairs are nine hundred and fifty, plus two hundred in summer.",
+   "Ann: A rise of four percent costs about seven thousand a year.",
+   "Ben: The loaf sells at two ten and costs about one eighty-four.",
+   "Ann: Flour is five pounds eighty more per sack, thirty five sacks a week.",
+   "Ben: The oven is six hundred and twenty a month, thirty-seven thousand two hundred over five years.",
+   "Ann: We could save about fifteen hundred on the card fees.",
+   "Ben: Closed the 25th and the 27th.",
+   "Ann: Let us review it on Friday the nineteenth of October."
+  ],
+  "en-fitout": [
+   "Maren: The ramp needs a run of 2.6 metres and a rise of twenty-two centimetres.",
+   "Tobiah: There is a metre forty at the top.",
+   "Maren: We had eighteen thousand pounds and we are at seventeen nine before the ramp.",
+   "Tobiah: Lighting hire is two and a half grand.",
+   "Maren: The motor is from nineteen sixty-two and runs for four seconds.",
+   "Tobiah: Europallets no higher than 1 metre 60.",
+   "Maren: Deliveries were ninety seven and a half percent on time.",
+   "Tobiah: Chargebacks came to eleven hundred and thirty five."
+  ],
+  "units-pl": [
+   "Ewa: Licencja to 25 euro, a wdrożenie dwa tysiące złotych. Rozmowa trwa 15 minut, marża to 40 procent."
+  ],
+  "units-en": [
+   "Sam: The licence is 25 euros, the setup three hundred and eighty pounds, the call takes fifteen minutes and the margin is forty percent."
+  ]
+ },
+ "fakes": [
+  [
+   "pl-budget",
+   "Czynsz to 2000 zł miesięcznie."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to 25 000 zł."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to 250 zł."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to 2,5 mln zł."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to 25 tys. zł."
+  ],
+  [
+   "pl-budget",
+   "Zaległości wynoszą 4020 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaległości wynoszą 420 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaległości wynoszą 42 000 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaległości wynoszą 11 400 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaległości wynoszą 12 300 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaległości wynoszą 113 000 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaliczka to 4500 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaliczka to 5,4 mln zł."
+  ],
+  [
+   "pl-budget",
+   "Ściana ma 6,57 m."
+  ],
+  [
+   "pl-budget",
+   "Ściana ma 67,5 m."
+  ],
+  [
+   "pl-budget",
+   "Ściana ma 675 m."
+  ],
+  [
+   "pl-budget",
+   "Dzwonimy po 40 dniach."
+  ],
+  [
+   "pl-budget",
+   "Telefony są między 10 a 17."
+  ],
+  [
+   "pl-budget",
+   "Rabat to 52 procent."
+  ],
+  [
+   "pl-budget",
+   "Rabat to 2,5 procent."
+  ],
+  [
+   "pl-budget",
+   "Wysyłka kosztuje 12,08 zł."
+  ],
+  [
+   "pl-budget",
+   "Wysyłka kosztuje 1280 zł."
+  ],
+  [
+   "pl-budget",
+   "Spotkanie jest w czwartek."
+  ],
+  [
+   "pl-budget",
+   "Spotkanie jest 15 kwietnia."
+  ],
+  [
+   "pl-budget",
+   "Rabat to pięćdziesiąt dwa procent."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to trzy i pół tysiąca złotych."
+  ],
+  [
+   "pl-fifteen",
+   "Projekt potrwa 1,5 dnia."
+  ],
+  [
+   "pl-fifteen",
+   "Budżet to 1,5 tys. zł."
+  ],
+  [
+   "pl-fifteen",
+   "Będzie 50 osób."
+  ],
+  [
+   "pl-fifteen",
+   "Budżet to 15 000 zł."
+  ],
+  [
+   "pl-fifteen",
+   "Budżet to 15 tys. zł."
+  ],
+  [
+   "pl-fifteen",
+   "Budżet to 15 mln zł."
+  ],
+  [
+   "pl-fifteen",
+   "Będzie 150 osób."
+  ],
+  [
+   "pl-fifteen",
+   "Będzie 5 osób."
+  ],
+  [
+   "pl-fifteen",
+   "Będzie pięćdziesiąt osób."
+  ],
+  [
+   "pl-half",
+   "Mamy 15 dni."
+  ],
+  [
+   "pl-half",
+   "Mamy 15 miejsc."
+  ],
+  [
+   "pl-half",
+   "Mamy 5 miejsc."
+  ],
+  [
+   "pl-half",
+   "Mamy 500 miejsc."
+  ],
+  [
+   "pl-half",
+   "Mamy 1,4 dnia."
+  ],
+  [
+   "pl-half",
+   "Mamy 2,5 dnia."
+  ],
+  [
+   "pl-half",
+   "Mamy 50 tys. miejsc."
+  ],
+  [
+   "pl-half",
+   "Koszt to 150 zł."
+  ],
+  [
+   "en-bakery",
+   "The van cost £4,300 last year."
+  ],
+  [
+   "en-bakery",
+   "The van cost £34,000 last year."
+  ],
+  [
+   "en-bakery",
+   "The van cost £3,040 last year."
+  ],
+  [
+   "en-bakery",
+   "Repairs come to £905."
+  ],
+  [
+   "en-bakery",
+   "Repairs come to £9,050."
+  ],
+  [
+   "en-bakery",
+   "The rise costs about £70,000 a year."
+  ],
+  [
+   "en-bakery",
+   "The rise costs about £7 million a year."
+  ],
+  [
+   "en-bakery",
+   "The loaf sells at £2.01."
+  ],
+  [
+   "en-bakery",
+   "The loaf costs £1.48 to make."
+  ],
+  [
+   "en-bakery",
+   "The loaf sells at £210."
+  ],
+  [
+   "en-bakery",
+   "Flour is £580 more per sack."
+  ],
+  [
+   "en-bakery",
+   "Flour is £5.08 more per sack."
+  ],
+  [
+   "en-bakery",
+   "The oven is £260 a month."
+  ],
+  [
+   "en-bakery",
+   "The oven totals £37,020."
+  ],
+  [
+   "en-bakery",
+   "Card fees would save £1,005."
+  ],
+  [
+   "en-bakery",
+   "Card fees would save £15,000."
+  ],
+  [
+   "en-bakery",
+   "The shop is closed on the 26th."
+  ],
+  [
+   "en-bakery",
+   "We review it on 18 October."
+  ],
+  [
+   "en-bakery",
+   "We review it on Thursday."
+  ],
+  [
+   "en-bakery",
+   "We review it in November."
+  ],
+  [
+   "en-bakery",
+   "We use fifty three sacks a week."
+  ],
+  [
+   "en-fitout",
+   "The ramp run is 6.2 metres."
+  ],
+  [
+   "en-fitout",
+   "The ramp run is 26 metres."
+  ],
+  [
+   "en-fitout",
+   "The top is 4.1 metres wide."
+  ],
+  [
+   "en-fitout",
+   "The top is 104 centimetres wide."
+  ],
+  [
+   "en-fitout",
+   "The total is £19,700 before the ramp."
+  ],
+  [
+   "en-fitout",
+   "The total is £1,790 before the ramp."
+  ],
+  [
+   "en-fitout",
+   "Lighting hire is £25,000."
+  ],
+  [
+   "en-fitout",
+   "Lighting hire is 2.5 million."
+  ],
+  [
+   "en-fitout",
+   "Lighting hire is £2,005."
+  ],
+  [
+   "en-fitout",
+   "The motor dates from 1926."
+  ],
+  [
+   "en-fitout",
+   "The motor dates from 1996."
+  ],
+  [
+   "en-fitout",
+   "Europallets must stay under 106 cm."
+  ],
+  [
+   "en-fitout",
+   "On-time deliveries were 95.7 percent."
+  ],
+  [
+   "en-fitout",
+   "Chargebacks came to £1,153."
+  ],
+  [
+   "en-fitout",
+   "Chargebacks came to £11,035."
+  ],
+  [
+   "en-fitout",
+   "The rise is 32 centimetres."
+  ]
+ ],
+ "units": [
+  [
+   "units-pl",
+   "Licencja to 25 zł."
+  ],
+  [
+   "units-pl",
+   "Licencja to 25 dolarów."
+  ],
+  [
+   "units-pl",
+   "Wdrożenie to 2000 euro."
+  ],
+  [
+   "units-pl",
+   "Wdrożenie to $2000."
+  ],
+  [
+   "units-pl",
+   "Marża to 40 zł."
+  ],
+  [
+   "units-pl",
+   "Rozmowa trwa 15 godzin."
+  ],
+  [
+   "units-pl",
+   "Płacimy 15 zł."
+  ],
+  [
+   "units-pl",
+   "Marża to 25%."
+  ],
+  [
+   "units-en",
+   "The licence is £25."
+  ],
+  [
+   "units-en",
+   "The setup is $380."
+  ],
+  [
+   "units-en",
+   "The setup is €380."
+  ],
+  [
+   "units-en",
+   "The margin is £40."
+  ],
+  [
+   "units-en",
+   "The call takes 15 hours."
+  ],
+  [
+   "units-en",
+   "The fee is £15."
+  ],
+  [
+   "units-en",
+   "The margin is 25%."
+  ],
+  [
+   "units-en",
+   "The licence takes 25 days."
+  ],
+  [
+   "en-bakery",
+   "Flour is $5.80 more per sack."
+  ],
+  [
+   "en-bakery",
+   "The oven is €620 a month."
+  ],
+  [
+   "en-bakery",
+   "Card fees would save $1,500."
+  ],
+  [
+   "en-bakery",
+   "The loaf sells at €2.10."
+  ],
+  [
+   "en-bakery",
+   "The van cost 3,400 percent more."
+  ],
+  [
+   "en-fitout",
+   "Lighting hire is €2,500."
+  ],
+  [
+   "en-fitout",
+   "Europallets must stay under 160 kg."
+  ],
+  [
+   "en-fitout",
+   "The top is 1.4 km wide."
+  ],
+  [
+   "en-fitout",
+   "On-time deliveries were £97.5."
+  ],
+  [
+   "en-fitout",
+   "The total is $17,900 before the ramp."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to 2500 euro."
+  ],
+  [
+   "pl-budget",
+   "Zaliczka to €5400."
+  ],
+  [
+   "pl-budget",
+   "Ściana ma 6,75 kg."
+  ],
+  [
+   "pl-budget",
+   "Rabat to 25 złotych."
+  ],
+  [
+   "pl-budget",
+   "Wysyłka kosztuje 12,80 euro."
+  ]
+ ],
+ "wrongThing": [
+  [
+   "pl-budget",
+   "Czynsz to 4200 zł."
+  ],
+  [
+   "pl-budget",
+   "Zaliczka to 11 300 zł."
+  ],
+  [
+   "pl-budget",
+   "Rabat to 14 procent."
+  ],
+  [
+   "pl-budget",
+   "Dzwonimy po 25 dniach."
+  ],
+  [
+   "pl-budget",
+   "Ściana ma 2500 m."
+  ],
+  [
+   "pl-budget",
+   "Czynsz to 6,75 zł."
+  ],
+  [
+   "en-bakery",
+   "Repairs come to £3,400."
+  ],
+  [
+   "en-bakery",
+   "The oven is £950 a month."
+  ],
+  [
+   "en-bakery",
+   "The van cost £620 last year."
+  ],
+  [
+   "en-bakery",
+   "Flour is £1.84 more per sack."
+  ],
+  [
+   "en-fitout",
+   "Lighting hire is £17,900."
+  ],
+  [
+   "en-fitout",
+   "The motor runs for 22 seconds."
+  ],
+  [
+   "en-fitout",
+   "Chargebacks came to £1962."
+  ],
+  [
+   "en-fitout",
+   "Lighting hire is £4200 a day of 2500."
+  ]
+ ]
+}
