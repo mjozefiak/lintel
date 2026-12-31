@@ -1,3 +1,4 @@
+import AppKit
 import LintelKit
 import LintelUI
 import SwiftUI
@@ -30,6 +31,13 @@ struct ExplorerSearchField: View {
 
     private func points(_ value: CGFloat) -> CGFloat { NoteStackedExplorer.points(value, stacked: compact) }
 
+    /// The height AppKit gives a plain field in the row's font.
+    static func fieldHeight(_ textSize: TextSize) -> CGFloat {
+        let cell = NSTextFieldCell(textCell: "X")
+        cell.font = textSize.nsFont(.callout)
+        return cell.cellSize.height.rounded(.up)
+    }
+
     var body: some View {
         @Bindable var model = model
         HStack(spacing: LintelSpacing.s) {
@@ -37,22 +45,23 @@ struct ExplorerSearchField: View {
                 .accessibilityHidden(true)
                 // A click on the glass puts the cursor in the field, as a system search field does.
                 .onTapGesture { focused = true }
-            // A line field kept to one line: it is as tall as its own letters, whatever other fields are on screen.
-            LintelLineField(
-                String(localized: "Search notes", comment: "Accessibility label of the explorer's search field"),
-                text: $model.searchText, prompt: prompt, lines: 1
-            )
+            TextField(
+                text: $model.searchText,
+                prompt: prompt
+            ) {
+                Text("Search notes", comment: "Accessibility label of the explorer's search field")
+            }
             .textFieldStyle(.plain)
             // The field's layout height is 15 × scale and the row is 18 × scale, so a centred field starts at
             // row top + 1.5 × scale: at 1x, whole-point rounding puts Medium exactly on a half point and XL 0.05 pt
             // from one, so a tiny layout shift can move the field by a point (on CI the placeholder was drawn a
             // point higher than the golden: a hypothesis, not a reproduced cause).
-            // A 15.1 × scale frame, bottom aligned, draws the same field frame as the old centred field at 1x and
-            // on a 2x display (measured in NoteListView: 0 px difference at every text size), and keeps it still
-            // when the layout shifts by ±0.05 pt at both scales. The margin is small: at 1x Medium moves at a
-            // shift of -0.051 pt, at 2x Small at +0.055 pt. A 15.5 × scale frame was rejected: at 2x it moved the
-            // field a point down at every text size. The goldens stay unchanged.
-            .frame(height: 15.1 * textSize.scale, alignment: .bottom)
+            // The field stands at the bottom of a 15.1 × scale slot, which draws the same field frame as the old
+            // centred field at 1x and on a 2x display (measured in NoteListView: 0 px difference at every text
+            // size), and keeps it still when the layout shifts by ±0.05 pt at both scales. The margin is small: at
+            // 1x Medium moves at a shift of -0.051 pt, at 2x Small at +0.055 pt. A 15.5 × scale frame was rejected:
+            // at 2x it moved the field a point down at every text size. The goldens stay unchanged.
+            .lineFieldSlot(15.1 * textSize.scale, field: Self.fieldHeight(textSize))
             .focused($focused)
             .foregroundStyle(LintelBrand.ink)
             .onExitCommand { Task { await model.clearSearch() } }
@@ -86,5 +95,15 @@ struct ExplorerSearchField: View {
             try? await Task.sleep(for: .milliseconds(200))
             if !Task.isCancelled { await model.runSearch() }
         }
+    }
+}
+
+extension View {
+    /// Puts a one-line field at the bottom of a slot `height` points high. Its place is counted from `field`, the
+    /// height its font gives it, not from the height the field reports, which can differ; a plain field draws its
+    /// words at its top, so the words stay where they are.
+    func lineFieldSlot(_ height: CGFloat, field: CGFloat) -> some View {
+        let top = field - height
+        return alignmentGuide(.top) { _ in top }.frame(height: height, alignment: .top)
     }
 }

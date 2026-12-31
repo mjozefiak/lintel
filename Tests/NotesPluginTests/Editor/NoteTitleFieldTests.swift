@@ -7,9 +7,9 @@ import Testing
 
 @testable import NotesPlugin
 
-/// The note's title and the explorer's search field are line fields, which measure themselves from their own words.
-@MainActor @Suite("Notes: the title and search fields", .serialized)
-struct NoteLineFieldsTests {
+/// The note's title is a line field, which measures itself from its own words.
+@MainActor @Suite("Notes: the title field", .serialized)
+struct NoteTitleFieldTests {
     private static let long = "Orchard weekly sync about the release checklist, the demo build and the pricing page"
 
     private func model() -> NotesWorkspaceModel {
@@ -55,15 +55,5 @@ struct NoteLineFieldsTests {
         let short = try await titleHeight("Orchard")
         let long = try await titleHeight(Self.long)
         #expect(long >= short * 1.8, "short \(short), long \(long)")
-    }
-
-    @Test func aLongQueryKeepsTheSearchFieldOneLineHigh() async throws {
-        let model = model()
-        model.searchText = Self.long
-        let (found, window) = await field(of: ExplorerSearchField(model: model), width: 220)
-        defer { window.close() }
-        let field = try #require(found)
-        #expect(field.cell?.wraps == true)
-        #expect(field.frame.height < 20, "\(field.frame.height)")
     }
 }
