@@ -233,8 +233,8 @@ enum ActionsFixtures {
                 "project", "Project", "Projekt", .choice,
                 choice(
                     text(
-                        "Sales ops (SALES) · Task · brightline.atlassian.net",
-                        "Sales ops (SALES) · Zadanie · brightline.atlassian.net")),
+                        "Sales ops (SALES) · Task · jira.brightline.example",
+                        "Sales ops (SALES) · Zadanie · jira.brightline.example")),
                 required: true, editable: false),
             field("title", "Title", "Tytuł", .text, .text(title), required: true),
             field("description", "Description", "Opis", .longText, .longText(description)),

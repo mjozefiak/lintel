@@ -29,7 +29,7 @@ import SwiftUI
     static var connected: ConnectedAppsState {
         ConnectedAppsState(
             google: .connected("anna.nowak@brightline.example"), calendar: .allowed, reminders: .allowed,
-            jira: .connected("brightline.atlassian.net"), linear: .connected(""),
+            jira: .connected("jira.brightline.example"), linear: .connected(""),
             zapier: ConnectedAppsState.Zapier(tools: zapierTools, offered: 6, total: 6),
             webhooks: [
                 ConnectedAppsState.Webhook(id: "1", name: "Sales Zap", maskedAddress: "https://hooks.example/…1")

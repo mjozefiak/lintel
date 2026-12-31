@@ -99,7 +99,7 @@ import Testing
                 "https://hooks.example/", "https://hooks.example/",
             ],
             "Sources/LintelApp/QA/Gallery/ConnectedAppsSheetGalleryScenes.swift": [
-                "http://brightline.atlassian.net", "https://hooks.example/abc", "http://hooks.example/abc",
+                "http://jira.brightline.example", "https://hooks.example/abc", "http://hooks.example/abc",
                 "https://hooks.example/",
             ],
             "Sources/MeetingsPlugin/UI/MeetingActionsSettingsGallery.swift": ["http://127.0.0.1:11434"],

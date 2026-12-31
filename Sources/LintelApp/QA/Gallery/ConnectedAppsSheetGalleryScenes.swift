@@ -64,7 +64,7 @@ import SwiftUI
 
     private static var jira: GalleryScene {
         func sheetState(
-            _ id: String, _ summary: String, _ phase: JiraCloudSheet.Phase, site: String = "brightline.atlassian.net",
+            _ id: String, _ summary: String, _ phase: JiraCloudSheet.Phase, site: String = "jira.brightline.example",
             filled: Bool = true
         ) -> GalleryState {
             wide(id, summary) {
@@ -79,7 +79,7 @@ import SwiftUI
                 sheetState("checking", "Checking the token with Jira.", .checking),
                 sheetState("failed", "Jira refused the email or the token.", .failed),
                 sheetState(
-                    "insecure", "An http address is refused.", .insecure, site: "http://brightline.atlassian.net"),
+                    "insecure", "An http address is refused.", .insecure, site: "http://jira.brightline.example"),
             ])
     }
 
