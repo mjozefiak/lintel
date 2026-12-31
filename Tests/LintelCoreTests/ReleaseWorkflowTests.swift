@@ -279,7 +279,7 @@ import Testing
         #expect(test.contains("        env:\n          SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH: 8\n"))
         #expect(
             test.hasSuffix(
-                "        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build"))
+                "        run: scripts/test-with-watchdog.sh --limit 1100 --name test -- swift test --skip-build\n"))
         let set = try workflow().components(separatedBy: "SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH")
         #expect(set.count == 2, "set once, for the step that runs the tests")
     }
