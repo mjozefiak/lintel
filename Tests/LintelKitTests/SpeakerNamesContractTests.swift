@@ -60,6 +60,11 @@ final class NamingSource: NoteSourceEditing {
         #expect(speaker != NoteSpeaker(id: "s2", name: "Speaker 2"))
     }
 
+    @Test func aSpeakerIsNotOfferedAsTheUserUnlessTheSourceSaysSo() {
+        #expect(!NoteSpeaker(id: "s2", name: "Speaker 2").canMarkSelf)
+        #expect(NoteSpeaker(id: "s2", name: "Speaker 2", canMarkSelf: true).canMarkSelf)
+    }
+
     @Test func theStatusesAreAClosedSetWithStableRawValues() {
         #expect(NoteSpeakerNameStatus.allCases.map(\.rawValue) == ["confirmed", "applied", "suggested"])
     }
@@ -74,6 +79,15 @@ final class NamingSource: NoteSourceEditing {
         }
         await #expect(throws: NoteEditingError.unsupported) {
             try await source.mergeSpeakers(key, speakerID: "1", into: "2")
+        }
+    }
+
+    /// "This is me" that can be taken back: an older source still marks, hands back no mark and refuses an undo.
+    @Test func anOldSourceMarksWithoutAWayBack() async throws {
+        let source: any NoteSourceEditing = OldEditingSource()
+        #expect(try await source.markSelfUndoably(key, speakerID: "1") == nil)
+        await #expect(throws: NoteEditingError.unsupported) {
+            try await source.undoMarkSelf(key, NoteSelfMark())
         }
     }
 

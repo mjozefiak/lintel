@@ -299,6 +299,21 @@ public struct ProviderDescriptor: Sendable {
         return id
     }
 
+    /// Whether `model` is among the models that worked: a name in `modelUsage`, or the `canonicalModel` of one (a
+    /// provider of its own names, such as Bedrock), exact or with a date or a context window after it (`-20261001`,
+    /// `@20261001`, `[1m]`). Others beside it, such as a small helper, do not matter. `nil` when the result names none:
+    /// no field, not an object, or `{}`.
+    func answered(by model: String, stdout: Data) -> Bool? {
+        guard let object = Self.resultObject(stdout), let usage = object["modelUsage"] as? [String: Any],
+            !usage.isEmpty
+        else { return nil }
+        let canonical = usage.values.compactMap { ($0 as? [String: Any])?["canonicalModel"] as? String }
+        return (Array(usage.keys) + canonical).contains { name in
+            name.hasPrefix(model)
+                && name.dropFirst(model.count).wholeMatch(of: /([-@][0-9]{8})?(\[[0-9]+[km]\])?/) != nil
+        }
+    }
+
     private static func resultObject(_ stdout: Data) -> [String: Any]? {
         guard let value = try? JSONSerialization.jsonObject(with: stdout) else { return nil }
         if let object = value as? [String: Any] { return object }
@@ -313,8 +328,19 @@ public struct ProviderDescriptor: Sendable {
         return lower.hasPrefix("api error:") && lower.contains("exceeded") && lower.contains("output token maximum")
     }
 
+    /// The texts are those of Claude Code's error reference. The order matters: a message about a model tells the user
+    /// to run `/login`, and a busy server's says "usage limit" while denying that one was reached.
     private static func classifyText(_ text: String) -> ProviderFailure {
-        let s = text.lowercased()
+        let s = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        if s.contains("there's an issue with the selected model")
+            || s.contains("not available with the") && s.contains("plan")
+        {
+            return .modelNotAvailable
+        }
+        if ["spend limit", "individual usage limit", "shared budget"].contains(where: s.contains) {
+            return .spendLimited
+        }
+        if s.contains("you've hit your"), s.contains("limit") { return .rateLimited }
         if ["not logged in", "please run /login", "log in", "login", "authentication", "oauth", "api key"]
             .contains(where: s.contains)
         {
@@ -324,7 +350,13 @@ public struct ProviderDescriptor: Sendable {
             return .incompatibleVersion
         }
         if s.contains("not available"), s.contains("plan") || s.contains("model") { return .modelNotAvailable }
-        if ["rate limit", "usage limit", "overloaded", "429"].contains(where: s.contains) { return .rateLimited }
+        // The server is busy, not the user's limit reached: nothing may say that it was.
+        if ["overloaded", "529", "temporarily limiting requests", "temporary capacity issue", "experiencing high load"]
+            .contains(where: s.contains)
+        {
+            return .other
+        }
+        if ["rate limit", "usage limit", "429"].contains(where: s.contains) { return .rateLimited }
         if ["enotfound", "econnrefused", "network", "timed out", "unable to connect", "fetch failed"]
             .contains(where: s.contains)
         {

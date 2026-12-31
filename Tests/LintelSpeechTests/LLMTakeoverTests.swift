@@ -34,6 +34,62 @@ import Testing
 
     private var dictationKey: LLMLease.Key { .init(modelID: model.path, contextLength: 4096) }
 
+    // MARK: A lease that gives way (post-meeting actions)
+
+    private let actions = URL(filePath: "/models/llm/actions.gguf")
+
+    private func takeActions(_ runtime: LeaseLLM, givesWay: Bool = true) async throws -> LLMHandle {
+        try await lease.acquire(
+            key: .init(modelID: actions.path, contextLength: runtime.contextLength), runtime: runtime,
+            modelURL: actions, priority: .background, givesWay: givesWay, keepWarm: { .seconds(60) })
+    }
+
+    @Test func dictationTakesTheModelFromALeaseThatGivesWayAlsoForAnotherFile() async throws {
+        let search = LeaseLLM(contextLength: 32_768, tracker: tracker)
+        let dictation = LeaseLLM(contextLength: 4096, tracker: tracker)
+        let background = try await takeActions(search)
+        // The first "bg" generation runs until it is cancelled.
+        let running = Task { try await ask(background, "bg") }
+        await until { search.log == ["start bg"] }
+
+        let holder = try await take(dictation, priority: .interactive)
+        await #expect(throws: ModelLeaseError.yielded) { try await running.value }
+        #expect(dictation.loads == [model])
+        #expect(search.unloads == 1)
+        #expect(tracker.peak == 1)
+        // Not while dictation holds the model, and not within the grace period after it.
+        await #expect(throws: ModelLeaseError.busy) { try await takeActions(search) }
+        await holder.release()
+        await #expect(throws: ModelLeaseError.busy) { try await takeActions(search) }
+        clock.advance(grace)
+        let again = try await takeActions(search)
+        #expect(search.loads == [actions, actions])
+        await again.release()
+        await background.release()
+    }
+
+    @Test func aLeaseThatDoesNotGiveWayKeepsAnotherFile() async throws {
+        let search = LeaseLLM(contextLength: 32_768, tracker: tracker)
+        let dictation = LeaseLLM(contextLength: 4096, tracker: tracker)
+        let background = try await takeActions(search, givesWay: false)
+        await #expect(throws: ModelLeaseError.busy) { try await take(dictation, priority: .interactive) }
+        await background.release()
+    }
+
+    /// Dictation does not wait for the other model's load: it goes on without the model.
+    @Test func dictationDoesNotWaitForTheLoadOfALeaseThatGivesWay() async throws {
+        let search = LeaseLLM(contextLength: 32_768, tracker: tracker)
+        let dictation = LeaseLLM(contextLength: 4096, tracker: tracker)
+        let gate = search.gateLoad()
+        let pending = Task { try await takeActions(search) }
+        await until { search.loadsStarted == 1 }
+        await #expect(throws: ModelLeaseError.busy) { try await take(dictation, priority: .interactive) }
+        gate.open()
+        let background = try await pending.value
+        #expect(!background.wasYielded)
+        await background.release()
+    }
+
     // MARK: Victims in odd states
 
     @Test func aVictimThatIsStillLoadingIsGivenBackAsSoonAsItsLoadEnds() async throws {

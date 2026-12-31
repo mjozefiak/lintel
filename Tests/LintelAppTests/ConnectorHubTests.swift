@@ -445,7 +445,7 @@ private let repositoryRoot = URL(filePath: #filePath).deletingLastPathComponent(
             // A field added to the draft later has to be looked at here.
             #expect(
                 Mirror(reflecting: draft).children.compactMap(\.label)
-                    == ["kind", "connectorID", "target", "values", "account"])
+                    == ["kind", "connectorID", "target", "values", "account", "descriptionLine"])
         }
     }
 

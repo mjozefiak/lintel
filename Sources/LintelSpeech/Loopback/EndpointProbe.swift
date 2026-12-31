@@ -76,7 +76,7 @@ public struct EndpointProbe: Sendable {
 
     /// One server, or `nil` when nothing answers there. A non-loopback `base` is never sent to the transport,
     /// which may not itself check the address.
-    func probe(name: String, base: URL) async -> LLMEndpoint? {
+    package func probe(name: String, base: URL) async -> LLMEndpoint? {
         guard let allowed = LoopbackPolicy.validated(base), let data = await get("v1/models", of: allowed) else {
             return nil
         }

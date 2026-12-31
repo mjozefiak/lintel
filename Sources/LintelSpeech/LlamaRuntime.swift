@@ -105,7 +105,9 @@ public actor LlamaRuntime: LLMRuntime {
             llama_model_free(model)
             throw LlamaError.loadFailed
         }
-        engine = Engine(model: model, context: context, vocabulary: vocabulary)
+        engine = Engine(
+            model: model, context: context, vocabulary: vocabulary,
+            replyOpening: LLMModelCatalog.replyOpening(forModelAt: url))
     }
 
     public func unload() {
@@ -165,6 +167,13 @@ public actor LlamaRuntime: LLMRuntime {
     /// The messages in the model's own chat format, ready for the next assistant turn.
     private static func prompt(for messages: [ChatMessage], in engine: Engine) throws -> String {
         guard let template = llama_model_chat_template(engine.model, nil) else { throw LlamaError.unsupportedTemplate }
+        return try prompt(for: messages, template: template, replyOpening: engine.replyOpening)
+    }
+
+    /// `messages` in the format of `template`, then how the model's answer is to begin. Needs no model.
+    static func prompt(
+        for messages: [ChatMessage], template: UnsafePointer<CChar>, replyOpening: String
+    ) throws -> String {
         var strings: [UnsafeMutablePointer<CChar>] = []
         defer {
             for string in strings { free(string) }
@@ -187,7 +196,7 @@ public actor LlamaRuntime: LLMRuntime {
             length = llama_chat_apply_template(template, chat, chat.count, true, &buffer, Int32(buffer.count))
         }
         guard length > 0 else { throw LlamaError.unsupportedTemplate }
-        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self) + replyOpening
     }
 
     private static func tokens(of text: String, in engine: Engine) throws -> [llama_token] {
@@ -260,11 +269,14 @@ public actor LlamaRuntime: LLMRuntime {
         let vocabulary: OpaquePointer
         /// The prompt tokens the context holds from position 0, for `reuse`. Only the actor's queue touches it.
         var cachedTokens: [llama_token] = []
+        /// `LLMModel.replyOpening` of the loaded file.
+        let replyOpening: String
 
-        init(model: OpaquePointer, context: OpaquePointer, vocabulary: OpaquePointer) {
+        init(model: OpaquePointer, context: OpaquePointer, vocabulary: OpaquePointer, replyOpening: String) {
             self.model = model
             self.context = context
             self.vocabulary = vocabulary
+            self.replyOpening = replyOpening
         }
 
         deinit {

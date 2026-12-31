@@ -15,6 +15,9 @@ public struct PluginCommand: Identifiable, Sendable {
     public let fallbackShortcut: KeyShortcut?
     /// Whether the command appears in the menu bar menu.
     public let showsInMenu: Bool
+    /// Where the page "Shortcuts" of Settings lists the command (spec `2026-12-23-settings-welcome`); the default
+    /// lists it nowhere. Nothing reads it until that page exists.
+    public let shortcutPlace: ShortcutPlace
     /// When set, the shell opens (or, when it is already open, closes) the panel in this plugin panel mode
     /// instead of calling `run`. Added in Phase 1, so a plugin can bind a global shortcut to its own mode.
     public let panelMode: PanelModeID?
@@ -33,7 +36,8 @@ public struct PluginCommand: Identifiable, Sendable {
         showsInMenu: Bool = true,
         panelMode: PanelModeID? = nil,
         run: @escaping @MainActor @Sendable () async -> Void = {},
-        onKeyEvent: (@MainActor @Sendable (KeyPhase) -> Void)? = nil
+        onKeyEvent: (@MainActor @Sendable (KeyPhase) -> Void)? = nil,
+        shortcutPlace: ShortcutPlace = .unlisted
     ) {
         self.id = id
         self.title = title
@@ -44,7 +48,20 @@ public struct PluginCommand: Identifiable, Sendable {
         self.panelMode = panelMode
         self.onKeyEvent = onKeyEvent
         self.run = run
+        self.shortcutPlace = shortcutPlace
     }
+}
+
+/// Where the page "Shortcuts" lists a command (`PluginCommand.shortcutPlace`).
+public enum ShortcutPlace: Hashable, Sendable {
+    /// Among the shortcuts that are always shown.
+    case main
+    /// Under "Less used".
+    case lessUsed
+    /// The command has its page: "Shortcuts" shows one row with a link to it, as for window layouts.
+    case ownPage
+    /// Not listed.
+    case unlisted
 }
 
 /// The two halves of a global shortcut press.

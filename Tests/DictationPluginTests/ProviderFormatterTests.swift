@@ -175,6 +175,9 @@ import Testing
     @Test(arguments: [
         ("Not logged in. Please run /login.", ProviderProblem.notSignedIn),
         ("You have hit your usage limit.", ProviderProblem.rateLimited),
+        ("You've hit your session limit · resets 3:45pm", ProviderProblem.rateLimited),
+        ("You've hit your team's shared budget", ProviderProblem.rateLimited),
+        ("API Error: Server is temporarily limiting requests (not your usage limit)", ProviderProblem.unavailable),
         ("fetch failed: ENOTFOUND", ProviderProblem.network),
         ("something else went wrong", ProviderProblem.unavailable),
     ])

@@ -56,9 +56,14 @@ struct ScriptedNoteSource: NoteSource {
         #expect(context.noteSources().isEmpty)
         #expect(context.noteHistoryOffOwners().isEmpty)
         #expect(context.openNote(NoteKey(pluginID: "meetings", id: "x")) == false)
+        #expect(context.openRoute(.showActions(nil)) == false)
         var finished = true
         for await _ in context.noteSourcesChanged() { finished = false }
         #expect(finished)
+    }
+
+    @Test func aContextBuiltWithoutAShellHasCompleteNoteSources() {
+        #expect(TestContext.make().noteSourcesState() == .complete)
     }
 
     @Test func keptCopiesDefaultsKeepAndDeleteNothing() async {

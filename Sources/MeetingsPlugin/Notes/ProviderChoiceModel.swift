@@ -313,7 +313,7 @@ final class ProviderChoiceModel {
     static func reason(of failure: ProviderFailure) -> ProviderJobFailure.Reason {
         switch failure {
         case .incompatibleVersion: .incompatibleVersion
-        case .rateLimited: .rateLimited
+        case .rateLimited, .spendLimited: .rateLimited
         case .modelNotAvailable: .modelNotAvailable
         case .notSignedIn: .notSignedIn
         case .network: .network

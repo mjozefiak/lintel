@@ -222,13 +222,20 @@ let package = Package(
             name: "LintelTestSupportTests",
             dependencies: ["LintelTestSupport"]
         ),
+        // Windows for tests: never on a screen, never taking the keyboard from another app. It imports AppKit, which
+        // is why it stands apart from `LintelTestSupport`. Only test targets may depend on it
+        // (`LintelTestSupportTests/PackageGraphTests`).
+        .target(
+            name: "LintelTestWindows",
+            path: "Tests/LintelTestWindows"
+        ),
         .testTarget(
             name: "LintelKitTests",
             dependencies: ["LintelKit"]
         ),
         .testTarget(
             name: "LintelUITests",
-            dependencies: ["LintelUI", "LintelTestSupport"]
+            dependencies: ["LintelUI", "LintelTestSupport", "LintelTestWindows"]
         ),
         .testTarget(
             name: "LintelCoreTests",
@@ -264,6 +271,7 @@ let package = Package(
                 "LintelProviders",
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestWindows",
             ],
             resources: [.copy("Fixtures")]
         ),
@@ -276,6 +284,7 @@ let package = Package(
                 // comparison draw the plugin's scenes. DEBUG only; the tests do not run without it.
                 "LintelUI",
                 .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestWindows",
             ],
             // `Gallery/Goldens` holds the golden PNGs of the gallery pilot (about 15 MB): excluded, so SwiftPM neither
             // reports them as unhandled files nor copies them into the test bundle. The tests read the source tree.
@@ -284,7 +293,7 @@ let package = Package(
         ),
         .testTarget(
             name: "WindowsPluginTests",
-            dependencies: ["WindowsPlugin", "LintelKit", "LintelPersistence"]
+            dependencies: ["WindowsPlugin", "LintelKit", "LintelPersistence", "LintelTestWindows"]
         ),
         .testTarget(
             name: "NotesPluginTests",
@@ -346,7 +355,7 @@ let package = Package(
             name: "LintelAppTests",
             dependencies: [
                 "LintelApp", "LintelKit", "LintelUI", "LintelSpeech", "LintelProviders", "LintelConnectors",
-                "LintelTestSupport",
+                "LintelTestSupport", "LintelTestWindows",
             ],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),

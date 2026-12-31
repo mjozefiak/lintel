@@ -111,7 +111,7 @@ struct ProviderFormatter: TextFormatter {
         case .failed(let failure):
             switch failure {
             case .notSignedIn: .provider(.notSignedIn)
-            case .rateLimited: .provider(.rateLimited)
+            case .rateLimited, .spendLimited: .provider(.rateLimited)
             case .network: .provider(.network)
             case .incompatibleVersion, .modelNotAvailable, .other: .provider(.unavailable)
             }

@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import Testing
 
 /// When a guard may call a wait hung: the time is up **and** work queued since then had its turns.
 ///
@@ -7,6 +8,8 @@ import Synchronization
 /// threads there, so a step that only waits for its turn can take longer than any limit: on CI no test at all
 /// ended for 37 s, and two recordings that needed a few turns each were called hung after 60 s. Both queues are
 /// served in order, so once a task has gone through them `turns` times, what the test waits for has had as many.
+///
+/// A whole test is guarded by the trait `.hangGuard(after:)`.
 public enum HangGuard {
     /// How long a test waits for an event before it gives up. It only turns a hang into a failure, no test asserts on
     /// it. A CI runner starts thousands of tests at once on a few cores and has kept a test waiting for its turn for
@@ -28,6 +31,39 @@ public enum HangGuard {
             await poolTurn()
             await mainActorTurn()
             made += 1
+        }
+    }
+
+    /// The guard for a whole test: a test that hangs fails once `expire(after:)` returns, and is cancelled. For suites
+    /// on the main actor, where the clock of `.timeLimit` also counts the turns of every other test. Add a
+    /// `.timeLimit` as the hard end: while something blocks the main actor no turn comes, so this guard cannot fire.
+    public struct PerTest: SuiteTrait, TestTrait, TestScoping {
+        let limit: Duration
+
+        public var isRecursive: Bool { true }
+
+        public func provideScope(
+            for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
+        ) async throws {
+            guard testCase != nil else { return try await function() }
+            try await withoutActuallyEscaping(function) { function in
+                try await withThrowingTaskGroup(of: Bool.self) { group in
+                    group.addTask {
+                        try await function()
+                        return false
+                    }
+                    group.addTask {
+                        try await HangGuard.expire(after: limit)
+                        return true
+                    }
+                    if try await group.next() == true {
+                        Issue.record("The test had its turns for \(limit) and did not end")
+                        group.cancelAll()
+                        try await group.waitForAll()
+                    }
+                    group.cancelAll()
+                }
+            }
         }
     }
 
@@ -73,4 +109,8 @@ public enum HangGuard {
             waiting?.resume()
         }
     }
+}
+
+extension Trait where Self == HangGuard.PerTest {
+    public static func hangGuard(after limit: Duration) -> Self { .init(limit: limit) }
 }
