@@ -89,12 +89,9 @@ private final class DismissRig {
     }
 
     func drain() async {
-        var turns = 0
-        _ = await pollUntil("thirty turns of the run loop", every: .milliseconds(5)) {
+        await takeTurns {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            turns += 1
-            return turns >= 30
         }
     }
 

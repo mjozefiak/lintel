@@ -15,9 +15,7 @@ extension ActionsHiddenKeysTests {
         private let mail = ActionCards.key("mail")
         private let subject = ActionFieldID(rawValue: "subject")
 
-        private func type(_ words: String, in rig: HiddenRig) async {
-            for character in words { await rig.press(String(character), code: 0) }
-        }
+        private func type(_ words: String, in rig: HiddenRig) async { await rig.typeWords(words) }
 
         /// The cursor at the end of the card's text that reads `words`, with one more letter typed.
         private func typeInto(_ words: String, in rig: HiddenRig) async throws -> NSTextView {

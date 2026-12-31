@@ -49,9 +49,7 @@ extension ActionsHiddenKeysTests {
             return try await HiddenRig([item], at: place, staysKey: true)
         }
 
-        private func type(_ words: String, in rig: HiddenRig) async {
-            for character in words { await rig.press(String(character), code: 0) }
-        }
+        private func type(_ words: String, in rig: HiddenRig) async { await rig.typeWords(words) }
 
         /// Goes on from `box` the given way; what was asked of the mail app, past every countdown.
         private func goOn(_ way: WayOn, from box: NSTextField, in rig: HiddenRig) async throws

@@ -138,12 +138,9 @@ final class HiddenRig {
 
     /// Turns of the run loop, so that what a key or a press started has run.
     func drain(turns count: Int = 30) async {
-        var turns = 0
-        _ = await pollUntil("\(count) turns of the run loop", every: .milliseconds(5)) {
+        await takeTurns(count) {
             host.layoutSubtreeIfNeeded()
             window.displayIfNeeded()
-            turns += 1
-            return turns >= count
         }
     }
 
@@ -188,6 +185,16 @@ final class HiddenRig {
 
     func press(_ characters: String, code: UInt16, _ flags: NSEvent.ModifierFlags = []) async {
         send(characters, code: code, flags)
+        await drain()
+    }
+
+    /// Types a word, a key for each letter. A few turns between the letters are what the card needs to draw one before
+    /// the next; the full wait, for what the whole word started, comes after the last.
+    func typeWords(_ words: String) async {
+        for character in words {
+            send(String(character), code: 0)
+            await drain(turns: 3)
+        }
         await drain()
     }
 
@@ -682,9 +689,7 @@ struct ActionsHiddenKeysTests {
         }
     }
 
-    private func type(_ words: String, in rig: HiddenRig) async {
-        for character in words { await rig.press(String(character), code: 0) }
-    }
+    private func type(_ words: String, in rig: HiddenRig) async { await rig.typeWords(words) }
 
     /// The command alone on hidden content, then the content shown again. The screen with the server's address has no
     /// card to read the state from: its field says it, being only read while hidden.
@@ -1047,7 +1052,7 @@ struct ActionsHiddenKeysTests {
         let key = ActionCards.key("mail")
         let box = try await rig.entryBox()
         try await rig.focus(box)
-        for character in "bo@example.co" { await rig.press(String(character), code: 0) }
+        await rig.typeWords("bo@example.co")
 
         await rig.hide(true)
         await rig.insert("m.evil.example")
@@ -1212,7 +1217,7 @@ struct ActionsHiddenKeysTests {
         defer { rig.close() }
         let box = try await rig.entryBox()
         try await rig.focus(box)
-        for character in "bo@example.co" { await rig.press(String(character), code: 0) }
+        await rig.typeWords("bo@example.co")
         let typed = box.stringValue
         #expect(typed == "bo@example.co")
 
@@ -1338,14 +1343,7 @@ struct ActionsHiddenKeysTests {
             host.layoutSubtreeIfNeeded()
             return find(host)
         }
-        func drain() async {
-            var turns = 0
-            _ = await pollUntil("thirty turns of the run loop", every: .milliseconds(5)) {
-                host.layoutSubtreeIfNeeded()
-                turns += 1
-                return turns >= 30
-            }
-        }
+        func drain() async { await takeTurns { host.layoutSubtreeIfNeeded() } }
         // The tab takes the keyboard when it appears; the field is chosen after that.
         _ = await pollUntil("the tab to take the keyboard") {
             host.layoutSubtreeIfNeeded()
@@ -1404,14 +1402,7 @@ struct ActionsHiddenKeysTests {
             host.layoutSubtreeIfNeeded()
             return find(host)
         }
-        func drain() async {
-            var turns = 0
-            _ = await pollUntil("thirty turns of the run loop", every: .milliseconds(5)) {
-                host.layoutSubtreeIfNeeded()
-                turns += 1
-                return turns >= 30
-            }
-        }
+        func drain() async { await takeTurns { host.layoutSubtreeIfNeeded() } }
         _ = await pollUntil("the tab to take the keyboard") {
             host.layoutSubtreeIfNeeded()
             return window.firstResponder !== window && field() != nil
