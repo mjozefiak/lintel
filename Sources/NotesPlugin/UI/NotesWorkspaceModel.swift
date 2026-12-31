@@ -318,7 +318,8 @@ final class NotesWorkspaceModel {
     #if DEBUG
     /// QA (`plugins.notes.qaOpen`): the layer a note shows once its content has been read.
     var preferredLayers: [NoteItemID: String] = [:]
-    /// QA (`plugins.notes.qaState=loading`): `run()` never reads, so the loading screen stays.
+    /// QA (`plugins.notes.qaState=loading`): `run()` never reads, so the loading screen stays. A gallery state about
+    /// a late source sets it too: its host reads the list, not the section.
     var holdsLoading = false
     /// QA (`plugins.notes.qaSearch`): the text typed into the search field once the first list is in.
     var initialSearch: String?

@@ -221,6 +221,9 @@ private struct GalleryUnreadSource: NoteSource {
     let model = NotesWorkspaceModel(environment: environment)
     model.voiceState = scenario.recordButton
     model.animationsDisabled = true
+    // A state about a late source sets that itself, after the one read its host makes. The section under it would
+    // read the list too, and its answer would come after and say the source could not be read.
+    model.holdsLoading = scenario.stillReading
     // The collection and the query are the model's before its view is made, so the list starts in the state the
     // gallery draws and nothing changes its placeholder or text in the `.task` after the first layout. That covers
     // the states that used to change their collection or query: Meetings, Dictations and search. It is a

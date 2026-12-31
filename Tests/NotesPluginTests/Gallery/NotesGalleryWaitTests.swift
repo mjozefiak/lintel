@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import LintelKit
+import LintelTestSupport
 import LintelUI
 import Testing
 
@@ -43,6 +44,27 @@ struct NotesGalleryWaitTests {
         // Judged as a golden is, so antialiasing noise passes; a skeleton differs far more.
         let difference = GalleryDiff.compare(quick, late).0
         #expect(difference.passes(), "differing share: \(difference.differingShare)")
+    }
+
+    /// The section under a scene reads the list by itself. In a state about a source that is late, that read must not
+    /// come after the scene's own and say that the source could not be read.
+    @Test("a state about a late source stays what the scene made it, whatever the section reads")
+    func stillReadingStays() async {
+        var scenario = NotesExplorerGalleryCase(sources: .oneUnread, query: "postpone")
+        scenario.stillReading = true
+        let model = galleryModel(scenario)
+        await model.runSearch()
+        model.late.awaitForGallery()
+        // The section's run: it either reads (and shows its first read) or ends at once.
+        let over = Latch()
+        model.firstReadShown = { over.open() }
+        let run = Task {
+            await model.run()
+            over.open()
+        }
+        await over.wait()
+        run.cancel()
+        #expect(model.lateNotice == .reading(searching: true))
     }
 }
 #endif
