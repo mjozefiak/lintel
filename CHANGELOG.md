@@ -9,13 +9,16 @@ section (pre-releases use `x.y.z-beta.N`).
 ### Changed
 
 - Meetings: notes written by Claude list more of a long conversation: up to 40 next steps and 25 decisions, growing with how much was said. A short conversation keeps 15 and 10. Notes already saved stay as they are.
+- Dictation with VoiceOver: the start of the countdown before the recording limit is announced, and an announcement names the pill's button. With VoiceOver or Switch Control, a pill with a button stays 20 seconds instead of 3. With or without VoiceOver, the pill now goes as soon as its button is pressed.
 - Buttons across Lintel now share one shape, a rounded capsule, and grow with the text size. Titles in Settings are larger, and the search field in Notes is rounded to match. When there is little room, the status banner in Settings and the note preview put their buttons under the text.
 - Settings: every page has the same look, with white cards, larger rows and section titles, and a button that does not fit moves under its label instead of breaking its words.
+- Dictation: the pill has a new look, with Lintel's mascot Hum in place of the ring: it shows when Lintel listens, works, is done or needs you.
 - Meetings: while a model on this Mac writes the notes, Settings now says under the model what its notes may miss or get wrong.
 
 ### Fixed
 
 - Settings → Models opened for one model, for example by a "Get It in Models" button, now scrolls to that model.
+- Dictation: the countdown before the 20-minute limit now counts down.
 
 ## [0.1.0-beta.4] - 2026-12-30
 

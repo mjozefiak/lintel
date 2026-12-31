@@ -127,8 +127,24 @@ import LintelKit
         processIdentifier: 501, bundleIdentifier: "com.example.editor", name: "Editor")
     var running: Set<pid_t> = [501]
     var opened: [URL] = []
+    private(set) var isUserAway = false
+    private var awayHandlers: [Int: @MainActor @Sendable (Bool) -> Void] = [:]
+    private var nextAwayHandler = 0
 
     nonisolated init() {}
+
+    func observeUserAway(_ handler: @escaping @MainActor @Sendable (Bool) -> Void) -> UserAwayObservation {
+        nextAwayHandler += 1
+        let id = nextAwayHandler
+        awayHandlers[id] = handler
+        return UserAwayObservation { [weak self] in _ = self?.awayHandlers.removeValue(forKey: id) }
+    }
+
+    /// The system says the user went away (`true`: sleep, lock, another user) or came back; it may say so twice.
+    func setAway(_ away: Bool) {
+        isUserAway = away
+        for handler in awayHandlers.values { handler(away) }
+    }
 
     var frontmostApplicationPID: pid_t? { frontmost?.processIdentifier }
     func open(_ url: URL) async throws { opened.append(url) }

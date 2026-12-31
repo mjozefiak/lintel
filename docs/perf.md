@@ -283,6 +283,59 @@ LINTEL_DICTATION_MODEL_FOLDER=~/Library/Application\ Support/Lintel/Models/speec
   swift test --filter RealModelTests
 ```
 
+## Dictation pill while recording (spec `2026-12-23-hum-pills`, "Cost while recording")
+
+A pill can stay on screen for a long time, so a change of its look is measured before and after on the same Mac, with
+the same screen and refresh rate. The numbers are points of one core (CPU seconds ÷ run length × 100; at 60 s one point
+is 0.6 s), the median of three runs, for the Lintel process **and** WindowServer, which draws the Core Animation layers.
+
+| Budget | Target | Measured | Status |
+|---|---|---|---|
+| Lintel process with the moving pill, after against before (LIN-145) | at most +0.5 point | before (the pill with the ring): not yet measured | To be measured |
+| WindowServer with the moving pill, after against before (LIN-145) | at most +1.0 point | before (the pill with the ring): not yet measured | To be measured |
+
+The pill is the DEBUG fixture `--qa-hud dictation:recording-moving` (`docs/qa.md`): full motion, the running time and
+about 12 scripted levels a second through the panel's own `show`, without a microphone or sound. The build is a release
+build with QA compiled in; it is never shipped. Keep the screen unlocked and awake and nothing else moving on it (no
+other builds, no video, no animated terminal). The runs without the pill give the noise of WindowServer: if they differ
+among themselves by more than 1.0 point, use 5-minute runs (`SECONDS_PER_RUN=300`) and a quieter Mac.
+
+```bash
+swift build -c release -Xswiftc -DDEBUG --scratch-path /tmp/lintel-pill-build
+```
+
+Then, as a `bash` script:
+
+```bash
+BIN=/tmp/lintel-pill-build/out/Products/Release/Lintel
+SECONDS_PER_RUN=${SECONDS_PER_RUN:-60}
+COMMON=(--qa --qa-data-root /tmp/lintel-pill/data --qa-accessibility denied
+  --qa-setting plugins.meetings.enabled=false --qa-setting plugins.notes.enabled=false)
+WINDOWSERVER=$(pgrep -x WindowServer)
+# The CPU time of a process in seconds (`ps` prints minutes:seconds).
+cpu() { /bin/ps -o time= -p "$1" | awk -F: '{ s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; print s }'; }
+caffeinate -d -w $$ &
+for run in 1 2 3; do
+  for pill in without with; do
+    HUD=()
+    if [ "$pill" = with ]; then HUD=(--qa-hud dictation:recording-moving); fi
+    "$BIN" "${COMMON[@]}" ${HUD[@]+"${HUD[@]}"} >/dev/null 2>&1 &
+    APP=$!
+    sleep 15 # start-up is not part of the run
+    P0=$(cpu "$APP"); W0=$(cpu "$WINDOWSERVER"); sleep "$SECONDS_PER_RUN"
+    P1=$(cpu "$APP"); W1=$(cpu "$WINDOWSERVER")
+    kill "$APP"; wait "$APP" 2>/dev/null
+    awk -v run="$run" -v pill="$pill" -v p="$P0 $P1" -v w="$W0 $W1" -v s="$SECONDS_PER_RUN" 'BEGIN {
+      split(p, a, " "); split(w, b, " ")
+      printf "run %d, %s pill: Lintel %.2f, WindowServer %.2f points\n",
+        run, pill, (a[2] - a[1]) / s * 100, (b[2] - b[1]) / s * 100 }'
+  done
+done
+```
+
+The limits compare the runs **with** the pill of two builds (the new look against the old one, both measured the same
+day); the runs without it only say how noisy the Mac is.
+
 ## Path mode (file path search)
 
 A query that starts with `/` or `~` reads one folder from disk instead of the index

@@ -19,6 +19,8 @@ final class TextPaster {
     enum Outcome: Equatable, Sendable {
         case pasted
         case copied(CopyReason)
+        /// `mayPaste` said no: nothing was pasted and the pasteboard was not touched.
+        case withheld
     }
 
     enum CopyReason: Equatable, Sendable {
@@ -106,17 +108,26 @@ final class TextPaster {
     }
 
     /// Writes `text` to the pasteboard and pastes it into `target`, which has to be in front when Command-V goes
-    /// out; otherwise the text is only copied.
+    /// out; otherwise the text is only copied. `mayPaste` is asked after the wait for the shortcut's keys, with
+    /// nothing awaited between it and Command-V: when it says no, the result is `.withheld` and the pasteboard has not
+    /// been touched.
     @discardableResult
-    func paste(_ text: String, into target: RunningApplication?) async -> Outcome {
-        let reason = copyOnlyReason(target: target)
-        let snapshot = reason == nil && restoresClipboard() ? previousContents() : nil
-
-        let written = pasteboard.write([Self.item(for: text)], options: [.currentHostOnly])
-        if let reason { return .copied(reason) }
-        guard let target else { return .copied(.targetGone) }
+    func paste(
+        _ text: String, into target: RunningApplication?, mayPaste: @MainActor () -> Bool = { true }
+    ) async -> Outcome {
+        if let reason = copyOnlyReason(target: target) {
+            copy(text)
+            return .copied(reason)
+        }
+        guard let target else {
+            copy(text)
+            return .copied(.targetGone)
+        }
 
         await waitForModifiers()
+        guard mayPaste() else { return .withheld }
+        let snapshot = restoresClipboard() ? previousContents() : nil
+        let written = copy(text)
         guard workspace.runningApplication(processIdentifier: target.processIdentifier) != nil,
             workspace.frontmostApplicationPID == target.processIdentifier
         else {
@@ -134,6 +145,13 @@ final class TextPaster {
             scheduleRestore(snapshot, expecting: written)
         }
         return .pasted
+    }
+
+    /// Puts `text` on the pasteboard for the user to paste, as every paste first does: this Mac only, marked
+    /// transient, and nothing is put back. Returns the new change count.
+    @discardableResult
+    func copy(_ text: String) -> Int {
+        pasteboard.write([Self.item(for: text)], options: [.currentHostOnly])
     }
 
     private func copyOnlyReason(target: RunningApplication?) -> CopyReason? {

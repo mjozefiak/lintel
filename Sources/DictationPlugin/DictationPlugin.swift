@@ -45,6 +45,8 @@ public final class DictationPlugin: LintelPlugin {
     static let recordCommandID = "dictation.record"
     static let pasteLastRawCommandID = "dictation.pasteLastRaw"
     static let historyCommandID = "dictation.history"
+    /// Only in the menu bar menu (`menuOnlyCommands`); never stored.
+    static let cancelCommandID = "dictation.cancel"
     static let historyModeID: PanelModeID = "dictation.history"
     static let onboardingStepID = "dictation.setup"
 
@@ -240,6 +242,13 @@ public final class DictationPlugin: LintelPlugin {
         return panel.runModal() == .OK ? panel.url : nil
     }
 
+    /// A dictation whose microphone is gone waits this long for one before it ends with what was recorded.
+    nonisolated static func microphone(deviceUID: String?, deviceName: String?) -> MicrophoneCapture {
+        MicrophoneCapture(
+            deviceUID: deviceUID, deviceName: deviceName,
+            inputWait: .init(limit: .seconds(10), interval: .milliseconds(500)))
+    }
+
     /// What every segment of a new dictation is sent with (spec `2026-11-23-automatic-language-detection`, step
     /// 2.3): Whisper pinned to the single language, else the first language of a list the user wrote; Parakeet no
     /// hint (automatic dictation, with its short-dictation script re-decode, is Phase 3).
@@ -401,6 +410,7 @@ public final class DictationPlugin: LintelPlugin {
         let builtInInstalled = builtInInstalled
         let providerRunner = providerRunner
         let outsideNotice = outsideNotice
+        let numbers = numbers
         let speechLanguages = context.speechLanguages
         #if DEBUG
         let qaPlayback = qaPlayback
@@ -422,9 +432,9 @@ public final class DictationPlugin: LintelPlugin {
                     #if DEBUG
                     let audio: any AudioInput =
                         qaPlayback.input(isQARun: isQARun)
-                        ?? MicrophoneCapture(deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
+                        ?? Self.microphone(deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
                     #else
-                    let audio: any AudioInput = MicrophoneCapture(
+                    let audio: any AudioInput = Self.microphone(
                         deviceUID: settings.inputDevice, deviceName: settings.inputDeviceName)
                     #endif
                     let server = Self.serverTarget(settings, builtInInstalled.value)
@@ -455,8 +465,12 @@ public final class DictationPlugin: LintelPlugin {
                     #if DEBUG
                     qaRecorder?.record($0)
                     #endif
-                    history.record($0)
+                    numbers?.count($0)
+                    return history.record($0)
                 },
+                keepsHistory: { history.isRecording },
+                isUserAway: { context.workspace.isUserAway },
+                observeUserAway: { context.workspace.observeUserAway($0) },
                 frontmostBundleID: { context.workspace.frontmostApplication?.bundleIdentifier },
                 formatMode: { settings.effectiveLevel == nil ? .raw : .clean },
                 speechModelID: { settings.speechModelID },
@@ -493,6 +507,11 @@ public final class DictationPlugin: LintelPlugin {
     }
 
     public func deactivate() async {
+        #if DEBUG
+        // A `--qa-hud` HUD goes with the plugin; the moving fixture's loop ends here.
+        qaHUD?.hide()
+        qaHUD = nil
+        #endif
         // The streams end when this method returns, after the history is closed: a read that started earlier may
         // still answer, a read after the history closed throws.
         defer { noteChanges.finishAll() }
@@ -551,6 +570,21 @@ public final class DictationPlugin: LintelPlugin {
                     "Dictation History", comment: "Menu item and command that opens the dictation history"),
                 symbolName: "clock.arrow.circlepath",
                 panelMode: Self.historyModeID),
+        ]
+    }
+
+    /// "Cancel Dictation" in the menu bar menu while a recording runs: what Escape and the pill's ✕ do. Once the
+    /// text is being produced there is nothing left to cancel, and a click on an item that stayed open does nothing.
+    public var menuOnlyCommands: [PluginCommand] {
+        let relay = relay
+        guard relay.controller?.busyReason == .recording else { return [] }
+        return [
+            PluginCommand(
+                id: Self.cancelCommandID,
+                title: LocalizedStringResource(
+                    "Cancel Dictation", comment: "Menu bar menu item while a dictation records"),
+                symbolName: "xmark",
+                run: { relay.controller?.cancel() })
         ]
     }
 

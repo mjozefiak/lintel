@@ -158,6 +158,10 @@ Added with the settings pages (`.ai/specs/2026-12-23-settings-welcome.md`, step 
 - **`WorkspaceRoute.showSettings(_ place:)`** (kind `showSettingsPlace`, id `page` or `page/group`) and **`WorkspaceRoute.settingsPlace`**. Nothing sends or handles it yet; `showActionsSettings(plugin)` still opens the plugin's pane at its Actions card.
 - **`PluginCommand.shortcutPlace`** (init default `.unlisted`, the last parameter of the init) with the closed set **`ShortcutPlace`** (`main`, `lessUsed`, `ownPage`, `unlisted`). Nothing reads it yet.
 
+Added with "Cancel Dictation", additive with a default:
+
+- **`LintelPlugin.menuOnlyCommands`** (declared in the protocol body, default `[]`): commands that are only in the menu bar menu, read on the main actor each time it opens, so a plugin lists one only while it makes sense. The shell shows them under the plugin commands and gives them no shortcut, no row in Settings and no place in the command palette. Their ids are not stored.
+
 Added with the dictation numbers (spec `2026-12-23-start-screen`, "Numbers"; `Sources/LintelKit/ActivityContract.swift`), additive with defaults:
 
 - **`ActivitySource`** (`pluginID`, `days(from:to:)`, `changes()`) with `ActivityDay` and `CalendarDay`: a plugin's numbers per day. `days` throws when they cannot be read, which never means "none".

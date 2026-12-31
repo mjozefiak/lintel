@@ -5105,6 +5105,24 @@
         }
       }
     },
+    "Cancel Dictation" : {
+      "comment" : "Menu bar menu item while a dictation records",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel Dictation"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anuluj dyktowanie"
+          }
+        }
+      }
+    },
     "Cancel dictation" : {
       "comment" : "HUD pill, VoiceOver: the name of the ✕ while dictating",
       "extractionState" : "manual",
@@ -8125,6 +8143,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Trwa dyktowanie"
+          }
+        }
+      }
+    },
+    "Dictation stopped, text copied" : {
+      "comment" : "HUD pill: sleep or a lock ended a dictation; the text was copied",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation stopped, text copied"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowanie przerwane, tekst skopiowano"
+          }
+        }
+      }
+    },
+    "Dictation stopped, text is in history" : {
+      "comment" : "HUD pill: sleep or a lock ended a dictation; the text is in the history",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation stopped, text is in history"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dyktowanie przerwane, tekst jest w historii"
           }
         }
       }
@@ -34075,7 +34129,7 @@
       }
     },
     "%@ too slow, pasted as spoken" : {
-      "comment" : "Dictation HUD when the provider was not back in time and the raw text was pasted",
+      "comment" : "HUD pill: the provider was not back in time and the raw text was pasted",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -34093,7 +34147,7 @@
       }
     },
     "%@ is signed out, pasted as spoken" : {
-      "comment" : "Dictation HUD when the provider is signed out and the raw text was pasted",
+      "comment" : "HUD pill: the provider is signed out and the raw text was pasted",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -34111,7 +34165,7 @@
       }
     },
     "%@ limit reached, pasted as spoken" : {
-      "comment" : "Dictation HUD when the provider's usage limit is reached and the raw text was pasted",
+      "comment" : "HUD pill: the provider's usage limit is reached and the raw text was pasted",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -34129,7 +34183,7 @@
       }
     },
     "No network for %@, pasted as spoken" : {
-      "comment" : "Dictation HUD when the provider cannot be reached and the raw text was pasted",
+      "comment" : "HUD pill: the provider cannot be reached and the raw text was pasted",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -34147,7 +34201,7 @@
       }
     },
     "%@ unavailable, pasted as spoken" : {
-      "comment" : "Dictation HUD when the provider cannot be used and the raw text was pasted",
+      "comment" : "HUD pill: the provider cannot be used and the raw text was pasted",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

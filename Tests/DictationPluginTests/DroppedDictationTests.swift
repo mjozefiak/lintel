@@ -104,7 +104,49 @@ import Testing
             formatter: counted.formatter, beforeFlush: beforeFlush, modelFolder: URL(filePath: "/tmp/none"))
     }
 
+    /// Hears no speech and waits once `samples` have come in, until it is let go.
+    private actor HeldVAD: VoiceActivityDetector {
+        let samples: Int
+        let reached = LintelTestSupport.Latch()
+        let hold = Gate()
+        private var heard = 0
+
+        init(at samples: Int) { self.samples = samples }
+
+        func process(_ chunk: [Float]) async throws -> [VADEvent] {
+            heard += chunk.count
+            if heard >= samples {
+                reached.open()
+                await hold.wait()
+            }
+            return []
+        }
+    }
+
     // MARK: The session's own drop, before anything else has run
+
+    /// The countdown before the recording limit is spoken by VoiceOver, so a dropped dictation counts no further.
+    @Test func theCountdownStopsWithTheDrop() async throws {
+        let events = EventLog()
+        let vad = HeldVAD(at: 6 * Self.second)
+        let session = DictationSession(
+            audio: ScriptedAudioInput(seconds: 12), vad: vad, engine: FakeEngine(),
+            modelFolder: URL(filePath: "/tmp/none"), maximumDuration: .seconds(10), warningBefore: .seconds(4),
+            onEvent: { events.append($0) })
+        try await session.start()
+        await vad.reached.wait()
+        // Finishing waits for all the audio, so every chunk after the drop has been handled when it ends.
+        let finishing = Task { try await session.finish() }
+        while await !session.finishing { await Task.yield() }
+
+        session.abandon()
+        vad.hold.open()
+
+        await #expect(throws: DictationSession.Failure.cancelled) { try await finishing.value }
+        let told = events.all.compactMap { if case .limitApproaching(let left) = $0 { left } else { nil } }
+        #expect(told == [4])
+        #expect(!events.all.contains(.limitReached))
+    }
 
     @Test(arguments: Source.allCases)
     func aDropWhileTheTextIsPutTogetherStartsNothing(_ source: Source) async throws {

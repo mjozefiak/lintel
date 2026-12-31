@@ -36,6 +36,11 @@ Notes workspace additions (spec `2026-11-04-notes-workspace`, `Sources/LintelKit
 ## Post-meeting action contracts (spec `2026-12-09-post-meeting-actions`, step 1.1, additive, nothing uses them yet)
 
 `Sources/LintelKit/ActionContract.swift` (`ActionSource`, the card's values `ActionItem` / `ActionField` / `ActionValue`, `ActionDraft`, the port `ActionConnectors` with its default `NoConnectors`), `LintelPlugin.actionSources`, `PluginContext.actionSources` / `connectors` / `setMenuBarAttention`, `WorkspaceRoute.showActions(_:)` and `KeychainClient.updateGenericPassword`; which sets are open and which closed is in `BACKWARD_COMPATIBILITY.md` section 1.
+
+## Menu-only commands (additive)
+
+`LintelPlugin.menuOnlyCommands` (default `[]`) are commands of the menu bar menu alone, read each time it opens (`PluginHost.menuBarCommands`), for something that makes sense only now: Dictation's "Cancel Dictation" while a recording runs. Never read them for shortcuts, Settings or the palette.
+
 ## Dictation numbers contract (spec `2026-12-23-start-screen`, additive)
 
 `Sources/LintelKit/ActivityContract.swift` (`ActivitySource`, `ActivityDay`, `CalendarDay`), `LintelPlugin.activitySource` (default `nil`) and `PluginContext.activitySources` (active plugins only, filled by `AppCoordinator.activeActivitySources`).

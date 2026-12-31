@@ -249,6 +249,17 @@ nonisolated struct SystemWorkspaceClient: WorkspaceClient {
         }
     }
 
+    /// Made on first use, for the whole app: it hears the notifications from then on.
+    @MainActor private static let presence = SessionPresenceMonitor()
+
+    @MainActor var isUserAway: Bool { Self.presence.isAway }
+
+    @MainActor func observeUserAway(
+        _ handler: @escaping @MainActor @Sendable (Bool) -> Void
+    ) -> UserAwayObservation {
+        Self.presence.observe(handler)
+    }
+
     /// Regular applications (with a Dock icon) becoming active, observed on the workspace's own
     /// notification centre. Agents, accessories and Lintel's own panel never appear.
     func applicationActivations() -> AsyncStream<RunningApplication> {

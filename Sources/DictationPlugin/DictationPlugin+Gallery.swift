@@ -10,7 +10,42 @@ import SwiftUI
 /// template, over a fixed choice. Nothing starts: no server probe, no model, no file. The sentences are invented.
 extension DictationPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
-        [TidyUpGallery.scene, TidySourceGallery.scene, ServerModelGallery.scene, HUDPillGallery.scene]
+        [
+            TidyUpGallery.scene, TidySourceGallery.scene, ServerModelGallery.scene, HUDPillGallery.scene,
+            DictationWelcomeGallery.scene, DictionaryGallery.scene, TurnOffHistoryGallery.scene,
+        ]
+    }
+}
+
+/// The question asked when a history with entries is switched off: the real `TurnOffHistorySheet`.
+@MainActor enum TurnOffHistoryGallery {
+    static var scene: GalleryScene {
+        GalleryScene(
+            id: "dictation.history-off", title: "Settings → Dictation → Keep a history, switched off", states: states)
+    }
+
+    private static func state(
+        _ id: String, _ summary: String, entries: Int, days: Int, keptCopies: Int = 0, copiesUnreadable: Bool = false
+    ) -> GalleryState {
+        GalleryState(id: id, summary: summary, presentation: .sheet(width: 380)) {
+            AnyView(
+                TurnOffHistorySheet(
+                    entries: entries, days: days, keptCopies: keptCopies, copiesUnreadable: copiesUnreadable,
+                    keep: {}, delete: {}, cancel: {}))
+        }
+    }
+
+    static var states: [GalleryState] {
+        [
+            state("entries", "Keep, delete or cancel, one under the other.", entries: 12, days: 30),
+            state("one-entry", "One entry, kept for one day.", entries: 1, days: 1),
+            state(
+                "with-copies", "Notes keeps copies whatever is chosen; no checkbox.", entries: 5, days: 90,
+                keptCopies: 2),
+            state(
+                "notes-locked", "Notes cannot be opened: the sentence in place of the number.", entries: 5, days: 90,
+                copiesUnreadable: true),
+        ]
     }
 }
 
@@ -51,6 +86,7 @@ private struct TidyUpGalleryPane: View {
                     showsSmallModelHint: showsSmallModelHint)
             }
         }
+        .settingsColumn()
         .opacity(dimmed ? 0.5 : 1)
         .disabled(dimmed)
     }
@@ -111,6 +147,7 @@ private struct TidySourceGalleryPane: View {
                 TidySourceRows(formatting: formatting, offered: offered)
             }
         }
+        .settingsColumn()
     }
 }
 
@@ -223,6 +260,7 @@ private struct ServerModelGalleryPane: View {
                 ServerModelRows(formatting: formatting)
             }
         }
+        .settingsColumn()
     }
 }
 

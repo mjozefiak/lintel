@@ -23,8 +23,17 @@ final class DictationController {
         var openSettings: () -> Void
         var clock: any Clock<Duration>
         var now: () -> ContinuousClock.Instant = { ContinuousClock.now }
-        /// Saves a finished dictation in the history (a no-op when it is off or unavailable).
-        var recordHistory: @MainActor (DictationEntry) -> Void = { _ in }
+        /// Saves a finished dictation in the history (a no-op when it is off or unavailable). The result says whether
+        /// the history took the text.
+        var recordHistory: @MainActor (DictationEntry) -> Task<Bool, Never> = { _ in Task { false } }
+        /// Whether the history is on and open: what a quit may still save a composed text to.
+        var keepsHistory: @MainActor () -> Bool = { false }
+        /// Whether the user cannot see the session (asleep, locked, another user on screen), and each change of that
+        /// (`WorkspaceClient`).
+        var isUserAway: @MainActor () -> Bool = { false }
+        var observeUserAway: @MainActor (@escaping @MainActor @Sendable (Bool) -> Void) -> UserAwayObservation = { _ in
+            .none
+        }
         /// The bundle id of the app in front, read just before pasting.
         var frontmostBundleID: () -> String? = { nil }
         var formatMode: () -> FormatMode = { .raw }
@@ -45,6 +54,9 @@ final class DictationController {
     static let closeLimit: Duration = .seconds(2)
 
     private let deps: Dependencies
+    /// Where a finished dictation goes. Tests hand an entry to the plugin's own closure through it.
+    @discardableResult
+    func historyRecorder(_ entry: DictationEntry) -> Task<Bool, Never> { deps.recordHistory(entry) }
     private var gesture: RecordingGesture {
         // With a session the microphone may still be open: `dropSession` gives the claim back once it is closed.
         didSet { if gesture.state == .idle, session == nil { releaseClaim() } }
@@ -64,6 +76,17 @@ final class DictationController {
     /// the text went, even when the source is switched while the dictation runs.
     private var formatterModelAtStart: String?
     private var escapeClaim: EscapeKeyClaim?
+    /// The screen locked, the Mac slept or another user took over during this dictation: nothing is pasted any more.
+    private var interrupted = false
+    /// The pill of an interrupted dictation, kept until the user is back.
+    private var pendingNotice: HUDState?
+    /// The app is quitting: nothing is pasted or copied any more.
+    private var quitting = false
+    /// The text of this dictation once it is composed, until the history has been handed it.
+    private var composed: DictationSession.Output?
+    /// The last hand-over to the history, which a quit waits for.
+    private var saving: Task<Bool, Never>?
+    private var presence = UserAwayObservation.none
     private(set) var finishTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "com.lintelapp", category: "dictation")
 
@@ -74,6 +97,7 @@ final class DictationController {
     init(_ dependencies: Dependencies) {
         deps = dependencies
         gesture = RecordingGesture(now: dependencies.now)
+        presence = dependencies.observeUserAway { [weak self] away in self?.userAwayChanged(away) }
     }
 
     var isBusy: Bool { gesture.state != .idle }
@@ -121,12 +145,16 @@ final class DictationController {
         do throws(RecordingClaim.Refusal) {
             claimToken = try deps.claim.take(.dictation)
         } catch {
-            // Only a voice note refuses a dictation. The pill that says so comes with the voice note's recorder.
+            // Only a voice note refuses a dictation.
             logger.notice("Dictation did not start: \(error.holder.rawValue, privacy: .public) is recording")
+            deps.hud.show(.problem(.noteRecording))
             return gesture.finished()
         }
         attempt += 1
         let attempt = attempt
+        interrupted = false
+        pendingNotice = nil
+        composed = nil
         finishTask = Task { [weak self] in await self?.prepareAndStart(attempt) }
     }
 
@@ -209,6 +237,51 @@ final class DictationController {
         deps.hud.show(.recording(recordingState))
     }
 
+    // MARK: Sleep, lock and user switch
+
+    /// The user went away or came back. Going away ends a recording and keeps its words, without a paste; coming back
+    /// shows what became of them.
+    private func userAwayChanged(_ away: Bool) {
+        guard !isShutDown else { return }
+        if away {
+            interrupt()
+        } else if let notice = pendingNotice {
+            pendingNotice = nil
+            deps.hud.show(notice)
+        }
+    }
+
+    private func interrupt() {
+        switch gesture.state {
+        case .idle: return
+        case .finishing: interrupted = true
+        case .pressed, .toggle, .stopPressed:
+            interrupted = true
+            // The microphone first, off the main actor: the Mac may be about to sleep. What was said is finished, now
+            // or after the wake.
+            if let session { Task.detached { await session.closeForInterruption() } }
+            apply(gesture.handle(.menu))
+        }
+    }
+
+    /// The end of an interrupted dictation. The history takes the text; when it does not (off, not open, a failed
+    /// write), the pasteboard does, and what was on it is not put back, or the text would be gone.
+    private func keepInterrupted(_ output: DictationSession.Output) async {
+        session = nil
+        let saved = await recordHistory(output, outcome: .withheld, target: nil).value
+        guard !isShutDown, !quitting else { return }
+        if !saved { deps.paster.copy(output.text) }
+        gesture.finished()
+        present(.interrupted(saved ? .inHistory : .copied))
+    }
+
+    /// Shows `state`; the pill of an interrupted dictation waits until the user can see it.
+    private func present(_ state: HUDState) {
+        guard interrupted, deps.isUserAway() else { return deps.hud.show(state) }
+        deps.hud.hide()
+        pendingNotice = state
+    }
+
     // MARK: Finish
 
     private func finish() {
@@ -234,10 +307,21 @@ final class DictationController {
             let output = try await session.finish()
             logger.info(
                 "Dictated \(output.segmentCount, privacy: .public) segments, \(output.duration, privacy: .public) s")
+            // The quit keeps it.
+            guard !quitting else { return }
+            composed = output
             lastRawText = output.rawText
-            let outcome = await deps.paster.paste(output.text, into: target)
+            // Nothing pastes itself once the user was away: the app in front may be another one, or the lock screen.
+            guard !interrupted else { return await keepInterrupted(output) }
+            let outcome = await deps.paster.paste(
+                output.text, into: target,
+                mayPaste: { [weak self] in self?.interrupted == false && self?.quitting == false })
+            if outcome == .withheld {
+                guard !quitting else { return }
+                return await keepInterrupted(output)
+            }
             self.session = nil
-            recordHistory(output, outcome: outcome, target: bundleID)
+            _ = recordHistory(output, outcome: outcome, target: bundleID)
             switch outcome {
             case .pasted:
                 if let reason = output.formatting.notableReason,
@@ -256,9 +340,12 @@ final class DictationController {
                     deps.hud.show(.pasted)
                 }
             case .copied(let reason): deps.hud.show(.copied(reason))
+            case .withheld: break
             }
             gesture.finished()
         } catch DictationSession.Failure.silence {
+            // Nothing was said before the user went away: there is nothing to tell.
+            guard !interrupted else { return endQuietly() }
             end(with: .nothingHeard)
         } catch DictationSession.Failure.cancelled {
             self.session = nil
@@ -270,8 +357,10 @@ final class DictationController {
         }
     }
 
-    /// Saves the dictation after it was pasted (or copied), with what became of it.
-    private func recordHistory(_ output: DictationSession.Output, outcome: TextPaster.Outcome, target: String?) {
+    /// Saves the dictation after it was pasted (or copied, or neither: `.withheld`), with what became of it.
+    private func recordHistory(
+        _ output: DictationSession.Output, outcome: TextPaster.Outcome, target: String?
+    ) -> Task<Bool, Never> {
         let mode = deps.formatMode()
         let summary = output.formatting
         let status: FormatStatus
@@ -294,15 +383,22 @@ final class DictationController {
         case .english: languages = "en"
         case .unknown: languages = ""
         }
-        let pasted: Bool
-        if case .pasted = outcome { pasted = true } else { pasted = false }
-        deps.recordHistory(
+        let pasteResult: PasteResult =
+            switch outcome {
+            case .pasted: .pasted
+            case .copied: .copied
+            case .withheld: .failed
+            }
+        composed = nil
+        let saving = deps.recordHistory(
             DictationEntry(
                 createdAt: deps.wallClock(), durationMs: Int(output.duration * 1000), rawText: raw,
                 formattedText: cleaned || pastedTextDiffers ? output.text : nil,
                 formatMode: mode, formatStatus: status, detectedLanguages: languages,
                 speechModelID: deps.speechModelID(), formatterModel: mode == .clean ? formatterModelAtStart : nil,
-                targetBundleID: pasted ? target : nil, pasteResult: pasted ? .pasted : .copied))
+                targetBundleID: pasteResult == .pasted ? target : nil, pasteResult: pasteResult))
+        self.saving = saving
+        return saving
     }
 
     /// Pastes text from the history into the app the panel was opened over (the panel has just closed).
@@ -313,6 +409,7 @@ final class DictationController {
         switch await deps.paster.paste(text, into: target) {
         case .pasted: deps.hud.show(.pasted)
         case .copied(let reason): deps.hud.show(.copied(reason))
+        case .withheld: break
         }
     }
 
@@ -329,6 +426,7 @@ final class DictationController {
             switch await deps.paster.paste(text) {
             case .pasted: deps.hud.show(.pasted)
             case .copied(let reason): deps.hud.show(.copied(reason))
+            case .withheld: break
             }
         }
     }
@@ -378,7 +476,14 @@ final class DictationController {
 
     private func end(with problem: HUDState.Problem) {
         session = nil
-        deps.hud.show(.problem(problem))
+        present(.problem(problem))
+        gesture.finished()
+    }
+
+    /// Ends the session with no pill at all.
+    private func endQuietly() {
+        session = nil
+        deps.hud.hide()
         gesture.finished()
     }
 
@@ -394,9 +499,32 @@ final class DictationController {
 
     /// Quitting: the microphone is closed now. A dictation is never written to disk, so nothing is left to save.
     func stopCapture() async {
+        // Before the first suspension: from here a composed text is neither pasted nor copied.
+        quitting = true
+        if gesture.state == .finishing {
+            releaseEscape()
+            deps.hud.hide()
+            let kept = Task { await keepForQuit() }
+            _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) { await kept.value }
+        }
         drop()
         let closing = closing
-        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) { await closing?.value }
+        let saving = saving
+        _ = await withDeadline(Self.closeLimit, clock: deps.closeClock) {
+            await closing?.value
+            _ = await saving?.value
+        }
+    }
+
+    /// "Quit" while a dictation is composed, or ready and not yet pasted: its text goes to the history, as spoken when
+    /// it is not composed yet. With the history off nothing is saved, as for a recording in progress.
+    private func keepForQuit() async {
+        guard deps.keepsHistory() else { return }
+        if let composed {
+            _ = await recordHistory(composed, outcome: .withheld, target: nil).value
+        } else if let session, let output = await session.transcript() {
+            _ = await recordHistory(output, outcome: .withheld, target: nil).value
+        }
     }
 
     /// The plugin is being switched off: drop everything and put the speech model out of memory. A microphone or a
@@ -420,6 +548,8 @@ final class DictationController {
 
     private func drop() {
         isShutDown = true
+        presence.cancel()
+        pendingNotice = nil
         finishTask?.cancel()
         releaseEscape()
         deps.hud.hide()

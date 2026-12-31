@@ -95,8 +95,9 @@ private final class SlowClosingInput: AudioInput {
         await waitUntil { isRecording(rig) }
         controller.menu()
         await waitUntil { rig.hud.milestones.contains("finishing") }
-        // The pill is still up while the text is produced.
+        // The pill is still up while the text is produced, and no voice note starts yet (Q7).
         #expect(rig.claim.holder == .dictation)
+        #expect(throws: RecordingClaim.Refusal(holder: .dictation)) { try rig.claim.take(.voiceNote) }
         gate.open()
         await waitUntil { rig.hud.milestones.contains("pasted") }
         #expect(rig.claim.holder == nil)
@@ -131,7 +132,8 @@ private final class SlowClosingInput: AudioInput {
         #expect(rig.claim.holder == .voiceNote)
         try? await Task.sleep(for: .milliseconds(50))
         #expect(rig.audioStarted == 0)
-        #expect(rig.hud.states.isEmpty)
+        // The shortcut does not die silently: the pill says who records.
+        #expect(rig.hud.states == [.problem(.noteRecording)])
         #expect(rig.escapeHandler == nil)
 
         note.release()
