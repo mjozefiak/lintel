@@ -273,9 +273,11 @@ struct HiddenCountdownWholeWayTests {
             model.select(row: .live(note))
             await model.loadPreview(.live(note))
             try #require(await pollUntil("the meeting's actions") { self.model.actions.loadedNote == self.note })
-            model.actions.selectTab(true)
+            await model.actions.selectTab(true)?.value
             if model.actions.openKey != key { model.actions.toggle(key) }
-            await drain()
+            // Choosing the tab makes the screen read again, and a read that ends late opens the card a test has just
+            // closed. Nothing says when it ended.
+            await drain(resting: .milliseconds(100))
             return key
         }
 
@@ -326,13 +328,13 @@ struct HiddenCountdownWholeWayTests {
 
         // MARK: The screen
 
-        func drain() async {
-            var turns = 0
-            _ = await pollUntil("thirty turns of the run loop", every: .milliseconds(5)) {
+        /// This rig reads and writes a real database off the main actor, and turns alone can all pass while one of
+        /// those is still running. So it gives them real time first, then draws.
+        func drain(resting rest: Duration = .milliseconds(15)) async {
+            try? await Task.sleep(for: rest)
+            await takeTurns {
                 host.layoutSubtreeIfNeeded()
                 window.displayIfNeeded()
-                turns += 1
-                return turns >= 30
             }
         }
 
