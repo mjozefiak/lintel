@@ -1354,6 +1354,23 @@ struct ActionGuard: Sendable {
             })
     }
 
+    /// The sentence of the same line right after each one that holds the phrase: what the same speaker says next.
+    private func sentences(after phrase: Said) -> [String] {
+        phrase.places.compactMap { place in
+            let line = material.lines[place.line]
+            let end = line.folded.tokens.count
+            func ends(before word: Int) -> Bool {
+                material.isSentenceEnd(line: place.line, before: word) && !line.isInHalfOfDay(before: word)
+            }
+            var low = place.position + phrase.count
+            while low < end, !ends(before: low) { low += 1 }
+            guard low < end else { return nil }
+            var high = low + 1
+            while high < end, high - low < 40, !ends(before: high) { high += 1 }
+            return material.text(line: place.line, words: low..<high)
+        }
+    }
+
     private func setDate(
         of action: inout Proposal, from proposal: Proposal, quote: QuoteMatch, findings: inout [Finding],
         refused: inout Set<Field>
@@ -1393,7 +1410,10 @@ struct ActionGuard: Sendable {
                     resolver.isDoubted(end.friday, by: $0)
                         // "Do końca tygodnia, a właściwie do czwartku": no Friday is suggested beside another day.
                         || end.isSuggestion && resolver.namesAnotherDay(than: end.friday, in: $0)
-                })
+                }),
+                // Nor before one: "… by the end of the week. I mean Sunday."
+                !(end.isSuggestion
+                    && sentences(after: said).contains { resolver.namesAnotherDay(than: end.friday, in: $0) })
             {
                 action.date = end.friday
                 action.isDateSuggested = end.isSuggestion

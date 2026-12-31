@@ -124,6 +124,128 @@ struct ActionEndOfWeekTests {
         #expect(action.content.flags.ambiguousDate && !action.content.flags.suggestedDate)
     }
 
+    // MARK: Another day in the next sentence
+
+    /// The same speaker names another day right after the words: neither day is taken, the card asks.
+    static let anotherDayNext: [String] = [
+        "Przygotuję raport do końca tygodnia. Mam na myśli niedzielę.",
+        "Przygotuję raport do końca tygodnia. Czyli w czwartek.",
+        "Przygotuję raport do końca tygodnia. A dokładnie jutro.",
+        "Przygotuję raport do końca tygodnia. Właściwie w poniedziałek.",
+        "Przygotuję raport do końca przyszłego tygodnia. Najlepiej we wtorek.",
+        "Przygotuję raport do końca tygodnia. Chodzi mi o sobotę.",
+        "Przygotuję raport do końca tygodnia? Tak, na dwunastego grudnia.",
+        "I'll prepare the report by the end of the week. I mean Sunday.",
+        "I'll prepare the report by the end of the week. Monday, actually.",
+        "I'll prepare the report by the end of the week. Make that Thursday.",
+        "I'll prepare the report by the end of next week. Well, on Tuesday.",
+        "I'll prepare the report by the end of the week. Sunday, to be exact.",
+        "I'll prepare the report by the end of the week! Tomorrow if I can.",
+        "I'll prepare the report by the end of the week. Or rather on December 12th.",
+    ]
+
+    /// Nothing else was named right after the words: the Friday stays suggested.
+    static let noOtherDayNext: [Row] = [
+        Row("Przygotuję raport do końca tygodnia.", 11),
+        Row("Przygotuję raport do końca tygodnia. Marta to sprawdzi.", 11),
+        Row("Przygotuję raport do końca tygodnia. Mam na myśli ten duży.", 11),
+        Row("Przygotuję raport do końca tygodnia. Będzie na dwie strony.", 11),
+        Row("Przygotuję raport do końca tygodnia. Dziękuję za cierpliwość. Widzimy się w poniedziałek.", 11),
+        Row("W poniedziałek o tym mówiliśmy. Przygotuję raport do końca tygodnia.", 11),
+        Row("Przygotuję raport do końca przyszłego tygodnia. To tyle ode mnie.", 18),
+        Row("I'll prepare the report by the end of the week.", 11),
+        Row("I'll prepare the report by the end of the week. Mia will check it.", 11),
+        Row("I'll prepare the report by the end of the week. I mean the long one.", 11),
+        Row("I'll prepare the report by the end of the week. It will be two pages.", 11),
+        Row("I'll prepare the report by the end of the week. Thanks for waiting. See you on Monday.", 11),
+        Row("We talked about it on Monday. I'll prepare the report by the end of the week.", 11),
+        Row("I'll prepare the report by the end of next week. That is all from me.", 18),
+    ]
+
+    /// One task of Marta's: its quote is the sentence with the words, its `due` what the writer gave.
+    private func weekTask(_ line: String, due: String?, more: [(Int64?, String)] = []) throws -> DetectedAction {
+        let sentence =
+            line.split(whereSeparator: { ".?!".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.contains("tygodnia") || $0.contains("week") } ?? line
+        let isNext = line.contains("przyszłego") || line.contains("next week")
+        let phrase =
+            line.contains("tygodnia")
+            ? (isNext ? "do końca przyszłego tygodnia" : "do końca tygodnia")
+            : (isNext ? "by the end of next week" : "by the end of the week")
+        var given: [String: Any] = ["date_phrase": phrase, "assignee": "ja"]
+        if let due { given["due"] = due }
+        let card = Fixture.action("task", "jira", sentence, title: "Raport", given)
+        let lines = [(Fixture.marta, line)] + more
+        return try #require(try Fixture.pipeline(lines).detect([Fixture.answer([card])]).actions.first)
+    }
+
+    @Test(arguments: anotherDayNext)
+    func anotherDayInTheNextSentenceAsks(_ line: String) throws {
+        // Whatever day the writer gives: none, the Friday or the Sunday of that week.
+        for given in [nil, "2026-12-11", "2026-12-13"] {
+            let action = try weekTask(line, due: given)
+            #expect(action.content.flags.unconfirmedDate, "\(given ?? "no day")")
+            #expect(action.content.readiness == .needsYou, "\(given ?? "no day")")
+            // As with two days in one sentence: the writer's day, if any, is only offered under the question.
+            #expect(due(action) == given.map { day(Int($0.suffix(2)) ?? 0) }, "\(given ?? "no day")")
+            #expect(action.content.flags.suggestedDate == (given != nil), "\(given ?? "no day")")
+        }
+    }
+
+    /// The card of the next sentence is the card of one sentence that names both days.
+    @Test func theNextSentenceAsksAsOneSentenceDoes() throws {
+        for given in [nil, "2026-12-11", "2026-12-13"] {
+            let one = try weekTask("Przygotuję raport do końca tygodnia, a właściwie do czwartku.", due: given)
+            let two = try weekTask("Przygotuję raport do końca tygodnia. A właściwie do czwartku.", due: given)
+            #expect(two.due == one.due, "\(given ?? "no day")")
+            #expect(two.content.flags == one.content.flags, "\(given ?? "no day")")
+            #expect(two.content.readiness == one.content.readiness, "\(given ?? "no day")")
+        }
+    }
+
+    @Test(arguments: noOtherDayNext)
+    func withoutAnotherDayTheFridayStays(_ row: Row) throws {
+        // The writer's Sunday of that week is the same answer as its Friday.
+        for given in [nil, "2026-12-\(row.friday + 2)"] {
+            let action = try weekTask(row.phrase, due: given)
+            #expect(due(action) == day(row.friday), "\(given ?? "no day")")
+            #expect(action.content.flags.suggestedDate, "\(given ?? "no day")")
+            #expect(action.content.readiness == .ready, "\(given ?? "no day")")
+        }
+    }
+
+    /// Only the speaker's own words of that utterance are read.
+    @Test func aDayNamedByAnotherOrLaterChangesNothing() throws {
+        for (line, more) in [
+            ("Przygotuję raport do końca tygodnia.", (Fixture.tomek, "W niedzielę mi pasuje.")),
+            ("I'll prepare the report by the end of the week.", (Fixture.tomek, "Sunday works for me.")),
+            ("I'll prepare the report by the end of the week.", (Fixture.marta, "Sunday was long.")),
+        ] {
+            let action = try weekTask(line, due: nil, more: [more])
+            #expect(due(action) == day(11), "\(more.1)")
+            #expect(action.content.readiness == .ready, "\(more.1)")
+        }
+    }
+
+    /// A Friday that was said is no suggestion, so the next sentence takes nothing from it.
+    @Test func aFridayThatWasSaidStays() throws {
+        for (line, phrase) in [
+            ("Przygotuję raport do piątku, do końca tygodnia. W sobotę mam wolne.", "do piątku, do końca tygodnia"),
+            (
+                "I'll prepare the report by Friday, the end of the week. Sunday I'm off.",
+                "by Friday, the end of the week"
+            ),
+        ] {
+            let card = Fixture.action(
+                "task", "jira", String(line.prefix { $0 != "." }), title: "Raport",
+                ["date_phrase": phrase, "assignee": "ja"])
+            let action = try #require(
+                try Fixture.pipeline([(Fixture.marta, line)]).detect([Fixture.answer([card])]).actions.first)
+            #expect(due(action) == day(11), "\(line)")
+            #expect(action.content.readiness == .ready, "\(line)")
+        }
+    }
+
     @Test func aLaterMentionKeepsOrDropsTheMarkWithTheDay() throws {
         let first = "Przygotuję raport do końca tygodnia."
         // A repeat without a day keeps the suggestion and its mark.
