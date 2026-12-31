@@ -16,7 +16,11 @@ Read first: `.ai/specs/2026-12-23-voice-notes.md`, `Sources/VoiceNotesPlugin/`, 
 
 **In Notes** (`VoiceNoteSource`). A note with words has one layer, `words`, `isEditable: false` (the default is `true`: never drop the argument): one block per paragraph of `SpokenWords`, escaped only where Markdown would change what is shown, with the time of its first word. Nothing ever changes the words: not the screen, the export or the search. The title is the first six words until the user renames it (`NoteSourceEditing`, `VoiceNotesStore.renameTitle`); an empty title brings the first words back.
 
+A voice note is never called a meeting: its row word, the name without a title ("Untitled voice note", `NoteRowPresentation.untitled`), its icon (`waveform`) and its own delete sheet. Delete is for good (no Recently deleted), as the sheet says.
+
 **Without words.** The source tells the reason through `NoteSummary.notice`; Notes shows it in place of its meeting sentences. A waiting note has no notice until the transcriber of this process found why (`VoiceNotesLibrary.waits`, never stored): then every reason says so and offers "Try Again" (`NoteSourceRecognizing`, the same queue as after a recording). "Try Again" never touches words that are there, and an empty recognition never replaces them. A row with no file, or not this note's recording (no such file, not a spool file, another note's header), becomes `unreadable`: it waits for nothing, and **no automatic deletion (retention, phase 5.3) may take it**; a file that cannot be read now keeps the note waiting. A set-aside folder that is put back makes its note wait again.
+
+**The Record button** (`VoiceRecording`, `VoiceRecordingPort`) stands in the header of All notes and Voice Notes, only while the plugin is active. It shows the recorder and who holds the claim, and says nothing about a refused start: the pill, which follows the recorder, shows the reason. A recording ended by the button is selected in the preview; the shortcut never brings the window or a note forward.
 
 **Never log** words, titles, device names or waveform values; codes, counts and durations only.
 

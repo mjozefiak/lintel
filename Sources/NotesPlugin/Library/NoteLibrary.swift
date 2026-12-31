@@ -15,19 +15,20 @@ import os
 /// - The library never writes. It detaches only through `OverlayDetacher`, and only for an overlay whose
 ///   recorded start differs from the source's (before the row is shown) or, in the sweep, for a key an OPEN
 ///   source's `exists` does not return.
-/// - Manual notes, detached overlays and kept overlays of an off source come from the `OverlayIndex` and are not
-///   part of a text query here (the full-text hits of `notes.sqlite` come with step 4.0).
+/// - Manual notes, detached overlays and kept overlays of an off source come from the `OverlayIndex`. A text query
+///   asks `notes.sqlite` too (`NoteSearch`): those rows are listed when their text matches, and a corrected layer
+///   is found by what it says now.
 actor NoteLibrary {
     private let provider: @MainActor @Sendable () -> [any NoteSource]
-    private let overlays: any OverlayIndex
+    let overlays: any OverlayIndex
     private let detacher: any OverlayDetacher
     let clock: any Clock<Duration>
     let budget: Duration
     let logger: Logger
-    /// What each source last said to the first page, or the call that runs (`NoteLibrary+Reading`).
-    var readings: [PluginID: SourceReading] = [:]
-    /// The budgets of the sources that have not answered.
-    var holds: [PluginID: SourceHold] = [:]
+    /// What each source last said to the first page of each list, or the call that runs (`NoteLibrary+Reading`).
+    var listReadings: [ReadingKey: SourceReading] = [:]
+    /// The budgets of the reads that have not answered.
+    var listHolds: [ReadingKey: SourceHold] = [:]
     /// Counts every change of those states, and who waits for the next one.
     var version = 0
     var updateWaiters: [Int: AsyncStream<Void>.Continuation] = [:]
@@ -40,12 +41,15 @@ actor NoteLibrary {
     var wishSerial = 0
     var isWishDue = false
     var wishTimer: Task<Void, Never>?
+    var wished: ListRequest?
     var nextToken = 0
 
     private(set) var sources = NoteSourceSet([])
     private var generation = 0
     private var hasLoadedSources = false
     private var loading: Task<Void, Never>?
+    /// The first set of sources stays (a gallery's library, whose sources are values).
+    private let keepsSources: Bool
     private var reportedDrops = Set<NoteSourceSet.Drop>()
     /// Overlays whose `startedAt` no longer matches the source but whose detach threw (a newer schema, a locked
     /// store): shown as detached ("Recording removed") in memory, by `docID`, so the old text is never shown as
@@ -56,7 +60,7 @@ actor NoteLibrary {
     init(
         sources provider: @escaping @MainActor @Sendable () -> [any NoteSource], overlays: any OverlayIndex,
         detacher: any OverlayDetacher, clock: any Clock<Duration> = ContinuousClock(),
-        budget: Duration = SourceFanOut.defaultBudget,
+        budget: Duration = SourceFanOut.defaultBudget, keepsSources: Bool = false,
         logger: Logger = Logger(subsystem: "com.lintelapp", category: "notes.library")
     ) {
         self.provider = provider
@@ -64,6 +68,7 @@ actor NoteLibrary {
         self.detacher = detacher
         self.clock = clock
         self.budget = budget
+        self.keepsSources = keepsSources
         self.logger = logger
     }
 
@@ -80,7 +85,7 @@ actor NoteLibrary {
             }
         }
         // The same sources again (a plugin toggled elsewhere): the cursors stay good, so no page restarts.
-        if hasLoadedSources, set.isSame(as: sources) { return }
+        if hasLoadedSources, keepsSources || set.isSame(as: sources) { return }
         cancelReadings()
         sources = set
         generation += 1
@@ -105,6 +110,8 @@ actor NoteLibrary {
 
     /// The plugins whose sources the library uses, in the order the shell handed them over.
     var activePluginIDs: [PluginID] { sources.order }
+
+    func source(accepted id: PluginID) -> (any NoteSource)? { sources.accepted[id] }
 
     /// The source that owns a key, or `nil` when its plugin has none (off, failed, dropped).
     func source(for key: NoteKey) async -> (any NoteSource)? {
@@ -197,6 +204,7 @@ actor NoteLibrary {
         await ensureSources()
         let size = max(1, limit)
         let text = (query?.isEmpty == false) ? query : nil
+        if waits, after == nil, wish == nil { forgetAnswers(ofSearchesOtherThan: text) }
         // A first page, also one that starts over because the set of sources changed.
         if waits, after.map({ $0.generation != generation }) ?? true {
             await settle(matching: text, limit: size, collection: collection, numbers: numbers)
@@ -216,24 +224,29 @@ actor NoteLibrary {
         // 1. Fill every source's buffer: a first page from the states of the sources, a later one all at once, each
         // under its budget.
         let included = accepted.order.filter { collection?.includesSource($0) ?? true }
+        var search = cursor?.search
+        let isFirstSearchPage = text != nil && search == nil
+        if isFirstSearchPage, let text { search = await readSearch(text, included: included) }
         let fills: [SourceFill]
         let seen = version
         if cursor == nil {
             // A list of a wish that a newer one replaced starts and ends no read.
             if wish == nil || wish == wishSerial {
-                cancelReadings(exceptFor: text)
                 ensureReadings(accepted, ids: included, query: text, size: size, numbers: numbers)
             }
-            fills = self.fills(included)
-            if !keeping { forgetAnswers() }
+            let list = ListRequest(query: text, size: size)
+            fills = self.fills(included, of: list)
+            if !keeping { forgetAnswers(of: list) }
         } else {
-            fills = await fill(accepted, ids: included, progress: progress, query: text, size: size)
+            fills = await fill(
+                accepted, ids: included, progress: progress, query: text, search: search, size: size)
         }
         for fill in fills {
             var state = progress[fill.pluginID] ?? SourceProgress()
             state.next = fill.next
             state.exhausted = fill.exhausted
             state.total = fill.total ?? state.total
+            state.removed += fill.removed
             if !fill.fetched.isEmpty {
                 let resolved = await resolve(fill.fetched)
                 if !resolved.overlaysAvailable { overlaysAvailable = false }
@@ -260,6 +273,17 @@ actor NoteLibrary {
             let rows = await localRows(excludingPlugins: live)
             local = rows.rows.filter { collection?.contains($0) ?? true }
             if !rows.available { overlaysAvailable = false }
+        } else if isFirstSearchPage, let found = search {
+            let listed = Set(progress.values.flatMap { $0.buffer.map(\.summary.id) })
+            let rows = await searchRows(
+                found, included: included, listed: listed, live: live, collection: collection)
+            search?.rows = rows.rows
+            local = rows.rows
+            unavailable += rows.unavailable
+            if !rows.overlaysAvailable { overlaysAvailable = false }
+        } else {
+            local = search?.rows ?? []
+            if search?.available == false { overlaysAvailable = false }
         }
         let localCount = local.count
         let boundary = cursor?.boundary
@@ -309,9 +333,10 @@ actor NoteLibrary {
             (remainingLocal || moreFromSources)
             ? NoteListCursor(
                 generation: currentGeneration, boundary: rows.last.map(NoteSortPosition.init) ?? boundary,
-                sources: progress)
+                sources: progress, search: search)
             : nil
-        let total = included.reduce(0) { $0 + (progress[$1]?.total ?? 0) } + localCount
+        let total =
+            included.reduce(0) { $0 + max(0, (progress[$1]?.total ?? 0) - (progress[$1]?.removed ?? 0)) } + localCount
         return NoteListing(
             rows: rows, next: next, total: total, unavailable: unavailable, overlaysAvailable: overlaysAvailable,
             restarted: restarted, pending: Set(fills.filter(\.isPending).map(\.pluginID)),
@@ -355,6 +380,7 @@ actor NoteLibrary {
         let live = Set(accepted.order).subtracting(down)
         let local = await localRows(excludingPlugins: live).rows
         var counts = NoteCollectionCounts(all: 0, meetings: 0, dictations: 0)
+        counts.asksVoiceSource = accepted.accepted[NoteCollection.voicePlugin] != nil
         for (id, total) in totals {
             for collection in NoteCollection.allCases where collection.includesSource(id) {
                 guard let total, let known = counts.count(of: collection) else {
@@ -372,7 +398,7 @@ actor NoteLibrary {
         return counts
     }
 
-    private static func row(for item: SourceProgress.Item) -> NoteRow {
+    static func row(for item: SourceProgress.Item) -> NoteRow {
         NoteRow(
             id: .live(item.summary.id), summary: item.summary, badge: NoteBadge(state: item.summary.state),
             overlays: item.overlays, isReadOnly: false)
@@ -382,7 +408,7 @@ actor NoteLibrary {
 
     private func fill(
         _ set: NoteSourceSet, ids: [PluginID], progress: [PluginID: SourceProgress], query: NormalizedQuery?,
-        size: Int
+        search: NoteSearch?, size: Int
     ) async -> [SourceFill] {
         let budget = budget
         let clock = clock
@@ -394,7 +420,8 @@ actor NoteLibrary {
                 if state.exhausted || state.buffer.count >= size { continue }
                 group.addTask {
                     await Self.fetch(
-                        source, state: state, query: query, size: size, budget: budget, clock: clock, logger: logger)
+                        source, state: state, query: query, search: search, size: size, budget: budget, clock: clock,
+                        logger: logger)
                 }
             }
             var all: [SourceFill] = []
@@ -405,17 +432,30 @@ actor NoteLibrary {
 
     /// Pages through one source until its buffer holds `size` items, or it ends or does not answer. Each call has
     /// the budget, or ends when `deadline` returns.
+    ///
+    /// A search's first page also reads on until every note Notes has text of was either listed or passed (newest
+    /// first), so a note found by both is listed once and the total is right.
     static func fetch(
-        _ source: any NoteSource, state: SourceProgress, query: NormalizedQuery?, size: Int,
-        budget: Duration = .zero, deadline: (@Sendable () async throws -> Void)? = nil, clock: any Clock<Duration>,
+        _ source: any NoteSource, state: SourceProgress, query: NormalizedQuery?, search: NoteSearch?, size: Int,
+        budget: Duration, deadline: (@Sendable () async throws -> Void)? = nil, clock: any Clock<Duration>,
         logger: Logger
     ) async -> SourceFill {
         var fill = SourceFill(pluginID: source.pluginID, next: state.next, exhausted: state.exhausted)
         var seen = Set(state.buffer.map(\.summary.id))
         var held = state.buffer.count
         var attempts = 0
-        while held < size, !fill.exhausted, attempts < 4 {
-            attempts += 1
+        var stalls = 0
+        // Listed as Notes' own rows already (only a later page has such rows).
+        let separate = Set(search?.rows.map(\.id) ?? [])
+        // The start of each note still to be seen; only a first page has any.
+        var awaited: [NoteKey: Int64] = [:]
+        if let search, state.next == nil {
+            for (key, note) in search.overlaid where key.pluginID == source.pluginID {
+                if note.layers.isEmpty, search.hits[key] == nil { continue }
+                awaited[key] = note.startedAtMs ?? .min
+            }
+        }
+        while !fill.exhausted, (held < size && attempts < 4) || (!awaited.isEmpty && stalls < 4) {
             let cursor = fill.next
             let operation: @Sendable () async throws -> NotePage = {
                 try await source.list(matching: query, after: cursor, limit: size)
@@ -429,13 +469,39 @@ actor NoteLibrary {
             switch outcome {
             case .value(let page):
                 var dropped = 0
+                var added = 0
+                var replaced = 0
                 for item in page.items {
                     guard item.id.pluginID == source.pluginID, seen.insert(item.id).inserted else {
                         dropped += 1
                         continue
                     }
-                    fill.fetched.append(item)
+                    added += 1
+                    awaited[item.id] = nil
+                    var shown = item
+                    if separate.contains(.live(item.id)) {
+                        replaced += 1
+                        continue
+                    }
+                    if let search {
+                        if let merged = search.merged(item) {
+                            shown = merged
+                        } else if await stillMatches(item, in: source, search: search, budget: budget, clock: clock) {
+                            shown.matches = []
+                        } else {
+                            replaced += 1
+                            continue
+                        }
+                    }
+                    fill.fetched.append(shown)
                     held += 1
+                }
+                fill.removed += replaced
+                // A page that only held replaced text is no sign of a source that never ends.
+                if replaced == 0 { attempts += 1 }
+                stalls = added == 0 ? stalls + 1 : 0
+                if let oldest = page.items.map({ NoteTime.milliseconds($0.startedAt) }).min() {
+                    awaited = awaited.filter { $0.value <= oldest }
                 }
                 if dropped > 0 {
                     logger.error(
@@ -445,11 +511,12 @@ actor NoteLibrary {
                 fill.total = page.total
                 fill.next = page.next
                 fill.exhausted = page.next == nil
+            // Reading on past a full page is extra: a failure there costs nothing that page needs.
             case .timedOut:
-                fill.failure = .timedOut
+                fill.failure = held < size ? .timedOut : nil
                 return fill
             case .failed:
-                fill.failure = .failed
+                fill.failure = held < size ? .failed : nil
                 return fill
             case .cancelled:
                 return fill
@@ -458,11 +525,26 @@ actor NoteLibrary {
         return fill
     }
 
+    /// A hit the source could not place in one layer (the words are spread, say over the title and the notes):
+    /// kept only when the title and one layer the user did not correct still hold them all.
+    private static func stillMatches(
+        _ item: NoteSummary, in source: any NoteSource, search: NoteSearch, budget: Duration,
+        clock: any Clock<Duration>
+    ) async -> Bool {
+        guard item.matches.isEmpty, !search.words.isEmpty, let note = search.overlay(of: item) else { return false }
+        let key = item.id
+        let outcome = await SourceFanOut.call(budget: budget, clock: clock) { try await source.content(for: key) }
+        guard case .value(let content?) = outcome else { return false }
+        return content.layers.contains { layer in
+            !note.layers.contains(layer.id) && NoteSearch.covers(search.words, in: [item.title, layer.markdown])
+        }
+    }
+
     // MARK: Overlays
 
     /// Attaches the live overlays to freshly listed items. An overlay written against another start time than
     /// the source now reports is detached (through the detacher) before the item can be shown, and is not merged.
-    private func resolve(_ fetched: [NoteSummary]) async -> (items: [SourceProgress.Item], overlaysAvailable: Bool) {
+    func resolve(_ fetched: [NoteSummary]) async -> (items: [SourceProgress.Item], overlaysAvailable: Bool) {
         let keys = fetched.map(\.id)
         let records: [OverlayRecord]
         do {
@@ -493,7 +575,7 @@ actor NoteLibrary {
         return (items, true)
     }
 
-    private func localRows(excludingPlugins live: Set<PluginID>) async -> (rows: [NoteRow], available: Bool) {
+    func localRows(excludingPlugins live: Set<PluginID>) async -> (rows: [NoteRow], available: Bool) {
         var rows: [NoteRow] = []
         var available = true
         do {

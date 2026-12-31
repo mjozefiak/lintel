@@ -1,4 +1,5 @@
 import LintelKit
+import LintelUI
 
 /// Sends the shell's ways into Lintel's windows (Dock click, Command-comma, the status item's "Settings…",
 /// `PluginContext.openModels` and `openNote` routes) to the main window (spec `2026-11-04-lintel-main-window`,
@@ -21,9 +22,14 @@ final class MainWindowRouter {
         var showMainWindowSection: (_ sectionID: String) -> Void = { _ in }
         /// The active plugins' workspace sections, in order.
         var sections: () -> [WorkspaceSection] = { [] }
+        /// The Settings pane whose "Connected apps" card has a row for this connector; `nil` when none has.
+        var connectedAppPane: (_ connector: String) -> String? = { _ in nil }
     }
 
     private let targets: Targets
+
+    /// The card of a plugin's pane a route asked for; the card scrolls itself into view and clears it.
+    let settingsScrollTarget = SettingsScrollTarget()
 
     /// The package an `openModels` asked for; the Models pane scrolls to its row and clears it.
     private(set) var pendingModelsPackageID: String?
@@ -73,6 +79,18 @@ final class MainWindowRouter {
     /// window).
     @discardableResult
     func open(_ route: WorkspaceRoute) -> Bool {
+        if route.kind == WorkspaceRoute.Kind.showActionsSettings {
+            settingsScrollTarget.name = route.kind
+            targets.showMainWindowSettings(route.id)
+            return true
+        }
+        // "Connect" on a task card: the app's row, when a pane draws it. Otherwise the sections are asked, as for
+        // any route.
+        if route.kind == WorkspaceRoute.Kind.showConnectedApp, let pane = targets.connectedAppPane(route.id) {
+            settingsScrollTarget.name = route.kind
+            targets.showMainWindowSettings(pane)
+            return true
+        }
         guard let section = targets.sections().first(where: { $0.handleRoute(route) }) else { return false }
         targets.showMainWindowSection(section.id)
         return true

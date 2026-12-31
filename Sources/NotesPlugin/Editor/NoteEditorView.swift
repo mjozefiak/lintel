@@ -36,6 +36,7 @@ struct NoteEditorSurface<Header: View>: View {
     var qaSelect: String?
     #endif
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.noteTextMargins) private var margins
 
     init(
         text: Binding<String>, pasteboard: any PasteboardClient, isReadOnly: Bool = false, wrapsLines: Bool = true,
@@ -68,7 +69,7 @@ struct NoteEditorSurface<Header: View>: View {
             header
             NoteEditorRepresentable(
                 controller: controller, text: $text, isReadOnly: isReadOnly, wrapsLines: wrapsLines, mode: mode,
-                textSize: textSize,
+                textSize: textSize, leadingMargin: margins.leading,
                 highlights: highlights, pending: draft?.range, onSelectionChange: selectionChanged,
                 onComment: openComment, onFocusChange: onFocusChange, onEdit: onEdit
             )
@@ -171,6 +172,8 @@ struct NoteEditorRepresentable: NSViewRepresentable {
     let wrapsLines: Bool
     let mode: NoteEditorMode
     let textSize: TextSize
+    /// Where the text starts, in points at Medium (`NoteTextMargins`).
+    let leadingMargin: CGFloat
     let highlights: [CommentHighlight]
     let pending: NSRange?
     let onSelectionChange: (NSRange) -> Void
@@ -194,9 +197,11 @@ struct NoteEditorRepresentable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let scale = textSize.scale
+        // The multiple of the line height puts the space above a line, the reading view below it: the first line
+        // starts at the same height in both.
         scroll.contentInsets = NSEdgeInsets(
-            top: 6 * scale, left: 5.4 * 12.5 * scale, bottom: 24 * scale,
-            right: 40 * scale
+            top: max(0, 6 * scale - NoteTextLayout.lineSpacing(textSize)), left: leadingMargin * scale,
+            bottom: 24 * scale, right: 40 * scale
         )
         scroll.hasHorizontalScroller = !wrapsLines
         let binding = $text
@@ -210,6 +215,7 @@ struct NoteEditorRepresentable: NSViewRepresentable {
         if let onFocusChange { controller.onFocusChange = onFocusChange }
         controller.setTextSize(textSize)
         controller.setMode(mode)
+        controller.textView.maximumColumnWidth = NoteTextLayout.columnWidth * scale
         controller.setWrapsLines(wrapsLines)
         if controller.text != text { controller.setText(text) }
         controller.setHighlights(highlights, pending: pending)

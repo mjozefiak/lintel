@@ -24,6 +24,8 @@ struct SourceProgress: Sendable {
     var next: NoteCursor?
     var exhausted = false
     var total = 0
+    /// How many of the source's search hits were left out (they matched only replaced text).
+    var removed = 0
     var buffer: [Item] = []
 }
 
@@ -33,6 +35,8 @@ struct NoteListCursor: Sendable {
     var generation: Int
     var boundary: NoteSortPosition?
     var sources: [PluginID: SourceProgress]
+    /// What the first page of a search read from `notes.sqlite`; `nil` while browsing.
+    var search: NoteSearch?
 }
 
 struct NoteListing: Sendable {

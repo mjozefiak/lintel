@@ -14,9 +14,12 @@ final class ExplorerModel {
     private(set) var collection: NoteCollection
     /// The numbers beside the sidebar rows: browse counts, kept while a search is on (a search's totals are hit
     /// counts, never these).
-    private(set) var counts = NoteCollectionCounts()
+    private(set) var counts = NoteCollectionCounts(voice: nil)
     /// The row the preview shows; `nil` when there is none (an empty list, nothing chosen yet).
     private(set) var selection: NoteItemID?
+    /// The Actions inbox takes the place of the list and the preview. It is not a collection of notes: it is never
+    /// stored, and the list and its selection stay as they were under it.
+    var showsInbox = false
 
     @ObservationIgnored private let settings: PluginSettings?
     /// The order of the list when the selection was last reconciled, so a row that leaves can hand the selection to

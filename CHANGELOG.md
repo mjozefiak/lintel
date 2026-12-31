@@ -6,19 +6,32 @@ section (pre-releases use `x.y.z-beta.N`).
 
 ## [Unreleased]
 
+### Added
+
+- **Cancel Dictation** in the menu bar menu while you record a dictation.
+
 ### Changed
 
 - Meetings: notes written by Claude list more of a long conversation: up to 40 next steps and 25 decisions, growing with how much was said. A short conversation keeps 15 and 10. Notes already saved stay as they are.
+- Notes: a section with more than ten items shows how many it has beside its heading.
 - Dictation with VoiceOver: the start of the countdown before the recording limit is announced, and an announcement names the pill's button. With VoiceOver or Switch Control, a pill with a button stays 20 seconds instead of 3. With or without VoiceOver, the pill now goes as soon as its button is pressed.
 - Buttons across Lintel now share one shape, a rounded capsule, and grow with the text size. Titles in Settings are larger, and the search field in Notes is rounded to match. When there is little room, the status banner in Settings and the note preview put their buttons under the text.
+- Main window: the sidebars of the window and of Settings now have the window's own colour, and the selected row is a capsule. While Meetings is on, a Record button sits at the top of the sidebar and starts a meeting; if it cannot start, it says why. The separate strip with the "Lintel" title above the workspace is gone, as it already was in Settings.
+- Notes: the list is easier to read. Titles and details are larger, and the selected note has darker text. When the list is narrow, the time moves under the title, so long words no longer break in the middle; at the Large and Extra Large text sizes the list is also a little wider at its narrowest. The status bar has the window's own colour.
 - Settings: every page has the same look, with white cards, larger rows and section titles, and a button that does not fit moves under its label instead of breaking its words.
 - Dictation: the pill has a new look, with Lintel's mascot Hum in place of the ring: it shows when Lintel listens, works, is done or needs you.
+- Meetings: the recording pill has the same new look. It shows the time, one wave of both tracks and the stop button; hovering it shows a meter per track and "End". A problem takes the place of the time as one short line. After you end a recording it says "Saving" or "Transcribing" (hover for more), and "Saved" has "Open". With the microphone denied the button reads "Only the others", and the new command "Hide Recording Message" in the menu closes that message. With VoiceOver or Switch Control, a meeting pill with a button stays at least 20 seconds.
+- Meetings: "tell the participants you are recording" and the reason why a recording did not start are said by the main window only when you started the recording there or are in that window at that moment; in every other case the pill says it, also when the window is partly visible behind your call. A start that does not work is explained in one place.
 - Meetings: while a model on this Mac writes the notes, Settings now says under the model what its notes may miss or get wrong.
 
 ### Fixed
 
 - Settings → Models opened for one model, for example by a "Get It in Models" button, now scrolls to that model.
 - Dictation: the countdown before the 20-minute limit now counts down.
+
+### Removed
+
+- Meetings: the "Copy message" button that copied a sentence about the recording is gone, and so is the "Message copied at …" line in a meeting's window. The reminder to tell people you are recording stays. The times already stored in your meetings are left untouched.
 
 ## [0.1.0-beta.4] - 2026-12-30
 

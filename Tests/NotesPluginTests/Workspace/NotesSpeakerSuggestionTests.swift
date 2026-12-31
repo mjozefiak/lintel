@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import LintelKit
 import LintelTestSupport
+import LintelTestWindows
 import LintelUI
 import SwiftUI
 import Testing
@@ -366,14 +367,14 @@ struct NotesQASpeakerNamesTests {
         document.answerSpeakerSuggestion = { answers.append(($0, $1, $2)) }
         document.canEditSpeakers = true
         let suggestion = try #require(document.speakerSuggestion(at: document.blocks[1]))
-        let window = NSWindow(
+        let window = OffScreenWindow(
             contentRect: NSRect(x: -10_000, y: -10_000, width: 460, height: 120), styleMask: [.titled],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
             rootView: SpeakerSuggestionLine(document: document, suggestion: suggestion).padding(16))
-        window.orderFrontRegardless()
-        window.makeKey()
+        window.show()
+        window.takeKey()
         defer { window.close() }
         func key(_ code: UInt16, _ characters: String) {
             for type in [NSEvent.EventType.keyDown, .keyUp] {

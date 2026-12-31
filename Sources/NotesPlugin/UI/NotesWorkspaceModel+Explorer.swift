@@ -11,15 +11,33 @@ extension NotesWorkspaceModel {
             meetingsOn: activePlugins.contains(NoteCollection.meetingPlugin),
             dictationOn: activePlugins.contains(NoteCollection.dictationPlugin),
             dictationHistoryOff: historyOffPlugins.contains(NoteCollection.dictationPlugin),
-            shortcut: environment.dictationShortcut().map(Self.display))
+            shortcut: environment.dictationShortcut().map(Self.display),
+            canRecord: canRecordMeeting,
+            actionsOn: actions.findsNewMeetingActions)
     }
 
-    /// The button of an empty state.
+    /// Whether the empty Meetings list offers to record: a recorder is there and nothing records.
+    var canRecordMeeting: Bool {
+        guard environment.liveRecorder() != nil, !recording.isRecording else { return false }
+        switch voiceState {
+        case .starting?, .recording?, .saving?: return false
+        case .idle?, .busy?, nil: return true
+        }
+    }
+
+    /// Whether an error is on screen beside the list.
+    var showsProblem: Bool {
+        recording.failure != nil || explorerStrips.contains { $0.tone == .error }
+    }
+
+    /// The buttons of an empty state.
     func perform(_ action: ExplorerEmptyContent.Action) async {
         switch action {
         case .openSettings: openSettings()
         case .searchAllNotes: await searchAllNotes()
         case .tryAgain: await perform("locked.retry")
+        case .clearSearch: await clearSearch()
+        case .recordMeeting: recording.startMeeting()
         }
     }
 
@@ -27,7 +45,13 @@ extension NotesWorkspaceModel {
     /// Dictations switch: closing them would cancel a running "Ask agent" run without a word (review m3 of #348).
     /// The full-window note of phase 3b replaces the tabs and decides the way back.
     func showCollectionFromSidebar(_ next: NoteCollection) async {
+        explorer.showsInbox = false
         await setCollection(next)
+    }
+
+    /// The sidebar's rows as things are now.
+    var sidebarRows: [(collection: NoteCollection, symbol: String)] {
+        NotesSidebarBlock.rows(activePlugins: activePlugins)
     }
 
     /// A sidebar row's number: the collection's count, or none while content is hidden, because how many notes
@@ -51,6 +75,21 @@ extension NotesWorkspaceModel {
             try await recorder.retryNotes(id.key)
             await loadContent(id)
         } catch {
+            previewRetryFailed = true
+        }
+    }
+
+    /// "Try Again" on a note whose source makes its words again (`NoteSourceRecognizing`). The source keeps the
+    /// words it has until new ones are there.
+    func recognizeAgain(_ id: NoteItemID) async {
+        guard let source = await environment.library.source(for: id.key) as? any NoteSourceRecognizing else { return }
+        documents[id]?.actionFailed = false
+        previewRetryFailed = false
+        do {
+            try await source.recognizeAgain(id.key)
+            await loadContent(id)
+        } catch {
+            documents[id]?.actionFailed = true
             previewRetryFailed = true
         }
     }

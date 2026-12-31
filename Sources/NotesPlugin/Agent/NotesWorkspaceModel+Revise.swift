@@ -51,6 +51,7 @@ extension NotesWorkspaceModel {
         guard let id = currentID, let document = documents[id], let layer = document.layerID,
             let run = environment.revise
         else { return }
+        leaveFullWindowActions()
         document.setReviseReport(nil)
         let wasEditing = document.isEditing
         let outcome = await run(ReviseCall(item: id, layer: layer, lock: document.lock, threads: threads))

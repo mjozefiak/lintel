@@ -302,7 +302,7 @@ private func record(
 
 /// The warning while recording: one sentence, until the end.
 @MainActor
-@Suite struct DetectionFailureHUDTests {
+@Suite(.endsControllerRigs) struct DetectionFailureHUDTests {
     private static let sentence = "Still recording, finish the text later"
 
     @Test func theWarningStaysToTheEndAndIsReadOnce() async throws {
@@ -315,7 +315,7 @@ private func record(
         await rig.drainEvents()
         let state = try #require(rig.hud.last)
         #expect(rig.hud.lastRecording?.notice == .detectionFailed)
-        #expect(state.detail == Self.sentence)
+        #expect(state.line == Self.sentence)
         #expect(state.announcement == Self.sentence)
         #expect(state.actions == [.stop])
         var gate = MeetingAnnouncementGate()

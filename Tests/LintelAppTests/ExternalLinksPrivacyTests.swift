@@ -79,6 +79,11 @@ import Testing
             // page), and the sample link of the QA clipboard seed.
             "Sources/LintelApp/QA/QAUpdateChecker.swift": ["https://lintelapp.com/appcast.xml"],
             "Sources/ClipboardPlugin/ClipboardQASeed.swift": ["https://example.com/lintel/release-notes"],
+            // The loopback address of the sample "my server" state in the design gallery (`#if DEBUG`); never opened.
+            "Sources/NotesPlugin/UI/Actions/NotesPlugin+ActionsGallery.swift": ["http://127.0.0.1:11434"],
+            // Gallery data in a file that is wholly `#if DEBUG`, like `ConnectedAppsGalleryScenes` below: the address
+            // behind the "Open" link of a fictional card. Nothing opens it.
+            "Sources/NotesPlugin/UI/Actions/ActionsGalleryFixtures.swift": ["https://example.com"],
             // Plain `http://` appears only for the loopback of this Mac (the local model servers of dictation: the
             // addresses the probe tries, and the example in the settings field and in the gallery). Nothing leaves
             // the Mac through them; any other `http://` address is new and fails the scan.
@@ -87,6 +92,7 @@ import Testing
             ],
             "Sources/DictationPlugin/DictationSettingsPane.swift": ["http://127.0.0.1:11434"],
             "Sources/DictationPlugin/DictationPlugin+Gallery.swift": ["http://127.0.0.1:11434"],
+            "Sources/MeetingsPlugin/UI/MeetingActionsSettingsGallery.swift": ["http://127.0.0.1:11434"],
             // Linear, on trial: a release does not offer it and no build may reach it yet (`TrialAdmission`). The
             // privacy page must name these two hosts before a release offers Linear.
             // Google, on trial in the same way; the privacy page must name these hosts before a release offers it.

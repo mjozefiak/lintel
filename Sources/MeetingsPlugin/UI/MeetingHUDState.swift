@@ -15,9 +15,12 @@ enum MeetingHUDState: Equatable, Sendable {
     case saved
     /// The meeting is in the library but the transcript or the audio could not be finished; "Dokończ" can.
     case savedIncomplete
+    /// Notes and actions are done and at least one action was found (actions step 2.8, Stage 1: on this pill).
+    /// `ReadyActionsAnnouncer` says when, `MeetingController.showReadyActions` shows it.
+    case ready(actions: Int)
     case problem(Problem)
 
-    /// What the recording pill knows. The first line is always the red dot, the time and the two meters.
+    /// What the recording pill knows. Plain, it is the time, one wave of both tracks and the stop button.
     struct Recording: Equatable, Sendable {
         var elapsedSeconds = 0
         /// 0...1 loudness of the microphone ("Ja") and of the system audio.
@@ -70,9 +73,10 @@ enum MeetingHUDState: Equatable, Sendable {
             if noMicrophoneAudio, recordsMicrophone { return .noMicrophoneAudio }
             if unavailable.contains(.system) || noSystemAudio, recordsSystem { return .noSystemAudio }
             if let secondsLeft { return .limitCountdown(secondsLeft) }
-            if let busy = modelUnavailable { return .modelUnavailable(busy: busy) }
-            // The consent reminder has its window; the model-load notice must not hide it.
+            // The consent reminder has its window; a notice about the speech model, which is no problem, must not
+            // hide it.
             if showsConsent { return .consent }
+            if let busy = modelUnavailable { return .modelUnavailable(busy: busy) }
             if loadingModel { return .loadingModel }
             return nil
         }
@@ -84,7 +88,7 @@ enum MeetingHUDState: Equatable, Sendable {
         var using: String?
     }
 
-    /// The second line of the recording pill.
+    /// What the recording pill says besides the time: one line at a time.
     enum Notice: Equatable, Sendable {
         case lowDisk
         case writeProblem
@@ -125,13 +129,15 @@ enum MeetingHUDState: Equatable, Sendable {
         case stillProcessing
         /// A model card is removing a model right now (`MeetingActivity.isRemovingModel`).
         case modelBeingRemoved
+        /// A voice note records, and it records alone.
+        case noteRecording
         case nothingHeard
         case couldNotStart
         case failed
     }
 
     /// A button of the pill.
-    enum Action: Equatable, Sendable {
+    enum Action: String, Equatable, Sendable {
         case stop
         case openSettings
         /// The speech model is missing or unusable: `PluginContext.openModels`.
@@ -139,174 +145,161 @@ enum MeetingHUDState: Equatable, Sendable {
         case openMicrophoneSettings
         /// Starts a microphone that is not recording again (`MeetingSession.retryMicrophone`).
         case retryMicrophone
-        /// Puts the consent sentence on the pasteboard (MEET-1.6).
-        case copyConsentText
         case recordSystemAudioOnly
         case dismiss
+        /// Opens the meeting whose actions are ready.
+        case openMeeting
+        /// The ✕ of the "Ready" pill: closes it before its time.
+        case close
     }
 }
 
 extension MeetingHUDState {
+    /// The full sentence of the state: what VoiceOver reads, the hover text after "End", and the pill's line where
+    /// there is no shorter one.
     var title: String {
         switch self {
         case .allowMicrophone:
-            String(localized: "Allow the microphone", comment: "Meeting HUD while the microphone prompt is shown")
-        case .recording:
-            String(localized: "Recording a meeting", comment: "Meeting HUD while recording")
-        case .finishing:
-            String(localized: "Finishing…", comment: "Meeting HUD while the recording is being closed")
+            String(
+                localized: "Allow the microphone in the dialog",
+                comment: "HUD pill: the system's microphone prompt is on screen")
+        case .recording(let recording):
+            recording.recordsSystem
+                ? String(
+                    localized: "Recording a meeting", comment: "HUD pill, VoiceOver: the meeting pill while recording")
+                : String(
+                    localized: "Recording a meeting, your microphone only",
+                    comment: "HUD pill, VoiceOver: the meeting pill while only the microphone is recorded")
+        case .finishing, .processing(.closing):
+            String(localized: "Saving the meeting", comment: "HUD pill: hover, the recording is being saved")
         case .processing(.transcribing(let remaining)):
             String(
-                localized: "Processing: transcribing (\(remaining) left)",
-                comment: "Meeting HUD while segments are transcribed after the meeting; the number is what is left")
+                localized: "Transcribing, \(remaining) left",
+                comment: "HUD pill: hover, segments transcribed after the meeting; the number is what is left")
         case .processing(.recognisingSpeakers):
-            String(
-                localized: "Processing: recognising speakers…",
-                comment: "Meeting HUD while the speakers are recognised after the meeting")
-        case .processing(.closing):
-            String(localized: "Processing…", comment: "Meeting HUD while the meeting is being closed")
+            String(localized: "Recognising speakers", comment: "HUD pill: hover, after the meeting")
         case .saved:
-            String(localized: "Meeting saved", comment: "Meeting HUD after the meeting was saved")
+            String(localized: "Saved", comment: "HUD pill: the meeting was saved")
         case .savedIncomplete:
+            String(localized: "Saved, incomplete", comment: "HUD pill: the meeting was saved without all of its text")
+        case .ready(let actions):
             String(
-                localized: "Meeting saved – not complete",
-                comment: "Meeting HUD when the transcript could not be finished")
+                localized: "Ready · \(actions) actions",
+                comment: "Meeting HUD after the notes and the actions are done; the number of actions found")
         case .problem(let problem):
             Self.problemTitle(problem)
+        }
+    }
+
+    /// The pill's line: shorter than `title` after "End", where hovering gives the whole of it.
+    var shortText: String {
+        switch self {
+        case .finishing, .processing(.closing):
+            String(localized: "Saving", comment: "HUD pill: the recording is being saved")
+        case .processing:
+            String(localized: "Transcribing", comment: "HUD pill: the meeting is being turned into text")
+        default:
+            title
         }
     }
 
     private static func problemTitle(_ problem: Problem) -> String {
         switch problem {
         case .modelMissing:
-            String(
-                localized: "Download a speech model in Settings",
-                comment: "Meeting HUD when no speech model is installed")
+            String(localized: "No speech model", comment: "HUD pill: no speech model is installed")
         case .modelUnavailable:
-            String(localized: "Speech model unavailable", comment: "Meeting HUD when the model folder is gone")
+            String(
+                localized: "Speech model isn't working",
+                comment: "HUD pill: the speech model's folder is gone or loading it failed")
         case .libraryUnavailable:
             String(
-                localized: "The meetings library is unavailable",
-                comment: "Meeting HUD when the library could not be opened (Keychain or database)")
-        case .microphoneDenied(let offersSystemOnly):
-            offersSystemOnly
-                ? String(
-                    localized: "Microphone not allowed. Record the system audio only?",
-                    comment: "Meeting HUD when the microphone is denied but system audio can still be recorded")
-                : String(localized: "Microphone not allowed", comment: "Meeting HUD when microphone access is denied")
+                localized: "Meetings can't be saved now",
+                comment: "HUD pill: the meetings library could not be opened")
+        case .microphoneDenied:
+            String(localized: "No microphone access", comment: "HUD pill: microphone access is denied")
         case .noAudioInput:
-            String(localized: "No audio source could be started", comment: "Meeting HUD when no track could start")
+            String(localized: "No audio could be recorded", comment: "HUD pill: no track could start")
         case .lowDiskAtStart:
-            String(
-                localized: "Not enough free disk space to record",
-                comment: "Meeting HUD when the disk has less than 1.5 GB free")
+            String(localized: "Not enough disk space", comment: "HUD pill: the disk is too full to record a meeting")
         case .stillProcessing:
             String(
-                localized: "The previous meeting is still being processed",
-                comment: "Meeting HUD when a new recording is requested while one is being processed")
+                localized: "Previous meeting still saving",
+                comment: "HUD pill: a new recording was asked for while the last one is processed")
         case .modelBeingRemoved:
             String(
-                localized: "A speech model is being removed – try again in a moment",
-                comment: "Meeting HUD when a recording is requested while a model is being removed in Settings")
+                localized: "Model is being removed, try soon",
+                comment: "HUD pill: a recording was asked for while a speech model is removed")
+        case .noteRecording:
+            String(localized: "A note is being recorded", comment: "HUD pill: a voice note is recording")
         case .nothingHeard:
             String(localized: "Nothing heard", comment: "Meeting HUD when the meeting was too short and silent")
         case .couldNotStart:
-            String(localized: "The recording could not start", comment: "Meeting HUD when starting failed")
+            String(localized: "Recording didn't start", comment: "HUD pill: starting a meeting recording failed")
         case .failed:
-            String(
-                localized: "The meeting could not be saved",
-                comment: "Meeting HUD when nothing of the meeting could be kept")
+            String(localized: "The meeting couldn't be saved", comment: "HUD pill: nothing of the meeting was kept")
         }
     }
 
-    /// The second line of the recording pill, when there is one. Messages have their buttons instead.
-    var detail: String? {
-        guard case .recording(let recording) = self else { return nil }
-        return Self.noticeText(recording.notice)
-    }
-
-    private static func noticeText(_ notice: Notice?) -> String? {
-        guard let notice else { return nil }
+    /// The line of a notice; `nil` for the countdown, which is the clock.
+    static func lineText(_ notice: Notice) -> String? {
         switch notice {
         case .lowDisk:
-            return String(
-                localized: "Low disk space – the recording will end soon",
-                comment: "Meeting HUD notice when free disk space runs low")
+            String(localized: "Low disk, ends soon", comment: "HUD pill: meeting, free disk space runs low")
         case .writeProblem:
-            return String(
-                localized: "Some text could not be saved – you can finish it later",
-                comment: "Meeting HUD notice when the library or the spool failed")
+            String(
+                localized: "Saving problem, fix it later",
+                comment: "HUD pill: meeting, text could not be saved while recording")
         case .detectionFailed:
-            return String(
+            String(
                 localized: "Still recording, finish the text later",
                 comment: "HUD pill: meeting, text is no longer written while recording; it can be finished afterwards")
         case .deviceDisconnected:
-            return String(
-                localized: "Microphone disconnected", comment: "Meeting HUD notice when the microphone track ended")
+            String(localized: "Microphone disconnected", comment: "HUD pill: meeting, the microphone went away")
         case .microphoneNotRecorded:
-            return String(
-                localized: "Your microphone is not being recorded",
-                comment:
-                    "Meeting HUD notice when the microphone could not be started, only the system audio is recorded")
+            String(localized: "Your mic isn't recording", comment: "HUD pill: meeting, the microphone did not start")
         case .microphoneFallback(let fallback):
-            return Self.fallbackText(fallback)
+            InputFallback(requestedName: fallback.requested, usingName: fallback.using).pillLine
         case .retryingMicrophone:
-            return String(
-                localized: "Trying the microphone again…",
-                comment: "Meeting HUD notice while the microphone is being started again after 'Try again'")
+            String(localized: "Reconnecting the mic…", comment: "HUD pill: meeting, the microphone is started again")
         case .systemAudioLost:
-            return String(
-                localized: "System audio stopped", comment: "Meeting HUD notice when the system track ended")
+            String(localized: "Others' audio stopped", comment: "HUD pill: meeting, the system audio stopped")
         case .noSystemAudio:
-            return String(
-                localized: "Check the system audio recording permission",
-                comment: "Meeting HUD notice when the system track stays silent for the first 20 seconds")
+            String(localized: "Can't hear the others", comment: "HUD pill: meeting, the system audio is silent")
         case .noMicrophoneAudio:
-            return String(
-                localized: "No microphone audio – check the microphone permission and input",
-                comment: "Meeting HUD notice when the microphone delivers only digital silence for about 10 seconds")
-        case .limitCountdown(let seconds):
-            let left = clock(seconds)
-            return String(
-                localized: "Recording ends in \(left)",
-                comment: "Meeting HUD countdown before the 3 hour limit; minutes and seconds")
-        case .modelUnavailable(let busy):
-            return busy
-                ? String(
-                    localized: "Another speech model is in use – the text comes after the meeting",
-                    comment: "Meeting HUD notice when dictation uses a different speech model")
-                : String(
-                    localized: "Speech model unavailable – the text comes after the meeting",
-                    comment: "Meeting HUD notice when the speech model could not be loaded")
-        case .loadingModel:
-            return String(
-                localized: "Loading the speech model – recording continues",
-                comment: "Meeting HUD notice while the model loads")
+            String(localized: "Can't hear your microphone", comment: "HUD pill: meeting, the microphone is silent")
+        case .limitCountdown:
+            nil
+        case .modelUnavailable, .loadingModel:
+            String(
+                localized: "Text comes after the meeting",
+                comment: "HUD pill: meeting, the text is not written while recording")
         case .consent:
-            return String(
-                localized: "Tell the participants you are recording",
-                comment: "Meeting HUD consent reminder in the first seconds")
+            String(localized: "Tell people you are recording", comment: "HUD pill: meeting, reminder at the start")
         }
     }
 
-    private static func fallbackText(_ fallback: MicrophoneFallback) -> String {
-        InputFallback(requestedName: fallback.requested, usingName: fallback.using).message
+    /// What VoiceOver reads for a notice: the line, but for a replaced microphone with both devices' names.
+    private static func spokenText(_ notice: Notice) -> String? {
+        if case .microphoneFallback(let fallback) = notice {
+            return InputFallback(requestedName: fallback.requested, usingName: fallback.using).message
+        }
+        return lineText(notice)
     }
 
-    /// The buttons next to the text. The recording pill has "Zakończ" and, for notices that have a place to
-    /// go, a link.
+    /// Every button of the pill, hover-only ones included.
     var actions: [Action] {
         switch self {
         case .recording(let recording):
             switch recording.notice {
-            case .noSystemAudio?: [.openSettings, .stop]
-            case .consent?: [.copyConsentText, .stop]
+            case .noSystemAudio?, .systemAudioLost?: [.openSettings, .stop]
             case .noMicrophoneAudio?: [.openMicrophoneSettings, .stop]
             case .microphoneNotRecorded?, .deviceDisconnected?: [.retryMicrophone, .stop]
             default: [.stop]
             }
-        case .allowMicrophone:
-            [.dismiss]
+        case .saved, .savedIncomplete:
+            [.openMeeting]
+        case .ready:
+            [.openMeeting, .close]
         case .problem(.modelMissing), .problem(.modelUnavailable):
             [.openModels]
         case .problem(.libraryUnavailable):
@@ -314,45 +307,45 @@ extension MeetingHUDState {
         case .problem(.microphoneDenied(let offersSystemOnly)):
             offersSystemOnly ? [.openMicrophoneSettings, .recordSystemAudioOnly, .dismiss] : [.openMicrophoneSettings]
         default:
+            // The system's prompt decides about the microphone: the pill asking for it has no button.
             []
         }
     }
 
+    /// What a button shows (the stop button and the ✕ show no text: this is what they are called).
     func title(for action: Action) -> String {
         switch action {
         case .stop:
             String(localized: "End recording", comment: "Meeting HUD button that ends the recording")
-        case .openSettings, .openModels:
-            String(localized: "Open Settings", comment: "Meeting HUD button that opens Settings")
+        case .openSettings:
+            String(localized: "Fix", comment: "HUD pill: button that opens the place that fixes it")
+        case .openModels:
+            self == .problem(.modelMissing)
+                ? String(localized: "Download", comment: "HUD pill: the missing-model pill's button")
+                : String(localized: "Fix", comment: "HUD pill: button that opens the place that fixes it")
         case .openMicrophoneSettings:
-            String(
-                localized: "Open Privacy settings", comment: "Meeting HUD button that opens the microphone privacy pane"
-            )
+            if case .problem = self {
+                String(localized: "Allow", comment: "HUD pill: button that opens a privacy pane")
+            } else {
+                String(localized: "Fix", comment: "HUD pill: button that opens the place that fixes it")
+            }
         case .retryMicrophone:
             String(localized: "Try again", comment: "Meeting HUD button that starts the microphone again")
-        case .copyConsentText:
-            String(
-                localized: "Copy message",
-                comment: "Meeting HUD button that copies the sentence telling participants about the recording")
         case .recordSystemAudioOnly:
-            String(
-                localized: "Record system audio only",
-                comment: "Meeting HUD button that records without the microphone")
+            String(localized: "Only the others", comment: "HUD pill: record the other people without your microphone")
         case .dismiss:
             String(localized: "Cancel", comment: "Meeting HUD button that dismisses the message")
+        case .openMeeting:
+            String(localized: "Open", comment: "Meeting HUD button that opens the saved meeting")
+        case .close:
+            String(localized: "Close", comment: "Meeting HUD button that closes the pill (read by VoiceOver)")
         }
     }
 
-    var symbolName: String {
-        switch self {
-        case .allowMicrophone, .problem(.microphoneDenied), .problem(.noAudioInput): "mic.slash"
-        case .recording: "record.circle.fill"
-        case .finishing, .processing: "ellipsis"
-        case .saved: "checkmark.circle.fill"
-        case .savedIncomplete: "exclamationmark.circle"
-        case .problem(.nothingHeard): "waveform.slash"
-        case .problem: "exclamationmark.triangle"
-        }
+    /// What VoiceOver calls the button, when its title is the short form.
+    func accessibilityName(for action: Action) -> String {
+        guard action == .recordSystemAudioOnly else { return title(for: action) }
+        return String(localized: "Record others only", comment: "HUD pill, VoiceOver: the full name of the button")
     }
 
     var isRecording: Bool {
@@ -360,35 +353,32 @@ extension MeetingHUDState {
         return false
     }
 
-    /// Whether the pill is the large two-meter recording layout.
-    var showsMeters: Bool { isRecording }
-
-    /// A pill with a detail line is taller.
-    var hasDetailLine: Bool { detail != nil }
-
-    /// The pill's height: the title row, plus the one-line detail when there is one.
-    var pillHeight: CGFloat { hasDetailLine ? 68 : 44 }
-
     /// How long a final state stays before the HUD disappears; `nil` while the state is live. A message with
     /// a decision in it stays longer.
     var hidesAfter: Duration? {
         switch self {
         case .saved: .seconds(3)
         case .savedIncomplete: .seconds(6)
+        case .ready: .seconds(8)
         case .problem(.microphoneDenied(offersSystemOnly: true)): .seconds(20)
         case .problem: .seconds(5)
         default: nil
         }
     }
 
+    /// `hidesAfter`, but at least 20 s for a pill with a button when `assisted` (VoiceOver or Switch Control runs).
+    func hidesAfter(assisted: Bool) -> Duration? {
+        guard assisted, !actions.isEmpty, let delay = hidesAfter else { return hidesAfter }
+        return max(delay, .seconds(20))
+    }
+
     /// What VoiceOver says when the state appears (spec: announcements on start and stop). Levels, the clock
-    /// and the countdown tick stay silent; a new notice is read once.
+    /// and the countdown's ticks stay silent; a new notice is read once.
     var announcement: String? {
         switch self {
         case .recording(let recording):
             if let notice = recording.notice, notice != .consent, notice != .loadingModel {
-                if case .limitCountdown = notice { return nil }
-                return Self.noticeText(notice)
+                return Self.spokenText(notice)
             }
             return String(
                 localized: "Meeting recording started",
@@ -397,21 +387,26 @@ extension MeetingHUDState {
             return String(
                 localized: "Meeting recording stopped",
                 comment: "VoiceOver announcement when a meeting recording stops")
-        case .saved, .savedIncomplete, .problem:
+        case .saved, .savedIncomplete, .ready, .problem:
             return title
         default:
             return nil
         }
     }
 
-    /// The label of the whole HUD for VoiceOver: the state, the time and the notice.
+    /// What VoiceOver says once, when the countdown before the recording limit begins; `nil` outside it.
+    var countdownAnnouncement: String? {
+        guard case .recording(let recording) = self else { return nil }
+        return recording.countdownLine
+    }
+
+    /// The label of the whole pill for VoiceOver: the state, the time, the notice and the countdown.
     var accessibilityLabel: String {
-        switch self {
-        case .recording(let recording):
-            [title, Self.clock(recording.elapsedSeconds), detail].compactMap { $0 }.joined(separator: ". ")
-        default:
-            [title, detail].compactMap { $0 }.joined(separator: ". ")
-        }
+        guard case .recording(let recording) = self else { return title }
+        return [
+            title, Self.clock(recording.elapsedSeconds), recording.notice.flatMap(Self.spokenText),
+            recording.countdownLine,
+        ].compactMap { $0 }.joined(separator: ". ")
     }
 
     /// `m:ss`, or `h:mm:ss` from an hour on.

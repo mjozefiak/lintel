@@ -158,6 +158,8 @@ struct SettingsSectionsTests {
             ids(.dictation, more: false)
                 == [
                     "dictation.shortcut", "dictation.tidyUp", "dictation.vocabulary", "dictation.history",
+                    // With the Start screen, released 2026-12-28.
+                    "dictation.numbers",
                 ])
         #expect(ids(.dictation, more: true) == ["dictation.historyLimit", "dictation.restoreClipboard"])
         #expect(

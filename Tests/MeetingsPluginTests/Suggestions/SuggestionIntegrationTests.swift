@@ -8,16 +8,16 @@ import Testing
 @testable import MeetingsPlugin
 
 @MainActor
-@Suite struct SuggestionIntegrationTests {
+@Suite(.endsControllerRigs) struct SuggestionIntegrationTests {
     // MARK: Prompt
 
     @Test func theMeetingPromptNamesTheAppAndOffersThreeButtons() {
         let prompt = SuggestionPrompt.meeting(bundleID: "us.zoom.xos", appName: "Zoom")
-        #expect(prompt.title == "Looks like a meeting in Zoom")
+        #expect(prompt.title == "Meeting in Zoom")
         #expect(prompt.actions == [.record, .notNow, .muteApp])
         #expect(prompt.title(for: .record) == "Record")
         #expect(prompt.title(for: .notNow) == "Not now")
-        #expect(prompt.title(for: .muteApp) == "Don't ask for this app")
+        #expect(prompt.title(for: .muteApp) == "Don't ask again")
         #expect(prompt.accessibilityLabel == prompt.title)
         #expect(prompt.announcement == prompt.title)
     }
@@ -26,7 +26,7 @@ import Testing
         let prompt = SuggestionPrompt.endRecording(appName: "Zoom")
         #expect(prompt.title == "End the recording?")
         #expect(prompt.actions == [.endRecording, .keepRecording])
-        #expect(prompt.title(for: .endRecording) == "End recording")
+        #expect(prompt.title(for: .endRecording) == "End")
         #expect(prompt.title(for: .keepRecording) == "Keep recording")
     }
 
@@ -359,7 +359,7 @@ import Testing
         #expect(source.contains("panel.sharingType = .none"))
         #expect(source.contains(".nonactivatingPanel"))
         #expect(source.contains("announcementRequested"))
-        #expect(source.contains("accessibilityReduceMotion"))
+        #expect(source.contains("lintelRingMotion"))
     }
 
     @Test func detectionNeverTouchesAudioAndLogsOnlyBundleIDsAndDecisions() throws {
@@ -376,7 +376,7 @@ import Testing
         for name in [
             "SuggestionPolicy.swift", "CoreAudioProcessObserver.swift", "ProcessAudioObserver.swift",
             "ResponsibleApp.swift", "MeetingsPlugin+Suggestions.swift", "SuggestionHUD.swift",
-            "SuggestionPrompt.swift", "MeetingsSettingsModel+Suggestions.swift",
+            "SuggestionPrompt.swift", "SuggestionPlacement.swift", "MeetingsSettingsModel+Suggestions.swift",
         ] {
             let text = code(try #require(files.first { $0.name == name }).text)
             for call in loggerCalls(in: text) {

@@ -60,7 +60,9 @@ import Testing
             }
         }
         var exporter = exporter(rig)
-        exporter.title = { _ in "Orchard sync" }
+        exporter.source = { [now] key in
+            NoteContent(summary: NoteSummary(id: key, kind: .meeting, title: "Orchard sync", startedAt: now))
+        }
 
         let outcome = try await exporter.export(to: rig.destination)
         #expect(outcome.folder == rig.destination)

@@ -3,6 +3,7 @@ import Foundation
 import LintelCore
 import LintelKit
 import LintelTestSupport
+import SwiftUI
 import Synchronization
 import Testing
 
@@ -248,6 +249,11 @@ import Testing
 
         await host.setEnabled(true, for: "beta")
         #expect(host.activeCommands.map(\.id) == ["beta.open"])
+        // A menu-only command reaches the menu bar menu and nothing that reads the commands.
+        #expect(host.menuBarCommands.map(\.id) == ["beta.open", "beta.stop"])
+
+        await host.setEnabled(false, for: "beta")
+        #expect(host.menuBarCommands.isEmpty)
     }
 
     @Test func pluginsAreOrderedByManifestOrder() {
@@ -421,6 +427,45 @@ import Testing
 
         #expect(host.activeCommands.isEmpty)
         #expect(LifecycleLog.shared.events == ["alpha.activate", "alpha.deactivate", "beta.deactivate"])
+    }
+
+    /// Quitting is said before any shutdown step, so a countdown cannot end while the app still stops.
+    @Test func quittingIsSaidBeforeAnyPluginStops() async {
+        defer { env.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: env.environment, pluginTypes: [QuitPlugin.self], registrar: InMemoryHotkeyRegistrar(),
+            occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+
+        await coordinator.stop()
+
+        #expect(LifecycleLog.shared.events == ["quit.prepareForQuit", "quit.deactivate"])
+    }
+
+    /// The visible section may take long to flush: quitting is said before that too.
+    @Test func quittingIsSaidBeforeTheWindowFlushes() async {
+        defer { env.tearDown() }
+        let coordinator = AppCoordinator(
+            environment: env.environment, pluginTypes: [QuitPlugin.self], registrar: InMemoryHotkeyRegistrar(),
+            occupiedShortcuts: { [] }, launchAtLogin: NoLaunchAtLogin())
+        await coordinator.host.start()
+        let section = WorkspaceSection(
+            id: "notes", title: "Notes", symbolName: "note", order: 0, makeView: { AnyView(EmptyView()) },
+            willHide: { LifecycleLog.shared.record("section.willHide") })
+        let window = MainWindowController(
+            settings: InMemorySettingsStore(), sections: { [section] }, settingsPanes: { ["general"] },
+            // Off screen, so a test run never puts it on the display.
+            screens: { [NSRect(x: -10_000, y: -10_000, width: 1440, height: 875)] },
+            frameAutosaveName: nil, makeContent: { _, _ in AnyView(EmptyView()) })
+        window.makeWindow = OffScreenShellWindow.holding
+        window.activatesApp = false
+        window.showWorkspace()
+        coordinator.mainWindow = window
+        defer { window.close() }
+
+        await coordinator.stop()
+
+        #expect(LifecycleLog.shared.events == ["quit.prepareForQuit", "section.willHide", "quit.deactivate"])
     }
 
     @Test func overlappingTogglesRunInOrder() async {

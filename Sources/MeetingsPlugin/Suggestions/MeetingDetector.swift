@@ -20,6 +20,12 @@ struct DetectorClock: Sendable {
 protocol SuggestionPresenter: AnyObject {
     func show(_ prompt: SuggestionPrompt)
     func hide()
+    /// The meeting pill is on the screen with this height, or gone (`nil`): the end question stands under it.
+    func meetingPillChanged(height: CGFloat?)
+}
+
+extension SuggestionPresenter {
+    func meetingPillChanged(height: CGFloat?) {}
 }
 
 /// What `MeetingController` tells the detector about a recording (the controller does not know the

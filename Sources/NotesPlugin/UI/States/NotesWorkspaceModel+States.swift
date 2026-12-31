@@ -80,7 +80,8 @@ extension NotesWorkspaceModel {
                 text: String(
                     localized: "Writing notes \(done)/\(of)",
                     comment: "Notes status bar while the open note's notes are written"))
-        case .needsModel?:
+        // A source with its own words (`NoteSummary.notice`) is not waiting for the notes model.
+        case .needsModel? where currentNotice == nil:
             return StatusLine(
                 kind: .attention,
                 text: String(
@@ -128,6 +129,13 @@ extension NotesWorkspaceModel {
         return documents[id]?.state ?? row(for: id)?.summary.state
     }
 
+    /// What the open note's source says about it, from the content when it is read, else from its row.
+    var currentNotice: NoteNotice? {
+        guard let id = currentID else { return nil }
+        if let summary = documents[id]?.summary { return summary.notice }
+        return row(for: id)?.summary.notice
+    }
+
     // MARK: Strips
 
     struct Strip: Identifiable, Equatable {
@@ -141,6 +149,8 @@ extension NotesWorkspaceModel {
         var id: String
         var tone: Tone
         var text: String
+        /// A second sentence, under `text`.
+        var detail: String? = nil
         var actions: [Action] = []
         var isDismissible = false
     }
@@ -188,14 +198,17 @@ extension NotesWorkspaceModel {
         }
         for failed in [
             Feedback.restoreFailed, .restoreChanged, .restoreReadOnly, .restoreTargetInvalid, .proposalChanged,
-            .proposalFailed, .deleteFailed, .makeNoteFailed,
+            .proposalFailed, .deleteFailed, .makeNoteFailed, .nothingHeard, .recordingRemoved,
+            .recordingRemovedNotesStay,
             .copyNotRemoved, .commentFailed, .commentReadOnly, .commentChanged, .commentTooLong,
             .commentSelectionTooLong, .commentSelectionInvalid,
         ] where feedback == failed {
             result.append(
                 Strip(
-                    id: "feedback", tone: failed == .copyNotRemoved ? .attention : .error,
-                    text: NoteFullWindowBar.text(failed), isDismissible: true))
+                    id: "feedback",
+                    tone: failed == .copyNotRemoved || failed.isAboutDiscarded ? .attention : .error,
+                    text: NoteFullWindowBar.text(failed), detail: NoteFullWindowBar.detail(failed),
+                    isDismissible: true))
         }
         if let document = currentDocument, document.phase == .loaded {
             if document.session?.keptAsProposal == true {
@@ -235,14 +248,35 @@ extension NotesWorkspaceModel {
     /// here once it was left. In the full window its bar shows every strip, so the explorer shows none.
     var explorerStrips: [Strip] {
         guard !isFullWindow else { return [] }
-        let fromExplorer: [Feedback] = [.deleteFailed, .makeNoteFailed, .copyNotRemoved]
-        return strips.filter { strip in
+        let fromExplorer: [Feedback] = [
+            .deleteFailed, .makeNoteFailed, .copyNotRemoved, .nothingHeard, .recordingRemoved,
+            .recordingRemovedNotesStay,
+        ]
+        let own = strips.filter { strip in
             switch strip.id {
             case "hidden", "locked": true
             case "feedback": feedback.map(fromExplorer.contains) ?? false
             default: false
             }
         }
+        // Above the list of notes, not over the inbox of actions.
+        return explorer.showsInbox ? own : own + actionsNoticeStrips
+    }
+
+    static let actionsNoticeID = "actions.notice"
+    private static let actionsNoticeSettingsID = "actions.notice.settings"
+
+    /// What the user is told once about Claude and the actions (`ActionSource.searchNotice`): on Start and above the
+    /// list, never in the full window. Hidden content does not hide it: it holds nothing of a meeting.
+    var actionsNoticeStrips: [Strip] {
+        actions.searchNotice?.assistant == .anthropic ? [Self.actionsNoticeStrip] : []
+    }
+
+    static var actionsNoticeStrip: Strip {
+        Strip(
+            id: actionsNoticeID, tone: .accent, text: ActionStrings.noticeClaude,
+            actions: [Strip.Action(id: actionsNoticeSettingsID, title: ActionStrings.noticeSettings)],
+            isDismissible: true)
     }
 
     /// The owner's actions for the inspector's Actions list. The strips of an interrupted or a writing note already
@@ -254,6 +288,10 @@ extension NotesWorkspaceModel {
         }
     }
 
+    static var openModelsTitle: String {
+        String(localized: "Open Models", comment: "Notes: opens the Models pane")
+    }
+
     private static var tryAgain: String {
         String(localized: "Try again", comment: "Notes: strip action that tries the failed step again")
     }
@@ -263,7 +301,15 @@ extension NotesWorkspaceModel {
         let sourceActions = document.actions.map {
             Strip.Action(id: "doc.\($0.id)", title: String(localized: $0.title))
         }
-        switch document.state {
+        // The source's own sentence replaces the ones written for a meeting's states.
+        if let notice = document.summary?.notice {
+            var actions: [Strip.Action] = []
+            if notice.canRetry { actions.append(Strip.Action(id: "source.retry", title: Self.tryAgain)) }
+            if notice.offersModels { actions.append(Strip.Action(id: "models.open", title: Self.openModelsTitle)) }
+            result.append(
+                Strip(id: "notice", tone: .attention, text: String(localized: notice.message), actions: actions))
+        }
+        switch document.summary?.notice == nil ? document.state : nil {
         case .interrupted?:
             result.append(
                 Strip(
@@ -278,11 +324,7 @@ extension NotesWorkspaceModel {
                     text: String(
                         localized: "Notes need a model. It downloads once and runs on this Mac.",
                         comment: "Notes: strip when the notes model is missing"),
-                    actions: [
-                        Strip.Action(
-                            id: "models.open",
-                            title: String(localized: "Open Models", comment: "Notes: opens the Models pane"))
-                    ]))
+                    actions: [Strip.Action(id: "models.open", title: Self.openModelsTitle)]))
         case .writing(let done, let of)? where !document.showsMine:
             // Nothing of the agent's writes My notes, and its pad stays editable: the strip is about the other layers.
             result.append(
@@ -313,6 +355,11 @@ extension NotesWorkspaceModel {
         case "save.retry": await saveMarkdown(retry: true)
         case "save.other": await saveMarkdown()
         case "models.open": environment.openModels()
+        // The information stays: only its close button takes it away.
+        case Self.actionsNoticeSettingsID: actions.openNoticeSettings()
+        case "source.retry":
+            leaveFullWindowActions()
+            if let id = currentID { await recognizeAgain(id) }
         case "edit.save.retry": await currentDocument?.session?.retry()
         case "mine.retry":
             if let document = currentDocument ?? previewDocument { await retryMyNotes(document) }
@@ -322,6 +369,7 @@ extension NotesWorkspaceModel {
             guard actionID.hasPrefix("doc."), let id = currentID, let document = documents[id] else { return }
             let name = String(actionID.dropFirst(4))
             guard let action = document.actions.first(where: { $0.id == name }) else { return }
+            leaveFullWindowActions()
             document.actionFailed = false
             do {
                 try await action.perform()
@@ -336,6 +384,7 @@ extension NotesWorkspaceModel {
         switch id {
         case "save", "feedback": dismissFeedback()
         case "actionFailed": currentDocument?.actionFailed = false
+        case Self.actionsNoticeID: actions.dismissSearchNotice()
         default: dismissReviseStrip(id)
         }
     }

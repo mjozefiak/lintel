@@ -11,7 +11,18 @@ import SwiftUI
 /// other.
 extension NotesPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
-        [NotesExplorerGallery.explorer, NotesExplorerGallery.preview, NotesExplorerGallery.sidebar]
+        [
+            NotesExplorerGallery.explorer, NotesExplorerGallery.preview, NotesExplorerGallery.sidebar,
+            NotesLayoutGallery.layout, NotesExplorerGallery.voice, NotesDocumentGallery.document,
+            NotesLongListsGallery.scene, NotesSpeakerNamesGallery.names, NotesSpeakerMergeGallery.merge,
+            StartGallery.day, StartGallery.firstDay,
+            StartGallery.states,
+            StartGallery.narrowScene, StartGallery.numbers, StartGallery.actions, StartGallery.paths,
+            StartGallery.draft,
+            RecordingPanelGallery.scene,
+            NotesExplorerGallery.stillReading, NotesExplorerGallery.notRead, NotesFullWindowActionsGallery.scene,
+            NotesEmptyPlacesGallery.scene,
+        ] + ActionsGallery.scenes
     }
 }
 
@@ -33,6 +44,14 @@ extension NotesPlugin: GalleryProviding {
         case slowText
         /// The fixtures and one note you wrote (`GalleryManualNote`).
         case withManualNote
+        /// The fixtures with speakers that can be renamed (`NotesQASpeakerNames`).
+        case editableSpeakers
+        /// The fixtures and a voice-note source (`GalleryVoiceNotes`): two notes, or one in the state of `voice`.
+        case withVoiceNotes
+        /// The fixtures and one source that cannot be read.
+        case oneUnread
+        /// A source that cannot be read and no note from the others.
+        case onlyUnread
         /// The fixtures, the meeting notes saying that points were left out of them.
         case leftOut
     }
@@ -46,12 +65,48 @@ extension NotesPlugin: GalleryProviding {
     /// `false` leaves the list before its first read: the list's skeleton.
     var readsList = true
     var dictationShortcut: KeyShortcut? = KeyShortcut(key: " ", modifiers: [.option])
-    /// A recorder that can write the notes again (the "Try Again" button of a failed meeting).
+    /// A recorder that can write the notes again (the "Try Again" button of a failed meeting) and start a meeting.
     var canRetry = false
+    /// An action source that looks for actions, with no card of its own.
+    var looksForActions = false
     /// The preview as a narrow section draws it (a window tiled to about 310 pt).
     var compact = false
+    /// Another title for the selected note.
+    var title: String?
+    /// What the voice note of `.withVoiceNotes` is doing.
+    var voice: GalleryVoice = .listed
+    /// What the Record button shows; `nil` leaves it out.
+    var recordButton: VoiceRecordingState?
+    /// How times and lengths are written; the process's own for the pictures.
+    var locale: Locale = .current
     /// My notes as the user sees them while typing (phase 3b): `nil` leaves the pad the section makes.
     var myNotes: GalleryMyNotes?
+    /// "Show in Transcript" of a card was pressed for these words.
+    var shownWords: ActionQuote?
+    /// The state is about the note still being read: its picture is taken over the skeleton. Every other state is
+    /// drawn only once what it reads is there (`galleryWaits`).
+    var showsLoading = false
+    /// The fixtures hand out their list and a note's text this long after they are asked (a test of the waiting).
+    var readDelay: Duration?
+    /// The unread source is still waited for.
+    var stillReading = false
+}
+
+/// The voice notes of a gallery state: two for the sidebar's number, or one in a state of its own.
+enum GalleryVoice {
+    case listed, recording, waiting, noWords, ready
+}
+
+private final class GalleryVoiceRecording: VoiceRecording {
+    let state: VoiceRecordingState
+    init(_ state: VoiceRecordingState) { self.state = state }
+    /// Says the state once and stays.
+    func states() -> AsyncStream<VoiceRecordingState> {
+        let state = state
+        return AsyncStream { $0.yield(state) }
+    }
+    func start() async {}
+    func stop() async -> NoteKey? { nil }
 }
 
 /// The My notes pad of a gallery state: what is typed and whether it is being written or failed to be.
@@ -81,12 +136,25 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     func retryNotes(_ key: NoteKey) async throws {}
 }
 
+/// A source whose list cannot be read.
+private struct GalleryUnreadSource: NoteSource {
+    struct Unread: Error {}
+    var pluginID: PluginID = "gallery"
+    func list(matching: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage { throw Unread() }
+    func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> { throw Unread() }
+    func content(for key: NoteKey) async throws -> NoteContent? { throw Unread() }
+    func delete(_ key: NoteKey) async throws { throw Unread() }
+    func actions(for key: NoteKey) -> [NoteSourceAction] { [] }
+    func makeChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+}
+
 @MainActor func galleryModel(_ scenario: NotesExplorerGalleryCase) -> NotesWorkspaceModel {
-    let sources: [any NoteSource]
+    var sources: [any NoteSource]
     let overlays: any OverlayIndex & OverlayDetacher
     switch scenario.sources {
     case .fixtures:
-        sources = NotesQAFixtureSource.all(now: galleryNow)
+        let style = scenario.readDelay.map { NotesQAFixtureSource.ContentStyle.answersLate($0) } ?? .normal
+        sources = NotesQAFixtureSource.all(now: galleryNow, contentStyle: style)
         overlays = NoOverlays()
     case .empty:
         sources = NotesQAFixtureSource.all(now: galleryNow, empty: true)
@@ -106,25 +174,52 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     case .withManualNote:
         sources = NotesQAFixtureSource.all(now: galleryNow)
         overlays = GalleryManualNote.Overlays()
+    case .withVoiceNotes:
+        sources = NotesQAFixtureSource.all(now: galleryNow) + [GalleryVoiceNotes(voice: scenario.voice)]
+        overlays = NoOverlays()
+    case .editableSpeakers:
+        sources = NotesQASpeakerNames.editable(NotesQAFixtureSource.all(now: galleryNow))
+        overlays = NoOverlays()
+    case .oneUnread:
+        sources = NotesQAFixtureSource.all(now: galleryNow) + [GalleryUnreadSource()]
+        overlays = NoOverlays()
+    case .onlyUnread:
+        sources = [GalleryUnreadSource(pluginID: "meetings")]
+        overlays = NoOverlays()
     case .leftOut:
         sources = NotesQAFixtureSource.all(now: galleryNow, contentStyle: .leftOut)
         overlays = NoOverlays()
     }
+    if let title = scenario.title, let key = scenario.selected {
+        sources = sources.map { source in
+            guard var fixtures = source as? NotesQAFixtureSource else { return source }
+            fixtures.titles = [key: title]
+            return fixtures
+        }
+    }
     // No source of a picture is ever "late": how fast the machine is must not change what is drawn.
     let patience = Duration.seconds(3600)
     var environment = NotesWorkspaceModel.Environment(
-        library: NoteLibrary(sources: { sources }, overlays: overlays, detacher: overlays, budget: patience),
-        pasteboard: GalleryPasteboard(), now: { galleryNow }, calendar: galleryCalendar, locale: .current)
+        library: .gallery(sources: { sources }, overlays: overlays, detacher: overlays),
+        pasteboard: GalleryPasteboard(), now: { galleryNow }, calendar: galleryCalendar, locale: scenario.locale)
     environment.canCreateNotes = true
+    if scenario.sources == .editableSpeakers { environment.installSpeakerEditing() }
     environment.dictationShortcut = { scenario.dictationShortcut }
     if scenario.canRetry { environment.liveRecorder = { GalleryRecorder() } }
-    // With `.slowText` the read never ends while the picture is taken; with the usual budget it would turn into
-    // "couldn't read this note" part-way through a recording, so the golden and the contact sheet could differ.
+    if scenario.looksForActions { environment.actionSources = { [NotesQAStartActions(items: [])] } }
+    // A read is never given up on: on a busy machine the usual budget would turn a late text into "couldn't read
+    // this note", and one that never ends (`slowText`) would do so part-way through a recording.
     environment.contentBudget = patience
     if scenario.sources == .withManualNote {
         environment.overlayHeads = { id in id.key == GalleryManualNote.key ? [GalleryManualNote.head] : [] }
     }
+    if let state = scenario.recordButton {
+        let recording = GalleryVoiceRecording(state)
+        environment.voiceRecorder = { recording }
+        environment.voiceShortcut = { KeyShortcut(key: "n", modifiers: [.control, .option]) }
+    }
     let model = NotesWorkspaceModel(environment: environment)
+    model.voiceState = scenario.recordButton
     model.animationsDisabled = true
     // The collection and the query are the model's before its view is made, so the list starts in the state the
     // gallery draws and nothing changes its placeholder or text in the `.task` after the first layout. That covers
@@ -135,6 +230,76 @@ private final class GalleryRecorder: LiveRecorder, @unchecked Sendable {
     model.prepareCollection(scenario.collection)
     if let query = scenario.query { model.searchText = query }
     return model
+}
+
+/// Voice notes of the gallery. The sentences of a note without words are the ones of `VoiceNotesPlugin` (the same
+/// catalog keys), which Notes cannot import.
+private struct GalleryVoiceNotes: NoteSource {
+    var voice = GalleryVoice.listed
+    var pluginID: PluginID { NoteCollection.voicePlugin }
+
+    static let key = NoteKey(pluginID: NoteCollection.voicePlugin, id: "first")
+
+    private var one: NoteSummary {
+        var summary = NoteSummary(
+            id: Self.key, kind: .voice, startedAt: galleryNow.addingTimeInterval(-3600), durationMs: 95_000,
+            state: .ready)
+        switch voice {
+        case .listed, .ready:
+            summary.title = "Ideas for the export"
+        case .recording:
+            summary.state = .recording
+            summary.durationMs = nil
+        case .waiting:
+            summary.state = .needsModel
+            summary.notice = NoteNotice(
+                label: LocalizedStringResource(
+                    "Waiting for words", comment: "Voice note: its row while it has no words"),
+                message: LocalizedStringResource(
+                    "There is no speech model on this Mac, so there are no words yet. The recording is kept.",
+                    comment: "Voice note: waiting because no speech model is installed"),
+                canRetry: true, offersModels: true)
+        case .noWords:
+            summary.notice = NoteNotice(
+                label: LocalizedStringResource("No words recognised", comment: "Voice note: nothing was recognised"),
+                message: LocalizedStringResource(
+                    "No words recognised. The recording is kept.",
+                    comment: "Voice note: nothing was recognised, where the note is read"),
+                canRetry: true)
+        }
+        return summary
+    }
+
+    private var items: [NoteSummary] {
+        guard voice == .listed else { return [one] }
+        return [("first", 1.0), ("second", 26.0)].map { id, hoursAgo in
+            NoteSummary(
+                id: NoteKey(pluginID: pluginID, id: id), kind: .voice, title: "Ideas for the export",
+                startedAt: galleryNow.addingTimeInterval(-hoursAgo * 3600), durationMs: 95_000, state: .ready)
+        }
+    }
+
+    func list(matching: NormalizedQuery?, after: NoteCursor?, limit: Int) async throws -> NotePage {
+        NotePage(items: items, total: items.count)
+    }
+    func exists(_ keys: [NoteKey]) async throws -> Set<NoteKey> { Set(keys).intersection(items.map(\.id)) }
+    func content(for key: NoteKey) async throws -> NoteContent? {
+        guard voice != .listed, key == Self.key else { return nil }
+        let words = NoteLayer(
+            id: NoteDocumentModel.wordsLayerID, author: .stt,
+            markdown: """
+                The export should keep the folders as they are. Ask Ola whether the dates belong in the file names.
+
+                And check the Polish texts once more before Friday.
+                """,
+            provenance: [
+                NoteBlockProvenance(blockIndex: 0, startMs: 0), NoteBlockProvenance(blockIndex: 1, startMs: 41_000),
+            ], version: "gallery", isEditable: false)
+        return NoteContent(summary: one, layers: voice == .ready ? [words] : [])
+    }
+    func delete(_ key: NoteKey) async throws {}
+    func actions(for key: NoteKey) -> [NoteSourceAction] { [] }
+    func makeChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
 }
 
 /// A note you wrote, read as the head of its own document (a manual note has no source).
@@ -163,26 +328,89 @@ private enum GalleryManualNote {
         func detachedOverlays() async throws -> [OverlayRecord] { [] }
         func keptOverlays(excludingPlugins excluding: Set<PluginID>) async throws -> [OverlayRecord] { [] }
         func liveOverlayKeys() async throws -> [NoteKey] { [] }
+        func search(_ query: String) async throws -> [NoteSearchHit] { [] }
         func detach(_ key: NoteKey, reason: OverlayDetachReason) async throws {}
     }
 }
 
-private struct GalleryPasteboard: PasteboardClient {
+struct GalleryPasteboard: PasteboardClient {
     @MainActor var changeCount: Int { 0 }
     @MainActor func string() -> String? { nil }
     @MainActor @discardableResult func setString(_ string: String) -> Int { 0 }
     @MainActor func types() -> [String] { [] }
 }
 
+extension NoteLibrary {
+    /// A gallery's library: a source is never given up on. With the usual budget a list late on a busy machine
+    /// would be drawn as a source that is down, a picture that settles like any other.
+    ///
+    /// Its sources are values, which a second load never finds the same (`NoteSourceSet.isSame`): that would end the
+    /// reads of the list being waited for, and only the wish's budget would start them again. So the first set stays.
+    static func gallery(
+        sources: @escaping @MainActor @Sendable () -> [any NoteSource], overlays: any OverlayIndex,
+        detacher: any OverlayDetacher
+    ) -> NoteLibrary {
+        NoteLibrary(
+            sources: sources, overlays: overlays, detacher: detacher, budget: .seconds(3600), keepsSources: true)
+    }
+}
+
+/// How a Notes gallery host waits for what it shows. It waits on the model, not on the end of its own calls: the
+/// view under it reads by itself too, a newer read overtakes an older one, and an overtaken call returns at once
+/// with nothing read.
+extension NotesWorkspaceModel {
+    /// It does not wait for `refresh()` to return: that also reads the open notes again, and the text of a state
+    /// about loading never comes.
+    func galleryList() async {
+        Task { await refresh() }
+        await galleryWait { loadState == .loading }
+    }
+
+    func galleryPreview(_ id: NoteItemID) async {
+        await loadPreview(id)
+        await galleryWait { previewDocument?.phase == .loading }
+    }
+
+    func galleryContent(_ id: NoteItemID) async {
+        await loadContent(id)
+        await galleryWait { currentDocument?.phase == .loading }
+    }
+
+    /// Looks again until the read is over. A read that never ends is the renderer's to fail, by the state's name.
+    private func galleryWait(while isReading: () -> Bool) async {
+        while isReading(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    /// Whether something a picture shows is still being read: the list, the sidebar's numbers (they come after the
+    /// list; a search reads none) or the text of a note.
+    var galleryIsReading: Bool {
+        let counts = explorer.counts
+        let countsUnread = counts.all == nil && counts.meetings == nil && counts.dictations == nil
+        return loadState == .loading || (!isSearching && countsUnread && unavailable.isEmpty)
+            || previewDocument?.phase == .loading || currentDocument?.phase == .loading
+    }
+}
+
+extension View {
+    /// What every Notes gallery host says to the renderer: no picture until its steps are done and nothing it shows
+    /// is still being read. A state about the reading itself says so (`NotesExplorerGalleryCase.showsLoading`).
+    func galleryWaits(for model: NotesWorkspaceModel, done: Bool, showsLoading: Bool = false) -> some View {
+        let isReading = model.galleryIsReading
+        return galleryPending(!done || (isReading && !showsLoading))
+    }
+}
+
 /// One of the two views over one model: the list column or the preview. They are drawn apart (the pictures stay
 /// inside the golden budget); the live window shows them side by side.
 private struct NotesExplorerGalleryHost: View {
     /// `stacked` is a section too narrow for two columns: the list over the preview.
-    enum Part { case list, preview, stacked }
+    /// `section` is the whole section, list beside preview, as the window draws it.
+    enum Part { case list, preview, stacked, section }
 
     let model: NotesWorkspaceModel
     let scenario: NotesExplorerGalleryCase
     let part: Part
+    @State private var isDone = false
     @Environment(\.galleryReady) private var ready
 
     var body: some View {
@@ -191,9 +419,11 @@ private struct NotesExplorerGalleryHost: View {
             case .list: NoteListView(model: model, width: 320)
             case .preview: NotePreviewView(model: model, compact: scenario.compact)
             case .stacked: NoteStackedExplorer(model: model)
+            case .section: NotesSectionView(model: model)
             }
         }
         .background(LintelBrand.windowBackground)
+        .galleryWaits(for: model, done: isDone, showsLoading: scenario.showsLoading)
         // The text of the `.slowText` state never arrives, and `refresh()` below waits for it: the picture is finished
         // as soon as the note that is selected waits for its text.
         .onChange(of: scenario.sources == .slowText && model.previewDocument?.phase == .loading, initial: true) {
@@ -201,13 +431,18 @@ private struct NotesExplorerGalleryHost: View {
             if isDrawn { ready() }
         }
         .task {
-            defer { ready() }
+            defer {
+                isDone = true
+                ready()
+            }
             guard scenario.readsList else { return }
             if scenario.query != nil {
                 await model.runSearch()
             } else {
-                await model.refresh()
+                await model.galleryList()
             }
+            // The source threw, so nothing reads it again: the picture stays as it is.
+            if scenario.stillReading { model.late.awaitForGallery() }
             guard let key = scenario.selected else { return }
             let id = NoteItemID.live(key)
             model.select(row: id)
@@ -215,13 +450,14 @@ private struct NotesExplorerGalleryHost: View {
             // The text that never arrives stays a skeleton; otherwise wait for the one read the preview also waits
             // for, so the picture is never taken half way.
             guard scenario.sources != .slowText else { return }
-            await model.loadPreview(id)
+            await model.galleryPreview(id)
             // The pad without a store: editable, with the saving line or the failed strip as the state asks.
             if let mine = scenario.myNotes, let document = model.previewDocument {
                 let pad = MyNotesPad(text: mine == .empty ? "" : GalleryMyNotes.text, session: nil)
                 pad.showForGallery(saving: mine == .saving, failed: mine == .failed)
                 document.myNotes = pad
             }
+            if let quote = scenario.shownWords { model.showPreviewTranscript(at: quote) }
         }
     }
 }
@@ -229,18 +465,23 @@ private struct NotesExplorerGalleryHost: View {
 private struct NotesSidebarGalleryHost: View {
     let model: NotesWorkspaceModel
     let collection: NoteCollection
+    var actions: NotesSidebarActions?
+    @State private var isDone = false
     @Environment(\.galleryReady) private var ready
 
     var body: some View {
         NotesSidebarBlock(
-            model: model, context: WorkspaceSidebarContext(isSelected: true, activate: {})
+            model: model, context: WorkspaceSidebarContext(isSelected: true, activate: {}), actions: actions
         )
         .padding(8)
         .frame(width: 220)
-        .background(LintelBrand.sidebarBackground)
+        // As in the main window, whose sidebar has the window's colour.
+        .background(LintelBrand.windowBackground)
+        .galleryWaits(for: model, done: isDone)
         .task {
             model.prepareCollection(collection)
-            await model.refresh()
+            await model.galleryList()
+            isDone = true
             ready()
         }
     }
@@ -256,6 +497,31 @@ private struct NotesSidebarGalleryHost: View {
         GalleryVariant(appearance: .light, textSize: .medium, language: "en"),
         GalleryVariant(appearance: .light, textSize: .extraLarge, language: "pl"),
     ]
+
+    /// The preview's header where it is tightest: the preview alone `width` points wide, or (in
+    /// `NotesPreviewHeaderTests`) the list beside the preview in a section that wide. The gallery's states are the
+    /// preview alone, without the list, whose search field renders a point off now and then (#240): 378 pt is what
+    /// an 880×560 window leaves it at Extra Large, 420 pt is where the buttons join the title at Medium.
+    static func headerState(
+        title: String, width: CGFloat, textSize: TextSize, previewOnly: Bool, model: NotesWorkspaceModel? = nil,
+        id: String = "smallest-window",
+        summary: String = "The preview in an 880×560 window at Extra Large: Open and Copy under the title."
+    ) -> GalleryState {
+        let scenario = headerCase(title: title)
+        let part: NotesExplorerGalleryHost.Part = previewOnly ? .preview : .section
+        return GalleryState(
+            id: id, summary: summary, presentation: .window(width: width, height: 528),
+            variants: [GalleryVariant(appearance: .light, textSize: textSize, language: "pl")], awaitsReady: true
+        ) {
+            AnyView(
+                NotesExplorerGalleryHost(model: model ?? galleryModel(scenario), scenario: scenario, part: part))
+        }
+    }
+
+    /// The meeting of the fixtures, selected, under `title`.
+    static func headerCase(title: String) -> NotesExplorerGalleryCase {
+        NotesExplorerGalleryCase(selected: NotesQAFixtures.meetingID, title: title)
+    }
 
     private static func state(
         _ id: String, _ summary: String, _ scenario: NotesExplorerGalleryCase,
@@ -297,7 +563,7 @@ private struct NotesSidebarGalleryHost: View {
                     NotesExplorerGalleryCase(selected: NotesQAFixtures.meetingID, compact: true), part: .stacked),
                 state(
                     "search-no-results-meetings",
-                    "A search in Meetings that finds nothing: one sentence and Search All Notes.",
+                    "A search in Meetings that finds nothing: Hum asleep, Clear and Search All Notes under it.",
                     NotesExplorerGalleryCase(collection: .meetings, query: "zzzz")),
                 state(
                     "empty-all",
@@ -309,7 +575,7 @@ private struct NotesSidebarGalleryHost: View {
                     NotesExplorerGalleryCase(sources: .none)),
                 state(
                     "empty-meetings",
-                    "Meetings with nothing yet.",
+                    "Meetings with nothing yet and no recorder: Hum asleep, the sentence and the help line.",
                     NotesExplorerGalleryCase(sources: .empty, collection: .meetings)),
                 state(
                     "empty-dictations",
@@ -326,8 +592,49 @@ private struct NotesSidebarGalleryHost: View {
                 state(
                     "loading",
                     "The first page is being read: grey bars where the rows will be, no spinner.",
-                    NotesExplorerGalleryCase(readsList: false)),
+                    NotesExplorerGalleryCase(readsList: false, showsLoading: true)),
             ])
+    }
+
+    /// The whole section at the two widths the states of a late source are approved at, with rows and without.
+    private static func lateStates(stillReading: Bool) -> [GalleryState] {
+        var cases: [(String, String, NotesExplorerGalleryCase)] = [
+            ("results", "A search with a result", NotesExplorerGalleryCase(sources: .oneUnread, query: "postpone")),
+            ("none", "A search with no result", NotesExplorerGalleryCase(sources: .oneUnread, query: "zzzz")),
+            (
+                "list", "The list with its rows",
+                NotesExplorerGalleryCase(sources: .oneUnread, selected: NotesQAFixtures.meetingID)
+            ),
+        ]
+        cases.append(("empty", "No note at all from the others", NotesExplorerGalleryCase(sources: .onlyUnread)))
+        let says =
+            stillReading
+            ? "it says it is still reading." : "some notes could not be read, with Try Again beside or under it."
+        return cases.flatMap { id, what, scenario in
+            [600, 880].map { width in
+                var scenario = scenario
+                scenario.stillReading = stillReading
+                return GalleryState(
+                    id: "\(id)-\(width)", summary: "\(what) in a section \(width) pt wide: \(says)",
+                    presentation: .window(width: CGFloat(width), height: 520), awaitsReady: true
+                ) {
+                    AnyView(
+                        NotesExplorerGalleryHost(model: galleryModel(scenario), scenario: scenario, part: .section))
+                }
+            }
+        }
+    }
+
+    static var stillReading: GalleryScene {
+        GalleryScene(
+            id: "notes.still-reading", title: "Notes → Explorer: a source is late",
+            states: lateStates(stillReading: true))
+    }
+
+    static var notRead: GalleryScene {
+        GalleryScene(
+            id: "notes.not-read", title: "Notes → Explorer: a source could not be read",
+            states: lateStates(stillReading: false))
     }
 
     static var preview: GalleryScene {
@@ -346,6 +653,13 @@ private struct NotesSidebarGalleryHost: View {
                     "meeting-transcript",
                     "The Transcript tab: speakers and times, the text read-only.",
                     NotesExplorerGalleryCase(selected: NotesQAFixtures.meetingID, tab: .transcript), part: .preview),
+                state(
+                    "meeting-shown-words",
+                    "The Transcript tab after “Show in Transcript”: the line the card quotes is tinted.",
+                    NotesExplorerGalleryCase(
+                        selected: NotesQAFixtures.meetingID, tab: .transcript,
+                        shownWords: ActionQuote(text: "", startMs: 763_000, segmentRef: "2")),
+                    part: .preview, variants: [GalleryVariant(appearance: .light, textSize: .medium, language: "en")]),
                 state(
                     "my-notes",
                     "The My notes tab, empty: “Only you write here…” above the pad and what the pad is for.",
@@ -401,11 +715,18 @@ private struct NotesSidebarGalleryHost: View {
                 state(
                     "loading",
                     "The note's text is being read: a skeleton of grey lines.",
-                    NotesExplorerGalleryCase(sources: .slowText, selected: NotesQAFixtures.meetingID), part: .preview),
+                    NotesExplorerGalleryCase(
+                        sources: .slowText, selected: NotesQAFixtures.meetingID, showsLoading: true), part: .preview),
                 state(
                     "unreadable",
                     "The note's plugin did not answer: “Lintel couldn’t read this note. Nothing was deleted.” and Try Again.",
                     NotesExplorerGalleryCase(sources: .none, selected: NotesQAFixtures.meetingID), part: .preview),
+                headerState(title: "Podsumowanie kwartalne", width: 378, textSize: .extraLarge, previewOnly: true),
+                // Just above the threshold, where the buttons are pressed hardest beside the title.
+                headerState(
+                    title: "Podsumowanie kwartalne", width: 420, textSize: .medium, previewOnly: true,
+                    id: "tiled-window",
+                    summary: "The narrowest preview with Open and Copy whole in the title's row, at Medium."),
             ])
     }
 
@@ -423,7 +744,67 @@ private struct NotesSidebarGalleryHost: View {
                         NotesSidebarGalleryHost(
                             model: galleryModel(NotesExplorerGalleryCase()), collection: collection))
                 }
-            })
+            } + [sidebarWithVoiceNotes, actionsSidebar])
+    }
+
+    static var voice: GalleryScene {
+        func note(_ voice: GalleryVoice) -> NotesExplorerGalleryCase {
+            NotesExplorerGalleryCase(
+                sources: .withVoiceNotes, collection: .voice, selected: NoteKey(pluginID: "voicenotes", id: "first"),
+                voice: voice)
+        }
+        func button(_ state: VoiceRecordingState, _ voice: GalleryVoice) -> NotesExplorerGalleryCase {
+            NotesExplorerGalleryCase(sources: .withVoiceNotes, collection: .voice, voice: voice, recordButton: state)
+        }
+        return GalleryScene(
+            id: "notes.voice", title: "Notes → Voice notes: the states of a note and the Record button",
+            states: [
+                state(
+                    "recording", "A voice note being recorded: no title and no words yet.", note(.recording),
+                    part: .preview),
+                state(
+                    "waiting",
+                    "A voice note waiting for its words: why, Try Again and Open Models.",
+                    note(.waiting), part: .preview),
+                state(
+                    "no-words", "Nothing was recognised: one sentence and Try Again.", note(.noWords), part: .preview),
+                state(
+                    "ready", "The words with the time each paragraph starts at; nothing edits them.", note(.ready),
+                    part: .preview),
+                state("button-record", "The header of Voice Notes with Record.", button(.idle, .listed)),
+                state(
+                    "button-stop", "While a voice note is recorded the same button ends it.",
+                    button(.recording, .recording)),
+                state(
+                    "button-busy", "A meeting is recorded: the button is off and says so.",
+                    button(.busy(.meeting), .listed)),
+            ])
+    }
+
+    /// The row "Voice Notes" is there only with a voice-note source.
+    private static var sidebarWithVoiceNotes: GalleryState {
+        GalleryState(
+            id: "selected-voice",
+            summary: "The Notes block with a voice-note source: the Voice Notes row, selected, with its count.",
+            presentation: .window(width: 240), awaitsReady: true
+        ) {
+            AnyView(
+                NotesSidebarGalleryHost(
+                    model: galleryModel(NotesExplorerGalleryCase(sources: .withVoiceNotes)), collection: .voice))
+        }
+    }
+
+    private static var actionsSidebar: GalleryState {
+        GalleryState(
+            id: "selected-actions",
+            summary: "The Actions row with the number waiting for you, selected (only while actions are on).",
+            presentation: .window(width: 240), awaitsReady: true
+        ) {
+            AnyView(
+                NotesSidebarGalleryHost(
+                    model: galleryModel(NotesExplorerGalleryCase()), collection: .all,
+                    actions: NotesSidebarActions(waiting: 3, isSelected: true)))
+        }
     }
 }
 #endif

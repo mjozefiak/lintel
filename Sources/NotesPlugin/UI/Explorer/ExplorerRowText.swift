@@ -3,7 +3,7 @@ import LintelKit
 import LintelUI
 
 /// What one explorer row says (spec `2026-11-24-notes-explorer-main-window`, "Layout" and "The working ring"): the word
-/// for the kind ("Meeting", "Dictation", "Note", never the ring's shape alone), the meta line, the time, and the state
+/// for the kind ("Meeting", "Dictation", "Voice note", "Note", never the ring's shape alone), the meta line, the time, and the state
 /// the ring and a line of words show together. Pure and localized through the main bundle; a title is other people's
 /// words and is never built here.
 struct ExplorerRowText: Sendable {
@@ -11,13 +11,16 @@ struct ExplorerRowText: Sendable {
 
     // MARK: Kind
 
-    /// "Meeting", "Dictation" or "Note".
+    /// "Meeting", "Dictation", "Voice note" or "Note".
     static func kindWord(_ summary: NoteSummary) -> String {
         if NoteCollection.dictations.contains(key: summary.id, kind: summary.kind) {
             return String(localized: "Dictation", comment: "Spoken name of the idle ring of a dictation")
         }
         if NoteCollection.meetings.contains(key: summary.id, kind: summary.kind) {
             return String(localized: "Meeting", comment: "Spoken name of the idle ring of a meeting")
+        }
+        if NoteCollection.voice.contains(key: summary.id, kind: summary.kind) {
+            return String(localized: "Voice note", comment: "Explorer row: the word for a voice note")
         }
         return String(localized: "Note", comment: "Explorer row: the word for a note you wrote yourself")
     }
@@ -60,6 +63,14 @@ struct ExplorerRowText: Sendable {
         /// The words beside the ring; `nil` for a finished note.
         var text: String?
         var level: NoteStateLevel
+    }
+
+    /// The row's ring and words. A source that says why its note is not ready (`NoteSummary.notice`) says it in its
+    /// own words, also for a note without a badge.
+    func state(of row: NoteRow) -> State {
+        var state = state(row.badge)
+        if let notice = row.summary.notice { state.text = String(localized: notice.label) }
+        return state
     }
 
     func state(_ badge: NoteBadge?) -> State {
@@ -108,7 +119,7 @@ struct ExplorerRowText: Sendable {
         let facts = meta(row.summary).split(separator: "·").dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }
         parts.append(contentsOf: facts)
         if let snippet { parts.append(snippet) }
-        if let text = state(row.badge).text { parts.append(text) }
+        if let text = state(of: row).text { parts.append(text) }
         return parts.joined(separator: ", ")
     }
 

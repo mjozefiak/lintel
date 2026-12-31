@@ -1,9 +1,11 @@
 import Foundation
 import LintelKit
 
-// Each source has its own state here (LIN-144): the last answer and the change number it was read under, or the
-// call that runs, or that it was given up. A list is only put together from these states (`NoteLibrary.list`).
-// Nothing one source does starts another one over, and no source is waited for with another.
+// Each source has its own state here (LIN-144), one for each list it is asked for (its search and page size): the
+// last answer and the change number it was read under, or the call that runs, or that it was given up. A list is
+// only put together from these states (`NoteLibrary.list`). Nothing one source does starts another one over, no
+// source is waited for with another, and Start, the palette and the explorer's list read side by side without
+// ending each other's reads.
 //
 // The explorer has one wish at a time (`begin`): the list of one search and one collection, under a number that only
 // grows. Only a newer wish ends the reads of the one before, once, and a number that is not the newest starts and
@@ -14,24 +16,30 @@ import LintelKit
 // listed when it comes, and it ends `LateSources.limits[0]` after the budget. The later ones have the longer limits.
 // After the last one the source is given up until it changes or a list is asked for anew.
 
+/// What a first page asks every source for.
+struct ListRequest: Hashable, Sendable {
+    var query: NormalizedQuery?
+    var size: Int
+}
+
+/// One source's part of one such list.
+struct ReadingKey: Hashable, Sendable {
+    var source: PluginID
+    var list: ListRequest
+}
+
 /// What one source last said to the first page of a list, or the call that runs.
 struct SourceReading {
     var token: Int
     /// The source's change number when the read was asked for. A read of an older one is not used: whatever the
     /// source said, something may have been deleted.
     var number: Int
-    var query: NormalizedQuery?
-    var size: Int
     /// Which of the calls this is.
     var level: Int
     var source: any NoteSource
     var task: Task<Void, Never>?
     /// What the source said under `number`: what was read, that it threw, or that it was given up.
     var fill: SourceFill?
-
-    func isOf(_ query: NormalizedQuery?, _ size: Int, _ number: Int) -> Bool {
-        self.query == query && self.size == size && self.number >= number
-    }
 }
 
 /// The budget of a source that has not answered, counted from the first change it has not answered: a change that
@@ -49,6 +57,8 @@ struct SourceFill: Sendable {
     var next: NoteCursor?
     var exhausted = false
     var total: Int?
+    /// Hits of a search that matched only text the user has replaced.
+    var removed = 0
     var failure: UnavailableSource.Reason?
     /// The source is still being read: it will be heard again.
     var isPending = false
@@ -67,27 +77,26 @@ extension NoteLibrary {
         _ set: NoteSourceSet, ids: [PluginID], query: NormalizedQuery?, size: Int, numbers: ChangeNumbers
     ) {
         guard !isStopped else { return }
+        let list = ListRequest(query: query, size: size)
         for id in ids {
             guard let source = set.accepted[id] else { continue }
+            let key = ReadingKey(source: id, list: list)
             let number = numbers.of(id)
-            let known = readings[id]
-            if let known, known.isOf(query, size, number), known.task != nil || known.fill != nil { continue }
+            let known = listReadings[key]
+            if let known, known.number >= number, known.task != nil || known.fill != nil { continue }
             known?.task?.cancel()
-            // Another search is another read, with its own budget and its own limits.
-            if let known, known.query != query { endHold(id) }
-            let level = known.map { $0.query == query ? $0.level : 0 } ?? 0
             nextToken += 1
-            readings[id] = SourceReading(
-                token: nextToken, number: number, query: query, size: size, level: level, source: source)
-            if holds[id] == nil { startHold(id) }
-            call(id)
+            listReadings[key] = SourceReading(
+                token: nextToken, number: number, level: known?.level ?? 0, source: source)
+            if listHolds[key] == nil { startHold(key) }
+            call(key)
         }
     }
 
     // MARK: The wish
 
-    /// The wish numbered `wish` replaces the one before: what that one read and this one does not is ended, what was
-    /// answered is read anew, and the budget of its first list begins. A number that is not newer does nothing.
+    /// The wish numbered `wish` replaces the one before: what that one read and this one does not is ended (the reads
+    /// of other lists go on), what was answered is read anew, and the budget of its first list begins. A number that is not newer does nothing.
     func begin(
         wish: Int, matching query: NormalizedQuery?, limit: Int, collection: NoteCollection?, numbers: ChangeNumbers
     ) async {
@@ -98,7 +107,9 @@ extension NoteLibrary {
         let clock = clock
         let budget = budget
         wishTimer = Self.timer(clock, budget) { [weak self] in await self?.due(wish) }
-        cancelReadings(exceptFor: query)
+        let list = ListRequest(query: query, size: max(1, limit))
+        if let wished, wished != list { end(wished) }
+        wished = list
         forgetAnswers()
         // Whoever waits for an older wish leaves now.
         stateChanged()
@@ -119,7 +130,9 @@ extension NoteLibrary {
     /// budget, or the wish's budget has passed. `false` when a newer wish replaced this one, or the plugin is off.
     /// It only waits: nothing is started or ended here.
     func ready(wish: Int, collection: NoteCollection?) async -> Bool {
-        while wish == wishSerial, !isStopped, !isWishDue, !included(in: collection).allSatisfy({ isSettled($0) }),
+        guard let wished else { return false }
+        while wish == wishSerial, !isStopped, !isWishDue,
+            !included(in: collection).allSatisfy({ isSettled(ReadingKey(source: $0, list: wished)) }),
             !Task.isCancelled
         {
             await nextUpdate(after: version)
@@ -140,29 +153,30 @@ extension NoteLibrary {
         stateChanged()
     }
 
-    private func isSettled(_ id: PluginID) -> Bool {
-        guard let reading = readings[id] else { return false }
-        return reading.fill != nil || holds[id]?.isOverdue == true
+    private func isSettled(_ key: ReadingKey) -> Bool {
+        guard let reading = listReadings[key] else { return false }
+        return reading.fill != nil || listHolds[key]?.isOverdue == true
     }
 
     /// A first page asked for outside a wish: returns when every one of these sources has answered or is past its
-    /// budget. A read that a change ended is asked again; no read of another list is ended or started over here.
+    /// budget. A read that a change ended is asked again; no read of another list is ended or started over.
     func settle(
         matching query: NormalizedQuery?, limit: Int, collection: NoteCollection?, numbers: ChangeNumbers
     ) async {
         await ensureSources()
-        cancelReadings(exceptFor: query)
         let ids = included(in: collection)
-        ensureReadings(sources, ids: ids, query: query, size: max(1, limit), numbers: numbers)
+        let list = ListRequest(query: query, size: max(1, limit))
+        ensureReadings(sources, ids: ids, query: query, size: list.size, numbers: numbers)
         while !Task.isCancelled {
-            // An answer that another list let go of is asked for again; nothing that runs is ended for it.
-            let missing = ids.filter { readings[$0] == nil }
-            ensureReadings(sources, ids: missing, query: query, size: max(1, limit), numbers: numbers)
+            // A read or an answer that was let go of is asked for again; nothing that runs is ended for it.
+            let missing = ids.filter { listReadings[ReadingKey(source: $0, list: list)] == nil }
+            ensureReadings(sources, ids: missing, query: query, size: list.size, numbers: numbers)
             var isAwaited = false
             for id in ids {
-                guard let reading = readings[id], reading.query == query, reading.fill == nil else { continue }
-                if reading.task == nil { call(id) }
-                if holds[id]?.isOverdue != true { isAwaited = true }
+                let key = ReadingKey(source: id, list: list)
+                guard let reading = listReadings[key], reading.fill == nil else { continue }
+                if reading.task == nil { call(key) }
+                if listHolds[key]?.isOverdue != true { isAwaited = true }
             }
             if !isAwaited { return }
             await nextUpdate(after: version)
@@ -170,12 +184,13 @@ extension NoteLibrary {
     }
 
     /// What each source has to say now. Nothing is waited for.
-    func fills(_ ids: [PluginID]) -> [SourceFill] {
+    func fills(_ ids: [PluginID], of list: ListRequest) -> [SourceFill] {
         ids.compactMap { id -> SourceFill? in
             guard sources.accepted[id] != nil else { return nil }
-            if let fill = readings[id]?.fill { return fill }
-            let level = readings[id]?.level ?? 0
-            let isOverdue = holds[id]?.isOverdue ?? true
+            let key = ReadingKey(source: id, list: list)
+            if let fill = listReadings[key]?.fill { return fill }
+            let level = listReadings[key]?.level ?? 0
+            let isOverdue = listHolds[key]?.isOverdue ?? true
             return SourceFill(
                 pluginID: id, failure: .timedOut, isPending: true, isHeld: !isOverdue,
                 limit: level == 0 ? nil : LateSources.limits[level])
@@ -184,26 +199,43 @@ extension NoteLibrary {
 
     /// The next list reads anew what was already answered. A read that runs goes on.
     func forgetAnswers() {
-        for (id, reading) in readings where reading.fill != nil { readings[id] = nil }
+        for (key, reading) in listReadings where reading.fill != nil { listReadings[key] = nil }
+    }
+
+    /// A list of another search was asked for outside a wish: what other searches were answered is not kept. Their
+    /// reads that run go on.
+    func forgetAnswers(ofSearchesOtherThan query: NormalizedQuery?) {
+        for (key, reading) in listReadings where key.list.query != query && reading.fill != nil {
+            listReadings[key] = nil
+        }
+    }
+
+    /// `forgetAnswers` for one list, which its reader took: the answers of other lists stay.
+    func forgetAnswers(of list: ListRequest) {
+        for (key, reading) in listReadings where key.list == list && reading.fill != nil { listReadings[key] = nil }
     }
 
     /// A source changed: what it said before is let go now, not when the next list asks, and a call that runs is
     /// ended. Which call it had reached and its budget stay.
     func forgetStale(_ numbers: ChangeNumbers) {
-        for (id, reading) in readings where reading.number < numbers.of(id) { invalidate(id) }
+        for (key, reading) in listReadings where reading.number < numbers.of(key.source) { invalidate(key) }
     }
 
     /// `forgetStale` for one source that said it changed.
     func invalidate(_ id: PluginID) {
-        guard var reading = readings[id] else { return }
+        for key in Array(listReadings.keys) where key.source == id { invalidate(key) }
+    }
+
+    private func invalidate(_ key: ReadingKey) {
+        guard var reading = listReadings[key] else { return }
         reading.task?.cancel()
         reading.task = nil
         reading.fill = nil
         nextToken += 1
         reading.token = nextToken
-        readings[id] = reading
+        listReadings[key] = reading
         // The budget counts from the change, also when the source is asked again a moment later.
-        if holds[id] == nil { startHold(id) }
+        if listHolds[key] == nil { startHold(key) }
         // Nobody is left waiting on a state that has no call.
         stateChanged()
     }
@@ -219,23 +251,29 @@ extension NoteLibrary {
 
     /// Ends every read and forgets what it would have said (the plugin is off or the sources changed).
     func cancelReadings() {
-        for id in Array(readings.keys) { stopReading(id) }
-        for id in Array(holds.keys) { endHold(id) }
+        for key in Array(listReadings.keys) { stopReading(key) }
+        for key in Array(listHolds.keys) { endHold(key) }
         stateChanged()
     }
 
-    /// How many sources are being read.
-    var readingCount: Int { readings.values.count { $0.task != nil } }
+    /// Each source's state for the list asked of it last, and its budget: how tests look at one source.
+    var readings: [PluginID: SourceReading] {
+        Dictionary(listReadings.map { ($0.key.source, $0.value) }) { $0.token > $1.token ? $0 : $1 }
+    }
 
-    /// Ends the reads of another search: nobody will ask for them.
-    func cancelReadings(exceptFor query: NormalizedQuery?) {
-        var ended = false
-        for (id, reading) in readings where reading.query != query {
-            stopReading(id)
-            endHold(id)
-            ended = true
+    var holds: [PluginID: SourceHold] {
+        Dictionary(listHolds.map { ($0.key.source, $0.value) }) { $0.token > $1.token ? $0 : $1 }
+    }
+
+    /// How many reads run.
+    var readingCount: Int { listReadings.values.count { $0.task != nil } }
+
+    /// Ends the reads of one list, which its wish left. Whoever else still asks for it starts them again.
+    private func end(_ list: ListRequest) {
+        for key in Array(listReadings.keys) where key.list == list {
+            stopReading(key)
+            endHold(key)
         }
-        if ended { stateChanged() }
     }
 
     // MARK: Waiting for a change of state
@@ -259,17 +297,17 @@ extension NoteLibrary {
 
     // MARK: One source
 
-    private func stopReading(_ id: PluginID) {
-        readings.removeValue(forKey: id)?.task?.cancel()
+    private func stopReading(_ key: ReadingKey) {
+        listReadings.removeValue(forKey: key)?.task?.cancel()
     }
 
-    private func startHold(_ id: PluginID) {
+    private func startHold(_ key: ReadingKey) {
         nextToken += 1
         let token = nextToken
         let clock = clock
         let budget = budget
-        let timer = Self.timer(clock, budget) { [weak self] in await self?.overdue(id, token) }
-        holds[id] = SourceHold(token: token, timer: timer)
+        let timer = Self.timer(clock, budget) { [weak self] in await self?.overdue(key, token) }
+        listHolds[key] = SourceHold(token: token, timer: timer)
     }
 
     /// Returns `duration` after the call of this function, however late it is called.
@@ -290,27 +328,29 @@ extension NoteLibrary {
         }
     }
 
-    private func overdue(_ id: PluginID, _ token: Int) {
-        guard holds[id]?.token == token else { return }
-        holds[id]?.isOverdue = true
+    private func overdue(_ key: ReadingKey, _ token: Int) {
+        guard listHolds[key]?.token == token else { return }
+        listHolds[key]?.isOverdue = true
         stateChanged()
     }
 
-    private func endHold(_ id: PluginID) {
-        holds.removeValue(forKey: id)?.timer.cancel()
+    private func endHold(_ key: ReadingKey) {
+        listHolds.removeValue(forKey: key)?.timer.cancel()
     }
 
-    private func call(_ id: PluginID) {
-        guard var reading = readings[id] else { return }
+    private func call(_ key: ReadingKey) {
+        guard var reading = listReadings[key] else { return }
         let token = reading.token
         let source = reading.source
-        let query = reading.query
-        let size = reading.size
+        let query = key.list.query
+        let size = key.list.size
         let level = reading.level
         let clock = clock
         let logger = logger
-        let timer = holds[id]?.timer
+        let budget = budget
+        let timer = listHolds[key]?.timer
         let limit = LateSources.limits[level]
+        let included = sources.order
         reading.task = Task { [weak self] in
             // One limit for the call, however many pages it takes: the first one's begins when the budget has
             // passed, a later one's at once.
@@ -323,30 +363,33 @@ extension NoteLibrary {
                 try await end.value
                 try Task.checkCancellation()
             }
+            // A search reads what Notes knows about it too, so a corrected layer is found by what it says now.
+            var search: NoteSearch?
+            if let query { search = await self?.readSearch(query, included: included) }
             let fill = await Self.fetch(
-                source, state: SourceProgress(), query: query, size: size, deadline: deadline, clock: clock,
-                logger: logger)
+                source, state: SourceProgress(), query: query, search: search, size: size, budget: budget,
+                deadline: deadline, clock: clock, logger: logger)
             end.cancel()
-            await self?.finish(id, token, fill)
+            await self?.finish(key, token, fill)
         }
-        readings[id] = reading
+        listReadings[key] = reading
     }
 
     /// One call ended. A late one is followed by the next, with a longer limit; anything else is the answer.
-    private func finish(_ id: PluginID, _ token: Int, _ read: SourceFill) {
-        guard var reading = readings[id], reading.token == token else { return }
+    private func finish(_ key: ReadingKey, _ token: Int, _ read: SourceFill) {
+        guard var reading = listReadings[key], reading.token == token else { return }
         reading.task = nil
         if read.failure == .timedOut, reading.level + 1 < Self.callLevels {
             reading.level += 1
-            readings[id] = reading
-            call(id)
+            listReadings[key] = reading
+            call(key)
         } else {
             var answer = read
-            let isOverdue = holds[id]?.isOverdue == true
+            let isOverdue = listHolds[key]?.isOverdue == true
             answer.limit = reading.level == 0 && !isOverdue ? nil : LateSources.limits[reading.level]
             reading.fill = answer
-            readings[id] = reading
-            endHold(id)
+            listReadings[key] = reading
+            endHold(key)
         }
         stateChanged()
     }

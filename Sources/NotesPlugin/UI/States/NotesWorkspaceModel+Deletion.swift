@@ -8,7 +8,7 @@ extension NotesWorkspaceModel {
     /// What the confirmation sheet asks about. Holds the note's title, which is other people's words: never logged.
     struct DeleteRequest: Equatable, Identifiable {
         enum Subject: Equatable {
-            case meeting, dictation, manual
+            case meeting, dictation, voiceNote, manual
             /// The edited copy of a recording that is gone ("Recording removed").
             case copy
         }
@@ -20,11 +20,14 @@ extension NotesWorkspaceModel {
     }
 
     /// Whether Delete is offered for the note: not while it is being recorded or processed (the owner refuses
-    /// those), and only where the section can delete at all.
+    /// those), and only where the section can delete at all. A voice note waiting for its words may be deleted at
+    /// any time: its owner refuses only a running recording.
     func canDelete(_ id: NoteItemID) -> Bool {
         guard environment.canDeleteNotes else { return false }
-        switch row(for: id)?.summary.state ?? documents[id]?.state {
-        case .recording?, .processing?: return false
+        let summary = row(for: id)?.summary ?? documents[id]?.summary
+        switch summary?.state {
+        case .recording?: return false
+        case .processing?: return summary?.kind == .voice
         default: return true
         }
     }
@@ -39,7 +42,14 @@ extension NotesWorkspaceModel {
         switch id {
         case .detached: subject = .copy
         case .live(let key) where key.pluginID == NotesStore.manualPluginID: subject = .manual
-        case .live: subject = (summary?.kind ?? .meeting) == .dictation ? .dictation : .meeting
+        case .live(let key):
+            if NoteCollection.isDictation(key: key, kind: summary?.kind) {
+                subject = .dictation
+            } else if NoteCollection.voice.contains(key: key, kind: summary?.kind) {
+                subject = .voiceNote
+            } else {
+                subject = .meeting
+            }
         }
         let title = summary.map(presentation.title) ?? id.key.rawValue
         pendingDelete = DeleteRequest(id: id, title: shown(title), subject: subject, hasEdits: !heads.isEmpty)

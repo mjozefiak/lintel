@@ -8,6 +8,7 @@ import SwiftUI
 struct NoteCommandPalette: View {
     let model: NotesWorkspaceModel
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.lintelTitleBarOverlap) private var titleBarOverlap
     @FocusState private var focused: Bool
 
     private var query: Binding<String> {
@@ -18,11 +19,12 @@ struct NoteCommandPalette: View {
         let items = model.paletteItems
         let selection = model.palette?.selection ?? 0
         ZStack(alignment: .top) {
-            // A click outside the card closes it.
+            // A click outside the card closes it. Not over the title bar, which still drags the window (LIN-144).
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { model.hidePalette() }
                 .accessibilityHidden(true)
+                .padding(.top, titleBarOverlap)
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass").accessibilityHidden(true)
@@ -53,12 +55,15 @@ struct NoteCommandPalette: View {
                 .padding(.vertical, 10 * textSize.scale)
                 LintelDivider()
                 if items.isEmpty {
-                    Text("No matches", comment: "Command palette: nothing fits what was typed")
-                        .font(textSize.font(.callout))
-                        .foregroundStyle(LintelBrand.secondaryText)
-                        .padding(.horizontal, 14 * textSize.scale)
-                        .padding(.vertical, 8 * textSize.scale)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(
+                        verbatim: model.paletteNotice?.sentence
+                            ?? String(localized: "No matches", comment: "Command palette: nothing fits what was typed")
+                    )
+                    .font(textSize.font(.callout))
+                    .foregroundStyle(LintelBrand.secondaryText)
+                    .padding(.horizontal, 14 * textSize.scale)
+                    .padding(.vertical, 8 * textSize.scale)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     ScrollView {
                         VStack(spacing: 0) {
@@ -70,11 +75,13 @@ struct NoteCommandPalette: View {
                     .frame(maxHeight: 320 * textSize.scale)
                 }
             }
-            .frame(width: min(30 * 13 * textSize.scale, 520 * textSize.scale))
+            // At most: a narrow section is narrower than the card (LIN-144).
+            .frame(maxWidth: 30 * 13 * textSize.scale)
             .background(LintelBrand.card, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(LintelBrand.hairline, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .shadow(color: LintelBrand.ink.opacity(0.2), radius: 25, y: 10)
+            .padding(.horizontal, LintelSpacing.m)
             .padding(.top, 65 * textSize.scale)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text("Command palette", comment: "Accessibility label of the command palette"))
@@ -127,7 +134,13 @@ struct HiddenContent: ViewModifier {
             .blur(radius: isHidden ? 6 : 0)
             .allowsHitTesting(!isHidden)
             .accessibilityHidden(isHidden)
+            // For what a blur does not cover: an AppKit field, and a control the keyboard still reaches.
+            .environment(\.notesContentHidden, isHidden)
     }
+}
+
+extension EnvironmentValues {
+    @Entry var notesContentHidden = false
 }
 
 extension View {

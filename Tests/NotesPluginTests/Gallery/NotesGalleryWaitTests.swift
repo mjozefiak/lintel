@@ -1,0 +1,48 @@
+#if DEBUG
+import AppKit
+import LintelKit
+import LintelUI
+import Testing
+
+@testable import NotesPlugin
+
+/// A gallery scene is drawn from the note, never from the skeleton shown while it is read: a skeleton does not
+/// change, so the renderer would take it for settled (LIN-144).
+@MainActor
+@Suite("Notes gallery: a scene waits for what it reads (LIN-144)", .serialized, .timeLimit(.minutes(3)))
+struct NotesGalleryWaitTests {
+    enum Shape: CaseIterable { case preview, section, document }
+
+    private static let variant = GalleryVariant(appearance: .light, textSize: .medium, language: "en")
+
+    /// The real hosts of the scenes over fixtures that hand out their list and a note's text after `delay`.
+    private func state(_ shape: Shape, delay: Duration?, showsLoading: Bool = false) -> GalleryState {
+        let id = "wait-\(shape)"
+        guard shape != .document else {
+            return NotesDocumentGallery.state(id, "", variants: [Self.variant], readDelay: delay)
+        }
+        let model = galleryModel(
+            NotesExplorerGalleryCase(
+                selected: NotesQAFixtures.meetingID, showsLoading: showsLoading, readDelay: delay))
+        return NotesExplorerGallery.headerState(
+            title: "Orchard weekly sync", width: shape == .preview ? 560 : 1_000, textSize: .medium,
+            previewOnly: shape == .preview, model: model, id: id)
+    }
+
+    @Test("a read that never ends fails the state by its name", arguments: Shape.allCases)
+    func neverRead(shape: Shape) async {
+        await #expect(throws: GalleryError.contentNeverCame("wait-\(shape)")) {
+            _ = try await GalleryRenderer.render(state(shape, delay: .seconds(3600)), Self.variant)
+        }
+    }
+
+    @Test("a late read draws the same picture as a quick one", arguments: Shape.allCases)
+    func lateRead(shape: Shape) async throws {
+        let quick = try await GalleryRenderer.render(state(shape, delay: nil), Self.variant)
+        let late = try await GalleryRenderer.render(state(shape, delay: .milliseconds(500)), Self.variant)
+        // Judged as a golden is, so antialiasing noise passes; a skeleton differs far more.
+        let difference = GalleryDiff.compare(quick, late).0
+        #expect(difference.passes(), "differing share: \(difference.differingShare)")
+    }
+}
+#endif

@@ -139,7 +139,7 @@ struct NoteThreadCard: View {
     }
 
     private func select() {
-        document.selectedThreadID = thread.id
+        model.selectThread(thread.id, of: document)
     }
 
     private func commentRow(_ comment: CommentRecord) -> some View {

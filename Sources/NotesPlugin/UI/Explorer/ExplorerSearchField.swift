@@ -21,15 +21,22 @@ struct ExplorerSearchField: View {
                 "Search dictations", comment: "Explorer: placeholder of the search field in the Dictations list")
         case .meetings:
             return Text("Search meetings", comment: "Explorer: placeholder of the search field in the Meetings list")
+        case .voice:
+            return Text(
+                "Search voice notes", comment: "Explorer: placeholder of the search field in the Voice Notes list")
         case .all: return Text("Search notes", comment: "Explorer: placeholder of the search field")
         }
     }
 
+    private func points(_ value: CGFloat) -> CGFloat { NoteStackedExplorer.points(value, stacked: compact) }
+
     var body: some View {
         @Bindable var model = model
-        HStack(spacing: 8) {
+        HStack(spacing: LintelSpacing.s) {
             Image(systemName: "magnifyingglass")
                 .accessibilityHidden(true)
+                // A click on the glass puts the cursor in the field, as a system search field does.
+                .onTapGesture { focused = true }
             TextField(
                 text: $model.searchText,
                 prompt: prompt
@@ -65,12 +72,12 @@ struct ExplorerSearchField: View {
         .font(textSize.font(.callout))
         .foregroundStyle(LintelBrand.secondaryText)
         // The row keeps the same height whether or not the clear button is shown.
-        .frame(minHeight: 18 * textSize.scale)
+        .frame(minHeight: points(18 * textSize.scale))
+        .padding(.horizontal, LintelSpacing.m * textSize.scale)
+        .padding(.vertical, points(6 * textSize.scale))
+        .background(LintelBrand.fill, in: LintelButtonMetrics.capsule)
         .padding(.horizontal, 10 * textSize.scale)
-        .padding(.vertical, 6 * textSize.scale)
-        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 7))
-        .padding(.horizontal, 10 * textSize.scale)
-        .padding(.vertical, 6 * textSize.scale)
+        .padding(.vertical, points(6 * textSize.scale))
         // A short pause, so typing does not list on every key.
         .task(id: model.searchText) {
             if model.searchText.isEmpty {

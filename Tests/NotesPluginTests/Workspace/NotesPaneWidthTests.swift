@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import LintelUI
 import Testing
 
 @testable import NotesPlugin
@@ -31,10 +32,35 @@ struct NotesPaneLayoutTests {
         #expect(clamp(300, .explorer) == 300)
     }
 
-    @Test("the minimum shrinks with a small text size and never grows with a large one")
+    @Test("the minimum shrinks with a small text size and grows only for the list at Large and Extra Large")
     func minimumFollowsTheTextSize() {
-        #expect(NotesPaneLayout.minimumWidth(.explorer, textScale: 0.8) == 144)
-        #expect(NotesPaneLayout.minimumWidth(.explorer, textScale: 1.6) == 180)
+        #expect(NotesPaneLayout.minimumWidth(.explorer, textScale: TextSize.small.scale) == 162)
+        #expect(NotesPaneLayout.minimumWidth(.explorer, textScale: TextSize.medium.scale) == 180)
+        #expect(NotesPaneLayout.minimumWidth(.explorer, textScale: TextSize.large.scale) == 195)
+        #expect(NotesPaneLayout.minimumWidth(.inspector, textScale: TextSize.extraLarge.scale) == 240)
+    }
+
+    /// LIN-144: at 180 pt and Large "Podsumowanie" broke.
+    @Test("at Large the list is at least 195 pt, in an 880 pt window too, and stacking starts where it did")
+    func largeList() {
+        let scale = TextSize.large.scale
+        #expect(clamp(10, .explorer, scale: scale) == 195)
+        // The 880 pt window: its sidebar is 220 × the scale.
+        #expect(clamp(250, .explorer, scale: scale, section: 880 - 220 * scale) == 195)
+        #expect(NotesPaneLayout.isCompact(sectionWidth: 524, textScale: scale))
+        #expect(!NotesPaneLayout.isCompact(sectionWidth: 526, textScale: scale))
+    }
+
+    /// LIN-144: at 180 pt and Extra Large a row's title had too little room for one long word.
+    @Test("at Extra Large the list is at least 215 pt, in an 880 pt window too, and stacking starts where it did")
+    func extraLargeList() {
+        let scale = TextSize.extraLarge.scale
+        #expect(NotesPaneLayout.minimumWidth(.explorer, textScale: scale) == 215)
+        #expect(clamp(10, .explorer, scale: scale) == 215)
+        // The 880 pt window: its sidebar is 220 × 1.3, so the preview cannot have all the room it asks for.
+        #expect(clamp(250, .explorer, scale: scale, section: 594) == 215)
+        #expect(NotesPaneLayout.isCompact(sectionWidth: 569, textScale: scale))
+        #expect(!NotesPaneLayout.isCompact(sectionWidth: 571, textScale: scale))
     }
 
     @Test("the centre keeps its room: the other pane and the reserve come off what the pane may take")
@@ -42,7 +68,7 @@ struct NotesPaneLayoutTests {
         // 900 - 300 (inspector) - 420 (centre) = 180 for the explorer.
         #expect(clamp(400, .explorer, section: 900, other: 300) == 180)
         // The centre needs more room at a larger text size.
-        #expect(clamp(400, .explorer, scale: 1.3, section: 1100, other: 300) == 254)
+        #expect(clamp(400, .explorer, scale: TextSize.extraLarge.scale, section: 1100, other: 300) == 254)
         // A section too narrow for the minimum still gives the minimum.
         #expect(clamp(400, .explorer, section: 500, other: 300) == 180)
         // Plenty of room: only the maximum applies.
@@ -211,11 +237,12 @@ struct NotesPaneWidthModelTests {
         #expect(NotesPaneLayout.isCompact(sectionWidth: 479, textScale: 1))
         #expect(!NotesPaneLayout.isCompact(sectionWidth: 480, textScale: 1))
         // A large text size needs more room for the preview, so the breakpoint moves up.
-        #expect(NotesPaneLayout.isCompact(sectionWidth: 560, textScale: 1.3))
-        #expect(!NotesPaneLayout.isCompact(sectionWidth: 580, textScale: 1.3))
-        // The smallest window of the main window (880 pt) is never compact, at the largest text size either
+        let extraLarge = TextSize.extraLarge.scale
+        #expect(NotesPaneLayout.isCompact(sectionWidth: 560, textScale: extraLarge))
+        #expect(!NotesPaneLayout.isCompact(sectionWidth: 580, textScale: extraLarge))
+        // A main window 880 pt wide is never compact, at the largest text size either
         // (its sidebar grows with the text: 220 × 1.3).
         #expect(!NotesPaneLayout.isCompact(sectionWidth: 880 - 220, textScale: 1))
-        #expect(!NotesPaneLayout.isCompact(sectionWidth: 880 - 220 * 1.3, textScale: 1.3))
+        #expect(!NotesPaneLayout.isCompact(sectionWidth: 880 - 220 * extraLarge, textScale: extraLarge))
     }
 }

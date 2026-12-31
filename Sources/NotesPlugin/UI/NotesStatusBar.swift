@@ -37,14 +37,13 @@ struct NotesStatusBar: View {
                     }
                 }
             }
-            .font(textSize.font(.footnote))
+            .font(textSize.lintelFont(.supporting))
             .foregroundStyle(LintelBrand.secondaryText)
             .padding(.horizontal, 12 * textSize.scale)
             // At least the bar's height, more when the words wrap in a narrow window: nothing is cut off.
             .padding(.vertical, 3 * textSize.scale)
             .frame(minHeight: 26 * textSize.scale)
             .fixedSize(horizontal: false, vertical: true)
-            .background(LintelBrand.sidebarBackground)
         }
         .accessibilityElement(children: .combine)
         // Here, because the status bar is on screen whatever the list shows.
@@ -123,12 +122,11 @@ extension NotesWorkspaceModel {
 }
 
 /// "New note" (⌘N): the list header's plus button. It runs `NotesWorkspaceModel.newNote`, like the menu item. It is
-/// not filled: Record Meeting is the window's only filled button (C3).
+/// not filled: a group has at most one filled button (C3), and Record comes first here.
 struct NewNoteButton: View {
     enum Style { case icon }
     let model: NotesWorkspaceModel
     let style: Style
-    @Environment(\.lintelTextSize) private var textSize
 
     var body: some View {
         let isEnabled = model.newNoteAffordance.isEnabled
@@ -136,19 +134,14 @@ struct NewNoteButton: View {
             Task { await model.newNote() }
         } label: {
             switch style {
-            case .icon:
-                Image(systemName: "plus")
-                    .font(textSize.font(.callout, weight: .semibold))
-                    .foregroundStyle(LintelBrand.ink)
-                    .frame(width: 26 * textSize.scale, height: 26 * textSize.scale)
-                    .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 7))
-                    .contentShape(RoundedRectangle(cornerRadius: 7))
-                    .opacity(isEnabled ? 1 : 0.45)
+            case .icon: Image(systemName: "plus")
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            LintelCircleButtonStyle(
+                accessibilityLabel: Text("New note", comment: "Accessibility label of the new-note button"))
+        )
         .disabled(!isEnabled)
-        .accessibilityLabel(Text("New note", comment: "Accessibility label of the new-note button"))
         .accessibilityHint(
             Text("Creates a note and opens it for writing", comment: "Accessibility hint of the new-note button")
         )

@@ -50,6 +50,32 @@ import Testing
         #expect(recorder.calls == ["window.settings:features", "window.settings:dictation"])
     }
 
+    /// "Open Settings" of a meeting's Actions tab: the plugin's pane, with the Actions card to be brought into view.
+    @Test func theActionsSettingsRouteOpensThePluginsPaneAtTheCard() {
+        let log = Recorder()
+        let (router, recorder) = router(sections: [section("notes", handles: nil, log: log)])
+        #expect(router.open(.showActionsSettings("meetings")))
+        #expect(recorder.calls == ["window.settings:meetings"])
+        #expect(router.settingsScrollTarget.name == WorkspaceRoute.Kind.showActionsSettings)
+        #expect(log.calls.isEmpty, "no section is asked")
+    }
+
+    /// "Connect" on a task card: the pane whose "Connected apps" card has the app's row, scrolled to it.
+    @Test func theConnectRouteOpensThePaneWithTheAppsRow() {
+        let recorder = Recorder()
+        var targets = MainWindowRouter.Targets()
+        targets.showMainWindowSettings = { recorder.calls.append("window.settings:\($0 ?? "stored")") }
+        targets.connectedAppPane = { $0 == "linear" ? "meetings" : nil }
+        let router = MainWindowRouter(targets: targets)
+
+        #expect(router.open(.showConnectedApp(ConnectorID(rawValue: "linear"))))
+        #expect(recorder.calls == ["window.settings:meetings"])
+        #expect(router.settingsScrollTarget.name == WorkspaceRoute.Kind.showConnectedApp)
+        // An app without a row is left to the caller, which opens Settings as before.
+        #expect(!router.open(.showConnectedApp(ConnectorID(rawValue: "jira"))))
+        #expect(recorder.calls == ["window.settings:meetings"])
+    }
+
     @Test func theDockOpensTheMainWindowWhenOnlyTheLauncherPanelIsVisible() {
         let (router, recorder) = router()
         router.reopen(visibleWindowRoles: [.launcherPanel])

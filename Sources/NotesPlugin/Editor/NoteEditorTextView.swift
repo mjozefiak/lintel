@@ -16,6 +16,72 @@ final class NoteEditorTextView: NSTextView {
     /// ⌘B and ⌘I, set by the controller.
     var formatShortcut: (NoteFormatAction) -> Void = { _ in }
 
+    /// The widest column of wrapped text, the reading view's; `nil` wraps at the view's edge.
+    var maximumColumnWidth: CGFloat?
+    /// Lines wrap (`NoteEditorController.setWrapsLines`).
+    var wrapsInColumn = false
+
+    /// Wraps at the view's width, or at the column's when the view is wider.
+    func fitColumn() {
+        guard wrapsInColumn, let maximumColumnWidth, let container = textContainer else { return }
+        let width = min(bounds.width, maximumColumnWidth)
+        if container.size.width != width {
+            container.size = NSSize(width: width, height: .greatestFiniteMagnitude)
+        }
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        fitColumn()
+    }
+
+    // MARK: The edited paragraph stays in its place
+
+    /// Where the paragraph being edited starts in the text, and how far below the top of the visible part.
+    private var editedParagraph: (start: Int, fromTop: CGFloat)?
+
+    /// The top of the paragraph that starts at `offset`, in the view.
+    private func paragraphFrame(at offset: Int) -> CGRect? {
+        guard let manager = textLayoutManager, let content = manager.textContentManager,
+            let place = content.location(content.documentRange.location, offsetBy: offset)
+        else { return nil }
+        return manager.textLayoutFragment(for: place)?.layoutFragmentFrame
+    }
+
+    override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
+        let allowed = super.shouldChangeText(in: range, replacementString: replacementString)
+        editedParagraph = nil
+        guard allowed, let visible = enclosingScrollView?.contentView.bounds else { return allowed }
+        let start = (string as NSString).paragraphRange(for: NSRange(location: range.location, length: 0)).location
+        if let frame = paragraphFrame(at: start), frame.maxY > visible.minY, frame.minY < visible.maxY {
+            editedParagraph = (start, frame.minY - visible.minY)
+        }
+        return allowed
+    }
+
+    /// TextKit 2 guesses the height of the text above that it has not laid out, and guesses again after an edit:
+    /// without this the line being typed jumps at the first key after a scroll. Scrolls by what the paragraph
+    /// moved, so it stays where it was on the screen.
+    override func didChangeText() {
+        super.didChangeText()
+        guard let edited = editedParagraph, let scroll = enclosingScrollView else { return }
+        editedParagraph = nil
+        let clip = scroll.contentView
+        var hasScrolled = false
+        // Scrolling lays out other lines, which may correct the guess once more.
+        for _ in 0..<3 {
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
+            guard let top = paragraphFrame(at: edited.start)?.minY else { break }
+            let moved = top - clip.bounds.minY - edited.fromTop
+            guard abs(moved) > 0.5 else { break }
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + moved))
+            scroll.reflectScrolledClipView(clip)
+            hasScrolled = true
+        }
+        // A new line below the last visible one still brings the insertion point back into view.
+        if hasScrolled { scrollRangeToVisible(selectedRange()) }
+    }
+
     /// A text view over TextKit 2 with the editor's configuration.
     static func make() -> NoteEditorTextView {
         let view = NoteEditorTextView(usingTextLayoutManager: true)

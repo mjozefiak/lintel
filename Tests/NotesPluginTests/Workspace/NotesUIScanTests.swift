@@ -36,8 +36,7 @@ import Testing
     /// matched words (an owner question on #348).
     private static let verdigris = #"LintelBrand\.(accent|accentText|onAccent|selectionTint|windowSelectionTint)\b"#
     private static let verdigrisExceptions: [(file: String, line: String)] = [
-        ("NoteRowView.swift", "text[lower..<upper].backgroundColor = LintelBrand.windowSelectionTint"),
-        ("NoteRowView.swift", "text[lower..<upper].foregroundColor = LintelBrand.accentText"),
+        ("NoteRowView.swift", "text[lower..<upper].backgroundColor = LintelBrand.windowSelectionTint")
     ]
 
     @Test func verdigrisMarksOnlyTheSelectionInTheExplorer() throws {

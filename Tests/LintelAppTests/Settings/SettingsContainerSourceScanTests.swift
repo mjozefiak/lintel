@@ -42,6 +42,7 @@ import Testing
                 "LintelUI/Components/ConfirmSheet.swift",
                 "LintelUI/SettingsForm/LintelFormStyle.swift",
                 "LintelUI/SettingsForm/SettingsRowStyles.swift",
+                "NotesPlugin/UI/Actions/ActionFieldEditor.swift",
                 "NotesPlugin/UI/Inspector/NoteInspector.swift",
             ])
     }

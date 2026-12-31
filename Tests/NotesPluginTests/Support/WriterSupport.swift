@@ -32,7 +32,9 @@ struct FinishesRigs: TestTrait, SuiteTrait, TestScoping {
         guard testCase != nil else { return try await function() }
         let collector = RigCollector()
         let result = await Result { try await RigCollector.$current.withValue(collector) { try await function() } }
-        await MainActor.run { for rig in collector.take().reversed() { rig.finish() } }
+        let rigs = Array(collector.take().reversed())
+        for rig in rigs { await rig.stop() }
+        await MainActor.run { for rig in rigs { rig.finish() } }
         try result.get()
     }
 }
@@ -55,6 +57,7 @@ final class DocRig {
     let started = Date(timeIntervalSince1970: 1_800_000_000)
     private var writers: [RevisionWriter] = []
     private var cleanups: [() -> Void] = []
+    private var stops: [() async -> Void] = []
     private let origin: SourceLocation
 
     init(
@@ -96,6 +99,14 @@ final class DocRig {
 
     /// Work `finish()` runs before it ends the clock, for writers the rig does not make itself (a registry's).
     func onFinish(_ cleanup: @escaping () -> Void) { cleanups.append(cleanup) }
+
+    /// Work only an `await` can end (an actor's), so a test's `defer` cannot: run before `finish()`.
+    func onStop(_ stop: @escaping () async -> Void) { stops.append(stop) }
+
+    func stop() async {
+        for stop in stops { await stop() }
+        stops = []
+    }
 
     func writer(
         _ target: RevisionWriter.Target, timing: RevisionWriter.Timing = .init(), registry: NoteDocumentRegistry? = nil,

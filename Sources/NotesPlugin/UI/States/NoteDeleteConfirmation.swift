@@ -30,6 +30,17 @@ enum NoteDeleteConfirmation {
                         "The text is removed from your history. This can’t be undone.",
                         comment: "Notes: delete sheet of a dictation"),
                 confirmTitle: LocalizedStringResource("Delete Dictation", comment: "Notes: delete sheet button"))
+        case .voiceNote:
+            return DestructiveConfirmation(
+                prompt: LocalizedStringResource("Delete “\(title)”?", comment: "Notes: title of the delete sheet"),
+                detail: request.hasEdits
+                    ? LocalizedStringResource(
+                        "The recording, its words and your comments are removed from this Mac. This can’t be undone.",
+                        comment: "Notes: delete sheet of a voice note with comments")
+                    : LocalizedStringResource(
+                        "The recording and its words are removed from this Mac. This can’t be undone.",
+                        comment: "Notes: delete sheet of a voice note"),
+                confirmTitle: LocalizedStringResource("Delete Voice Note", comment: "Notes: delete sheet button"))
         case .manual:
             return DestructiveConfirmation(
                 prompt: LocalizedStringResource("Delete “\(title)”?", comment: "Notes: title of the delete sheet"),

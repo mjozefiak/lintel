@@ -7,7 +7,7 @@ import Testing
 /// Meetings and the app's one `RecordingClaim`: held from the start until the capture is over, with or without a
 /// microphone, refused only while a voice note records, and unchanged next to a dictation.
 @MainActor
-@Suite struct MeetingControllerClaimTests {
+@Suite(.endsControllerRigs) struct MeetingControllerClaimTests {
     private let refusesAVoiceNote = RecordingClaim.Refusal(holder: .meeting)
 
     @Test func theClaimIsHeldUntilTheCaptureIsOver() async throws {
@@ -31,9 +31,38 @@ import Testing
         // What is left is processing: the meeting is not over, only the recording is.
         #expect(rig.controller.phase == .finishing)
         #expect(rig.activity.isActive)
+        // Q7 of the voice notes spec: a note may be recorded while the meeting before it is processed.
+        #expect(throws: Never.self) { _ = try rig.claim.take(.voiceNote) }
         latch.open()
         await eventually("idle") { rig.controller.phase == .idle }
         #expect(rig.claim.holder == nil)
+    }
+
+    /// A late start of the microphone may still open it: the meeting goes on to its end, the place stays taken.
+    @Test(arguments: [false, true])
+    func theClaimStaysWhileAnInputIsStillBeingOpened(meetingEnds: Bool) async throws {
+        let rig = try ControllerRig()
+        let latch = Latch()
+        rig.behaviour.finishLatch = latch
+        await rig.startRecording()
+        let session = try #require(rig.session)
+        session.openings.begin()
+
+        rig.controller.stop()
+        let shown = rig.hud.states.count
+        session.send(.stateChanged(.processing))
+        await eventually("the processing event is handled") { rig.hud.states.count > shown }
+        #expect(rig.claim.holder == .meeting)
+        if meetingEnds {
+            latch.open()
+            await eventually("idle") { rig.controller.phase == .idle }
+            #expect(rig.claim.holder == .meeting)
+        }
+
+        session.openings.end()
+        #expect(rig.claim.holder == nil)
+        latch.open()
+        await eventually("idle") { rig.controller.phase == .idle }
     }
 
     @Test func aMeetingWithoutAMicrophoneTakesItToo() async throws {
@@ -88,8 +117,9 @@ import Testing
         #expect(rig.sessions.isEmpty)
         #expect(!rig.activity.isActive)
         #expect(rig.claim.holder == .voiceNote)
-        // The HUD is hidden and its observer told: a waiting live recorder is answered by that.
-        #expect(observed.last == .some(nil))
+        // The HUD says who records and its observer is told: a waiting live recorder is answered by that.
+        #expect(rig.hud.states.last == .problem(.noteRecording))
+        #expect(observed.last == .problem(.noteRecording))
 
         // The refused attempt left nothing behind.
         note.release()

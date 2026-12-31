@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import LintelKit
+import LintelUI
 import SwiftUI
 import Testing
 
@@ -178,6 +179,7 @@ final class FakePermissionsReader: PermissionsReader {
         let hotkeys = HotkeyService(
             registrar: InMemoryHotkeyRegistrar(), settings: InMemorySettingsStore(), readOccupied: { [] })
         let controller = OnboardingController(hotkeys: hotkeys, settings: settings) { steps }
+        controller.makeWindow = OffScreenShellWindow.holding
         settings.shortcutOnboardingCompleted = true
         #expect(controller.pendingPages.map(\.id) == ["recording.intro", "done"])
     }
@@ -260,7 +262,10 @@ actor PlainRecorder: UsageRecorder {
         let settings = AppSettings(store: store)
         let hotkeys = HotkeyService(registrar: InMemoryHotkeyRegistrar(), settings: store, readOccupied: { [] })
         let ids = steps
-        let controller = OnboardingController(hotkeys: hotkeys, settings: settings) { [self] in ids.map(step) }
+        let controller = OnboardingController(hotkeys: hotkeys, settings: settings, humStage: HumStage()) {
+            [self] in ids.map(step)
+        }
+        controller.makeWindow = OffScreenShellWindow.holding
         controller.activatesApp = false
         return (controller, settings)
     }
@@ -387,7 +392,10 @@ actor PlainRecorder: UsageRecorder {
         let store = InMemorySettingsStore()
         let settings = AppSettings(store: store)
         let hotkeys = HotkeyService(registrar: InMemoryHotkeyRegistrar(), settings: store, readOccupied: { [] })
-        let controller = OnboardingController(hotkeys: hotkeys, settings: settings) { [self] in steps.map(step) }
+        let controller = OnboardingController(hotkeys: hotkeys, settings: settings, humStage: HumStage()) {
+            [self] in steps.map(step)
+        }
+        controller.makeWindow = OffScreenShellWindow.holding
         controller.activatesApp = false
         return (controller, settings)
     }
@@ -483,9 +491,10 @@ actor PlainRecorder: UsageRecorder {
         store.setValue(.bool(true), forKey: SettingsKeys.hotkeyUserDefined)
         let settings = AppSettings(store: store)
         let hotkeys = HotkeyService(registrar: InMemoryHotkeyRegistrar(), settings: store, readOccupied: { [] })
-        let controller = OnboardingController(hotkeys: hotkeys, settings: settings) {
+        let controller = OnboardingController(hotkeys: hotkeys, settings: settings, humStage: HumStage()) {
             [self] in ["clipboard.intro", "files.fullDiskAccess"].map(step)
         }
+        controller.makeWindow = OffScreenShellWindow.holding
         controller.activatesApp = false
         var opened = 0
         controller.openMainWindow = { opened += 1 }

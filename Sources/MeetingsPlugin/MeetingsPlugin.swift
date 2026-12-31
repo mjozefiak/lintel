@@ -32,6 +32,7 @@ public final class MeetingsPlugin: LintelPlugin {
     let settings: MeetingsSettings
     #if DEBUG
     private var qaHUD: MeetingHUDQA?
+    private var qaSuggestionHUD: SuggestionHUDQA?
     private var qaSpeakers: MeetingSpeakersQA?
     #endif
     let library: MeetingsLibrary
@@ -50,6 +51,10 @@ public final class MeetingsPlugin: LintelPlugin {
     /// The actions card of Settings → Meetings; `nil` while the actions are not released.
     let actionsSettings: MeetingActionsSettingsModel?
     let actionSource: MeetingActionSource
+    /// Says when "Ready · N actions" is due.
+    let readyActions: ReadyActionsAnnouncer
+    /// The menu bar dot for actions that wait and were not shown.
+    let actionsDot: ActionsDot
     /// The Notes window's live recording (`LintelPlugin.liveRecorder`, notes explorer step 2.3): an adapter over
     /// the controller that follows it between `activate()` and `deactivate()`.
     let liveRecorderAdapter: MeetingsLiveRecorder
@@ -66,6 +71,12 @@ public final class MeetingsPlugin: LintelPlugin {
     /// A controller whose session was still processing when the plugin was switched off. It keeps the library
     /// open until the session ends (`deactivate()`).
     private(set) var lingeringController: MeetingController?
+    /// Whether a recording started from outside the window puts the closed main window up
+    /// (`PluginContext.showLiveRecording`). Off until the owner decides: the window lists other meetings' titles,
+    /// which others would read on a shared screen.
+    static let opensWindowForRecording = false
+    /// `opensWindowForRecording`; a test turns it on before `activate()`.
+    var opensWindow = MeetingsPlugin.opensWindowForRecording
     /// Changes the controller's dependencies before it is built (tests give it fakes).
     var adjustControllerDependencies: ((inout MeetingController.Dependencies) -> Void)?
     /// Exists while the plugin is active (`MeetingsPlugin+Suggestions.swift`); it listens only while
@@ -120,6 +131,7 @@ public final class MeetingsPlugin: LintelPlugin {
         let providerRelay = ProviderBoardRelay()
         let actionsRelay = ActionsServiceRelay()
         let notesRelay = NotesServiceRelay()
+        let dotRelay = ActionsServiceRelay()
         let changed: @Sendable () -> Void = {
             resultsChanged()
             noteChanges.notify()
@@ -127,6 +139,7 @@ public final class MeetingsPlugin: LintelPlugin {
             providerRelay.notify()
             actionsRelay.notify()
             notesRelay.notify()
+            dotRelay.notify()
         }
         self.changed = changed
         library = MeetingsLibrary(
@@ -144,6 +157,11 @@ public final class MeetingsPlugin: LintelPlugin {
             await llmManager.location(of: model.package).folder.flatMap { model.fileURL(in: $0) }
         }
         let connectors = context.connectors
+        let relay = relay
+        let readyActions = ReadyActionsAnnouncer(
+            store: { [weak library] in library?.store },
+            show: { id, count in relay.controller?.showReadyActions(count, meetingID: id) })
+        self.readyActions = readyActions
         var actionsDependencies = ActionsService.Dependencies(
             library: library, settings: settings, changed: changed, logger: context.logger)
         var detectorDependencies = ActionsDetector.Dependencies(
@@ -159,6 +177,7 @@ public final class MeetingsPlugin: LintelPlugin {
         }
         let assistantProblem = actionsDependencies.assistantProblem
         actionsDependencies.boardChanged = { actionChanges.notify() }
+        actionsDependencies.actionsStored = { readyActions.actionsStored($0) }
         // The gate of the release, or the app's try-out switch (`--qa-actions` in a DEBUG build).
         actionsDependencies.isReleased =
             ActionsReleaseGate.enabled || context.releasedFeatures.contains(Self.actionsFeature)
@@ -167,14 +186,23 @@ public final class MeetingsPlugin: LintelPlugin {
         actionsDependencies.settings.shareActionCounts(of: settings)
         let actions = ActionsService(actionsDependencies)
         self.actions = actions
+        let actionsDot = ActionsDot(
+            store: { [weak library] in library?.store }, set: context.setMenuBarAttention)
+        self.actionsDot = actionsDot
         // With the gate off there is never a job, so a change of the library has nothing to tell the service.
-        if actions.isReleased { actionsRelay.connect { [weak actions] in actions?.libraryChanged() } }
+        if actions.isReleased {
+            actionsRelay.connect { [weak actions] in actions?.libraryChanged() }
+            dotRelay.connect { [weak actionsDot] in actionsDot?.refresh() }
+        }
         var notesDependencies = NotesService.Dependencies(
             library: library, settings: settings,
             modelFile: llmFile,
             providerRunner: providerRunner,
             openModels: context.openModels, changed: changed, logger: context.logger,
-            notesStored: { [weak actions] id, origin in actions?.notesStored(id, origin: origin) },
+            notesStored: { [weak actions] id, origin in
+                actions?.notesStored(id, origin: origin)
+                readyActions.notesStored(id)
+            },
             selectionChanged: { [weak actions] in actions?.selectionChanged() })
         adjustNotesDependencies?(&notesDependencies)
         let notes = NotesService(notesDependencies)
@@ -200,7 +228,9 @@ public final class MeetingsPlugin: LintelPlugin {
                 notesStatus: { [weak library] id in
                     guard let store = library?.store else { return nil }
                     return try? store.notesStatus(of: id)
-                }))
+                },
+                consentReminder: { settings.consentReminder },
+                notesEnabled: { settings.notesEnabled }))
         liveRecorderAdapter = liveRecorder
         library.onMeetingReady = { [weak notes, liveRecorder] id in
             // "Stop Recording" (the window's stop without notes) keeps the notes off for that meeting.
@@ -355,7 +385,6 @@ public final class MeetingsPlugin: LintelPlugin {
         card.target = actionsSettings
         // The banner reads the speech model's place and the microphone; a change makes the shell read it again.
         ui.model.onStatusChange = { resultsChanged() }
-        let relay = relay
         hud = system.makeHUD { relay.controller?.perform($0) }
         let suggestionRelay = suggestionRelay
         suggestionHUD = system.makeSuggestionHUD { suggestionRelay.detector?.perform($0) }
@@ -377,8 +406,15 @@ public final class MeetingsPlugin: LintelPlugin {
         #if DEBUG
         // `--qa-hud meeting:<state>`: draws the HUD in that state, nothing else (docs/qa.md).
         if let name = context.settings.string(MeetingHUDQA.settingName) {
-            let hud = MeetingHUDQA()
-            if hud.show(named: name) {
+            let suggestion = SuggestionHUDQA()
+            let presenter = self.hud
+            let hud = MeetingHUDQA(presenter: { presenter })
+            // `plugins.meetings.qaHUDHover`: the suggestion pill drawn in its hover state (docs/qa.md).
+            if suggestion.show(
+                named: name, hover: context.settings.bool(SuggestionHUDQA.hoverSettingName, default: false))
+            {
+                qaSuggestionHUD = suggestion
+            } else if hud.show(named: name) {
                 qaHUD = hud
             } else {
                 context.logger.error("Unknown --qa-hud meeting state")
@@ -406,6 +442,8 @@ public final class MeetingsPlugin: LintelPlugin {
             }
         }
         if !isStopping { await actions.start() }
+        // With the gate off the dot is never started: the menu bar hears nothing.
+        if !isStopping, actions.isReleased { actionsDot.start() }
         if !isStopping { await notes.start() }
         let detector = makeDetector()
         let workspace = context.workspace
@@ -418,16 +456,40 @@ public final class MeetingsPlugin: LintelPlugin {
             openURL: { url in Task { try? await workspace.open(url) } }, openModels: context.openModels,
             changed: changed, logger: context.logger)
         dependencies.recordingObserver = detector
-        dependencies.pasteboard = context.pasteboard
+        // Open of "Ready · N actions": the first card that waits, on the meeting's Actions tab. Without one, or when
+        // no section takes the route, the meeting opens as it always does.
+        dependencies.openMeeting = { [library, libraryActions, openRoute = context.openRoute] id in
+            if let uuid = try? library.store?.firstWaitingAction(meetingID: id),
+                openRoute(.showActions(ActionKey(pluginID: MeetingLibraryPresentation.pluginID, id: uuid)))
+            {
+                return
+            }
+            libraryActions.open(id)
+        }
+        dependencies.readyPillChanged = { [weak actionsDot] id in actionsDot?.pillChanged(id) }
         adjustControllerDependencies?(&dependencies)
         // The hooks carry this attachment's token: a controller left over from an earlier activation (a shutdown
         // past its timeout) never changes the status of the attachment that replaced it.
         let attachment = UUID()
-        dependencies.hudObserver = { [weak liveRecorder = liveRecorderAdapter] state in
+        dependencies.hudObserver = { [weak liveRecorder = liveRecorderAdapter, suggestionHUD] state in
             liveRecorder?.hudChanged(state, from: attachment)
+            suggestionHUD.meetingPillChanged(height: SuggestionPlacement.meetingPillHeight(state))
+        }
+        dependencies.userEnded = { [weak liveRecorder = liveRecorderAdapter] in
+            liveRecorder?.userEnded(from: attachment)
+        }
+        dependencies.recordingDiscarded = { [weak liveRecorder = liveRecorderAdapter] removed in
+            liveRecorder?.recordingDiscarded(recordingRemoved: removed, from: attachment)
         }
         dependencies.meetingRegistered = { [weak liveRecorder = liveRecorderAdapter] id in
             liveRecorder?.meetingRegistered(id, from: attachment)
+        }
+        dependencies.takesRefusal = { [weak liveRecorder = liveRecorderAdapter] problem in
+            liveRecorder?.takeRefusal(problem, from: attachment) ?? false
+        }
+        if opensWindow { dependencies.showLiveRecording = context.showLiveRecording }
+        dependencies.windowShowsReminder = { [weak liveRecorder = liveRecorderAdapter] fromWindow in
+            liveRecorder?.windowShowsReminder(fromWindow: fromWindow, from: attachment) ?? false
         }
         let controller = MeetingController(dependencies)
         self.controller = controller
@@ -481,6 +543,7 @@ public final class MeetingsPlugin: LintelPlugin {
         }
         // Before the first wait: nothing clicked so far is sent once Meetings is being switched off.
         actionSource.switchOff()
+        actionsDot.stop()
         // Its Cancel goes with the card: what has arrived stays for the next download.
         actionsSettings?.cancelDownload()
         #if DEBUG
@@ -552,6 +615,7 @@ public final class MeetingsPlugin: LintelPlugin {
 
     public var commands: [PluginCommand] {
         let relay = relay
+        let hud = hud
         return [
             PluginCommand(
                 id: MeetingsUI.recordCommandID,
@@ -562,6 +626,13 @@ public final class MeetingsPlugin: LintelPlugin {
                 defaultShortcut: KeyShortcut(key: "m", modifiers: [.control, .option]),
                 run: { relay.controller?.toggle() }),
             libraryCommand,
+            PluginCommand(
+                id: MeetingsUI.hideMessageCommandID,
+                title: LocalizedStringResource(
+                    "Hide Recording Message",
+                    comment: "Menu item and command that closes the message of the meeting pill"),
+                symbolName: "xmark.circle",
+                run: { hud.dismissMessage() }),
         ]
     }
 

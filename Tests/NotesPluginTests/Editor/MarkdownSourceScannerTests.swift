@@ -74,7 +74,7 @@ struct MarkdownSourceScannerTests {
         #expect(style(of: "# ", in: "# Title") == [.heading1, .marker])
         #expect(style(of: "Title", in: "# Title") == .heading1)
         #expect(style(of: "Two", in: "## Two") == .heading2)
-        #expect(style(of: "Deep", in: "###### Deep") == .heading3)
+        #expect(style(of: "Deep", in: "###### Deep") == .heading4)
         #expect(style(of: "#hashtag", in: "#hashtag") == [])
         #expect(style(of: "> ", in: "> quoted") == [.quote, .marker])
         #expect(style(of: "- ", in: "- item") == .listMarker)

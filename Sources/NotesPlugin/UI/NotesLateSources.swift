@@ -50,6 +50,11 @@ struct LateSources {
         isSlow = false
     }
 
+    #if DEBUG
+    /// The design gallery draws the waiting state of a source that will not be read again.
+    mutating func awaitForGallery() { (isAwaited, isSlow) = (true, true) }
+    #endif
+
     /// What the list shows: what was listed, and of a source that did not answer the rows the screen already showed
     /// for the same list. A source that is off is not asked, so its rows go.
     mutating func show(

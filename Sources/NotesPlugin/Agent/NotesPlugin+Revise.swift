@@ -93,9 +93,10 @@ extension NotesWorkspaceModel.Environment {
             guard let opened = store(), case .live(let key) = call.item,
                 let document = try? opened.liveDocument(key: key, layer: call.layer)
             else { return .nothingToRevise(skipped: []) }
-            let writer = registry.writer(for: .live(key, layer: call.layer), item: call.item) {
-                RevisionWriter(store: opened, target: .existing(docID: document.id), clock: clock, now: now)
-            }
+            let writer = registry.lend(
+                docID: document.id, store: opened, for: .live(key, layer: call.layer), item: call.item,
+                clock: clock, now: now)
+            defer { registry.giveBack(writer) }
             return await service.start(
                 ReviseRequest(item: call.item, writer: writer, lock: call.lock, store: opened, threads: call.threads))
         }

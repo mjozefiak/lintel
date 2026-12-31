@@ -52,19 +52,22 @@ extension NotesStore {
     @discardableResult
     func createManualNote(id: UUID = UUID(), body: String = "", now: Date) throws -> NoteKey {
         let key = NoteKey(pluginID: Self.manualPluginID, id: id.uuidString.lowercased())
-        // A note made from a dictation ("Make note") starts with that text, written by `human`: it is the user's own
-        // speech, copied once, with no link to where it came from.
+        try insertDocument(Self.manualDocument(key: key, body: body, title: nil, now: now))
+        return key
+    }
+
+    /// The one document of a manual note. A text it starts with ("Make note" from a dictation, My notes of a recording
+    /// that was thrown away) is written by `human`: it is the user's own, copied once, with no link to where it came
+    /// from.
+    static func manualDocument(key: NoteKey, body: String, title: String?, now: Date) -> NewNoteDocument {
         let blocks =
             body.isEmpty
             ? StoredBlocks(blocks: []).json
             : BlockAttribution().stored(body: body, author: NoteAuthor.human.rawValue, previous: []).json
-        try insertDocument(
-            NewNoteDocument(
-                key: key, layer: Self.manualLayer, kind: .manual, sourcePluginID: Self.manualPluginID,
-                titleOverride: nil, sourceState: nil, sourceStartedAtMs: nil, sourceVersionSeen: nil,
-                author: NoteAuthor.human.rawValue, body: body, summary: nil,
-                blocksJSON: blocks, metaJSON: nil, now: now))
-        return key
+        return NewNoteDocument(
+            key: key, layer: manualLayer, kind: .manual, sourcePluginID: manualPluginID, titleOverride: title,
+            sourceState: nil, sourceStartedAtMs: nil, sourceVersionSeen: nil, author: NoteAuthor.human.rawValue,
+            body: body, summary: nil, blocksJSON: blocks, metaJSON: nil, now: now)
     }
 
     /// `title_override` of a manual note (the only kind that has one): one line without control or bidirectional

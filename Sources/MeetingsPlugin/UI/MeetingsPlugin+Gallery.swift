@@ -11,7 +11,12 @@ import SwiftUI
 /// reaches the Keychain, a model, the network or a file outside a temporary folder. The data is invented.
 extension MeetingsPlugin: GalleryProviding {
     public static var galleryScenes: [GalleryScene] {
-        [NotesProviderGallery.scene, SpeakersListGallery.scene, SpeakerNamesSettingsGallery.scene]
+        [
+            NotesProviderGallery.scene, SpeakersListGallery.scene, SpeakerNamesSettingsGallery.scene,
+            MeetingPillGallery.scene, MeetingActionsSettingsGallery.scene, NotesProviderGallery.actionsScene,
+            SuggestionPillGallery.scene, MeetingPillStatesGallery.scene, MeetingsWelcomeGallery.scene,
+            MeetingActionsSettingsGallery.downloadScene,
+        ]
     }
 }
 
@@ -34,6 +39,10 @@ extension MeetingsPlugin: GalleryProviding {
     var detailsExpanded = false
     var earlierMark = false
     var manualBinary: String?
+    /// What the post-meeting actions do with notes written on this Mac.
+    var actions = ActionsReach.off
+    /// What the notice and its list say about the actions.
+    var notesActions = NotesChoiceActions()
     /// What "Test" finds, started when the state is made; `nil` leaves the row alone.
     var tryOut: NotesProviderGalleryTryOut?
 }
@@ -62,6 +71,7 @@ enum NotesProviderGalleryTryOut {
         let settings = MeetingsSettings(
             PluginSettings(pluginID: MeetingsPlugin.manifest.id, store: store), physicalMemory: Self.physicalMemory)
         settings.setNotesEnabled(scenario.notesEnabled)
+        if let model = scenario.builtInModel { settings.setBuiltInLLMModel(model) }
         if let chosen = scenario.provider {
             settings.setNotesProvider(NotesProviderSelection(provider: chosen.id, model: chosen.model))
         }
@@ -104,6 +114,10 @@ enum NotesProviderGalleryTryOut {
                 directory: FileManager.default.temporaryDirectory.appending(
                     path: "lintel-gallery-models", directoryHint: .isDirectory),
                 downloader: GalleryDownloader()))
+        let actions = scenario.actions
+        provider.readActionsReach = { actions }
+        let notesActions = scenario.notesActions
+        provider.readNotesChoiceActions = { notesActions }
         self.settings = settings
         self.control = control
         self.provider = provider
@@ -133,6 +147,7 @@ private struct NotesProviderGalleryPane: View {
         SettingsPane {
             NotesWrittenBySections(provider: rig.provider, notes: rig.notes)
         }
+        .settingsColumn()
     }
 }
 
@@ -143,6 +158,45 @@ private struct NotesProviderGalleryPane: View {
 
     static var scene: GalleryScene {
         GalleryScene(id: "meetings.notes-provider", title: "Settings → Meetings → Notes are written by", states: states)
+    }
+
+    /// The same section with the post-meeting actions on. Its id is not `meetings.`: it has no golden until the owner
+    /// accepts the actions' screens.
+    static var actionsScene: GalleryScene {
+        GalleryScene(
+            id: "actions.notes-provider", title: "Settings → Meetings → Notes are written by, with actions on",
+            states: [
+                pane(
+                    "local-claude",
+                    "Local writes the notes and Claude finds the actions: no caption that nothing leaves the Mac.",
+                    NotesProviderGalleryCase(actions: .claude)),
+                pane(
+                    "local-large-claude",
+                    "The larger model on this Mac writes the notes: its own sentence under the model, without the missed tasks.",
+                    NotesProviderGalleryCase(builtInModel: LLMModelCatalog.qwen3Large, actions: .claude)),
+                pane(
+                    "details-claude",
+                    "The Details while Claude was chosen for the actions too: what they send is listed, and a switch back to Local is not said to stop further sending.",
+                    NotesProviderGalleryCase(
+                        provider: chosen(), detailsExpanded: true, actions: .claude,
+                        notesActions: NotesChoiceActions(saysNotesOnly: true, listsWhatActionsSend: true))),
+                pane(
+                    "details-notes-only",
+                    "The Details with actions on and no choice for them: the choice for the notes covers the notes only.",
+                    NotesProviderGalleryCase(
+                        provider: chosen(), detailsExpanded: true,
+                        notesActions: NotesChoiceActions(saysNotesOnly: true))),
+                menu(
+                    "provider-menu",
+                    "The provider menu with actions on: Local names only the built-in models.",
+                    NotesProviderGalleryCase(actions: .noWriterOutside)
+                ) { rig in
+                    AnyView(
+                        ChoiceMenuList(
+                            groups: NotesWrittenByMenus.providerGroups(rig.provider), selection: "local",
+                            footer: NotesWrittenByMenus.providerFooter, onSelect: { _ in }))
+                },
+            ])
     }
 
     private static func pane(
@@ -371,7 +425,9 @@ private struct NotesProviderGalleryPane: View {
 
     private static func pane(_ id: String, _ summary: String, notesEnabled: Bool) -> GalleryState {
         GalleryState(id: id, summary: summary, presentation: window) {
-            AnyView(SettingsPane { SpeakerNamesSection(model: GallerySpeakerNames(notesEnabled: notesEnabled)) })
+            AnyView(
+                SettingsPane { SpeakerNamesSection(model: GallerySpeakerNames(notesEnabled: notesEnabled)) }
+                    .settingsColumn())
         }
     }
 

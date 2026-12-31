@@ -63,6 +63,13 @@ enum NoteOverlayContent {
         Dictionary(heads.compactMap { head in head.attribution.map { (head.layerID, $0) } }) { first, _ in first }
     }
 
+    /// The heads that may be shown over what the source returned: a layer the source says nobody may change
+    /// (`NoteLayer.isEditable`) is always the source's own text, whatever the store holds for it.
+    static func usable(_ heads: [OverlayLayerHead], over source: NoteContent?) -> [OverlayLayerHead] {
+        let fixed = Set((source?.layers ?? []).filter { !$0.isEditable }.map(\.id))
+        return heads.filter { !fixed.contains($0.layerID) }
+    }
+
     /// The pending proposals by layer id (only layers that have one).
     static func proposals(heads: [OverlayLayerHead]) -> [String: Int] {
         Dictionary(heads.filter { $0.pendingProposals > 0 }.map { ($0.layerID, $0.pendingProposals) }) { a, _ in a }
@@ -86,7 +93,7 @@ enum NoteOverlayContent {
                 // user's, or an older version, while the source's newest text waits as a proposal.
                 if head.markdown != content.layers[index].markdown { content.layers[index].notices = [] }
                 content.layers[index].markdown = head.markdown
-                content.layers[index].provenance = head.provenance
+                content.layers[index].provenance = speakers(of: content.layers[index], on: head.provenance)
             }
             return content
         case .detached(let key, let started):
@@ -97,6 +104,19 @@ enum NoteOverlayContent {
             return NoteContent(
                 summary: summary, layers: ownLayers(heads),
                 speakers: heads.first { !$0.seedSpeakers.isEmpty }?.seedSpeakers ?? [])
+        }
+    }
+
+    /// Who speaks is the source's fact, not the user's text: after a merge (or speakers assigned again) a stored
+    /// transcript takes each segment's speaker from the source. `segmentRef` is the stable link.
+    private static func speakers(of source: NoteLayer, on stored: [NoteBlockProvenance]) -> [NoteBlockProvenance] {
+        let bySegment = Dictionary(
+            source.provenance.compactMap { block in block.segmentRef.map { ($0, block.speakerID) } }
+        ) { first, _ in first }
+        return stored.map { block in
+            var block = block
+            if let segment = block.segmentRef, let speaker = bySegment[segment] { block.speakerID = speaker }
+            return block
         }
     }
 

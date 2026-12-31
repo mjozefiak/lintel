@@ -144,7 +144,7 @@ private final class GatedInput: AudioInput {
 
 /// Switching the plugin off and quitting reach a session that is still starting.
 @MainActor
-@Suite struct MeetingShutDownWhileStartingTests {
+@Suite(.endsControllerRigs) struct MeetingShutDownWhileStartingTests {
     @Test func shuttingDownWhileTheSessionStartsAsksItToFinish() async throws {
         let rig = try ControllerRig()
         let release = Latch()

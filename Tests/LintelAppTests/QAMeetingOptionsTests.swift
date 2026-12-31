@@ -64,6 +64,20 @@ import Testing
         #expect(both[QAOptions.meetingsMicWAVKey] == .string("/tmp/flag.wav"))
     }
 
+    @Test func everyQARunSwitchesVoiceNotesToAFileOrSilence() throws {
+        let plain = AppEnvironment.qaAudioSettings(
+            [QAOptions.voiceAudioKey: .bool(false)], options: try #require(try QAOptions.parse(["--qa"])))
+        #expect(plain[QAOptions.voiceAudioKey] == .bool(true))
+        #expect(plain[QAOptions.voiceMicWAVKey] == .string(""))
+        let options = try #require(try QAOptions.parse(["--qa-voice-wav", "/tmp/voice.wav"]))
+        #expect(
+            AppEnvironment.qaAudioSettings([:], options: options)[QAOptions.voiceMicWAVKey]
+                == .string("/tmp/voice.wav"))
+        #expect(throws: QAOptions.ParseError.missingValue("--qa-voice-wav")) {
+            _ = try QAOptions.parse(["--qa-voice-wav"])
+        }
+    }
+
     @Test func qaNotesTurnsOnTheFixturesKeyOnly() throws {
         #expect(try QAOptions.parse(["--qa-notes"])?.notesFixtures == true)
         #expect(try QAOptions.parse(["--qa"])?.notesFixtures == false)

@@ -602,16 +602,6 @@ extension MeetingsStore {
         }
     }
 
-    /// Remembers that the recorder copied the consent sentence (only the time, never the text). The first copy
-    /// is kept; a later one does not move it.
-    func markConsentTextCopied(_ id: Int64, at date: Date) throws {
-        try write { db in
-            try db.execute(
-                sql: "UPDATE meeting SET consent_text_copied_at = ? WHERE id = ? AND consent_text_copied_at IS NULL",
-                arguments: [Int64(date.timeIntervalSince1970), id])
-        }
-    }
-
     /// Marks the meeting's audio as having a hole (`audio_gap = 1`). Never clears it.
     func setAudioGap(_ id: Int64) throws {
         try write { db in

@@ -8,10 +8,15 @@ struct NoteEditingDocument: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
     let session: NoteEditingSession
+    var actions: NotePreviewActions?
     @State private var buffer: String
     @Environment(NoteViewPreferences.self) private var preferences
 
-    init(model: NotesWorkspaceModel, document: NoteDocumentModel, session: NoteEditingSession) {
+    init(
+        model: NotesWorkspaceModel, document: NoteDocumentModel, session: NoteEditingSession,
+        actions: NotePreviewActions? = nil
+    ) {
+        self.actions = actions
         self.model = model
         self.document = document
         self.session = session
@@ -44,7 +49,7 @@ struct NoteEditingDocument: View {
             },
             header: {
                 if let summary = document.summary {
-                    NoteDocumentHeader(model: model, document: document, summary: summary)
+                    NoteDocumentHeader(model: model, document: document, summary: summary, actions: actions)
                 }
             })
         surface.holder = document
@@ -54,6 +59,14 @@ struct NoteEditingDocument: View {
         #if DEBUG
         surface.qaSelect = document.qaCommentQuote
         #endif
-        return surface
+        return
+            surface
+            .onAppear { session.shows(buffer) }
+            .onChange(of: session.arrivals) {
+                guard let text = session.incoming else { return }
+                buffer = text
+                document.setEditorText(text)
+                session.shows(text)
+            }
     }
 }

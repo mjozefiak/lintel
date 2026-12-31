@@ -75,6 +75,7 @@ import Testing
         let controller = MainWindowController(
             settings: store, sections: { [] }, settingsPanes: { ids }, screens: { [] }, frameAutosaveName: nil,
             makeContent: { _, _ in AnyView(EmptyView()) })
+        controller.makeWindow = OffScreenShellWindow.holding
         controller.activatesApp = false
         controller.showSettings("features")
         for id in ids {

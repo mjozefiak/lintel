@@ -48,7 +48,7 @@ struct SystemAudioTestRows: View {
                 )
                 .font(.callout).foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-                HStack {
+                buttonLine {
                     Button {
                         test.playSignal()
                     } label: {
@@ -69,7 +69,7 @@ struct SystemAudioTestRows: View {
                 .accessibilityElement(children: .combine)
             case .finished(let outcome):
                 verdict(outcome)
-                HStack {
+                buttonLine {
                     Button {
                         test.begin()
                     } label: {
@@ -90,6 +90,15 @@ struct SystemAudioTestRows: View {
         }
         .onChange(of: test.lastOutcome) { _, outcome in
             if let outcome { AccessibilityNotification.Announcement(outcome.message).post() }
+        }
+    }
+
+    /// The buttons in one line, or one under the other when the line is too narrow for their words.
+    private func buttonLine(@ViewBuilder _ buttons: () -> some View) -> some View {
+        let content = buttons()
+        return ViewThatFits(in: .horizontal) {
+            HStack { content }
+            VStack(alignment: .leading) { content }
         }
     }
 
@@ -120,6 +129,7 @@ struct SystemAudioPermissionAccessory: View {
 struct MeetingsModelCard: View {
     @Bindable var card: MeetingsModelCardModel
     @State private var confirmingRemoval = false
+    @Environment(\.lintelTextSize) private var textSize
 
     private var size: String {
         ByteCountFormatter.string(fromByteCount: Int64(card.package.totalBytes), countStyle: .file)
@@ -130,12 +140,12 @@ struct MeetingsModelCard: View {
             LabeledContent {
                 Text(card.package.license)
             } label: {
-                Text(card.package.title).font(.headline)
+                Text(card.package.title).font(textSize.font(.headline))
             }
-            Text(card.package.attribution).font(.caption).foregroundStyle(LintelBrand.secondaryText)
+            Text(card.package.attribution).font(textSize.font(.caption1)).foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Size: \(size)", comment: "Meetings model card: download size")
-                .font(.callout).foregroundStyle(LintelBrand.secondaryText)
+                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
             statusRow
             if let progress = card.progress {
                 ProgressView(value: progress.fraction) {
@@ -250,7 +260,7 @@ struct MeetingsModelCard: View {
         }
         if card.isInUse, case .installed = card.location {
             Text(MeetingsModelMessages.inUse)
-                .font(.callout).foregroundStyle(LintelBrand.secondaryText)
+                .font(textSize.font(.callout)).foregroundStyle(LintelBrand.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         if card.isVerifying {

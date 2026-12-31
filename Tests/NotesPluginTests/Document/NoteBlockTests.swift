@@ -10,6 +10,21 @@ private func layer(_ markdown: String, provenance: [NoteBlockProvenance] = []) -
 
 @Suite("Note blocks")
 struct NoteBlockTests {
+    @Test("a section of more than ten items has its count, a shorter one none")
+    func longSectionCount() {
+        let ten = (1...10).map { "- Decision \($0)" }.joined(separator: "\n")
+        let eleven = (1...11).map { "- [ ] Task \($0)" }.joined(separator: "\n")
+        let blocks = NoteBlocks.parse(
+            layer("### Decisions\n\n\(ten)\n\n### Next steps\n\n\(eleven)\n  - nested\n\n### End\n\nText"))
+        let counts = blocks.indices.compactMap { NoteBlocks.longSectionCount(at: $0, in: blocks) }
+        #expect(counts == [11])
+        let steps = blocks.firstIndex { $0.kind == .heading(level: 3, text: "Next steps") }
+        #expect(steps.flatMap { NoteBlocks.longSectionCount(at: $0, in: blocks) } == 11)
+        // Only a heading has one.
+        #expect(NoteBlocks.longSectionCount(at: blocks.count - 1, in: blocks) == nil)
+        #expect(NoteBlocks.longSectionCount(at: blocks.count, in: blocks) == nil)
+    }
+
     @Test("headings, paragraphs, code and quotes are told apart")
     func kinds() {
         let blocks = NoteBlocks.parse(

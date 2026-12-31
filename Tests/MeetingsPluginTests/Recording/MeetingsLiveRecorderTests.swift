@@ -10,7 +10,7 @@ import Testing
 /// What the recorder asks the rest of the plugin: the meeting's Notes key, the meeting's row id, the notes
 /// pipeline. Nothing real is stored or written.
 @MainActor
-private final class RecorderProbe {
+final class RecorderProbe {
     /// Meeting row id → the meeting's `uuid` (its Notes key).
     var keys: [Int64: String] = [:]
     var keyRequests = 0
@@ -38,9 +38,12 @@ private final class RecorderProbe {
 
 /// The HUD state the controller showed, handed to the recorder once it exists.
 @MainActor
-private final class HUDForwarder {
+final class HUDForwarder {
     var handler: ((MeetingHUDState?) -> Void)?
     var meetingRegistered: ((Int64) -> Void)?
+    var userEnded: (() -> Void)?
+    var recordingDiscarded: ((Bool) -> Void)?
+    var takesRefusal: ((MeetingHUDState.Problem) -> Bool)?
 }
 
 /// One step of a status stream.
@@ -93,7 +96,7 @@ func waitForStep(
 /// A controller over scripted sessions with the plugin's live recorder attached to its HUD, as the plugin wires
 /// them.
 @MainActor
-private final class RecorderRig {
+final class RecorderRig {
     let harness: MeetingsHarness
     let controller: ControllerRig
     let probe = RecorderProbe()
@@ -111,7 +114,10 @@ private final class RecorderRig {
         controller = try ControllerRig(
             settings: settings, access: access, keychainError: keychainError,
             hudObserver: { state in forwarder.handler?(state) },
-            meetingRegistered: { id in forwarder.meetingRegistered?(id) })
+            meetingRegistered: { id in forwarder.meetingRegistered?(id) },
+            userEnded: { forwarder.userEnded?() },
+            recordingDiscarded: { forwarder.recordingDiscarded?($0) },
+            takesRefusal: { problem in forwarder.takesRefusal?(problem) ?? false })
         harness = controller.harness
         let probe = probe
         let token = UUID()
@@ -123,10 +129,15 @@ private final class RecorderRig {
                 hasNotesJob: { probe.jobs.contains($0) },
                 notesBusy: { probe.notesBusy },
                 notesStatus: { probe.statuses[$0] },
+                consentReminder: { [harness] in harness.meetingsSettings.consentReminder },
+                notesEnabled: { [harness] in harness.meetingsSettings.notesEnabled },
                 now: { probe.now }))
         self.recorder = recorder
         forwarder.handler = { state in recorder.hudChanged(state, from: token) }
         forwarder.meetingRegistered = { id in recorder.meetingRegistered(id, from: token) }
+        forwarder.userEnded = { recorder.userEnded(from: token) }
+        forwarder.recordingDiscarded = { recorder.recordingDiscarded(recordingRemoved: $0, from: token) }
+        forwarder.takesRefusal = { recorder.takeRefusal($0, from: token) }
         recorder.attach(controller.controller, token: token)
     }
 
@@ -147,7 +158,7 @@ private final class RecorderRig {
 }
 
 @MainActor
-@Suite struct MeetingsLiveRecorderTests {
+@Suite(.endsControllerRigs) struct MeetingsLiveRecorderTests {
     // MARK: Status stream
 
     @Test func aRecorderThatIsNotAttachedReplaysIdleAndEndsTheStream() async throws {
@@ -198,7 +209,7 @@ private final class RecorderRig {
     @Test func startIsRefusedWhileAVoiceNoteRecords() async throws {
         let rig = try RecorderRig()
         let note = try rig.controller.claim.take(.voiceNote)
-        await #expect(throws: LiveRecordingFailure.other) { try await rig.recorder.start() }
+        await #expect(throws: LiveRecordingFailure.noteRecording) { try await rig.recorder.start() }
         #expect(rig.recorder.currentStatus == .idle)
         #expect(rig.controller.sessions.isEmpty)
         note.release()
@@ -338,14 +349,49 @@ private final class RecorderRig {
         await eventually("idle") { rig.recorder.currentStatus == .idle }
     }
 
-    @Test func aDiscardedRecordingFailsWithItsKeyAndAFailedMeetingWithTheGenericReason() async throws {
+    @Test(arguments: [false, true])
+    func aDiscardedRecordingFailsWithItsKeyAndSaysWhetherItsRemovalIsConfirmed(removed: Bool) async throws {
         let rig = try RecorderRig()
-        rig.controller.behaviour.outcome = MeetingSessionOutcome(result: .discarded, meetingID: 7)
+        rig.controller.behaviour.outcome = MeetingSessionOutcome(
+            result: .discarded, meetingID: 7, recordingRemoved: removed)
         try await rig.startRecording()
+        let key = try #require(rig.meetingKey)
+        #expect(!rig.recorder.confirmsRemoval(of: key))
+        let statuses = StatusCollector(rig.recorder.status())
         await rig.recorder.stop(writeNotes: true)
-        await eventually("the discarded recording") {
-            rig.recorder.currentStatus == .failed(key: rig.meetingKey, reason: .discarded)
+        await waitForStep(statuses) { $0 == .value(.failed(key: key, reason: .discarded)) }
+        #expect(rig.recorder.confirmsRemoval(of: key) == removed)
+        statuses.cancel()
+    }
+
+    @Test func aConfirmedRemovalDoesNotPassToTheNextRecording() async throws {
+        let rig = try RecorderRig()
+        rig.probe.keys[8] = "m-8"
+        let statuses = StatusCollector(rig.recorder.status())
+        func discard(_ meetingID: Int64, _ key: String, removed: Bool) async throws -> NoteKey {
+            rig.controller.behaviour.meetingID = meetingID
+            rig.controller.behaviour.outcome = MeetingSessionOutcome(
+                result: .discarded, meetingID: nil, recordingRemoved: removed)
+            try await rig.startRecording()
+            let key = NoteKey(pluginID: "meetings", id: key)
+            await rig.recorder.stop(writeNotes: true)
+            await waitForStep(statuses) { $0 == .value(.failed(key: key, reason: .discarded)) }
+            return key
         }
+        let first = try await discard(7, "m-7", removed: true)
+        let second = try await discard(8, "m-8", removed: false)
+        #expect(rig.recorder.confirmsRemoval(of: first))
+        #expect(!rig.recorder.confirmsRemoval(of: second))
+        statuses.cancel()
+    }
+
+    /// The word of a controller of an earlier attachment confirms nothing.
+    @Test func aRemovalToldUnderAnOldTokenIsNotTaken() async throws {
+        let rig = try RecorderRig()
+        try await rig.startRecording()
+        let key = try #require(rig.meetingKey)
+        rig.recorder.recordingDiscarded(recordingRemoved: true, from: UUID())
+        #expect(!rig.recorder.confirmsRemoval(of: key))
     }
 
     @Test func aMeetingThatCouldNotBeSavedFailsGenerically() async throws {
@@ -388,13 +434,14 @@ private final class RecorderRig {
         #expect(rig.recorder.currentStatus == .idle)
     }
 
-    @Test func aDeniedMicrophoneIsReportedAndTheHUDsDecisionIsDismissed() async throws {
+    @Test func aDeniedMicrophoneTheWindowSaysLeavesNoQuestionInThePill() async throws {
         let rig = try RecorderRig(access: .denied)
-        let hidesBefore = rig.controller.hud.hides
-        await #expect(throws: LiveRecordingFailure.microphoneDenied) { try await rig.recorder.start() }
+        await #expect(throws: LiveRecordingFailure.microphoneDenied) {
+            try await rig.recorder.start(saysRefusal: { true })
+        }
         // Nothing is left half started: no pending decision waits for a HUD button nobody will press.
         #expect(rig.controller.controller.phase == .idle)
-        #expect(rig.controller.hud.hides > hidesBefore)
+        #expect(!rig.controller.hud.isShowing)
         #expect(rig.recorder.currentStatus == .idle)
     }
 
@@ -434,7 +481,9 @@ private final class RecorderRig {
         await eventually("the decision") { rig.controller.controller.phase == .awaitingMicrophoneDecision }
         // That decision holds nothing and its HUD can be gone (it hides after 20 s): the window's Record starts
         // over, as the shortcut's second press does, and reports the denial instead of `alreadyRecording`.
-        await #expect(throws: LiveRecordingFailure.microphoneDenied) { try await rig.recorder.start() }
+        await #expect(throws: LiveRecordingFailure.microphoneDenied) {
+            try await rig.recorder.start(saysRefusal: { true })
+        }
         #expect(rig.controller.controller.phase == .idle)
     }
 
@@ -475,7 +524,7 @@ private final class RecorderRig {
         let start = Task { try await rig.recorder.start() }
         await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
         await rig.recorder.stop(writeNotes: true)
-        await #expect(throws: LiveRecordingFailure.other) { try await start.value }
+        await #expect(throws: CancellationError.self) { try await start.value }
         #expect(rig.controller.controller.phase == .idle)
         prompt.open()
     }
@@ -489,7 +538,7 @@ private final class RecorderRig {
         // The session exists but has no meeting row yet: stopping must end the recording, not only the awaiting
         // `start()`.
         await rig.recorder.stop(writeNotes: true)
-        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        await #expect(throws: CancellationError.self) { try await recording.value }
         starting.open()
         await eventually("the session finishes") { rig.controller.session?.finishCount == 1 }
         await eventually("the controller is idle") { rig.controller.controller.phase == .idle }
@@ -504,22 +553,22 @@ private final class RecorderRig {
         await eventually("the session started") { rig.controller.session?.startCount == 1 }
         recording.cancel()
         await eventually("the session finishes") { rig.controller.session?.finishCount == 1 }
-        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        await #expect(throws: CancellationError.self) { try await recording.value }
         starting.open()
         await eventually("the controller is idle") { rig.controller.controller.phase == .idle }
         #expect(rig.recorder.currentStatus == .idle)
     }
 
-    @Test func theShortcutDuringAStartThatWaitsForTheMicrophoneEndsItWithAnError() async throws {
+    @Test func theShortcutDuringAStartThatWaitsForTheMicrophoneCancelsIt() async throws {
         let rig = try RecorderRig(access: .notDetermined)
         let prompt = Latch()
         rig.controller.authorizer.holdAnswers(until: prompt)
         let recording = Task { try await rig.recorder.start() }
         await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
-        // ⌃⌥M while the window's start waits: the attempt is cancelled and the window gets an error, not a
-        // success for a recording that never ran.
+        // ⌃⌥M while the window's start waits: the attempt is cancelled, which is the user's own doing:
+        // no success for a recording that never ran, and nothing to report.
         rig.controller.controller.toggle()
-        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        await #expect(throws: CancellationError.self) { try await recording.value }
         #expect(rig.controller.controller.phase == .idle)
         prompt.open()
     }
@@ -531,7 +580,7 @@ private final class RecorderRig {
         let recording = Task { try await rig.recorder.start() }
         await eventually("the session started") { rig.controller.session?.startCount == 1 }
         rig.controller.controller.toggle()
-        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        await #expect(throws: CancellationError.self) { try await recording.value }
         starting.open()
         await eventually("the session finishes") { rig.controller.session?.finishCount == 1 }
         await eventually("the controller is idle") { rig.controller.controller.phase == .idle }
@@ -546,7 +595,7 @@ private final class RecorderRig {
         await eventually("the session started") { rig.controller.session?.startCount == 1 }
         // The meeting has no row yet, so the stop cannot name it: the answer is kept for the meeting it makes.
         await rig.recorder.stop(writeNotes: false)
-        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        await #expect(throws: CancellationError.self) { try await recording.value }
         starting.open()
         await eventually("the meeting is over") { rig.controller.controller.phase == .idle }
         #expect(rig.recorder.suppressesNotes(7))
@@ -563,6 +612,107 @@ private final class RecorderRig {
         #expect(
             rig.recorder.currentStatus
                 == .recording(key: rig.meetingKey!, since: rig.probe.now, hearing: .everyone, warning: nil))
+    }
+
+    // MARK: Who ended the start
+
+    // A start the user ended is `CancellationError`: the window says nothing about it. Everything else that ends
+    // one (the plugin switched off, the app quitting, a session that stops by itself) stays an error.
+
+    @Test func thePillsDismissOfTheMicrophoneQuestionCancelsTheStart() async throws {
+        let rig = try RecorderRig(access: .notDetermined)
+        let prompt = Latch()
+        rig.controller.authorizer.holdAnswers(until: prompt)
+        let recording = Task { try await rig.recorder.start() }
+        await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
+        rig.controller.controller.perform(.dismiss)
+        await #expect(throws: CancellationError.self) { try await recording.value }
+        #expect(rig.recorder.currentStatus == .idle)
+        prompt.open()
+    }
+
+    @Test func shuttingDownDuringTheMicrophoneQuestionIsAnError() async throws {
+        let rig = try RecorderRig(access: .notDetermined)
+        let prompt = Latch()
+        rig.controller.authorizer.holdAnswers(until: prompt)
+        let recording = Task { try await rig.recorder.start() }
+        await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
+        await rig.controller.controller.shutDown()
+        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        prompt.open()
+    }
+
+    @Test func shuttingDownWhileTheSessionStartsIsAnError() async throws {
+        let rig = try RecorderRig()
+        let starting = Latch()
+        rig.controller.behaviour.startLatch = starting
+        let recording = Task { try await rig.recorder.start() }
+        await eventually("the session started") { rig.controller.session?.startCount == 1 }
+        let shutdown = Task { await rig.controller.controller.shutDown() }
+        await #expect(throws: LiveRecordingFailure.other) { try await recording.value }
+        starting.open()
+        _ = await shutdown.value
+    }
+
+    @Test func aSessionThatEndsByItselfWhileStartingIsAnError() async throws {
+        let rig = try RecorderRig()
+        let starting = Latch()
+        rig.controller.behaviour.startLatch = starting
+        // Nobody pressed anything: the session gave up on its own while its start still runs.
+        rig.controller.behaviour.eventsBeforeStart = [.stateChanged(.finishing)]
+        await #expect(throws: LiveRecordingFailure.other) { try await rig.recorder.start() }
+        starting.open()
+    }
+
+    // MARK: The microphone question of the shortcut
+
+    @Test func aStopDuringTheMicrophoneQuestionGoesBackToIdle() async throws {
+        let rig = try RecorderRig(access: .notDetermined)
+        let prompt = Latch()
+        rig.controller.authorizer.holdAnswers(until: prompt)
+        rig.controller.controller.toggle()
+        await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
+        #expect(rig.recorder.currentStatus == .starting)
+        rig.controller.controller.toggle()
+        #expect(rig.recorder.currentStatus == .idle)
+        prompt.open()
+    }
+
+    /// With the call audio on, the refusal leads to the pill's own question (record the system audio only?);
+    /// nothing records while it waits, however long.
+    @Test(arguments: [true, false])
+    func aRefusedMicrophoneQuestionGoesBackToIdle(systemAudio: Bool) async throws {
+        let rig = try RecorderRig(["plugins.meetings.systemAudio": .bool(systemAudio)], access: .notDetermined)
+        let prompt = Latch()
+        rig.controller.authorizer.holdAnswers(until: prompt)
+        rig.controller.authorizer.deny()
+        rig.controller.controller.toggle()
+        await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
+        #expect(rig.recorder.currentStatus == .starting)
+        prompt.open()
+        await eventually("the refusal") {
+            rig.controller.controller.phase == (systemAudio ? .awaitingMicrophoneDecision : .idle)
+        }
+        #expect(rig.recorder.currentStatus == .idle)
+        #expect(rig.controller.sessions.isEmpty)
+    }
+
+    /// The system's question has no time limit: the status says the start is under way for as long as it is, and
+    /// ending it does not wait for the answer.
+    @Test func anUnansweredMicrophoneQuestionIsStartingUntilItIsEnded() async throws {
+        let rig = try RecorderRig(access: .notDetermined)
+        let prompt = Latch()
+        rig.controller.authorizer.holdAnswers(until: prompt)
+        rig.controller.controller.toggle()
+        await eventually("the prompt") { rig.controller.authorizer.requests == 1 }
+        #expect(rig.recorder.currentStatus == .starting)
+        rig.controller.controller.perform(.dismiss)
+        #expect(rig.recorder.currentStatus == .idle)
+        #expect(rig.controller.authorizer.answers == 0)
+        prompt.open()
+        await eventually("the late answer") { rig.controller.authorizer.answers == 1 }
+        #expect(rig.recorder.currentStatus == .idle)
+        #expect(rig.controller.sessions.isEmpty)
     }
 
     // MARK: Retrying the notes

@@ -43,9 +43,11 @@ extension NotesWorkspaceModel {
         if tab == .history, let id = currentID { Task { await loadHistory(for: id) } }
     }
 
-    /// Whether Restore is offered: the store can be written and the document is not a detached overlay.
+    /// Whether Restore is offered: the store can be written, the document is not a detached overlay and the layer
+    /// on screen may be changed.
     func canRestore(_ document: NoteDocumentModel, _ snapshot: HistorySnapshot) -> Bool {
         environment.canEditNotes && !snapshot.isDetached && !document.lock.isActive
+            && document.selectedLayer?.isEditable != false
     }
 
     // MARK: Compare
@@ -57,6 +59,7 @@ extension NotesWorkspaceModel {
             let base = baseRevision(of: revision, in: snapshot)
         else { return }
         let isProposal = revision.state == .proposed
+        leaveFullWindowActions()
         // The editor holds typed text the history does not know yet: write it, then leave it.
         if let session = document.session {
             await session.flush(closingSession: true)
@@ -105,6 +108,7 @@ extension NotesWorkspaceModel {
             case .loaded(let snapshot) = document.history, canResolveProposals(document, snapshot),
             let proposal = snapshot.revisions.first(where: { $0.id == revisionID && $0.state == .proposed })
         else { return }
+        leaveFullWindowActions()
         // What the user compared is the head of the compare on screen, else the head the history shows.
         let head = document.compare?.proposalID == proposal.id ? document.compare?.baseHeadID : snapshot.headID
         if let session = document.session {
@@ -178,6 +182,7 @@ extension NotesWorkspaceModel {
             case .loaded(let snapshot) = document.history, canRestore(document, snapshot),
             snapshot.revisions.contains(where: { $0.id == revisionID && $0.state == .applied })
         else { return }
+        leaveFullWindowActions()
         if let session = document.session {
             await session.flush(closingSession: true)
             document.leaveEditing()

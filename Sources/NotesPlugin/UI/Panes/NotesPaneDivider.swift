@@ -8,6 +8,7 @@ struct NotesPaneDivider: View {
     let model: NotesWorkspaceModel
     let pane: NotesPane
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.lintelTitleBarOverlap) private var titleBarOverlap
     /// The width when the drag began; `nil` between drags.
     @State private var start: CGFloat?
 
@@ -20,6 +21,7 @@ struct NotesPaneDivider: View {
 
     var body: some View {
         LintelDivider(axis: .vertical)
+            .lintelUnderTitleStrip()
             .overlay {
                 Color.clear
                     .frame(width: 9)
@@ -32,7 +34,10 @@ struct NotesPaneDivider: View {
                     .help(
                         Text(
                             "Drag to resize. Double-click to reset.",
-                            comment: "Tooltip of a pane divider in the Notes section"))
+                            comment: "Tooltip of a pane divider in the Notes section")
+                    )
+                    // Below the title bar: a drag up there is the window's.
+                    .padding(.top, titleBarOverlap)
             }
             .zIndex(1)
             .transaction { $0.animation = nil }

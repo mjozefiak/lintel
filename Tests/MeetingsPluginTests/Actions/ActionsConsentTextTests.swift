@@ -51,6 +51,25 @@ import Testing
             utterances: [NotesUtterance(startMs: 0, speaker: "Tomek", text: "Wyślę ofertę")])
     }
 
+    /// Settings → Meetings and the meeting's Actions tab: one view says what goes to Claude, and the tab has no
+    /// words of its own for it. The line about the Claude program is the one of the other Claude consents.
+    @Test func bothScreensShowTheOneConsent() throws {
+        #expect(Item.claudeProgram.text.key == ClaudeProgramDisclosure.text.key)
+        let sources = TestPaths.repoRoot.appending(path: "Sources", directoryHint: .isDirectory)
+        for screen in [
+            "MeetingsPlugin/UI/MeetingActionsSettings.swift", "NotesPlugin/UI/Actions/ActionsTabView.swift",
+        ] {
+            let text = try String(contentsOf: sources.appending(path: screen), encoding: .utf8)
+            #expect(text.contains("ActionsClaudeConsent("), "\(screen)")
+        }
+        let catalog = try String(
+            contentsOf: TestPaths.repoRoot.appending(path: "Resources/Localizable.xcstrings"), encoding: .utf8)
+        for gone in ["actions.writer.consentText", "actions.writer.consentTitle", "actions.writer.weakText"] {
+            #expect(!catalog.contains(gone), "a second text of the consent: \(gone)")
+        }
+        #expect(!catalog.contains("Your notes stay on this Mac either way"), "the tasks of the notes are sent")
+    }
+
     @Test func everyFieldHasOneItemAndEveryItemHasAField() {
         let sent = Mirror(reflecting: Self.meeting).children.compactMap(\.label)
         #expect(Self.fields.map(\.name).sorted() == sent.sorted(), "a field without an item, or an item's field gone")
@@ -263,6 +282,16 @@ import Testing
             let source = try String(contentsOf: TestPaths.repoRoot.appending(path: file), encoding: .utf8)
             #expect(source.contains("secondQuestionPoints(isEnabled: "), "\(file)")
         }
+    }
+
+    /// The words are in one place: Settings shows the shared view and writes no consent of its own.
+    @Test func settingsShowTheSharedView() throws {
+        let source = try String(
+            contentsOf: TestPaths.repoRoot.appending(path: "Sources/MeetingsPlugin/UI/MeetingActionsSettings.swift"),
+            encoding: .utf8)
+        #expect(source.contains("ActionsClaudeConsent("))
+        #expect(!source.contains("Anthropic, "))
+        #expect(!source.localizedCaseInsensitiveContains("your notes stay on this Mac"))
     }
 
     private static func text(_ key: String, _ language: String) throws -> String {

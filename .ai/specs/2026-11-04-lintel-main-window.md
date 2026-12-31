@@ -156,7 +156,7 @@ Dependency direction: `Window` -> `Settings/Host` -> `Settings/{Sidebar,Panes,Mo
 
 ```
 Sources/LintelApp/
-  Window/     MainWindowController (one NSWindow, min 880x560, default 1180x720, frame autosave, QA arg), MainWindowRouter (routes, openNote, Dock/menu/⌘,),
+  Window/     MainWindowController (one NSWindow, min 600x560 (see UI/UX), default 1180x720, frame autosave, QA arg), MainWindowRouter (routes, openNote, Dock/menu/⌘,),
               MainWindowState (mode/section/pane restore), MainMenuController (installs/removes), MainMenuPolicy (pure: window role -> MenuSpec?)
   Settings/
     Host/        SettingsHost
@@ -202,6 +202,8 @@ Rules (from `.uxproof/conventions.md`, updated in step 0.1):
 | Models banner "1 model is needed" | Built from `isRequired` of the enabled plugins' usages (and `isSelected`). |
 | Meetings permission "2 things to do" | Built; a permission whose state cannot be read (system audio) is not counted as a problem, see 2.2. |
 | Settings sidebar has no Notes pane | Added: the Notes pane sits in group Lintel after Features (it has settings and a Data section). |
+
+**Deviation from this spec (LIN-144, 2026-12-25): the smallest window is 600 × 560, not 880 × 560.** Half a laptop screen (756 pt of a 1512 pt one, 640 of 1280) works today and must go on working: with 880 a window could not be tiled beside a call. Down to 600 pt the Notes section stacks its list over the preview where it has to, the sidebar turns into a rail under 640 pt and Settings pages wrap. Decided during implementation as an assumption, for the owner to confirm.
 
 ## 📝 Edge Cases & Failure Scenarios
 

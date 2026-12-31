@@ -10,36 +10,23 @@ struct MyNotesEditor: View {
     let model: NotesWorkspaceModel
     let document: NoteDocumentModel
     let pad: MyNotesPad
+    /// `false` when the screen draws `MyNotesHeader` itself, outside the pad's box (the recording panel).
+    private let showsHeader: Bool
     @State private var buffer: String
     @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.noteTextMargins) private var margins
 
-    init(model: NotesWorkspaceModel, document: NoteDocumentModel, pad: MyNotesPad) {
+    init(model: NotesWorkspaceModel, document: NoteDocumentModel, pad: MyNotesPad, showsHeader: Bool = true) {
         self.model = model
         self.document = document
         self.pad = pad
+        self.showsHeader = showsHeader
         _buffer = State(initialValue: pad.text)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if pad.saveFailed {
-                NoteStripView(strip: Self.failedStrip, model: model)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 8 * textSize.scale) {
-                Text(verbatim: Self.line(pad.readOnlyReason))
-                    .font(textSize.font(.callout))
-                    .foregroundStyle(LintelBrand.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if pad.isSaving && !pad.saveFailed {
-                    Text("Saving…", comment: "My notes: what was typed is being written")
-                        .font(textSize.font(.footnote))
-                        .foregroundStyle(LintelBrand.secondaryText)
-                }
-            }
-            .padding(.leading, 5.4 * 12.5 * textSize.scale)
-            .padding(.trailing, 24 * textSize.scale)
-            .padding(.vertical, 8 * textSize.scale)
+            if showsHeader { MyNotesHeader(model: model, pad: pad) }
             if pad.isEditable || !buffer.isEmpty {
                 editor
             } else {
@@ -72,9 +59,10 @@ struct MyNotesEditor: View {
                         "Type your own notes. Lintel keeps them exactly as you write them.",
                         comment: "My notes: the empty pad"
                     )
-                    .font(textSize.font(.body))
+                    .font(textSize.lintelFont(.noteBody))
+                    .lineSpacing(NoteTextLayout.lineSpacing(textSize))
                     .foregroundStyle(LintelBrand.secondaryText)
-                    .padding(.leading, 5.4 * 12.5 * textSize.scale)
+                    .padding(.leading, margins.leading * textSize.scale)
                     // The editor's right inset (`NoteEditorRepresentable`): the sentence wraps before the scroll bar.
                     .padding(.trailing, 40 * textSize.scale)
                     .padding(.top, 6 * textSize.scale)
@@ -123,5 +111,36 @@ struct MyNotesEditor: View {
                     id: "mine.retry",
                     title: String(localized: "Try Now", comment: "My notes: writes the unsaved text at once"))
             ])
+    }
+}
+
+/// Above the pad: the strip of a write that failed, then who writes here (or why nobody can) and "Saving…".
+struct MyNotesHeader: View {
+    let model: NotesWorkspaceModel
+    let pad: MyNotesPad
+    @Environment(\.lintelTextSize) private var textSize
+    @Environment(\.noteTextMargins) private var margins
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if pad.saveFailed {
+                NoteStripView(strip: MyNotesEditor.failedStrip, model: model)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8 * textSize.scale) {
+                Text(verbatim: MyNotesEditor.line(pad.readOnlyReason))
+                    .font(textSize.font(.callout))
+                    .foregroundStyle(LintelBrand.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if pad.isSaving && !pad.saveFailed {
+                    Text("Saving…", comment: "My notes: what was typed is being written")
+                        .font(textSize.font(.footnote))
+                        .foregroundStyle(LintelBrand.secondaryText)
+                }
+            }
+            .padding(.leading, margins.leading * textSize.scale)
+            .padding(.trailing, margins.trailing * textSize.scale)
+            .padding(.vertical, 8 * textSize.scale)
+        }
     }
 }

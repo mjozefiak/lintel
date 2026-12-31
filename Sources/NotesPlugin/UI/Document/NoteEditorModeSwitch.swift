@@ -21,7 +21,7 @@ struct NoteEditorModeSwitch: View {
                         .fixedSize()
                         .padding(.horizontal, 8 * textSize.scale)
                         .padding(.vertical, 2 * textSize.scale)
-                        .background(isOn ? LintelBrand.card : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                        .background(isOn ? LintelBrand.card : Color.clear, in: LintelButtonMetrics.capsule)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -30,7 +30,7 @@ struct NoteEditorModeSwitch: View {
             }
         }
         .padding(2)
-        .background(LintelBrand.fill, in: RoundedRectangle(cornerRadius: 7))
+        .background(LintelBrand.fill, in: LintelButtonMetrics.capsule)
         .notesAnimation(.selection, value: model.editorMode)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Editor view", comment: "Accessibility label of the Formatted / Raw switch"))

@@ -42,6 +42,8 @@ struct NoteBlock: Identifiable, Equatable, Sendable {
     var speakerID: String?
     /// The start of the segment of a transcript block.
     var startMs: Int?
+    /// The source's name of that segment (`NoteBlockProvenance.segmentRef`).
+    var segmentRef: String?
 
     var id: Int { index }
 }
@@ -55,22 +57,41 @@ enum NoteBlocks {
             let facts = provenance[index]
             return NoteBlock(
                 index: index, kind: kind(of: text), source: text, quoteTimesMs: facts?.quoteTimesMs ?? [],
-                speakerID: facts?.speakerID, startMs: facts?.startMs)
+                speakerID: facts?.speakerID, startMs: facts?.startMs, segmentRef: facts?.segmentRef)
         }
     }
 
-    static func kind(of block: String) -> NoteBlock.Kind {
+    /// The number shown on screen beside the heading of a long section: its list items at the top level, up to the
+    /// next heading. `nil` for ten or fewer and for a block that is no heading. It is only drawn: no text, copy or
+    /// export holds it.
+    static func longSectionCount(at index: Int, in blocks: [NoteBlock]) -> Int? {
+        guard blocks.indices.contains(index), case .heading = blocks[index].kind else { return nil }
+        var count = 0
+        for block in blocks[(index + 1)...] {
+            if case .heading = block.kind { break }
+            if case .list(let lines) = block.kind { count += lines.filter { $0.depth == 0 }.count }
+        }
+        return count > 10 ? count : nil
+    }
+
+    /// `keepsLineBreaks` draws the lines of a paragraph, a quote or a list item as lines, for text the user wrote
+    /// (LIN-144).
+    /// Without it they are joined with a space, as a soft break in Markdown.
+    static func kind(of block: String, keepsLineBreaks: Bool = false) -> NoteBlock.Kind {
+        let lineBreak = keepsLineBreaks ? "\n" : " "
         let lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard let first = lines.first else { return .paragraph("") }
         if first.hasPrefix("```") || first.hasPrefix("~~~") { return .code(codeBody(lines)) }
         if let heading = heading(first), lines.count == 1 { return heading }
         if isTable(lines) { return .table(table(lines)) }
-        if listLine(first) != nil { return .list(listLines(lines)) }
+        if listLine(first) != nil { return .list(listLines(lines, keepsLineBreaks: keepsLineBreaks)) }
         if first.hasPrefix(">") {
-            let text = lines.map { $0.drop { $0 == ">" || $0 == " " } }.joined(separator: " ")
-            return .quote(text)
+            let quoted = lines.map { String($0.drop { $0 == ">" || $0 == " " }) }
+            // Spaces at a line's end would read as a Markdown hard break once the lines stay apart.
+            let text = keepsLineBreaks ? quoted.map { $0.trimmingCharacters(in: .whitespaces) } : quoted
+            return .quote(text.joined(separator: lineBreak))
         }
-        return .paragraph(lines.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " "))
+        return .paragraph(lines.map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: lineBreak))
     }
 
     // MARK: Headings and code
@@ -121,15 +142,23 @@ enum NoteBlocks {
         return nil
     }
 
-    /// The first line is the item; later lines are nested items, or continuation text of the line before.
-    private static func listLines(_ lines: [String]) -> [NoteBlock.ListLine] {
+    /// The first line is the item; later lines are nested items, or continuation text of the line before: a line of
+    /// its own inside that item with `keepsLineBreaks`, else joined to it.
+    private static func listLines(_ lines: [String], keepsLineBreaks: Bool) -> [NoteBlock.ListLine] {
         var result: [NoteBlock.ListLine] = []
         for line in lines {
             if let item = listLine(line) {
                 result.append(item)
             } else if !result.isEmpty {
                 let extra = line.trimmingCharacters(in: .whitespaces)
-                if !extra.isEmpty { result[result.count - 1].text += " " + extra }
+                guard !extra.isEmpty else { continue }
+                if keepsLineBreaks {
+                    // Spaces at a line's end would read as a Markdown hard break once the lines stay apart.
+                    let above = result[result.count - 1].text.trimmingCharacters(in: .whitespaces)
+                    result[result.count - 1].text = above.isEmpty ? extra : above + "\n" + extra
+                } else {
+                    result[result.count - 1].text += " " + extra
+                }
             }
         }
         return result

@@ -36,8 +36,15 @@ struct NoteRowPresentation: Sendable {
             return String(localized: "Meeting \(when)", comment: "Explorer: name of a meeting without a title")
         case .dictation:
             return String(localized: "Dictation \(when)", comment: "Explorer: name of a dictation without text")
-        default: return String(localized: "Untitled note", comment: "Explorer: name of a note without a title")
+        default: return Self.untitled(summary.kind)
         }
+    }
+
+    /// The name of a note that has neither a title nor a start time to be named by.
+    static func untitled(_ kind: NoteKind) -> String {
+        kind == .voice
+            ? String(localized: "Untitled voice note", comment: "Name of a voice note without words or a title")
+            : String(localized: "Untitled note", comment: "Explorer: name of a note without a title")
     }
 
     // MARK: Second line
@@ -81,6 +88,12 @@ struct NoteRowPresentation: Sendable {
     }
 
     func dayAndTime(_ date: Date) -> String { dateTime(date) }
+
+    /// "25 December": the day with its month in full, in the form the language gives it inside a date.
+    func longDay(_ date: Date) -> String {
+        date.formatted(
+            Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).day().month(.wide))
+    }
 
     /// History's "today 15:02" (prototype `hEntry`): the time alone, under "today", else the day and time.
     func historyTime(_ date: Date, now: Date) -> String {
@@ -137,7 +150,8 @@ struct NoteRowPresentation: Sendable {
 
     /// The whole row for VoiceOver: title, second line and state in words.
     func accessibilityLabel(_ row: NoteRow, showsDate: Bool, snippet: String? = nil) -> String {
-        [title(row.summary), snippet ?? subtitle(row.summary, showsDate: showsDate), Self.stateText(row.badge)]
+        let state = row.summary.notice.map { String(localized: $0.label) } ?? Self.stateText(row.badge)
+        return [title(row.summary), snippet ?? subtitle(row.summary, showsDate: showsDate), state]
             .compactMap { $0 }.joined(separator: ", ")
     }
 

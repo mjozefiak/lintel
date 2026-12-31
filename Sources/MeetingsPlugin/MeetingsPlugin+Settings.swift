@@ -9,6 +9,7 @@ import SwiftUI
 @MainActor
 final class MeetingsUI {
     static let recordCommandID = "meetings.record"
+    static let hideMessageCommandID = "meetings.hide-recording-message"
     static let onboardingStepID = "meetings.setup"
     /// `Models/speech` is shared with dictation (ADR 0006); the diarization model has a folder of its own.
     static let speechDirectoryName = "speech"
@@ -150,11 +151,7 @@ extension MeetingsPlugin {
     }
 
     public func settingsPane() -> AnyView? {
-        // The recorder needs its command, which arrives with the record command (step 1.10).
-        let recorder =
-            commands.contains { $0.id == MeetingsUI.recordCommandID }
-            ? context.makeShortcutRecorder(MeetingsUI.recordCommandID) : nil
-        return AnyView(
+        AnyView(
             MeetingsSettingsPane(
                 model: ui.model, recorder: recordShortcutRecorder, isActive: controller != nil,
                 actions: actionsSettings, connectedApps: context.makeConnectedApps(controller != nil),

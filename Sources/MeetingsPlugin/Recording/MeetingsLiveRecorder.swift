@@ -10,8 +10,10 @@ import LintelKit
 ///   its row; the HUD shows `recording` before that, and a session whose start fails gets there too) or the HUD
 ///   shows why it cannot, then returns or throws the contract's `LiveRecordingFailure`; nothing is left half
 ///   started. A denied microphone that the HUD would offer "record the system audio only" for is dismissed: the
-///   window has its own sentence and its own button. A recording that ends before that (the shortcut, a stop, a
-///   shutdown) answers the waiting `start()` with `LiveRecordingFailure.other`, never with a success for nothing.
+///   window has its own sentence and its own button. An attempt that ends before that never answers the waiting
+///   `start()` with a success: one the user ended (the shortcut, the pill, the window's Stop, a cancelled task)
+///   throws `CancellationError`, any other (the plugin switched off, the app quitting, a session that stops by
+///   itself) throws `LiveRecordingFailure.other`. A voice note that records refuses with `.noteRecording`.
 /// - `stop(writeNotes: false)` keeps the notes off for the meeting it stops (the automatic job after a saved
 ///   meeting is dropped for that id); `writeNotes: true` changes nothing, so the automatic job follows
 ///   `plugins.meetings.notesEnabled` exactly as the shortcut does. A stop while the recording is still starting
@@ -42,6 +44,9 @@ final class MeetingsLiveRecorder: LiveRecorder {
         var notesBusy: @MainActor () -> Bool
         /// How the meeting's notes stand; `nil` while the library is closed or the meeting is not there.
         var notesStatus: @MainActor (Int64) -> NotesStatus? = { _ in nil }
+        /// `plugins.meetings.consentReminder` and `notesEnabled` as they are now (`details()`).
+        var consentReminder: @MainActor () -> Bool = { false }
+        var notesEnabled: @MainActor () -> Bool = { false }
 
         /// The date `LiveRecordingStatus.recording.since` carries.
         var now: @MainActor () -> Date = { Date() }
@@ -56,6 +61,18 @@ final class MeetingsLiveRecorder: LiveRecorder {
     private var attachment = UUID()
     private var value: LiveRecordingStatus = .idle
     private var continuations: [UUID: AsyncStream<LiveRecordingStatus>.Continuation] = [:]
+    private var detailsValue = LiveRecordingDetails()
+    private var detailsContinuations: [UUID: AsyncStream<LiveRecordingDetails>.Continuation] = [:]
+    /// The last HUD state of this attempt, which `details()` is read from; `nil` once the attempt is over.
+    private var hudState: MeetingHUDState?
+    /// The recording ran out of disk space (the session ends it by itself then).
+    private var ranLowOnDisk = false
+    /// Asked for the pending start: whether its caller shows why it failed.
+    private var saysRefusal: @MainActor () -> Bool = { false }
+    /// The window's place for the reason of any refused start (`setRefusalDisplay`).
+    private var refusalDisplay: (@MainActor (LiveRecordingFailure?, Bool) -> Bool)?
+    /// Whether the window shows the reminder (`setReminderDisplay`).
+    private var reminderDisplay: (@MainActor (Bool) -> Bool)?
     /// A `start()` that waits for the recording to be registered or for the HUD to say why it cannot start.
     private var pendingStart: CheckedContinuation<Void, any Error>?
     /// When the recording showed itself to the HUD (`since`).
@@ -67,6 +84,8 @@ final class MeetingsLiveRecorder: LiveRecorder {
     /// Meetings whose notes must not be written after they were saved (`stop(writeNotes: false)`). The set lives
     /// in memory only; `meeting.id` is `AUTOINCREMENT`, so an id is never reused.
     private var suppressedNotes: Set<Int64> = []
+    /// Discarded recordings whose removal is confirmed (`confirmsRemoval(of:)`).
+    private var removedRecordings: Set<NoteKey> = []
     /// A `stop(writeNotes: false)` while the meeting had no row yet: the next meeting this recorder hears about
     /// (registered, or saved) gets its notes switched off. Whatever ends the attempt without a meeting drops it.
     private var suppressesNextMeeting = false
@@ -80,6 +99,9 @@ final class MeetingsLiveRecorder: LiveRecorder {
 
     /// What a new `status()` subscriber would be sent first (tests read it instead of waiting on a stream).
     var currentStatus: LiveRecordingStatus { value }
+
+    /// The same for `details()`.
+    var currentDetails: LiveRecordingDetails { detailsValue }
 
     // MARK: Attach
 
@@ -97,16 +119,40 @@ final class MeetingsLiveRecorder: LiveRecorder {
     func detach() {
         guard controller != nil else { return }
         controller = nil
+        refusalDisplay = nil
+        reminderDisplay = nil
         suppressesNextMeeting = false
-        cancelPendingStart()
+        cancelPendingStart(throwing: LiveRecordingFailure.other)
         clearRecording()
         set(.idle)
         let all = continuations
         continuations = [:]
         for continuation in all.values { continuation.finish() }
+        let allDetails = detailsContinuations
+        detailsContinuations = [:]
+        for continuation in allDetails.values { continuation.finish() }
     }
 
     // MARK: The HUD
+
+    /// The user ended the attempt (`MeetingController.Dependencies.userEnded`, before the HUD changes for it): a
+    /// waiting `start()` ends with `CancellationError`, which has nothing to say. The status follows the HUD
+    /// states that come next.
+    func userEnded(from token: UUID) {
+        guard isAttached, token == attachment else { return }
+        failPendingStart(throwing: CancellationError())
+    }
+
+    /// The controller discarded the recording (`MeetingController.Dependencies.recordingDiscarded`), before the HUD
+    /// state that tells the window.
+    func recordingDiscarded(recordingRemoved: Bool, from token: UUID) {
+        guard isAttached, token == attachment, recordingRemoved, let key = resolvedKey() else { return }
+        removedRecordings.insert(key)
+    }
+
+    func confirmsRemoval(of key: NoteKey) -> Bool {
+        removedRecordings.contains(key)
+    }
 
     /// The HUD's state as `MeetingController` showed it, or `nil` when the HUD was hidden (the controller's
     /// `hudObserver`). A `recording` state alone does not settle a `start()`: the HUD shows it before the session
@@ -119,27 +165,35 @@ final class MeetingsLiveRecorder: LiveRecorder {
             suppressesNextMeeting = false
             return recordingEnded()
         }
+        hudState = state
+        if case .recording(let recording) = state, recording.lowDisk { ranLowOnDisk = true }
+        // After the branches below, which clear what belongs to an attempt that is over.
+        defer { publishDetails() }
         switch state {
         case .allowMicrophone:
-            // The prompt is on screen; `start()` keeps waiting.
-            break
+            // The prompt is on screen, for the shortcut as for the window: the start is under way.
+            set(.starting)
         case .recording(let recording):
             lastRecording = recording
             startedAt = startedAt ?? deps.now()
             updateRecording()
         case .finishing, .processing:
             // A recording that moves on without `meetingRegistered` never ran for the waiting window.
-            failPendingStart()
+            failPendingStart(throwing: LiveRecordingFailure.other)
             lastRecording = nil
             if let key = resolvedKey() { set(.processing(key: key, progress: nil)) }
-        case .saved, .savedIncomplete:
+        case .saved, .savedIncomplete, .ready:
             // A saved meeting still becomes `ready` and asks `suppressesNotes`, so a pending stop-without-notes
             // keeps its answer until then.
             recordingEnded()
         case .problem(let problem):
             // No meeting of this attempt will have notes: the problem ends it.
             suppressesNextMeeting = false
+            hudState = nil
+            ranLowOnDisk = false
             if pendingStart != nil { return failStart(problem) }
+            // A refused microphone question is not a recording that failed: nothing was captured.
+            if case .microphoneDenied = problem, value == .starting { return set(.idle) }
             switch value {
             case .recording, .processing, .starting:
                 let key = resolvedKey()
@@ -160,6 +214,7 @@ final class MeetingsLiveRecorder: LiveRecorder {
         }
         if let key = deps.noteKey(meetingID) { recordingKey = key }
         startedAt = startedAt ?? deps.now()
+        publishDetails()
         settleStart()
         if controller?.phase == .finishing {
             // The window stopped the recording while it was starting: the meeting exists but is being finished.
@@ -200,14 +255,23 @@ final class MeetingsLiveRecorder: LiveRecorder {
     }
 
     func start() async throws {
-        guard let controller else { throw LiveRecordingFailure.other }
+        try await start(saysRefusal: { false })
+    }
+
+    func start(saysRefusal: @escaping @MainActor () -> Bool) async throws {
+        // A refusal the pill says nothing about is the caller's: it is asked so that it knows to say it.
+        func refusedToTheCaller(_ reason: LiveRecordingFailure) -> LiveRecordingFailure {
+            _ = saysRefusal()
+            return reason
+        }
+        guard let controller else { throw refusedToTheCaller(.other) }
         switch controller.phase {
         case .idle: break
-        case .recording, .preparing: throw LiveRecordingFailure.alreadyRecording
+        case .recording, .preparing: throw refusedToTheCaller(.alreadyRecording)
         // An ignored microphone decision holds nothing (no audio, no activity) and its HUD hides after 20 s:
         // starting over is what the shortcut's second press does too.
         case .awaitingMicrophoneDecision: controller.perform(.dismiss)
-        case .finishing: throw LiveRecordingFailure.stillProcessing
+        case .finishing: throw refusedToTheCaller(.stillProcessing)
         }
         suppressesNextMeeting = false
         clearRecording()
@@ -216,14 +280,60 @@ final class MeetingsLiveRecorder: LiveRecorder {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
                 guard isAttached else {
                     set(.idle)
-                    return continuation.resume(throwing: LiveRecordingFailure.other)
+                    return continuation.resume(throwing: refusedToTheCaller(.other))
                 }
                 pendingStart = continuation
-                controller.start()
+                self.saysRefusal = saysRefusal
+                controller.start(fromWindow: true)
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.cancelPendingStart() }
+            Task { @MainActor [weak self] in self?.cancelPendingStart(throwing: CancellationError()) }
         }
+    }
+
+    /// The controller is about to show why an attempt failed (`MeetingController.Dependencies.takesRefusal`).
+    /// `true`: somebody in the window shows the reason, so the pill shows nothing. The window's place for it is
+    /// asked first, for any start; then the caller of a waiting `start`, for its own. Every other attempt (nothing
+    /// of the window is on screen) stays the pill's to say.
+    func takeRefusal(_ problem: MeetingHUDState.Problem, from token: UUID) -> Bool {
+        guard isAttached, token == attachment else { return false }
+        // With the call still recordable, the pill's notice of a refused microphone is a question with a button, the
+        // only way to that recording: after a start from outside the window it is the pill's, whatever is on screen.
+        if case .microphoneDenied(offersSystemOnly: true) = problem, pendingStart == nil {
+            _ = refusalDisplay?(nil, false)
+            return false
+        }
+        // A waiting `start` is the window's own.
+        if refusalDisplay?(Self.failure(problem), pendingStart != nil) == true {
+            suppressesNextMeeting = false
+            if pendingStart != nil {
+                failStart(problem)
+            } else {
+                clearRecording()
+                // Also when nothing changed: what follows the status has then heard the attempt's end.
+                value = .idle
+                for continuation in continuations.values { continuation.yield(value) }
+            }
+            return true
+        }
+        guard pendingStart != nil, saysRefusal() else { return false }
+        failStart(problem)
+        return true
+    }
+
+    func setRefusalDisplay(_ display: @escaping @MainActor (LiveRecordingFailure?, Bool) -> Bool) {
+        refusalDisplay = display
+    }
+
+    func setReminderDisplay(_ shows: @escaping @MainActor (Bool) -> Bool) {
+        reminderDisplay = shows
+    }
+
+    /// What the window answers now (`MeetingController.Dependencies.windowShowsReminder`); without one, the pill
+    /// reminds.
+    func windowShowsReminder(fromWindow: Bool, from token: UUID) -> Bool {
+        guard isAttached, token == attachment else { return false }
+        return reminderDisplay?(fromWindow) ?? false
     }
 
     func stop(writeNotes: Bool) async {
@@ -236,11 +346,12 @@ final class MeetingsLiveRecorder: LiveRecorder {
                 // meeting registers, or when it is saved.
                 suppressesNextMeeting = true
             }
+            publishDetails()
         }
         // A recording that is still being prepared, waiting for the microphone prompt or starting its session is
         // not registered yet: the window's Stop ends the attempt instead of waiting for a HUD that may never
         // show. The session is asked to finish when it exists; without one nothing was recorded.
-        if pendingStart != nil { return cancelPendingStart() }
+        if pendingStart != nil { return cancelPendingStart(throwing: CancellationError()) }
         controller.stop()
     }
 
@@ -256,7 +367,55 @@ final class MeetingsLiveRecorder: LiveRecorder {
         deps.regenerateNotes(id)
     }
 
+    func details() -> AsyncStream<LiveRecordingDetails> {
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: LiveRecordingDetails.self, bufferingPolicy: .bufferingNewest(1))
+        guard isAttached else {
+            continuation.yield(LiveRecordingDetails())
+            continuation.finish()
+            return stream
+        }
+        let id = UUID()
+        detailsContinuations[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in _ = self?.detailsContinuations.removeValue(forKey: id) }
+        }
+        continuation.yield(detailsValue)
+        return stream
+    }
+
+    // MARK: The pill's fixes
+
+    /// The pill's "Try again"; the controller does nothing unless it records.
+    func retryMicrophone() async {
+        controller?.perform(.retryMicrophone)
+    }
+
+    /// The pill's button under "The call is not being recorded".
+    func openCallAudioSettings() async {
+        controller?.perform(.openSettings)
+    }
+
     // MARK: The HUD's mapping
+
+    /// The microphone recorded in place of the chosen one. None while the microphone records nothing: the
+    /// warning or the `hearing` of the status says that instead.
+    static func microphoneFallback(_ recording: MeetingHUDState.Recording) -> LiveRecordingDetails.MicrophoneFallback? {
+        guard let fallback = recording.microphoneFallback, recording.recordsMicrophone,
+            !recording.lost.contains(.mic), !recording.unavailable.contains(.mic)
+        else { return nil }
+        return LiveRecordingDetails.MicrophoneFallback(chosen: fallback.requested, used: fallback.using)
+    }
+
+    /// The stage after the end of a recording for a HUD state; `nil` for any other state.
+    static func stage(_ state: MeetingHUDState) -> LiveRecordingDetails.Stage? {
+        switch state {
+        case .finishing, .processing(.closing): .saving
+        case .processing(.transcribing(let remaining)): .transcribing(remaining: remaining)
+        case .processing(.recognisingSpeakers): .recognisingSpeakers
+        case .allowMicrophone, .recording, .saved, .savedIncomplete, .ready, .problem: nil
+        }
+    }
 
     /// How well the recording hears the call. A microphone that was never part of it (system audio only, or one
     /// that did not start) wins over the system track's own start problem.
@@ -290,6 +449,7 @@ final class MeetingsLiveRecorder: LiveRecorder {
         case .stillProcessing: .stillProcessing
         case .modelBeingRemoved: .modelBusy
         case .nothingHeard: .discarded
+        case .noteRecording: .noteRecording
         case .couldNotStart, .failed: .other
         }
     }
@@ -319,7 +479,7 @@ final class MeetingsLiveRecorder: LiveRecorder {
     }
 
     private func recordingEnded() {
-        failPendingStart()
+        failPendingStart(throwing: LiveRecordingFailure.other)
         clearRecording()
         set(.idle)
     }
@@ -328,6 +488,36 @@ final class MeetingsLiveRecorder: LiveRecorder {
         startedAt = nil
         recordingKey = nil
         lastRecording = nil
+        hudState = nil
+        ranLowOnDisk = false
+        publishDetails()
+    }
+
+    /// Whether this recording's notes are written once it is saved: the setting, unless it was stopped without.
+    private var writesNotes: Bool {
+        guard deps.notesEnabled(), !suppressesNextMeeting else { return false }
+        guard let id = controller?.meetingID else { return true }
+        return !suppressedNotes.contains(id)
+    }
+
+    private func publishDetails() {
+        var new = LiveRecordingDetails()
+        switch hudState {
+        case .recording(let recording)?:
+            new.remindsToTellOthers = deps.consentReminder()
+            new.writesNotes = writesNotes
+            new.microphoneFallback = Self.microphoneFallback(recording)
+            new.microphoneLeftOut = !recording.recordsMicrophone
+        case .finishing?, .processing?:
+            new.writesNotes = writesNotes
+            new.stage = hudState.flatMap(Self.stage)
+            new.endedForLowDisk = ranLowOnDisk
+        case .allowMicrophone?, .saved?, .savedIncomplete?, .ready?, .problem?, nil:
+            break
+        }
+        guard new != detailsValue else { return }
+        detailsValue = new
+        for continuation in detailsContinuations.values { continuation.yield(new) }
     }
 
     /// The recording really ran: the only way a waiting `start()` succeeds (`meetingRegistered`).
@@ -337,34 +527,30 @@ final class MeetingsLiveRecorder: LiveRecorder {
         continuation.resume()
     }
 
-    /// Ends a `start()` that waits when the attempt is over without `meetingRegistered`: the HUD was hidden or
-    /// the recording went on to finishing, so nothing runs for it. The window gets an error, not a success.
-    private func failPendingStart() {
+    /// Ends a `start()` that waits when the attempt is over without `meetingRegistered`: the user ended it, the
+    /// HUD was hidden or the recording went on to finishing, so nothing runs for it. The window gets an error,
+    /// not a success.
+    private func failPendingStart(throwing error: any Error) {
         guard let continuation = pendingStart else { return }
         pendingStart = nil
-        continuation.resume(throwing: LiveRecordingFailure.other)
+        // The pill says nothing of this end, so a failure is the caller's to say.
+        if error is LiveRecordingFailure { _ = saysRefusal() }
+        continuation.resume(throwing: error)
     }
 
     private func failStart(_ problem: MeetingHUDState.Problem) {
         guard let continuation = pendingStart else { return }
         pendingStart = nil
         suppressesNextMeeting = false
-        // The HUD would ask whether to record the system audio only; the window says "Allow Microphone" instead,
-        // so the attempt ends here rather than staying half started behind a HUD nobody sees.
-        if case .microphoneDenied(offersSystemOnly: true) = problem,
-            controller?.phase == .awaitingMicrophoneDecision
-        {
-            controller?.perform(.dismiss)
-        }
         clearRecording()
         set(.idle)
         continuation.resume(throwing: Self.failure(problem))
     }
 
-    /// Ends the attempt a waiting `start()` belongs to (the window's Stop, a cancelled task): a session that is
-    /// already up is asked to finish — a session still starting finishes as soon as its start is done — and
-    /// without one the attempt is cancelled. The waiting window gets `LiveRecordingFailure.other`.
-    private func cancelPendingStart() {
+    /// Ends the attempt a waiting `start()` belongs to (the window's Stop, a cancelled task, the plugin switched
+    /// off): a session that is already up is asked to finish — a session still starting finishes as soon as its
+    /// start is done — and without one the attempt is cancelled. The waiting window gets `error`.
+    private func cancelPendingStart(throwing error: any Error) {
         guard let continuation = pendingStart else { return }
         pendingStart = nil
         if let controller {
@@ -378,6 +564,7 @@ final class MeetingsLiveRecorder: LiveRecorder {
         }
         clearRecording()
         set(.idle)
-        continuation.resume(throwing: LiveRecordingFailure.other)
+        if error is LiveRecordingFailure { _ = saysRefusal() }
+        continuation.resume(throwing: error)
     }
 }

@@ -20,7 +20,7 @@ final class RecordingObserverSpy: MeetingRecordingObserver {
 /// Fixes from the review of the detection phase: flapping, two apps at once, an observer that is slow or
 /// silent, the lists, and what the controller tells the detector.
 @MainActor
-@Suite struct SuggestionReviewTests {
+@Suite(.endsControllerRigs) struct SuggestionReviewTests {
     // MARK: Controller
 
     @Test func aStartRefusedWhileAModelIsRemovedDoesNotLeakTheAppIntoTheNextRecording() async throws {

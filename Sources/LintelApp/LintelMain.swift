@@ -293,6 +293,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let mode = options.windowMode {
             coordinator?.showMainWindowForQA(mode, settingsPane: options.settingsPane)
         }
+        if options.opensWindowPlainly {
+            coordinator?.reopenForQA()
+        }
         if let mode = options.panelMode {
             let panelMode: PanelModel.Mode = mode == "search" ? .search : .plugin(PanelModeID(rawValue: mode))
             coordinator?.panelModel.show(mode: panelMode)

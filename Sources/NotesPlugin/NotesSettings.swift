@@ -69,6 +69,13 @@ enum NotesSettingsKey {
     static let qaPalette = "qaPalette"
     /// DEBUG only, with `--qa-notes`: `on` starts with "Hide content" on (step 7.1). Not a contract.
     static let qaHidden = "qaHidden"
+    /// DEBUG only: `week` gives Start invented dictation numbers for the last 30 days, under the label "Sample data"
+    /// (`--qa-setting plugins.notes.qaStartNumbers=week`). Not a contract.
+    static let qaStartNumbers = "qaStartNumbers"
+    /// DEBUG only: gives Start invented actions under the label "Sample data": `waiting` (seven wait, one meeting has
+    /// four), `done` (none waits), `failed` (they cannot be read)
+    /// (`--qa-setting plugins.notes.qaStartActions=waiting`). Not a contract.
+    static let qaStartActions = "qaStartActions"
     /// DEBUG only, with `--qa-notes`: `meeting`, `dictation`, `manual` or `copy` opens that delete confirmation sheet
     /// (step 4.6). Nothing is deleted unless the sheet is confirmed.
     static let qaDelete = "qaDelete"

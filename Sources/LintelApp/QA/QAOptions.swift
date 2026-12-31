@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import Foundation
+import LintelConnectors
 import LintelKit
 
 /// DEBUG-only launch arguments that isolate a QA run from the user's real data (`docs/qa.md`).
@@ -51,12 +52,24 @@ struct QAOptions: Equatable {
     /// `--qa-confirm-action`: once the panel's results load, shows the "Press ⌃X again" confirmation of the
     /// selected row's first action that asks first, without running it and without the 5 s timeout.
     var confirmsAction = false
+    /// `--qa-linear`: a pretend Linear in memory, connected with the team "Lintel próba"; nothing reaches the network.
+    /// `--qa-linear-mode ok|offline|401|unknown` picks what it does and implies it.
+    var linear: LinearDemo.Mode?
+    /// `--qa-google`: a pretend Google in memory, connected as `qa@example.com`; nothing reaches the network.
+    /// `--qa-google-mode ok|offline|401|unknown` picks what it does and implies it. One pretend app per run: Google first, then Linear, then Jira.
+    var google: GoogleDemo.Mode?
+    /// `--qa-jira`: a pretend Jira in memory, connected with the project "Lintel próba"; nothing reaches the network.
+    /// `--qa-jira-mode ok|offline|401|unknown|required` picks what it does and implies it.
+    var jira: JiraDemo.Mode?
     /// `--qa-settings general|features|permissions|advanced|models|<plugin id>`: opens the main window's Settings
     /// mode on that pane.
     var settingsPane: String?
     /// `--qa-window workspace|settings`: opens the main window in that mode (spec `2026-11-04-lintel-main-window`,
     /// step 1.2). Workspace mode falls back to Settings while no workspace section is registered.
     var windowMode: MainWindowState.Mode?
+    /// `--qa-window plain`: opens the main window the way a Dock click does (`show()`), so the first opening's own
+    /// rules apply (spec `2026-12-23-start-screen`, S5).
+    var opensWindowPlainly = false
     /// `--qa-onboarding`: shows the whole welcome screen (Phase 4), whatever was completed.
     var showsOnboarding = false
     /// `--qa-about`: shows the About window (Phase 4).
@@ -83,6 +96,10 @@ struct QAOptions: Equatable {
     var appActivity: [String] = []
     /// `--qa-activity-live`: lets the real activity tracker and Spotlight seed run in QA mode.
     var liveAppActivity = false
+    /// `--qa-actions`: post-meeting actions are on (`MeetingActionsFlag`), over fake Mail and Calendar.
+    var actions = false
+    /// `--qa-actions-live`, with `--qa-actions` only: the real Mail and Calendar of this Mac.
+    var actionsLive = false
     /// `--qa-notes`: the Notes section lists fixture notes (spec `2026-11-04-notes-workspace`, step 1.2). No store
     /// exists before step 4.0, so fixtures are all it can show.
     var notesFixtures = false
@@ -95,6 +112,8 @@ struct QAOptions: Equatable {
     /// sources, and `RealAudioGuard` makes the real microphone, tap and tone player throw.
     var meetingMicWAV: URL?
     var meetingSystemWAV: URL?
+    /// `--qa-voice-wav <path>`: the same for the microphone of a voice note (with `--qa-voice-notes`).
+    var voiceWAV: URL?
     /// `--qa-meeting-spool-dir <path>`: folder for the encrypted spool of QA meetings instead of
     /// `<data root>/Plugins/meetings/Spool`. The Keychain is the in-memory one in QA mode anyway.
     var meetingSpoolDirectory: URL?
@@ -170,12 +189,14 @@ struct QAOptions: Equatable {
     static let appsLiveActivityKey = "plugins.apps.qaLiveActivity"
     /// The Notes plugin's DEBUG-only fixtures key (`AppEnvironment.qaNotesSettings`).
     static let notesFixturesKey = "plugins.notes.qaFixtures"
-    /// The DEBUG-only keys that switch meetings and dictation to WAV files or silence (`AppEnvironment.qaAudioSettings`).
+    /// The DEBUG-only keys that switch every recorder to WAV files or silence (`AppEnvironment.qaAudioSettings`).
     static let meetingsAudioKey = "plugins.meetings.qaAudio"
     static let meetingsMicWAVKey = "plugins.meetings.qaMicWAV"
     static let meetingsSystemWAVKey = "plugins.meetings.qaSystemWAV"
     static let meetingsSpoolDirectoryKey = "plugins.meetings.qaSpoolDir"
     static let dictationAudioKey = "plugins.dictation.qaAudio"
+    static let voiceAudioKey = "plugins.voicenotes.qaAudio"
+    static let voiceMicWAVKey = "plugins.voicenotes.qaMicWAV"
     static let meetingsAccountNameKey = "plugins.meetings.qaAccountName"
     static let meetingsProviderBinaryKey = "plugins.meetings.qaProviderBinary"
     /// Settings that `--qa-setting` reads as comma-separated lists.
@@ -242,8 +263,14 @@ struct QAOptions: Equatable {
                 options.settingsPane = value
             case "--qa-window":
                 guard let value = iterator.next() else { throw .missingValue(argument) }
-                guard let mode = MainWindowState.Mode(rawValue: value) else { throw .invalidValue(argument, value) }
-                options.windowMode = mode
+                if value == "plain" {
+                    options.opensWindowPlainly = true
+                } else {
+                    guard let mode = MainWindowState.Mode(rawValue: value) else {
+                        throw .invalidValue(argument, value)
+                    }
+                    options.windowMode = mode
+                }
             case "--qa-pill-spike":
                 options.pillSpikeLog = URL(filePath: try Self.pathValue(argument, iterator.next()))
             case "--qa-gallery":
@@ -297,6 +324,24 @@ struct QAOptions: Equatable {
                 options.failsAction = true
             case "--qa-confirm-action":
                 options.confirmsAction = true
+            case LinearDemo.argument:
+                options.linear = options.linear ?? .ok
+            case "--qa-linear-mode":
+                guard let value = iterator.next() else { throw .missingValue(argument) }
+                guard let mode = LinearDemo.Mode(rawValue: value) else { throw .invalidValue(argument, value) }
+                options.linear = mode
+            case GoogleDemo.argument:
+                options.google = options.google ?? .ok
+            case GoogleDemo.modeArgument:
+                guard let value = iterator.next() else { throw .missingValue(argument) }
+                guard let mode = GoogleDemo.Mode(rawValue: value) else { throw .invalidValue(argument, value) }
+                options.google = mode
+            case JiraDemo.argument:
+                options.jira = options.jira ?? .ok
+            case JiraDemo.modeArgument:
+                guard let value = iterator.next() else { throw .missingValue(argument) }
+                guard let mode = JiraDemo.Mode(rawValue: value) else { throw .invalidValue(argument, value) }
+                options.jira = mode
             case "--qa-spotlight":
                 guard let value = iterator.next() else { throw .missingValue(argument) }
                 switch value {
@@ -314,9 +359,14 @@ struct QAOptions: Equatable {
                 options.appActivity.append(value)
             case "--qa-activity-live":
                 options.liveAppActivity = true
-            case VoiceNotesFlag.qaArgument:
-                // `VoiceNotesFlag` reads it itself; here it only turns QA mode on.
+            case VoiceNotesFlag.qaArgument, StartScreenFlag.qaArgument:
+                // The flags read it themselves; here it only turns QA mode on.
                 break
+            case MeetingActionsFlag.qaArgument:
+                // `MeetingActionsFlag` reads it itself; here it turns QA mode on and allows the live argument.
+                options.actions = true
+            case MeetingActionsFlag.liveArgument:
+                options.actionsLive = true
             case "--qa-notes":
                 options.notesFixtures = true
             case "--qa-hud":
@@ -327,6 +377,8 @@ struct QAOptions: Equatable {
                 options.meetingMicWAV = URL(filePath: try Self.pathValue(argument, iterator.next()))
             case "--qa-meeting-system-wav":
                 options.meetingSystemWAV = URL(filePath: try Self.pathValue(argument, iterator.next()))
+            case "--qa-voice-wav":
+                options.voiceWAV = URL(filePath: try Self.pathValue(argument, iterator.next()))
             case "--qa-meeting-spool-dir":
                 options.meetingSpoolDirectory = URL(
                     filePath: try Self.pathValue(argument, iterator.next()), directoryHint: .isDirectory)
@@ -365,6 +417,9 @@ struct QAOptions: Equatable {
             default:
                 throw .unknownArgument(argument)
             }
+        }
+        if options.actionsLive, !options.actions {
+            throw .invalidValue(MeetingActionsFlag.liveArgument, "needs \(MeetingActionsFlag.qaArgument)")
         }
         return options
     }

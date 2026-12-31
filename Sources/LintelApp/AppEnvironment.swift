@@ -103,11 +103,19 @@ struct AppEnvironment {
     ///   - openModels: opens the Models pane, or the pane that shows the model (`MainWindowRouter`).
     ///   - availableCommands: the commands of the active plugins and the shell for the Notes palette.
     ///   - noteSources: the active plugins' note sources (`NoteSourcesRelay`).
-    ///   - noteSourcesChanged: yields when a plugin was switched on or off.
+    ///   - noteSourcesChanged: yields when a plugin was switched on or off, started or failed.
+    ///   - noteSourcesState: whether the plugins behind `noteSources` run (`NoteSourcesRelay`).
     ///   - openNote: asks the main window's sections to show a note.
     ///   - keptNoteCopies, deleteKeptNoteCopies: what Notes keeps of a plugin's recordings and its removal
     ///     (`NoteSourcesRelay`, answered by the plugin that implements `keptNoteCopyCount`).
     ///   - liveRecorder: the first active plugin's live recording (`NoteSourcesRelay`).
+    ///   - voiceRecorder: the first active plugin's voice recording (`NoteSourcesRelay`).
+    ///   - actionSources: the active plugins' action sources (`NoteSourcesRelay`).
+    ///   - setMenuBarAttention: the dot on the menu bar item (`StatusItemController.setActionsBadge`).
+    ///   - openRoute: asks the main window's sections to handle a route, on the path of `openNote`.
+    ///   - showLiveRecording: puts a closed main window on screen at the running recording (`NoteSourcesRelay`).
+    ///   - activitySources: the active plugins' activity sources (`NoteSourcesRelay`).
+    ///   - makeConnectedApps: the shell's "Connected apps" card of a Settings pane (`ConnectedAppsCard`).
     ///   - keptNoteCopiesAreUnreadable: whether Notes cannot look into its library now (`NoteSourcesRelay`).
     ///   - noteHistoryOffOwners: the active plugins whose history is off (`NoteSourcesRelay`).
     func makeContext(
@@ -124,10 +132,18 @@ struct AppEnvironment {
         availableCommands: @escaping @MainActor @Sendable () -> [CommandInfo] = { [] },
         noteSources: @escaping @MainActor @Sendable () -> [any NoteSource] = { [] },
         noteSourcesChanged: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        noteSourcesState: @escaping @MainActor @Sendable () -> NoteSourcesState = { .complete },
         openNote: @escaping @MainActor @Sendable (NoteKey) -> Bool = { _ in false },
         keptNoteCopies: @escaping @MainActor @Sendable (PluginID) async -> Int = { _ in 0 },
         deleteKeptNoteCopies: @escaping @MainActor @Sendable (PluginID, Bool) async -> Bool = { _, _ in true },
         liveRecorder: @escaping @MainActor @Sendable () -> (any LiveRecorder)? = { nil },
+        actionSources: @escaping @MainActor @Sendable () -> [any ActionSource] = { [] },
+        setMenuBarAttention: @escaping @MainActor @Sendable (MenuBarAttention) -> Void = { _ in },
+        openRoute: @escaping @MainActor @Sendable (WorkspaceRoute) -> Bool = { _ in false },
+        voiceRecorder: @escaping @MainActor @Sendable () -> (any VoiceRecording)? = { nil },
+        showLiveRecording: @escaping @MainActor @Sendable () -> Bool = { false },
+        activitySources: @escaping @MainActor @Sendable () -> [any ActivitySource] = { [] },
+        makeConnectedApps: @escaping @MainActor @Sendable (Bool) -> AnyView? = { _ in nil },
         keptNoteCopiesAreUnreadable: @escaping @MainActor @Sendable (PluginID) async -> Bool = { _ in false },
         noteHistoryOffOwners: @escaping @MainActor @Sendable () -> Set<PluginID> = { [] }
     ) -> PluginContext {
@@ -158,13 +174,22 @@ struct AppEnvironment {
             pluginID: manifest.id,
             noteSources: noteSources,
             noteSourcesChanged: noteSourcesChanged,
+            noteSourcesState: noteSourcesState,
             openNote: openNote,
             keptNoteCopies: keptNoteCopies,
             deleteKeptNoteCopies: deleteKeptNoteCopies,
             liveRecorder: liveRecorder,
             speechLanguages: speechLanguages,
+            actionSources: actionSources,
             connectors: connectors,
-            releasedFeatures: VoiceNotesFlag.releasedFeatures(),
+            setMenuBarAttention: setMenuBarAttention,
+            releasedFeatures: VoiceNotesFlag.releasedFeatures().union(StartScreenFlag.releasedFeatures())
+                .union(MeetingActionsFlag.releasedFeatures()),
+            activitySources: activitySources,
+            openRoute: openRoute,
+            voiceRecorder: voiceRecorder,
+            showLiveRecording: showLiveRecording,
+            makeConnectedApps: makeConnectedApps,
             keptNoteCopiesAreUnreadable: keptNoteCopiesAreUnreadable,
             noteHistoryOffOwners: noteHistoryOffOwners
         )
@@ -190,16 +215,17 @@ struct AppEnvironment {
         try createPrivateDirectory(root, fileManager: fileManager)
         let settings = UserDefaultsSettingsStore()
         pinPreviousPluginDefaults(dataRoot: root, settings: settings, fileManager: fileManager)
+        let keychain = SystemKeychainClient()
         let environment = AppEnvironment(
             dataRoot: root,
             cachesRoot: caches.appending(path: "Lintel", directoryHint: .isDirectory),
             settings: settings,
-            keychain: SystemKeychainClient(),
+            keychain: keychain,
             pasteboardName: nil,
             usage: openRanking(in: root),
             registersGlobalHotkeys: true,
             windowClient: AXWindowClient(),
-            connectors: ConnectorHub.live()
+            connectors: ConnectorHub.live(keychain: keychain, includesTrialApps: TrialConnectionsFlag.isOn)
         )
         environment.prepareModelsDirectory(fileManager: fileManager)
         return environment
@@ -264,7 +290,15 @@ struct AppEnvironment {
         } else {
             qaEnvironment.windowClient = options.fakeWindows ? QAWindowClient() : NoWindowClient()
         }
-        qaEnvironment.connectors = QAConnectorHub.make(dataRoot: root)
+        // The fakes, unless the run asks for the real Mail and Calendar by their own argument.
+        qaEnvironment.connectors =
+            options.actionsLive
+            ? ConnectorHub.live(
+                keychain: environment.keychain, includesTrialApps: TrialConnectionsFlag.isOn,
+                invitationsRoot: root.appending(path: "invitations", directoryHint: .isDirectory))
+            : QAConnectorHub.make(
+                dataRoot: root, keychain: environment.keychain, includesTrialApps: TrialConnectionsFlag.isOn,
+                linear: options.linear, jira: options.jira, google: options.google)
         qaEnvironment.qaCommandFile = options.commandFile
         qaEnvironment.qaReplaysCommands = options.replaysCommands
         qaEnvironment.prepareModelsDirectory(fileManager: fileManager)
@@ -307,20 +341,22 @@ struct AppEnvironment {
         return result
     }
 
-    /// A QA run never records the tester's microphone or taps the system audio: meetings and dictation get WAV files
-    /// (`--qa-meeting-mic-wav`, `--qa-meeting-system-wav`) or silence, and the permission as granted. These keys are
-    /// forced: a `--qa-setting` cannot turn the switches off. `LintelMain` also makes the real audio objects throw
+    /// A QA run never records the tester's microphone or taps the system audio: meetings, voice notes and dictation
+    /// get WAV files (`--qa-meeting-mic-wav`, `--qa-meeting-system-wav`, `--qa-voice-wav`) or silence, and the
+    /// permission as granted. These keys are forced: a `--qa-setting` cannot turn the switches off. `LintelMain` also makes the real audio objects throw
     /// (`RealAudioGuard`).
     static func qaAudioSettings(_ settings: [String: SettingValue], options: QAOptions) -> [String: SettingValue] {
         var result = settings
         result[QAOptions.meetingsAudioKey] = .bool(true)
         result[QAOptions.dictationAudioKey] = .bool(true)
+        result[QAOptions.voiceAudioKey] = .bool(true)
         // Always written (the flag, else this run's `--qa-setting`, else empty): with `--qa-persistent-settings` a
         // path of an earlier run would otherwise stay in the settings file and play again.
         let paths: [(String, URL?)] = [
             (QAOptions.meetingsMicWAVKey, options.meetingMicWAV),
             (QAOptions.meetingsSystemWAVKey, options.meetingSystemWAV),
             (QAOptions.meetingsSpoolDirectoryKey, options.meetingSpoolDirectory),
+            (QAOptions.voiceMicWAVKey, options.voiceWAV),
         ]
         for (key, url) in paths {
             result[key] = url.map { .string($0.path) } ?? settings[key] ?? .string("")

@@ -23,9 +23,13 @@ struct NotesNarrowLayoutTests {
         NotesPlugin.galleryScenes.flatMap(\.states).filter { $0.id.hasPrefix("narrow-") }
     }
 
-    @Test("the narrow states exist: the failed notice and the stacked list over the preview")
+    @Test("the narrow states exist: the failed notice, the stacked list over the preview, Start and a card")
     func narrowStatesExist() {
-        #expect(Set(Self.narrowStates.map(\.id)) == ["narrow-failed", "narrow-stacked"])
+        #expect(
+            Set(Self.narrowStates.map(\.id)) == [
+                "narrow-failed", "narrow-stacked", "narrow-day", "narrow-first-day", "narrow-answered",
+                "narrow-show-all",
+            ])
     }
 
     @Test("nothing reaches the outer margins of a narrow picture")
@@ -93,6 +97,24 @@ struct NotesNarrowLayoutTests {
                 #expect(list <= 240 * scale)
                 #expect(list >= min(available, 150 * scale))
             }
+        }
+    }
+
+    @Test("stacked, the list is laid out in whole points and its paddings still grow with the text size")
+    func stackedListInWholePoints() {
+        for size in TextSize.allCases {
+            for available in [516.0, 518.0, 521.0, 524.0] {
+                let list = NoteStackedExplorer.listHeight(available: available, textScale: size.scale)
+                #expect(list == list.rounded(), "\(size.rawValue) in \(available): \(list)")
+            }
+        }
+        // Every length the stacked list rounds: the row's spacing and padding, the day heading, the search field.
+        for length in [2.0, 6.0, 7.0, 10.0, 18.0] {
+            let sizes = TextSize.allCases.map { NoteStackedExplorer.points(length * $0.scale, stacked: true) }
+            #expect(sizes.allSatisfy { $0 == $0.rounded() }, "\(length): \(sizes)")
+            #expect(sizes == sizes.sorted() && sizes.first != sizes.last, "\(length): \(sizes)")
+            let untouched: CGFloat = length * 1.3
+            #expect(NoteStackedExplorer.points(untouched, stacked: false) == untouched)
         }
     }
 

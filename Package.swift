@@ -300,10 +300,12 @@ let package = Package(
         ),
         .testTarget(
             name: "NotesPluginTests",
-            // VoiceNotesPlugin only for `VoiceNotesKeptCopiesTests`: the real source under the real Notes library.
+            // VoiceNotesPlugin (and LintelNotes, its words) only for the tests that put the real source under the real
+            // Notes code.
             dependencies: [
                 "NotesPlugin", "LintelKit", "LintelCore", "LintelPersistence", "LintelSpeech", "LintelUI",
-                "LintelTestSupport", "VoiceNotesPlugin", .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestSupport", "VoiceNotesPlugin", "LintelNotes", .product(name: "GRDB", package: "GRDBCipher"),
+                "LintelTestWindows",
             ],
             resources: [.copy("Fixtures")]
         ),

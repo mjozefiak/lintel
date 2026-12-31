@@ -21,8 +21,9 @@ final class AppCoordinator {
     private let systemOccupiedShortcuts: () -> Set<HotkeyShortcut>
     private(set) var onboarding: OnboardingController?
     private(set) var about: AboutWindowController?
-    /// The main window (ADR 0008; enabled in every build since step 6.3a): built on first use.
-    private(set) var mainWindow: MainWindowController?
+    /// The main window (ADR 0008; enabled in every build since step 6.3a): built on the first show. Tests put their
+    /// own, off screen, here.
+    var mainWindow: MainWindowController?
     private var mainMenu: MainMenuController?
     /// The one banner of the main window's Settings mode (spec step 2.2); built with the Settings mode.
     private var settingsHost: SettingsHostModel?
@@ -37,13 +38,16 @@ final class AppCoordinator {
     }
     /// Settings → Models (spec step 3.2).
     private var modelsPane: ModelsPaneModel?
+    /// The main window's Record button (LIN-144), over the first active plugin's recording.
+    private(set) lazy var sidebarRecorder = makeSidebarRecorder()
     /// Shows the welcome screen's pending steps. Set in `start()` outside QA mode; tests replace it.
     var presentPendingOnboarding: (@MainActor () -> Void)?
     private let search: SearchCoordinator
     private let settingsRelay: PluginSettingsRelay
     /// `PluginContext.resultsChanged` with the plugin's id, for the Settings banner.
     private let statusRelay = PluginStatusRelay()
-    /// `PluginContext.noteSources`, `noteSourcesChanged`, `openNote` and `liveRecorder` (the Notes workspace).
+    /// `PluginContext.noteSources`, `actionSources`, `noteSourcesChanged`, `openNote` and `liveRecorder` (the Notes
+    /// workspace).
     private let noteSourcesRelay = NoteSourcesRelay()
     private let icons: IconCache
     /// Where app activations are posted (tests use their own centre).
@@ -104,10 +108,17 @@ final class AppCoordinator {
                     availableCommands: { noteRelay.commands() },
                     noteSources: { noteRelay.sources() },
                     noteSourcesChanged: { noteRelay.changes() },
+                    noteSourcesState: { noteRelay.sourcesState() },
                     openNote: { key in noteRelay.openNote(WorkspaceRoute(kind: "openNote", id: key.rawValue)) },
                     keptNoteCopies: { owner in await noteRelay.keptCopies(owner) },
                     deleteKeptNoteCopies: { owner, erased in await noteRelay.deleteKeptCopies(owner, erased) },
                     liveRecorder: { noteRelay.liveRecorder() },
+                    actionSources: { noteRelay.actionSources() },
+                    setMenuBarAttention: { attention in noteRelay.menuBarAttention(attention) },
+                    openRoute: { route in noteRelay.openNote(route) },
+                    voiceRecorder: { noteRelay.voiceRecorder() },
+                    showLiveRecording: { noteRelay.showLiveRecording() },
+                    activitySources: { noteRelay.activitySources() },
                     keptNoteCopiesAreUnreadable: { owner in await noteRelay.keptCopiesAreUnreadable(owner) },
                     noteHistoryOffOwners: { noteRelay.historyOffOwners() }
                 )
@@ -136,11 +147,25 @@ final class AppCoordinator {
         noteRelay.sources = {
             Self.activeNoteSources(host, report: { once.report($0) })
         }
+        noteRelay.sourcesState = { Self.noteSourcesState(host) }
+        noteRelay.actionSources = {
+            Self.activeActionSources(host, report: { once.report($0) })
+        }
+        noteRelay.activitySources = {
+            Self.activeActivitySources(host, report: { once.report($0) })
+        }
         noteRelay.historyOffOwners = { Self.noteHistoryOffOwners(host) }
         noteRelay.openNote = { [weak self] route in self?.openNote(route) ?? false }
         noteRelay.commands = { [weak self] in self?.paletteCommands() ?? [] }
+        noteRelay.showLiveRecording = { [weak self] in self?.showLiveRecording() ?? false }
         noteRelay.liveRecorder = {
             Self.activeLiveRecorder(host, report: { once.report($0) })
+        }
+        noteRelay.voiceRecorder = {
+            for entry in host.entries where entry.state.isActive {
+                if let recorder = entry.plugin.voiceRecorder { return recorder }
+            }
+            return nil
         }
         noteRelay.keptCopies = { [weak self] owner in await self?.host.keptNoteCopies(ofOwner: owner) ?? 0 }
         noteRelay.deleteKeptCopies = { [weak self] owner, erased in
@@ -172,22 +197,55 @@ final class AppCoordinator {
     /// The active plugins' note sources. A source whose `pluginID` is not its plugin's id, and any later source
     /// of an id already taken, is dropped and reported once.
     static func activeNoteSources(_ host: PluginHost, report: (String) -> Void = { _ in }) -> [any NoteSource] {
+        activeSources(host, named: "note source", of: { $0.noteSources }, id: { $0.pluginID }, report: report)
+    }
+
+    /// The active plugins' action sources, picked by the same rule.
+    static func activeActionSources(_ host: PluginHost, report: (String) -> Void = { _ in }) -> [any ActionSource] {
+        activeSources(host, named: "action source", of: { $0.actionSources }, id: { $0.pluginID }, report: report)
+    }
+
+    /// The active plugins' activity sources, picked by the same rule. A plugin that counts nothing offers none.
+    static func activeActivitySources(
+        _ host: PluginHost, report: (String) -> Void = { _ in }
+    ) -> [any ActivitySource] {
+        activeSources(
+            host, named: "activity source", of: { $0.activitySource.map { [$0] } ?? [] }, id: { $0.pluginID },
+            report: report)
+    }
+
+    private static func activeSources<Source>(
+        _ host: PluginHost, named name: String, of sources: (any LintelPlugin) -> [Source],
+        id: (Source) -> PluginID, report: (String) -> Void
+    ) -> [Source] {
         var taken = Set<PluginID>()
-        var result: [any NoteSource] = []
+        var result: [Source] = []
         for entry in host.entries where entry.state.isActive {
-            for source in entry.plugin.noteSources {
-                guard source.pluginID == entry.manifest.id else {
-                    report("note source dropped: id does not match its plugin \(entry.manifest.id.rawValue)")
+            for source in sources(entry.plugin) {
+                guard id(source) == entry.manifest.id else {
+                    report("\(name) dropped: id does not match its plugin \(entry.manifest.id.rawValue)")
                     continue
                 }
-                guard taken.insert(source.pluginID).inserted else {
-                    report("note source dropped: duplicate id \(source.pluginID.rawValue)")
+                guard taken.insert(id(source)).inserted else {
+                    report("\(name) dropped: duplicate id \(id(source).rawValue)")
                     continue
                 }
                 result.append(source)
             }
         }
         return result
+    }
+
+    /// `PluginContext.noteSourcesState`: over the enabled plugins that have note sources. Reading `noteSources` of a
+    /// plugin that is not active is safe: the sources are built in the plugins' `init` and open nothing.
+    static func noteSourcesState(_ host: PluginHost) -> NoteSourcesState {
+        var state = NoteSourcesState.complete
+        for entry in host.entries where host.isEnabled(entry.manifest.id) && !entry.plugin.noteSources.isEmpty {
+            if entry.state.isFailed { return .failed }
+            // Not active yet: activating, or the host has not started the plugins.
+            if !entry.state.isActive { state = .starting }
+        }
+        return state
     }
 
     /// The active plugins that keep no history (`LintelPlugin.noteHistoryIsOff`).
@@ -216,7 +274,8 @@ final class AppCoordinator {
     }
 
     /// Tells Notes when its set of sources changed: a plugin was switched on or off, failed or recovered, or hands
-    /// out other sources than before (dictation hands out none while its history is off).
+    /// out other sources than before (dictation hands out none while its history is off). The sidebar's Record
+    /// button may have come or gone with it.
     private func observeNoteSources() {
         withObservationTracking {
             _ = host.entries.map(\.state)
@@ -225,6 +284,7 @@ final class AppCoordinator {
             Task { @MainActor in
                 guard let self else { return }
                 self.noteSourcesRelay.signalChanged()
+                self.sidebarRecorder.refresh()
                 self.observeNoteSources()
             }
         }
@@ -248,6 +308,26 @@ final class AppCoordinator {
         statusItem?.setUpdateBadge(updates.pendingVersion != nil)
     }
 
+    /// The package Settings → Models scrolls to when a recording misses its model: the speech model the recording's
+    /// plugin says it uses (`modelUsage`), the required one when there is a choice (a model loaded from a folder the
+    /// user chose is not required, and its row still shows the folder's state).
+    static func recordingModelPackage(_ host: PluginHost, of id: PluginID) -> String? {
+        guard let entry = host.entries.first(where: { $0.manifest.id == id }) else { return nil }
+        let speech = entry.plugin.modelUsage.filter { $0.kind == .speech && $0.isSelected }
+        return (speech.first(where: \.isRequired) ?? speech.first)?.packageID
+    }
+
+    private func makeSidebarRecorder() -> SidebarRecorderModel {
+        var navigation = SidebarRecorderModel.Navigation()
+        navigation.openModels = { [weak self] id in
+            guard let self else { return }
+            openModels(from: id.rawValue, packageID: Self.recordingModelPackage(host, of: id))
+        }
+        navigation.openURL = { url in NSWorkspace.shared.open(url) }
+        let relay = noteSourcesRelay
+        return SidebarRecorderModel(recorder: { relay.liveRecorder() }, navigation: navigation)
+    }
+
     /// Builds the panel and windows, activates the enabled plugins, registers shortcuts and, while steps
     /// are pending, shows the welcome screen.
     func start() async {
@@ -268,7 +348,10 @@ final class AppCoordinator {
                 canCheckForUpdates: { [weak self] in self?.updates?.canCheckForUpdates ?? false },
                 checkForUpdates: { [weak self] in self?.updates?.checkForUpdates() }
             )
-        ) { host.activeCommands }
+        ) { host.menuBarCommands }
+        noteSourcesRelay.menuBarAttention = { [weak self] attention in
+            self?.statusItem?.setActionsBadge(attention == .actionsWaiting)
+        }
 
         buildPanel()
         buildWindows()
@@ -375,6 +458,17 @@ final class AppCoordinator {
         router.open(route)
     }
 
+    /// `PluginContext.showLiveRecording`: a main window that is not up comes up at the section that draws the
+    /// running recording, over whatever it showed last (also the Start screen), and takes neither the keyboard nor
+    /// the activation. An open window stays as it is, and so does a minimised or hidden one.
+    func showLiveRecording() -> Bool {
+        guard mainWindow?.mayShowUnasked ?? MainWindowController.appMayShowUnasked(),
+            let section = Self.activeWorkspaceSections(host)
+                .first(where: { $0.handleRoute(WorkspaceRoute.showLiveRecording) })
+        else { return false }
+        return (mainWindow ?? makeMainWindow()).showWithoutActivating(section.id)
+    }
+
     /// The active plugins' workspace sections, by `order`.
     /// The workspace sections of the active plugins in their order; a plugin that is off contributes none, so the
     /// sidebar has no row for it (tested in `MainSidebarTests`).
@@ -399,6 +493,8 @@ final class AppCoordinator {
     /// Deactivates every plugin before the app exits. The inputs are closed before anything else: neither a window
     /// that is slow to flush nor a plugin that is slow to stop leaves a microphone recording.
     func stop() async {
+        // Before the first suspension: nothing may be sent while the rest of the shutdown runs.
+        host.prepareForQuit()
         await host.stopCapture()
         // The visible workspace section flushes what it holds before the plugins stop.
         await mainWindow?.prepareForTermination()
@@ -570,7 +666,7 @@ final class AppCoordinator {
             SettingsHost(
                 model: model, shellPane: shellPane,
                 modelsPane: { [weak self] in self?.modelsPaneView() ?? AnyView(EmptyView()) },
-                selection: state.settingsPane,
+                scrollTarget: router.settingsScrollTarget, selection: state.settingsPane,
                 onSelect: { [weak self] id in self?.mainWindow?.selectSettingsPane(id) },
                 onBack: hasSection ? { [weak self] in self?.mainWindow?.showWorkspace() } : nil))
     }
@@ -660,6 +756,7 @@ final class AppCoordinator {
 
     private func makeMainWindow() -> MainWindowController {
         let host = host
+        sidebarRecorder.refresh()
         let window = MainWindowController(
             settings: environment.settings,
             sections: { Self.activeWorkspaceSections(host) },
@@ -679,10 +776,12 @@ final class AppCoordinator {
                     MainWorkspaceView(
                         sections: sections, section: section,
                         select: { [weak self] id in _ = self?.mainWindow?.showWorkspace(id) },
-                        openSettings: { [weak self] in _ = self?.mainWindow?.showSettings() }))
+                        openSettings: { [weak self] in _ = self?.mainWindow?.showSettings() },
+                        recorder: self?.sidebarRecorder))
             }
         )
         window.activatesApp = environment.registersGlobalHotkeys
+        window.onWorkspaceLeft = { [weak self] in self?.sidebarRecorder.dismissFailure() }
         let appSettings = appSettings
         window.textSize = { appSettings.textSize }
         mainWindow = window
@@ -701,6 +800,11 @@ final class AppCoordinator {
     }
 
     #if DEBUG
+    /// QA (`--qa-window plain`): opens the main window as a Dock click or the welcome screen's last page does.
+    func reopenForQA() {
+        router.openMainWindow()
+    }
+
     /// QA (`--qa-window`): opens the main window in a mode.
     func showMainWindowForQA(_ mode: MainWindowState.Mode, settingsPane: String? = nil) {
         showMainWindow { window in

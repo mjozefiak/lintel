@@ -5,7 +5,7 @@ import SwiftUI
 /// The Settings sidebar of the main window (prototype `.side`): inset capsule rows in the five groups of
 /// `SettingsSidebarModel`, no sidebar material and no glass in Settings. The selected row is tinted with
 /// `windowSelectionTint` and its label and icon are in `accentText`; other icons are `secondaryText`. The sidebar
-/// fill is `sidebarBackground` (prototype `--side`). Disabled plugins stay in
+/// has the window's own background; a hairline sets it apart from the pane. Disabled plugins stay in
 /// place, dimmed and spoken as "Off"; a pane that needs attention carries a dot whose meaning is in the row's
 /// accessibility label. The arrow keys move the selection in `SettingsSidebarModel.focusOrder`.
 struct SettingsSidebar: View {
@@ -20,8 +20,6 @@ struct SettingsSidebar: View {
 
     /// The prototype's `.side` width (19 em of 13 pt, at most 250) at Medium.
     static let width: CGFloat = 248
-    /// Room for the traffic lights of the transparent title bar above the first row.
-    static let titleBarInset: CGFloat = 34
     /// A row's inset from the sidebar's edges (prototype `.si`, margin 8).
     static let rowInset: CGFloat = 8
     /// A row's padding (prototype `.si`, padding 5 × 8), its height at Medium (18.85 pt of text plus the padding)
@@ -60,13 +58,14 @@ struct SettingsSidebar: View {
                     ForEach(section.items) { item in row(item) }
                 }
             }
-            .padding(.top, Self.titleBarInset)
+            // Room for the traffic lights of the transparent title bar above the first row.
+            .padding(.top, MainWindowController.titleBarInset)
             .padding(.bottom, 12)
         }
         .scrollIndicators(.never)
         .frame(width: (Self.width * min(textSize.scale, 1.15)).rounded())
         .frame(maxHeight: .infinity)
-        .background(LintelBrand.sidebarBackground)
+        .background(LintelBrand.windowBackground)
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()

@@ -15,6 +15,16 @@ struct PaletteItem: Identifiable, Equatable, Sendable {
     /// The grey text at the end of the line: "3 Nov · meeting" for a note, the shortcut for a command.
     var detail: String
     var target: Target
+
+    /// Whether both lines stand for one thing: a note by its id, a command by its words (its id is its place in the
+    /// command list, which may change while the palette is open).
+    func isSameLine(as other: PaletteItem) -> Bool {
+        switch (target, other.target) {
+        case (.note, .note): id == other.id
+        case (.command, .command): title == other.title
+        default: false
+        }
+    }
 }
 
 /// What the palette can offer, before the query: the notes (in the explorer's order) and the commands.
@@ -77,6 +87,7 @@ extension NoteRowPresentation {
         switch summary.kind {
         case .meeting: kind = String(localized: "meeting", comment: "Command palette: a note that is a meeting")
         case .dictation: kind = String(localized: "dictation", comment: "Command palette: a note that is a dictation")
+        case .voice: kind = String(localized: "voice note", comment: "Command palette: a note that is a voice note")
         default: kind = String(localized: "note", comment: "Command palette: a note you wrote")
         }
         return "\(day) · \(kind)"

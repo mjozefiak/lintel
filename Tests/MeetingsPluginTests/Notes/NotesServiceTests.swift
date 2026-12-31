@@ -7,7 +7,7 @@ import Testing
 @testable import MeetingsPlugin
 
 @MainActor
-@Suite struct NotesServiceFlowTests {
+@Suite(.endsControllerRigs) struct NotesServiceFlowTests {
     @Test func aMeetingThatBecomesReadyGetsItsNotes() async throws {
         let rig = try NotesServiceRig()
         await rig.start()

@@ -15,7 +15,8 @@ struct NoteQAEditorDocument: View {
         self.model = model
         self.document = document
         self.readOnly = readOnly
-        _buffer = State(initialValue: document.markdown ?? "")
+        // The layer's own text, as the real editor holds it: `markdown` is the export, with the title over it.
+        _buffer = State(initialValue: document.layers.first { $0.id == document.layerID }?.markdown ?? "")
     }
 
     var body: some View {

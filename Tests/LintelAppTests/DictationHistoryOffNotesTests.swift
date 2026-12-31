@@ -199,9 +199,12 @@ private struct Said {
     var ends: String
     var hint: String?
     var offersSettings: Bool
+    /// The meetings list's own button.
+    var records = false
 
-    init(_ sentence: String, hint: String? = nil, settings: Bool = false) {
+    init(_ sentence: String, hint: String? = nil, settings: Bool = false, records: Bool = false) {
         (starts, ends, self.hint, offersSettings) = (sentence, sentence, hint, settings)
+        self.records = records
     }
 
     init(from starts: String, to ends: String) {
@@ -213,9 +216,13 @@ private struct Said {
         let turnOnDictation = "Turn on dictation in Settings."
         let history = Said("The dictation history is off. Turn it on in Settings → Dictation.", settings: true)
         switch (collection, dictation) {
+        // The voice list is offered only with the voice notes feature, off here: the section stays on All notes.
+        case (.voice, _): return expected(.all, dictation, meetings: meetings)
         case (.meetings, _):
             return meetings
-                ? Said("Meetings you record appear here.")
+                ? Said(
+                    "Your meetings will show up here",
+                    hint: "Record a conversation. Notes follow a moment later.", records: true)
                 : Said("Meetings are off.", hint: "Turn on meetings in Settings.", settings: true)
         case (.dictations, .pluginOff), (.dictations, .pluginAndHistoryOff):
             return Said("Dictation is off.", hint: turnOnDictation, settings: true)
@@ -350,7 +357,9 @@ private struct Look: Equatable {
                     said.message.hasPrefix(expected.starts) && said.message.hasSuffix(expected.ends),
                     "\(collection): \(said.message)")
                 #expect(said.hint == expected.hint, "\(collection)")
-                #expect(said.action == (expected.offersSettings ? .openSettings : nil), "\(collection)")
+                #expect(
+                    said.action == (expected.offersSettings ? .openSettings : expected.records ? .recordMeeting : nil),
+                    "\(collection)")
                 #expect(model.screen == .empty(recordingOff: recordingOff), "\(collection)")
                 #expect(model.statusLine?.text == (recordingOff ? "Recording off" : "Ready"), "\(collection)")
             }

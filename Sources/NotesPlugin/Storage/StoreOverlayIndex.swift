@@ -13,6 +13,8 @@ struct StoreOverlayIndex: OverlayIndex, OverlayDetacher {
         try store.keptOverlays(excludingPlugins: excluding)
     }
     func liveOverlayKeys() async throws -> [NoteKey] { try store.liveOverlayKeys() }
+    /// Every hit: the list pages them itself and counts them all (`-1` is SQLite's "no limit").
+    func search(_ query: String) async throws -> [NoteSearchHit] { try store.search(query, limit: -1) }
     func detach(_ key: NoteKey, reason: OverlayDetachReason) async throws {
         try store.detach(key)
     }
@@ -66,6 +68,10 @@ struct LazyStoreOverlays: OverlayIndex, OverlayDetacher {
     func liveOverlayKeys() async throws -> [NoteKey] {
         guard await libraryExists() else { return [] }
         return try await StoreOverlayIndex(store: opened()).liveOverlayKeys()
+    }
+    func search(_ query: String) async throws -> [NoteSearchHit] {
+        guard await libraryExists() else { return [] }
+        return try await StoreOverlayIndex(store: opened()).search(query)
     }
     func detach(_ key: NoteKey, reason: OverlayDetachReason) async throws {
         try await RegistryOverlayDetacher(store: opened(), registry: registry).detach(key, reason: reason)

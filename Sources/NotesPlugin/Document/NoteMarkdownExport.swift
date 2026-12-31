@@ -36,7 +36,7 @@ enum NoteMarkdownExport {
 
     static func displayTitle(_ summary: NoteSummary) -> String {
         if let title = summary.title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty { return title }
-        return String(localized: "Untitled note", comment: "Explorer: name of a note without a title")
+        return NoteRowPresentation.untitled(summary.kind)
     }
 
     /// A file name for the save panel: no path separators or control characters, at most 80 characters.

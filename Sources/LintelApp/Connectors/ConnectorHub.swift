@@ -20,8 +20,7 @@ nonisolated struct ConnectorHub: ActionConnectors {
     /// The user's mail app and calendar, Linear once it is released (`LinearRelease`), and in a trial build the apps on
     /// trial. What a trial's apps may reach is `TrialAdmission`'s to say.
     static func live(
-        keychain: any KeychainClient = SystemKeychainClient(), includesTrialApps: Bool = false,
-        invitationsRoot: URL? = nil
+        keychain: any KeychainClient, includesTrialApps: Bool, invitationsRoot: URL? = nil
     ) -> ConnectorHub {
         let invitations = invitationsRoot.map { InvitationFolder(root: $0) } ?? InvitationFolder()
         Task { await invitations.resumeDeletions() }

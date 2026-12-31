@@ -83,13 +83,16 @@ actor MeetingSession {
     private var audioSaved = false
     /// `stopCapture` came while the inputs were still opening: no further one is opened.
     private var captureStopped = false
+    /// `meeting.ended_at`: when the recording was told to end, not when its transcript was ready
+    /// (`noteCaptureEnd`).
+    private var captureEndedAt: Date?
     /// `stopCapture()` was called: the app is quitting or the plugin is being switched off.
     private var shuttingDown = false
     /// The waits a loading detector added, which quitting does not sit through.
     private var loadingWaits: [Task<Bool, Never>] = []
     private var audioSavedWaiters: [CheckedContinuation<Void, Never>] = []
     /// Measures how long an input may take to close.
-    private let stopClock: any Clock<Duration>
+    private nonisolated let stopClock: any Clock<Duration>
     private var nextSegmentID = 0
     /// Microphone text waiting for the system track, sorted by start.
     private var held: [TrackSegment] = []
@@ -132,6 +135,8 @@ actor MeetingSession {
     private var reviving = false
     private var micUnavailableAnnounced = false
     private var micRetryTask: Task<Void, Never>?
+    /// Restarts and late starts of an input that are under way, and who waits for them to be over.
+    private nonisolated let openings = InputOpenings()
     private var inputWatchTask: Task<Void, Never>?
 
     private let limitSamples: Int
@@ -404,6 +409,7 @@ actor MeetingSession {
         started = false
         pendingFinish = false
         captureStopped = false
+        captureEndedAt = nil
         nextSegmentID = 0
     }
 
@@ -507,7 +513,7 @@ actor MeetingSession {
             }
             observeFallback(of: target.audio, channel: .mic)
             do {
-                let stream = try await target.audio.start(onLevel: target.onLevel ?? { _ in })
+                let stream = try await reopen(target.audio, onLevel: target.onLevel ?? { _ in })
                 guard state == .recording, finishTask == nil else {
                     await target.audio.stop()
                     return false
@@ -527,6 +533,27 @@ actor MeetingSession {
             continuation.yield(.trackUnavailable(.mic))
         }
         return false
+    }
+
+    /// The longest a meeting that is over keeps the recording claim for an input that does not answer.
+    static let openingLimit: Duration = .seconds(10)
+
+    /// `action` runs once no input is being opened, and after `openingLimit` also when one still has not answered:
+    /// it is closed when it does.
+    nonisolated func whenNoInputOpens(_ action: @escaping @Sendable () -> Void) {
+        openings.whenNone(within: Self.openingLimit, clock: stopClock, action)
+    }
+
+    /// Every start of an input after the meeting's first goes through here. Finishing does not wait for one, and one
+    /// that comes back to a meeting that is over is closed before `whenNoInputOpens` lets the recording claim go.
+    private func reopen(
+        _ audio: any AudioInput, onLevel: @escaping @Sendable (Float) -> Void
+    ) async throws -> AsyncStream<[Float]> {
+        openings.begin()
+        defer { openings.end() }
+        let stream = try await audio.start(onLevel: onLevel)
+        if finishTask != nil || state != .recording { await audio.stop() }
+        return stream
     }
 
     /// Puts a started microphone into the recording, silence first for the time it was missing.
@@ -854,7 +881,7 @@ actor MeetingSession {
             }
             observeFallback(of: track.audio, channel: channel)
             do {
-                let stream = try await track.audio.start(onLevel: track.onLevel ?? { _ in })
+                let stream = try await reopen(track.audio, onLevel: track.onLevel ?? { _ in })
                 guard tracks[channel] === track, finishTask == nil, state == .recording else {
                     await track.audio.stop()
                     track.resuming = false
@@ -1181,12 +1208,20 @@ actor MeetingSession {
         if state == .recording {
             _ = beginFinish()
         } else if started, state == .idle {
+            // `start()` ends the recording once its inputs are open; it was told to end now.
+            noteCaptureEnd()
             pendingFinish = true
         }
     }
 
+    /// The first call counts: a Stop followed by a quit keeps the time of the Stop.
+    private func noteCaptureEnd() {
+        captureEndedAt = captureEndedAt ?? now()
+    }
+
     private func beginFinish() -> Task<Outcome, Never> {
         if let task = finishTask { return task }
+        noteCaptureEnd()
         let task = Task { await self.runFinish() }
         finishTask = task
         return task
@@ -1199,6 +1234,7 @@ actor MeetingSession {
     func finish() async -> Outcome {
         if let task = finishTask { return await task.value }
         if started, state == .idle {
+            noteCaptureEnd()
             pendingFinish = true
             await withCheckedContinuation { startWaiters.append($0) }
             if let task = finishTask { return await task.value }
@@ -1217,6 +1253,7 @@ actor MeetingSession {
         if state == .idle {
             // Still opening its inputs, which is not waited for: what already records is closed and written out,
             // the rest is told to stop, and `start()` ends the recording when it returns.
+            noteCaptureEnd()
             captureStopped = true
             pendingFinish = true
             let saves = tracks.values.map { stopAndSave($0) }
@@ -1268,7 +1305,7 @@ actor MeetingSession {
         // After the files are closed: a busy database does not hold the audio back.
         if let id = meetingID {
             do {
-                try await store.markProcessing(id)
+                try await store.markProcessing(id, endedAt: captureEndedAt)
             } catch {
                 logger.error("The meeting could not be marked as processing")
             }
@@ -1511,10 +1548,12 @@ actor MeetingSession {
             && writeFailures == 0
         let shortest = Int(limits.discardBelow.components.seconds) * 1_000
         let discardedID = meetingID
-        if silent, durationMs < shortest, discardMeeting() {
+        let discard = silent && durationMs < shortest ? discardMeeting() : .nothing
+        if discard != .nothing {
             // The counters of a meeting thrown away as quiet are what tells whether something was lost.
             if let discardedID { publishCounters(id: discardedID, durationMs: durationMs, discarded: true) }
             outcome.result = .discarded
+            outcome.recordingRemoved = discard == .rowAndRecording
             outcome.meetingID = nil
             setState(.idle)
             return outcome
@@ -1527,7 +1566,7 @@ actor MeetingSession {
         // Saved while the meeting is still `processing`, so no delete can run between this and `ready` and leave
         // an entry for a meeting that is gone.
         publishCounters(id: id, durationMs: durationMs)
-        let endedAt = now()
+        let endedAt = captureEndedAt ?? now()
         let unresolved = deferredCount + failedSegments + writeFailures
         if unresolved == 0, undetected.isEmpty {
             await beforeReady?(id, meetingUUID)
@@ -1590,21 +1629,32 @@ actor MeetingSession {
         recordCounters(counters)
     }
 
-    /// Removes a silent short meeting. False (and nothing announced) when the row could not be removed.
-    private func discardMeeting() -> Bool {
+    /// What of a silent short meeting is gone.
+    private enum Discard {
+        /// The row could not be removed, so nothing was.
+        case nothing
+        /// The row is gone; the removal of the recording is not confirmed.
+        case row
+        /// The row is gone and the removal of the recording is confirmed.
+        case rowAndRecording
+    }
+
+    /// Removes a silent short meeting. Nothing is announced when the row could not be removed.
+    private func discardMeeting() -> Discard {
         if let id = meetingID {
             do {
                 try store.deleteMeetings([id])
             } catch {
                 logger.error("A silent meeting could not be removed from the library")
-                return false
+                return .nothing
             }
         }
-        _ = spoolStorage.removeSpools(forMeetings: [SpoolStorage.name(of: meetingUUID)])
+        let removed = spoolStorage.removeConfirmed(meeting: meetingUUID, keys: keys)
+        if !removed { logger.error("The spool of a discarded meeting could not be removed") }
         meetingID = nil
         logger.notice("Meeting discarded: nothing heard")
         continuation.yield(.nothingHeard)
-        return true
+        return removed ? .rowAndRecording : .row
     }
 
     /// The audio is deleted only after the status really is `ready` (spec Q7).
